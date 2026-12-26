@@ -20,6 +20,18 @@ export interface PeopleFound {
   more: boolean;
 }
 
+/** What the line under a search for people says of its answer (`Finder`'s `said`). */
+export function peopleSaid(
+  t: (key: string) => string,
+  { items, more }: Answer<PersonOut>,
+  offered: readonly PersonOut[],
+  open: boolean,
+): string {
+  if (offered.length > 0) return open && more ? t('app.admin.moreMatch') : '';
+  if (!more) return t('app.admin.nobodyFound');
+  return t(items.length > 0 ? 'app.admin.refineSearch' : 'app.admin.moreMatch');
+}
+
 export function PersonPicker(props: {
   label: string;
   hint?: string;
@@ -55,11 +67,7 @@ export function PersonPicker(props: {
       exclude={props.exclude}
       find={find}
       nameOf={(person) => person.display_name}
-      said={({ items, more }, offered, open) => {
-        if (offered.length > 0) return open && more ? t('app.admin.moreMatch') : '';
-        if (!more) return t('app.admin.nobodyFound');
-        return t(items.length > 0 ? 'app.admin.refineSearch' : 'app.admin.moreMatch');
-      }}
+      said={(answer, offered, open) => peopleSaid(t, answer, offered, open)}
       onPick={props.onPick}
     />
   );

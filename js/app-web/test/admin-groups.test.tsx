@@ -36,6 +36,25 @@ async function membersList() {
   return screen.findByRole('list', { name: 'Members of the group' });
 }
 
+/** The group's own fields, opened from its page. */
+async function openEdit(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  return screen.findByRole('dialog', { name: /^Edit / });
+}
+
+/** The dialog that adds members. */
+async function openAdd(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole('button', { name: 'Add members' }));
+  return screen.findByRole('dialog', { name: 'Add members' });
+}
+
+/** Finds `name` by `text` in the dialog and picks them. */
+async function pick(dialog: HTMLElement, text: string, name: string) {
+  fireEvent.change(within(dialog).getByRole('combobox', { name: 'New members' }), { target: { value: text } });
+  fireEvent.click(await screen.findByRole('option', { name }));
+  await waitFor(() => expect(within(dialog).getByRole('button', { name })).toBeTruthy());
+}
+
 function names(list: HTMLElement): string[] {
   return within(list)
     .queryAllByRole('listitem')
@@ -61,17 +80,32 @@ describe('the groups', () => {
     expect(within(old).getByText('From gone')).toBeTruthy();
   });
 
-  it('make a group and open it', async () => {
+  it('make a group over the list, which then shows it', async () => {
+    const groups = [CREW];
     const app = api({
-      'POST /api/app/v1/organization/groups': (request) =>
-        json(groupOut({ id: 'g-new', ...(request.body as { name: string; description?: string }) }), 201),
+      'GET /api/app/v1/organization/groups': () => json({ items: [...groups] }),
+      'POST /api/app/v1/organization/groups': (request) => {
+        const made = groupOut({ id: 'g-new', ...(request.body as { name: string; description?: string }) });
+        groups.push(made);
+        return json(made, 201);
+      },
     });
     const rendered = renderApp('/o/a/admin/groups', app);
+    const table = await screen.findByRole('table', { name: 'Groups' });
     fireEvent.click(await screen.findByRole('button', { name: 'New group' }));
-    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Desk' } });
-    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'The front desk' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create group' }));
-    await waitFor(() => expect(rendered.location()).toBe('/o/a/admin/groups/g-new'));
+    const dialog = await screen.findByRole('dialog', { name: 'New group' });
+    expect(table.isConnected).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Desk' } });
+    fireEvent.change(within(dialog).getByLabelText('Description'), { target: { value: 'The front desk' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create group' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Still the list, never blank; the new one's link has the focus, so that its members are one press away.
+    expect(table.isConnected).toBe(true);
+    expect(rendered.location()).toBe('/o/a/admin/groups');
+    expect(screen.getByText('Desk was created. Open it to add members.')).toBeTruthy();
+    const link = await within(table).findByRole('link', { name: 'Desk' });
+    expect(link.getAttribute('href')).toBe('/o/a/admin/groups/g-new');
+    await waitFor(() => expect(document.activeElement).toBe(link));
     expect(sent(app.requests, 'POST', '/api/app/v1/organization/groups').map((request) => request.body)).toEqual([
       { name: 'Desk', description: 'The front desk' },
     ]);
@@ -101,8 +135,7 @@ describe("a group's page", () => {
 
   it('says that only accounts can be in a group, and where to invite the others', async () => {
     renderApp('/o/a/admin/groups/g-crew', api());
-    await membersList();
-    const said = screen.getByText(/^Only people with an account can be in a group\./);
+    const said = within(await openAdd()).getByText(/^Only people with an account can be in a group\./);
     // Without People, from Members.
     expect(within(said).getByRole('link', { name: 'Invite the others in Members' }).getAttribute('href')).toBe(
       '/o/a/admin/members',
@@ -112,34 +145,85 @@ describe("a group's page", () => {
   it('leads to People to invite the others, where it is set up', async () => {
     const people = { 'GET /api/v1/plugins/products/directory': () => json({ ready: true, can: [PEOPLE_INVITE] }) };
     renderApp('/o/a/admin/groups/g-crew', api(people));
+    await openAdd();
     const link = await screen.findByRole('link', { name: 'Invite the others in People' });
     expect(link.getAttribute('href')).toBe('/o/a/people');
     expect(screen.queryByRole('link', { name: 'Invite the others in Members' })).toBeNull();
   });
 
-  it('adds a member through the picker, sending the active members and the new one', async () => {
+  it('adds the members picked, sending the active members and the new ones together', async () => {
     const app = api({
       'PUT /api/app/v1/organization/groups/{group_id}/members': (request) =>
         json({ ...CREW, member_ids: (request.body as { user_ids: string[] }).user_ids }),
     });
     renderApp('/o/a/admin/groups/g-crew', app);
     await membersList();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Add a member' }), { target: { value: 'da' } });
-    fireEvent.click(await screen.findByRole('option', { name: 'Dave' }));
-    await waitFor(() =>
-      expect(names(screen.getByRole('list', { name: 'Members of the group' }))).toEqual(['Bob', 'Dave']),
-    );
+    const dialog = await openAdd();
+    await pick(dialog, 'al', 'Alice');
+    await pick(dialog, 'da', 'Dave');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(names(await membersList())).toEqual(['Bob', 'Alice', 'Dave']);
     expect(sent(app.requests, 'PUT', '/api/app/v1/organization/groups/g-crew/members').map((r) => r.body)).toEqual([
-      { user_ids: ['u-bob', 'u-dave'] },
+      { user_ids: ['u-bob', 'u-alice', 'u-dave'] },
     ]);
+    expect(screen.getByText('Alice and Dave were added to the group.')).toBeTruthy();
+    // The focus goes to the first of them.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove Alice' })));
   });
 
-  it("doesn't offer those in the group already", async () => {
+  it("doesn't offer those in the group already, nor those picked", async () => {
     renderApp('/o/a/admin/groups/g-crew', api());
-    await membersList();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Add a member' }), { target: { value: 'a' } });
-    const options = within(await screen.findByRole('listbox')).getAllByRole('option');
-    expect(options.map((option) => option.textContent)).toEqual(['Alice', 'Dave']);
+    const dialog = await openAdd();
+    const box = within(dialog).getByRole('combobox', { name: 'New members' });
+    const offered = async () =>
+      within(await screen.findByRole('listbox'))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+    fireEvent.change(box, { target: { value: 'a' } });
+    expect(await offered()).toEqual(['Alice', 'Dave']);
+    fireEvent.click(screen.getByRole('option', { name: 'Alice' }));
+    fireEvent.change(box, { target: { value: 'a' } });
+    expect(await offered()).toEqual(['Dave']);
+  });
+
+  it('says when nobody is found, and when there are more than it lists', async () => {
+    let more = false;
+    renderApp(
+      '/o/a/admin/groups/g-crew',
+      api({
+        'GET /api/app/v1/organization/people': () =>
+          json({ items: more ? [{ id: 'u-bob', display_name: 'Bob' }] : [], next_cursor: more ? 'c2' : null }),
+      }),
+    );
+    const dialog = await openAdd();
+    const box = within(dialog).getByRole('combobox', { name: 'New members' });
+    fireEvent.change(box, { target: { value: 'zoe' } });
+    expect(await within(dialog).findByText('No one found.')).toBeTruthy();
+    more = true;
+    fireEvent.change(box, { target: { value: 'b' } });
+    expect(
+      await within(dialog).findByText(
+        'Everyone found so far is already here, but there are more matches. Type more of the name.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('asks for someone before adding nobody, and before those picked are given up', async () => {
+    const app = api();
+    renderApp('/o/a/admin/groups/g-crew', app);
+    const dialog = await openAdd();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole('combobox', { name: 'New members' }).getAttribute('aria-invalid')).toBe('true'),
+    );
+    expect(within(dialog).getByText('Pick a member.')).toBeTruthy();
+    await pick(dialog, 'da', 'Dave');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(names(await membersList())).toEqual(['Bob', 'Carol']);
+    expect(sent(app.requests, 'PUT', '/api/app/v1/organization/groups/g-crew/members')).toEqual([]);
   });
 
   it('removes a member, sending the rest', async () => {
@@ -155,9 +239,8 @@ describe("a group's page", () => {
     expect(sent(app.requests, 'PUT', '/api/app/v1/organization/groups/g-crew/members').map((r) => r.body)).toEqual([
       { user_ids: [] },
     ]);
-    // The page says so, and the focus goes on to the next member, else to the picker.
-    expect(screen.getByText('Bob was removed from the group.')).toBeTruthy();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Add a member' })));
+    // The page says so, and the focus goes on to the next member, else to what it says.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Bob was removed from the group.'));
   });
 
   it('moves the focus to the next member after removing one', async () => {
@@ -189,13 +272,27 @@ describe("a group's page", () => {
           json({ ...CREW, member_ids: (request.body as { user_ids: string[] }).user_ids }),
       }),
     );
-    await membersList();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Add a member' }), { target: { value: 'er' } });
-    fireEvent.click(await screen.findByRole('option', { name: 'Erin' }));
-    await waitFor(() =>
-      expect(names(screen.getByRole('list', { name: 'Members of the group' }))).toEqual(['Bob', 'Erin']),
-    );
+    const dialog = await openAdd();
+    await pick(dialog, 'er', 'Erin');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(names(await membersList())).toEqual(['Bob', 'Erin']);
     expect(screen.getByText('Erin was added to the group.')).toBeTruthy();
+  });
+
+  it.each([
+    ['forbidden', 403, /only give or take away what you hold/],
+    ['member.last_admin', 409, /without an admin/],
+  ])('shows a refused addition (%s) in the dialog, with those picked still there', async (code, status, text) => {
+    renderApp(
+      '/o/a/admin/groups/g-crew',
+      api({ 'PUT /api/app/v1/organization/groups/{group_id}/members': () => refused(status, code) }),
+    );
+    const dialog = await openAdd();
+    await pick(dialog, 'da', 'Dave');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(text);
+    expect(within(dialog).getByRole('button', { name: 'Dave' })).toBeTruthy();
   });
 
   it.each([
@@ -218,14 +315,27 @@ describe("a group's page", () => {
     });
     renderApp('/o/a/admin/groups/g-crew', app);
     await screen.findByRole('heading', { name: 'Crew', level: 1 });
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ground crew' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('The crew')).toBeTruthy();
+    const dialog = await openEdit();
+    expect((within(dialog).getByLabelText('Description') as HTMLTextAreaElement).value).toBe('The crew');
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Ground crew' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByRole('heading', { name: 'Ground crew', level: 1 })).toBeTruthy();
     expect(sent(app.requests, 'PATCH', '/api/app/v1/organization/groups/g-crew').map((r) => r.body)).toEqual([
       { name: 'Ground crew' },
     ]);
-    // The saved form is drawn again, so the focus goes to what says it's saved.
-    await waitFor(() => expect(document.activeElement?.textContent).toBe('Saved.'));
+    expect(screen.getByText('Saved.')).toBeTruthy();
+  });
+
+  it('sends nothing when nothing was changed, and says so', async () => {
+    const app = api();
+    renderApp('/o/a/admin/groups/g-crew', app);
+    const dialog = await openEdit();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Nothing changed.')).toBeTruthy();
+    expect(sent(app.requests, 'PATCH', '/api/app/v1/organization/groups/g-crew')).toEqual([]);
   });
 
   it('shows a synced group without renaming, adding or removing, but its description can change', async () => {
@@ -239,11 +349,12 @@ describe("a group's page", () => {
     const list = await membersList();
     expect(names(list)).toEqual(['Bob']);
     expect(screen.getByText(/Test ID sets this group's members/)).toBeTruthy();
-    expect((screen.getByLabelText('Name') as HTMLInputElement).readOnly).toBe(true);
-    expect(screen.queryByRole('combobox', { name: 'Add a member' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add members' })).toBeNull();
     expect(within(list).queryByRole('button')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'From the directory' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const dialog = await openEdit();
+    expect((within(dialog).getByLabelText('Name') as HTMLInputElement).readOnly).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('Description'), { target: { value: 'From the directory' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(sent(app.requests, 'PATCH', '/api/app/v1/organization/groups/g-corp').map((r) => r.body)).toEqual([
         { description: 'From the directory' },

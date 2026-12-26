@@ -1,10 +1,10 @@
 /**
  * The groups (`/o/<id>/admin/groups`): each with its description, how many members it has
- * and where its members come from (set here, or a provider); "New group" makes an empty one and opens it.
+ * and where its members come from (set here, or a provider); "New group" makes an empty one in a dialog over the list,
+ * and its row leads to its page, where members and roles are added.
  */
-import Button from '@mui/material/Button';
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useRef, useState } from 'react';
+import { Link, useParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import type { GroupOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -12,13 +12,14 @@ import { useI18n } from '../i18n/provider';
 import { useClients, useSession } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
 import { Field, TextAreaField } from '../ui/field';
-import { Form } from '../ui/form';
+import { useFocusRow } from '../ui/focus-row';
+import { FormDialog } from '../ui/form-dialog';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { groupSourceText } from './groups-text';
 import { AdminList } from './list';
-import { NewCard } from './new-card';
 import { adminNotes, useRereadOnForbidden } from './refusal';
+import { StatusLine } from './status-line';
 
 export const GROUP_FIELDS = { 'group.name_taken': 'name' } as const;
 
@@ -27,10 +28,12 @@ export function GroupsPage() {
   const { app } = useClients();
   const { status } = useSession();
   const { org = '' } = useParams();
-  const navigate = useNavigate();
   const groups = useApi((signal) => unwrap(app.GET('/v1/organization/groups', { signal })), [app]);
   useRereadOnForbidden(groups.problem);
   const [making, setMaking] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const focusRow = useFocusRow(groups.data, statusLine);
 
   const create = async (data: FormData) => {
     const description = String(data.get('description') ?? '').trim();
@@ -39,28 +42,26 @@ export function GroupsPage() {
         body: { name: String(data.get('name') ?? '').trim(), ...(description ? { description } : {}) },
       }),
     );
-    navigate(`/o/${org}/admin/groups/${group.id}`);
+    setNote(t('app.groups.created', { name: group.name }));
+    focusRow(group.id);
+    groups.reload();
   };
 
   const holds = useHolds(groups.data?.items);
-  const start = !making && <AddButton onClick={() => setMaking(true)}>{t('app.groups.new')}</AddButton>;
+  const start = (
+    <AddButton
+      onClick={() => {
+        setMaking(true);
+        setNote(null);
+      }}
+    >
+      {t('app.groups.new')}
+    </AddButton>
+  );
   return (
     <Page title={t('app.admin.groups')} actions={holds && start}>
-      {making && (
-        <NewCard title={t('app.groups.new')}>
-          <Form
-            onSubmit={create}
-            submit={t('app.groups.create')}
-            codeFields={GROUP_FIELDS}
-            notes={adminNotes(t)}
-            actions={<Button onClick={() => setMaking(false)}>{t('app.cancel')}</Button>}
-          >
-            <Field name="name" label={t('app.groups.name')} required autoComplete="off" />
-            <TextAreaField name="description" label={t('app.groups.description')} rows={2} />
-          </Form>
-        </NewCard>
-      )}
-      <Loaded loading={groups.loading && !groups.data} problem={groups.problem} reload={groups.reload}>
+      <StatusLine ref={statusLine}>{note}</StatusLine>
+      <Loaded loading={groups.loading} problem={groups.problem} reload={groups.reload} kept={groups.data !== undefined}>
         <AdminList<GroupOut>
           caption={t('app.admin.groups')}
           empty={t('app.groups.none')}
@@ -83,6 +84,19 @@ export function GroupsPage() {
           ]}
         />
       </Loaded>
+      {making && (
+        <FormDialog
+          title={t('app.groups.new')}
+          submit={t('app.groups.create')}
+          codeFields={GROUP_FIELDS}
+          notes={adminNotes(t)}
+          onClose={() => setMaking(false)}
+          onSubmit={create}
+        >
+          <Field name="name" label={t('app.groups.name')} required autoComplete="off" />
+          <TextAreaField name="description" label={t('app.groups.description')} rows={2} />
+        </FormDialog>
+      )}
     </Page>
   );
 }

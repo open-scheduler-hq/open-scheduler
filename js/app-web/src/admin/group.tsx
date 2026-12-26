@@ -1,9 +1,10 @@
 /**
- * A group (`/o/<id>/admin/groups/<group>`): its name and description, its members (added
- * through the picker and removed, each change saved at once as the whole list of active members: a disabled member
- * leaves the group then, which the page says), the roles given to it, and deleting it. A group a provider syncs keeps
- * its name and members as the provider sets them; its description and roles change here. A group that's gone says so.
- * After a change the focus goes on: to the next member, the picker, or the line saying it's saved.
+ * A group (`/o/<id>/admin/groups/<group>`): its name and description, which "Edit" changes in a dialog; its members
+ * (several added at a time in a dialog, or removed one by one, each change saved at once as the whole list of active
+ * members: a disabled member leaves the group then, which the page says); the roles given to it, and deleting it. A
+ * group a provider syncs keeps its name and members as the provider sets them; its description and roles change here. A
+ * group that's gone says so. After a change the focus goes on: to the members added, the next member, or the line that
+ * says what was done.
  */
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
@@ -11,24 +12,24 @@ import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
-import type { GroupOut } from '../api/types';
+import type { GroupOut, PersonOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
-import { canInvite, useDirectory } from '../people/directory';
 import { Rows } from '../reads/rows';
 import { useClients, useSession } from '../session/session';
-import { useHolds } from '../ui/add-button';
+import { AddButton, useHolds } from '../ui/add-button';
 import { BackLink } from '../ui/back-link';
 import { Empty } from '../ui/empty';
 import { Field, TextAreaField } from '../ui/field';
 import { useFocusRow } from '../ui/focus-row';
-import { Form } from '../ui/form';
+import { FormDialog } from '../ui/form-dialog';
 import { Hint } from '../ui/hint';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { Tag } from '../ui/tag';
+import { AddMembers } from './add-members';
 import { AssignmentForm } from './assignment-form';
 import { DeleteZone } from './delete-zone';
 import { Named } from './entry';
@@ -37,16 +38,19 @@ import { groupProvider } from './groups-text';
 import { AdminList, useFocusLater } from './list';
 import { type AdminNames, memberName, type RoleAssignmentOut, readAdminNames, roleName, scopeName } from './names';
 import { Part } from './part';
-import { PersonPicker } from './person-picker';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
 import { StatusLine } from './status-line';
 
 export const GROUP_ROLES_PAGE = 50;
 
-/** The members a group's PUT takes: those of `ids` not known to be disabled, without `drop`, with `add`. */
-export function activeMembers(names: AdminNames, ids: readonly string[], change: { add?: string; drop?: string }) {
+/** The members a group's PUT takes: those of `ids` not known to be disabled, without `drop`, with those of `add`. */
+export function activeMembers(
+  names: AdminNames,
+  ids: readonly string[],
+  change: { add?: readonly string[]; drop?: string },
+): string[] {
   const kept = ids.filter((id) => id !== change.drop && names.member(id)?.disabled !== true);
-  return change.add && !kept.includes(change.add) ? [...kept, change.add] : kept;
+  return [...new Set([...kept, ...(change.add ?? [])])];
 }
 
 export function GroupPage() {
@@ -60,6 +64,8 @@ export function GroupPage() {
   useRereadOnForbidden(names.problem);
   const [saved, setSaved] = useState<GroupOut | null>(null);
   const [gone, setGone] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const known = names.data;
   const group = saved?.id === id ? saved : known?.group(id);
 
@@ -73,26 +79,61 @@ export function GroupPage() {
   }
 
   return (
-    <Page title={group?.name ?? t('app.admin.groups')}>
+    <Page
+      title={group?.name ?? t('app.admin.groups')}
+      subtitle={group?.description}
+      actions={
+        group && (
+          <Button
+            onClick={() => {
+              setEditing(true);
+              setNote(null);
+            }}
+          >
+            {t('app.groups.edit')}
+          </Button>
+        )
+      }
+    >
       <BackLink to={`/o/${org}/admin/groups`}>{t('app.groups.all')}</BackLink>
       <Loaded loading={names.loading && !known} problem={names.problem} reload={names.reload}>
-        {known && group && <GroupBody group={group} names={known} onSaved={setSaved} onGone={() => setGone(true)} />}
+        {known && group && (
+          <GroupBody
+            group={group}
+            names={known}
+            note={note}
+            say={setNote}
+            editing={editing}
+            onEdited={() => setEditing(false)}
+            onSaved={setSaved}
+            onGone={() => setGone(true)}
+          />
+        )}
       </Loaded>
     </Page>
   );
 }
 
-function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: GroupOut): void; onGone(): void }) {
-  const { t, translator } = useI18n();
+function GroupBody(props: {
+  group: GroupOut;
+  names: AdminNames;
+  /** What was done last, over everything else. */
+  note: string | null;
+  say(note: string | null): void;
+  /** The dialog with its name and description is open. */
+  editing: boolean;
+  onEdited(): void;
+  onSaved(group: GroupOut): void;
+  onGone(): void;
+}) {
+  const { t, translator, tag } = useI18n();
   const { app } = useClients();
   const { status } = useSession();
   const { org = '' } = useParams();
   const navigate = useNavigate();
-  const { group, names } = props;
+  const { group, names, note, say: setNote } = props;
   const provider = groupProvider(group, status);
-  const directory = useDirectory();
-  const inPeople = directory?.ready === true && canInvite(directory);
-  const [note, setNote] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [membersRefusal, setMembersRefusal] = useState<Problem | null>(null);
   const [deleteRefusal, setDeleteRefusal] = useState<Problem | null>(null);
   // Those added here whom the page's names don't know yet (they joined after it read them).
@@ -100,6 +141,7 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
   const statusLine = useRef<HTMLParagraphElement>(null);
   const membersArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
+  const focusMember = useFocusRow(group, statusLine);
 
   const nameOf = (id: string) => {
     const known = names.member(id);
@@ -134,7 +176,6 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
         ),
       );
       setNote(t('app.admin.saved'));
-      later(() => statusLine.current?.focus());
     } catch (error) {
       if (problemOf(error).problem.status === 404) {
         props.onGone();
@@ -146,7 +187,8 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
 
   /**
    * Where the focus goes when `member` leaves the list: the button of the next member still listed (disabled ones
-   * leave with the same change), else of the one before, else the picker. Found once the list is drawn again.
+   * leave with the same change), else of the one before, else the line that says so. Found once the list is drawn
+   * again.
    */
   const focusAfter = (member: string): (() => void) => {
     const order = group.member_ids;
@@ -155,29 +197,43 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
     return () => {
       const section = membersArea.current;
       const button = candidates
-        .map((id) => section?.querySelector<HTMLElement>(`li[data-member="${id}"] button`))
+        .map((id) => section?.querySelector<HTMLElement>(`li[data-row="${id}"] button`))
         .find((found) => found);
-      (button ?? section?.querySelector<HTMLElement>('input[role="combobox"]'))?.focus();
+      (button ?? statusLine.current)?.focus();
     };
   };
 
-  const setMembers = async (change: { add?: { id: string; name: string }; drop?: string }) => {
+  const setMembers = (change: Parameters<typeof activeMembers>[2]) =>
+    unwrap(
+      app.PUT('/v1/organization/groups/{group_id}/members', {
+        params: { path: { group_id: group.id } },
+        body: { user_ids: activeMembers(names, group.member_ids, change) },
+      }),
+    );
+
+  const addMembers = async (people: readonly PersonOut[]) => {
+    try {
+      const answer = await setMembers({ add: people.map((person) => person.id) });
+      setPicked((before) => new Map([...before, ...people.map((one) => [one.id, one.display_name] as const)]));
+      setMembersRefusal(null);
+      const list = new Intl.ListFormat(tag, { type: 'conjunction' }).format(people.map((one) => one.display_name));
+      setNote(t('app.groups.membersAdded', { count: people.length, names: list }));
+      focusMember(people[0]?.id ?? '');
+      props.onSaved(answer);
+    } catch (error) {
+      if (problemOf(error).problem.status !== 404) throw error;
+      props.onGone();
+    }
+  };
+
+  const removeMember = async (member: string) => {
     setMembersRefusal(null);
     setNote(null);
-    const name = change.add ? change.add.name : change.drop ? nameOf(change.drop) : '';
-    const moveOn = change.drop ? focusAfter(change.drop) : null;
+    const moveOn = focusAfter(member);
     try {
-      const answer = await unwrap(
-        app.PUT('/v1/organization/groups/{group_id}/members', {
-          params: { path: { group_id: group.id } },
-          body: { user_ids: activeMembers(names, group.member_ids, { add: change.add?.id, drop: change.drop }) },
-        }),
-      );
-      const added = change.add;
-      if (added) setPicked((before) => new Map(before).set(added.id, added.name));
-      props.onSaved(answer);
-      setNote(t(change.add ? 'app.groups.memberAdded' : 'app.groups.memberRemoved', { name }));
-      if (moveOn) later(moveOn);
+      props.onSaved(await setMembers({ drop: member }));
+      setNote(t('app.groups.memberRemoved', { name: nameOf(member) }));
+      later(moveOn);
     } catch (error) {
       const problem = refusalOf(error);
       if (problem) setMembersRefusal(problem);
@@ -197,6 +253,17 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
 
   const disabled = group.member_ids.some((member) => names.member(member)?.disabled === true);
   const synced = group.synced;
+  const add = !synced && (
+    <AddButton
+      onClick={() => {
+        setAdding(true);
+        setNote(null);
+      }}
+    >
+      {t('app.groups.addMembers')}
+    </AddButton>
+  );
+  const holds = group.member_ids.length > 0;
 
   return (
     <>
@@ -206,63 +273,24 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
           <Notice kind="info">{t('app.groups.syncedNote', { provider: provider ?? group.source })}</Notice>
         </Above>
       )}
-      <Form
-        key={`${group.name}\n${group.description}`}
-        onSubmit={rename}
-        submit={t('app.save')}
-        codeFields={GROUP_FIELDS}
-        notes={adminNotes(t)}
-      >
-        <Field
-          name="name"
-          label={t('app.groups.name')}
-          required
-          autoComplete="off"
-          readOnly={synced}
-          defaultValue={group.name}
-        />
-        <TextAreaField
-          name="description"
-          label={t('app.groups.description')}
-          rows={2}
-          defaultValue={group.description}
-        />
-      </Form>
-      <Part title={t('app.groups.members')}>
+      <Part title={t('app.groups.members')} actions={holds && add}>
         <Members ref={membersArea}>
-          {!synced && (
-            <Hint>
-              {t('app.groups.accountsOnly')}{' '}
-              {inPeople ? (
-                <Link to={`/o/${org}/people`}>{t('app.groups.inviteInPeople')}</Link>
-              ) : (
-                <Link to={`/o/${org}/admin/members`}>{t('app.groups.inviteInMembers')}</Link>
-              )}
-            </Hint>
-          )}
           {!synced && disabled && <Hint>{t('app.groups.disabledNote')}</Hint>}
           {membersRefusal && <Notice kind="error">{refusalText(translator, membersRefusal)}</Notice>}
-          {!synced && (
-            <PersonPicker
-              label={t('app.groups.addMember')}
-              exclude={new Set(group.member_ids)}
-              onPick={(person) => void setMembers({ add: { id: person.id, name: person.display_name } })}
-            />
-          )}
-          {group.member_ids.length === 0 ? (
-            <Empty title={t('app.groups.noMembers')} />
+          {!holds ? (
+            <Empty title={t('app.groups.noMembers')} action={add} />
           ) : (
             <Rows aria-label={t('app.groups.membersOf')}>
               {group.member_ids.map((member) => {
                 const name = nameOf(member);
                 return (
-                  <li key={member} data-member={member}>
+                  <li key={member} data-row={member}>
                     <Named>
                       <strong>{name}</strong>
                       {names.member(member)?.disabled && <Tag tone="warning">{t('app.members.disabled')}</Tag>}
                     </Named>
                     {!synced && (
-                      <Button onClick={() => void setMembers({ drop: member })}>
+                      <Button onClick={() => void removeMember(member)}>
                         {t('app.groups.removeMember', { name })}
                       </Button>
                     )}
@@ -280,13 +308,39 @@ function GroupBody(props: { group: GroupOut; names: AdminNames; onSaved(group: G
         refusal={deleteRefusal && refusalText(translator, deleteRefusal)}
         onDelete={() => void remove()}
       />
+      {adding && <AddMembers members={group.member_ids} onClose={() => setAdding(false)} onAdd={addMembers} />}
+      {props.editing && (
+        <FormDialog
+          title={t('app.editNamed', { name: group.name })}
+          submit={t('app.save')}
+          codeFields={GROUP_FIELDS}
+          notes={adminNotes(t)}
+          onClose={props.onEdited}
+          onSubmit={rename}
+        >
+          <Field
+            name="name"
+            label={t('app.groups.name')}
+            required
+            autoComplete="off"
+            readOnly={synced}
+            defaultValue={group.name}
+          />
+          <TextAreaField
+            name="description"
+            label={t('app.groups.description')}
+            rows={2}
+            defaultValue={group.description}
+          />
+        </FormDialog>
+      )}
     </>
   );
 }
 
 const Above = styled('div')({ marginBottom: 20 });
 
-/** The members: finding one more, then a line for each, its button at the right. */
+/** The members: a line for each, its button at the right. */
 const Members = styled('div')({
   display: 'grid',
   gap: 14,
