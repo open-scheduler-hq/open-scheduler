@@ -1288,6 +1288,8 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-view-change` | `{ view, date, start, end, visibleStart, visibleEnd, groupBy, utilization }`: the user (or the page) moved or scrolled the view, grouped the rows another way, or turned the utilization strip on or off; `utilization` is `off`, `percent` or `left` (section 16) |
 | `os-filter-change` | `{ filter }`: the user changed the filter, or another workspace dropped parts it doesn't have (section 16) |
 | `os-new-booking` | `{ resources, start, end }` (`Date`s; the same twice for a double click): the user drew a new booking and the form is about to open. A page with a form of its own calls `event.preventDefault()`: the element then opens nothing and takes the drawn bar off. `<os-calendar>` sends it too |
+| `os-open-booking` | `{ booking, allowed }`: the user opened a booking (a double click, a tap, Enter, or "Edit" in its menu) and the form is about to open; `allowed` is what they may do with it, such as `update`. A page with a form of its own calls `event.preventDefault()`: the element then opens nothing. `<os-list>` and `<os-calendar>` send it too |
+| `os-booking-click` | `{ booking, allowed }`: one click of a mouse on a booking, which opens nothing by itself. A page that opens bookings with one click opens its own form, or the element's with `openBooking(id)`, which sends no `os-open-booking`. `<os-calendar>` sends it and has `openBooking(id)` too |
 | `os-live-change` | `{}`: a change arrived on the element's stream (the user's own come back on it too), or the element caught up after the stream was down. For what your page shows beside it, so that it needs no stream of its own; several may follow each other quickly. `<os-list>` and `<os-calendar>` send it too |
 
 ```js

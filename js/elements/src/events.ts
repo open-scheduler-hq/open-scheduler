@@ -1,5 +1,7 @@
 /** The DOM events the elements dispatch (M1 spec §6.3, M5 spec §2.1). They bubble and leave the shadow root. */
 import type {
+  Booking,
+  BookingAction,
   BookingWrite,
   Filter,
   GroupBy,
@@ -63,6 +65,17 @@ export interface OsTimelineEventMap {
    * the drawn bar off. `resources` are the ids of the row, or of the one resource a calendar shows.
    */
   'os-new-booking': { resources: string[]; start: Date; end: Date };
+  /**
+   * The user opened a booking (a double click, a tap, Enter, or Edit in its menu), and the element is about to open its
+   * form. A page with a form of its own calls `preventDefault()`: the element then opens nothing. `allowed` is what the
+   * user may do with the booking.
+   */
+  'os-open-booking': { booking: Booking; allowed: readonly BookingAction[] };
+  /**
+   * One click of a mouse on a booking: the element itself does nothing then. A page that opens bookings with one click
+   * opens its own form, or the element's with `openBooking(id)`.
+   */
+  'os-booking-click': { booking: Booking; allowed: readonly BookingAction[] };
 }
 
 export type OsTimelineEventName = keyof OsTimelineEventMap;
@@ -112,6 +125,7 @@ export interface OsListEventMap {
    */
   'os-view-change': { view: 'list'; date: string; start: Date; end: Date };
   'os-filter-change': OsTimelineEventMap['os-filter-change'];
+  'os-open-booking': OsTimelineEventMap['os-open-booking'];
 }
 
 export type OsListEventName = keyof OsListEventMap;
@@ -145,6 +159,8 @@ export interface OsCalendarEventMap {
    */
   'os-resources-change': { resources: string[] };
   'os-new-booking': OsTimelineEventMap['os-new-booking'];
+  'os-open-booking': OsTimelineEventMap['os-open-booking'];
+  'os-booking-click': OsTimelineEventMap['os-booking-click'];
 }
 
 export type OsCalendarEventName = keyof OsCalendarEventMap;
@@ -185,6 +201,8 @@ declare global {
     'os-filter-change': CustomEvent<OsTimelineEventMap['os-filter-change']>;
     'os-resources-change': CustomEvent<OsCalendarEventMap['os-resources-change']>;
     'os-new-booking': CustomEvent<OsTimelineEventMap['os-new-booking']>;
+    'os-open-booking': CustomEvent<OsTimelineEventMap['os-open-booking']>;
+    'os-booking-click': CustomEvent<OsTimelineEventMap['os-booking-click']>;
     'os-close': CustomEvent<OsBookingFormEventMap['os-close']>;
     'os-draft-change': CustomEvent<OsBookingFormEventMap['os-draft-change']>;
   }

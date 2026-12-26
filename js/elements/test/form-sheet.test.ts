@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
-/** A page may take a new booking itself: a view asks it with `os-new-booking` before it opens its own form (M10). */
-import { defaultRegistry } from '@open-scheduler/core';
+/**
+ * A page may take a booking itself, a new one or one that is opened: a view asks it with `os-new-booking` or
+ * `os-open-booking` before it opens its own form (M10).
+ */
+import { defaultRegistry, type TimelineController } from '@open-scheduler/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FormSheet, type SheetHost } from '../src/views/form-sheet';
 import { fakeController } from './form-fixtures';
@@ -69,5 +72,54 @@ describe('a view’s form for a new booking', () => {
     sheet.open({ bookingId: 'b1' });
     draw();
     expect(asked).toHaveLength(0);
+  });
+});
+
+describe('a view’s form for a booking that exists', () => {
+  const BOOKING = { id: 'b1', description: 'Team sync' };
+  let element: HTMLElement;
+  let sheet: FormSheet;
+
+  beforeEach(() => {
+    element = document.createElement('div');
+    document.body.append(element);
+    const controller = {
+      known: (id: string) => (id === 'b1' ? BOOKING : undefined),
+      timeline: { allowed: { b1: ['update', 'cancel'] } },
+    } as unknown as TimelineController;
+    sheet = new FormSheet({
+      element,
+      root: element.attachShadow({ mode: 'open' }),
+      controller,
+      locale: 'en',
+      theme: 'light',
+      registry: defaultRegistry,
+      session: { hold: () => () => undefined, busyUntil: () => () => undefined },
+    } as unknown as SheetHost);
+  });
+  afterEach(() => document.body.replaceChildren());
+
+  it('asks the page first, with the booking and what the user may do with it', () => {
+    const asked: CustomEvent[] = [];
+    element.addEventListener('os-open-booking', (event) => asked.push(event));
+    sheet.open({ bookingId: 'b1' });
+    expect(asked.map(({ detail, cancelable }) => ({ detail, cancelable }))).toEqual([
+      { detail: { booking: BOOKING, allowed: ['update', 'cancel'] }, cancelable: true },
+    ]);
+    expect(sheet.isOpen).toBe(true);
+    sheet.open({ bookingId: 'b1' }); // open already: nothing to ask
+    expect(asked).toHaveLength(1);
+  });
+
+  it('opens nothing when the page takes it', () => {
+    element.addEventListener('os-open-booking', (event) => event.preventDefault());
+    sheet.open({ bookingId: 'b1' });
+    expect(sheet.isOpen).toBe(false);
+  });
+
+  it('opens without a question when the page itself wants the view’s form', () => {
+    element.addEventListener('os-open-booking', (event) => event.preventDefault());
+    sheet.openOwn('b1');
+    expect(sheet.isOpen).toBe(true);
   });
 });

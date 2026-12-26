@@ -64,19 +64,25 @@ export class FormSheet {
 
   /**
    * Opens the form for `request`; with one open already (or no controller), only a drawn booking
-   * goes. For a new booking the page is asked first and may take it (`os-new-booking`).
+   * goes. The page is asked first and may take the booking: a new one (`os-new-booking`), or one that exists
+   * (`os-open-booking`).
    */
   open(request: FormRequest, drawn?: Drawn): void {
+    const free = this.#host.controller !== undefined && !this.#sheet;
+    const asks = () => ('draft' in request ? this.#asksNew(request.draft) : this.#asksOpen(request.bookingId));
+    if (free && asks()) this.#open(request, drawn);
+    else drawn?.discard();
+  }
+
+  /** Opens the view's own form for a booking, without asking the page: the page wants it. */
+  openOwn(bookingId: string): void {
+    if (!this.#sheet) this.#open({ bookingId });
+  }
+
+  #open(request: FormRequest, drawn?: Drawn): void {
     const host = this.#host;
     const controller = host.controller;
-    if (!controller || this.#sheet) {
-      drawn?.discard();
-      return;
-    }
-    if ('draft' in request && !this.#asks(request.draft)) {
-      drawn?.discard();
-      return;
-    }
+    if (!controller) return;
     const registry = host.element.ownerDocument.defaultView?.customElements ?? customElements;
     if (!registry.get('os-booking-form')) registry.define('os-booking-form', OsBookingForm);
     const release = 'bookingId' in request ? host.session.hold(request.bookingId) : () => undefined;
@@ -123,11 +129,20 @@ export class FormSheet {
   }
 
   /** Whether the page leaves a new booking to the view's form (`os-new-booking` not prevented). */
-  #asks(draft: FormDraft): boolean {
+  #asksNew(draft: FormDraft): boolean {
     if (!(draft.start instanceof Date) || !(draft.end instanceof Date)) return true;
     const resources = (draft.resources ?? []).map((item) => (typeof item === 'string' ? item : item.resource_id));
     const detail = { resources, start: draft.start, end: draft.end };
     return !emit(this.#host.element, 'os-new-booking', detail, { cancelable: true }).defaultPrevented;
+  }
+
+  /** Whether the page leaves a booking that exists to the view's form (`os-open-booking` not prevented). */
+  #asksOpen(id: string): boolean {
+    const { controller, element } = this.#host;
+    const booking = controller?.known(id);
+    if (!booking) return true;
+    const detail = { booking, allowed: controller?.timeline?.allowed[id] ?? [] };
+    return !emit(element, 'os-open-booking', detail, { cancelable: true }).defaultPrevented;
   }
 
   close(): void {

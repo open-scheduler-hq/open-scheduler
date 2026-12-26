@@ -714,6 +714,14 @@ export class OsTimeline extends HTMLElement {
     await this.#session.requestLoad('reload');
   }
 
+  /**
+   * Opens the element's own form for a booking it shows, as a double click does but without `os-open-booking`: for a
+   * page that opens some of its bookings itself. A booking it doesn't show, or a form open already: nothing happens.
+   */
+  openBooking(id: string): void {
+    if (this.#controller?.known(id)) this.#sheet.openOwn(id);
+  }
+
   /** A property a page set before the element was defined hides its accessor: it goes through the accessor now. */
   #upgrade(name: 'registry' | 'getHeaders' | 'filter' | 'groupBy' | 'utilization'): void {
     if (!Object.hasOwn(this, name)) return;
@@ -1019,6 +1027,7 @@ export class OsTimeline extends HTMLElement {
       // A tap opens it too: a touch screen sends no double click (M5 spec §16.2).
       eventClick: ({ eventRecord, event }: { eventRecord: EventModel; event: Event }) => {
         if (isTap(event)) this.#openBooking(eventRecord);
+        else this.#clicked(eventRecord);
       },
       // Enter on a focused bar opens it too: with Bryntum's editor off, nothing else does (docs/bryntum.md).
       eventKeyDown: this.#onBarKey,
@@ -2057,6 +2066,12 @@ export class OsTimeline extends HTMLElement {
     });
     this.#openForm({ draft }, eventRecord);
   };
+
+  /** One click of a mouse on a booking: the page is told, the element itself does nothing. */
+  #clicked(record: EventModel): void {
+    const booking = isInertRecord(record) ? undefined : this.#controller?.known(String(record.id));
+    if (booking) emit(this, 'os-booking-click', { booking, allowed: allowedOf(record.get('allowed')) });
+  }
 
   /** A booking's form: read-only when the user may not update it (the form decides); nothing for other bars. */
   #openBooking(record: EventModel): void {
