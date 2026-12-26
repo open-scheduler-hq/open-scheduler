@@ -2,8 +2,9 @@
  * My bookings (M10 spec §6.3): the person's own bookings and loans in Equipment & rooms, with due dates. Only those of a
  * category that are for the person (`booked_for`, else who made it): not what the desk entered for others, nor an
  * item out of service. The loans out come first, with when they are due back or since when they are overdue (a second
- * read brings those whose end is past); then what comes, with its status, Change in Equipment's own form (`change.tsx`)
- * and Cancel; then the person's qualifications with their last day, when they have any. "Subscribe" makes a calendar feed of them. Times are Equipment's, in its zone.
+ * read brings those whose end is past); then what comes, with its status, whether it repeats, Change in Equipment's own
+ * form (`change.tsx`) and Cancel; then the person's qualifications with their last day, when they have any. "Subscribe"
+ * makes a calendar feed of them. Times are Equipment's, in its zone.
  */
 import WorkspacePremiumOutlined from '@mui/icons-material/WorkspacePremiumOutlined';
 import Box from '@mui/material/Box';
@@ -94,7 +95,10 @@ async function readMyEquipment(
   };
 }
 
-/** What the page says after a change: what became of it, or that somebody else was quicker (`changed`: null). */
+/**
+ * What the page says after a change: what became of it; `changed` null: that somebody else was quicker, or that all of a
+ * series is cancelled.
+ */
 interface Said {
   changed: Booking | null;
   text: string;
@@ -228,7 +232,7 @@ function keptAt(row: MyRow, data: EquipmentData): string | null {
   return items.map((item) => (item.name ? `${item.place} (${item.name})` : item.place)).join(', ');
 }
 
-/** `onChanged`: a booking of the list was changed, or somebody else had changed it; without it none has a Change. */
+/** `onChanged`: bookings of the list were changed, or somebody else had changed one; without it none has a Change. */
 function BookingRows(props: {
   rows: MyRow[];
   data: EquipmentData;
@@ -289,6 +293,7 @@ function BookingRows(props: {
               )
             }
             cancel={!out}
+            onSeriesCancelled={() => onChanged?.({ changed: null, text: t('app.my.cancelledAll') })}
           />
         );
       })}

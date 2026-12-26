@@ -30,6 +30,11 @@ export interface EquipmentCategory {
   approval: boolean;
   /** Its booking type takes no new bookings: archived (or a prototype, which takes none at all). */
   archived: boolean;
+  /**
+   * How far ahead a booking of it may start at most (ISO 8601; null: no limit), one for all its items (`items` empty)
+   * and those of single items, which count for them instead.
+   */
+  ahead: readonly { max: string | null; items: readonly string[] }[];
   /** The calendar of its opening hours (its resource type's), or null: open at any time. */
   calendarId: string | null;
 }
@@ -96,6 +101,11 @@ export async function readEquipment(
         qualificationRequired: category.qualification_required,
         approval: booked.approval === 'required',
         archived: booked.archived || booked.prototype === true,
+        ahead: booked.rules.flatMap((rule) =>
+          rule.kind === 'notice'
+            ? [{ max: rule.on_violation === 'warn' ? null : (rule.max ?? null), items: rule.resource_ids ?? [] }]
+            : [],
+        ),
         calendarId: type.calendar_id ?? null,
       },
     ];

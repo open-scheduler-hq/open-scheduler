@@ -47,7 +47,7 @@ import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { instantOf, localOf } from '../times';
-import { BookDialog, type BookItem, checkFirst, InEquipmentZone, type ItemLook } from './book';
+import { BookDialog, type BookItem, checkFirst, InEquipmentZone, type ItemLook, type SeriesMade } from './book';
 import { Booked } from './booked';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 import { type Choice, FindForm, MAX_NAME, shortSpan } from './find-form';
@@ -512,8 +512,7 @@ function Finder(props: {
   if (over && !errors.start) errors.start = t('app.equipment.find.over');
 
   const [booking, setBooking] = useState<Opening | null>(null);
-  const [done, setDone] = useState<Booking | null>(null);
-  const [doneName, setDoneName] = useState('');
+  const [done, setDone] = useState<{ booking: Booking; name: string; series?: SeriesMade | undefined } | null>(null);
   const opened =
     booking?.described ?? (booking && query ? { start: query.start, end: query.end, amount: query.amount ?? 1 } : null);
 
@@ -548,7 +547,7 @@ function Finder(props: {
       />
       {done && (
         <Box sx={{ mt: 2 }}>
-          <Booked organization={props.organization} booking={done} name={doneName} />
+          <Booked organization={props.organization} {...done} />
         </Box>
       )}
       {query !== null && !over && (
@@ -603,9 +602,8 @@ function Finder(props: {
           {...(booking.left === undefined ? {} : { left: booking.left })}
           {...(booking.described?.note ? { note: booking.described.note } : {})}
           {...(booking.described?.intro ? { intro: booking.described.intro } : {})}
-          onBooked={(made) => {
-            setDoneName(booking.item.name);
-            setDone(made);
+          onBooked={(made, series) => {
+            setDone({ booking: made, name: booking.item.name, series });
             setBooking(null);
             found.reload();
           }}

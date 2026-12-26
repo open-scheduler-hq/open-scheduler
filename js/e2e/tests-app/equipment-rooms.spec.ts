@@ -6,14 +6,15 @@
  * wide, and opens at today, in a tab that was in the background while it was drawn too. "Subscribe" on either makes a
  * calendar feed of the rooms it shows, in an organization that has no other product to make one in; what the person
  * booked for someone else is in a feed only when they ask for it, there and on My bookings. One's own booking opens in
- * Equipment's own form with one click or tap, and moving it opens nothing.
+ * Equipment's own form with one click or tap, and moving it opens nothing. A room booked every week says which weeks
+ * aren't free and takes the others; My bookings cancels one of them, or all that are still to come.
  */
 import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
 import { type Api, addDays, every, invite, PEOPLE, person, signedIn } from './api';
-import { choose, expectChosen } from './controls';
+import { choose, dayField, expectChosen, expectDay } from './controls';
 import { expect, test } from './fixtures';
-import { germanOrganization, RUNS, tagOf } from './products';
+import { germanOrganization, RUNS, said, startOfDay, tagOf } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
 import { barOf, dayCell, row, treeRows } from './timeline';
@@ -449,6 +450,93 @@ for (const show of ['calendar', 'timeline'] as const) {
     await page.waitForTimeout(600);
     await expect(form.locator('h2')).toBeVisible();
     await expect(dialog).toHaveCount(0);
+  });
+}
+
+for (const run of RUNS) {
+  test.describe(run.title, () => {
+    test.use(run.use);
+
+    test('Rooms: a room booked every week takes the weeks that are free, and is cancelled one by one or whole', async ({
+      page,
+    }, info) => {
+      test.skip(run.language === 'en' && info.project.name !== 'chromium', 'the desktop runs in Chromium');
+      const { language } = run;
+      const t = textsOf(language);
+      const alice = await signedIn(PEOPLE.alice);
+      const { organization, rooms } = await shop(alice, `Weekly ${tagOf(language, info)}`, language);
+      const day = addDays(todayHere(), 2);
+      const [room] = rooms;
+      const body = { booking_type_id: room.type, resources: [{ resource_id: room.id }] };
+      // Two of the weeks are taken, from 7 to 12.
+      for (const week of [1, 2]) {
+        const midnight = Date.parse(startOfDay(addDays(day, 7 * week), ZONE));
+        const at = (hour: number) => new Date(midnight + hour * 3_600_000).toISOString();
+        await alice.library('POST', '/bookings', { ...body, start: at(7), end: at(12) }, organization);
+      }
+      const stored = async () =>
+        (
+          await alice.library<{ items: { series_id: string | null; status: string; start: string }[] }>(
+            'GET',
+            `/bookings?mine=true&limit=100&from=${new Date().toISOString()}&to=${startOfDay(addDays(day, 100), ZONE)}`,
+            undefined,
+            organization,
+          )
+        ).items.filter((booking) => booking.series_id !== null);
+
+      await signIn(page, PEOPLE.alice, t);
+      await page.goto(`/o/${organization}/equipment/calendar?view=day&date=${day}`);
+      await page.getByRole('button', { name: t('app.equipment.rooms.book'), exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByText(t('app.equipment.book.free'))).toBeVisible();
+      await choose(dialog.getByLabel(t('app.equipment.repeat.label'), { exact: true }), { value: 'weekly' });
+      await expectDay(dayField(dialog, t('app.equipment.repeat.until')), addDays(day, 56));
+      const book = dialog.getByRole('button', { name: /^(Book the other 7|Die anderen 7 buchen)$/ });
+      await expect(dialog.getByRole('status').filter({ hasText: /2 (of|von) 9/ })).toBeVisible();
+      await fits(page);
+      // On a phone "Repeat" is the browser's own list, which cuts a choice that has no room.
+      const cut = await dialog.locator('select[name="repeat"]').evaluateAll((lists) =>
+        lists.flatMap((list) => {
+          const style = getComputedStyle(list);
+          const pen = document.createElement('canvas').getContext('2d');
+          if (!pen) throw new Error('no canvas');
+          pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const room = list.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+          return [...list.querySelectorAll('option')]
+            .map((option) => option.label)
+            .filter((label) => pen.measureText(label).width > room);
+        }),
+      );
+      expect(cut).toEqual([]);
+      await book.click();
+      await expect(dialog).toHaveCount(0);
+      await expect(said(page, '7')).toContainText(ROOMS[0]);
+      expect(await stored()).toHaveLength(7);
+      await page.getByRole('link', { name: t('app.equipment.repeat.open') }).click();
+      await expect(page).toHaveURL(/\/series\//);
+      await expect(page.getByRole('button', { name: t('app.series.cancel') })).toBeVisible();
+
+      await page.goto(`/o/${organization}/equipment/bookings`);
+      const repeating = page.getByRole('listitem').filter({ hasText: t('app.my.repeats') });
+      await expect(repeating).toHaveCount(7);
+      const cancelled = async () => (await stored()).filter((booking) => booking.status === 'cancelled').length;
+      await repeating
+        .nth(1)
+        .getByRole('button', { name: t('app.booking.cancel') })
+        .click();
+      await dialog.getByRole('button', { name: t('app.my.cancelOne') }).click();
+      await expect(dialog).toHaveCount(0);
+      expect(await cancelled()).toBe(1);
+      await repeating
+        .nth(2)
+        .getByRole('button', { name: t('app.booking.cancel') })
+        .click();
+      await dialog.getByRole('button', { name: t('app.my.cancelAll') }).click();
+      await expect(page.getByText(t('app.my.cancelledAll'))).toBeFocused();
+      expect(await cancelled()).toBe(7);
+      await expect(repeating.getByRole('button', { name: t('app.booking.cancel') })).toHaveCount(0);
+      await fits(page);
+    });
   });
 }
 

@@ -236,6 +236,7 @@ describe('useEquipment', () => {
         qualificationRequired: true,
         approval: true,
         archived: false,
+        ahead: [],
         calendarId: null,
       },
       {
@@ -248,6 +249,7 @@ describe('useEquipment', () => {
         qualificationRequired: false,
         approval: false,
         archived: false,
+        ahead: [],
         calendarId: null,
       },
       {
@@ -260,6 +262,7 @@ describe('useEquipment', () => {
         qualificationRequired: false,
         approval: false,
         archived: false,
+        ahead: [],
         calendarId: null,
       },
     ];

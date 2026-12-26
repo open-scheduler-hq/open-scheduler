@@ -49,7 +49,7 @@ import { Notice } from '../../ui/notice';
 import { formatWhen } from '../../ui/when';
 import type { Shell } from '../shell-data';
 import { instantOf, localOf } from '../times';
-import { BookDialog, InEquipmentZone, spanOf, startMoved, type Times } from './book';
+import { BookDialog, InEquipmentZone, type SeriesMade, spanOf, startMoved, type Times } from './book';
 import { Booked } from './booked';
 import { type EquipmentCategory, type EquipmentData, readEquipment } from './data';
 import { DeskList, LoanLine } from './desk-rows';
@@ -346,7 +346,7 @@ function BookIt(props: {
   const [changing, setChanging] = useState(false);
   const fields = useId();
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<Booking | null>(null);
+  const [done, setDone] = useState<{ booking: Booking; series?: SeriesMade | undefined } | null>(null);
 
   const { start, end, errors } = spanOf(times, zone, Date.now());
   const startError = errors.start && t(errors.start);
@@ -432,7 +432,7 @@ function BookIt(props: {
           {t('app.equipment.item.book')}
         </Button>
       </Actions>
-      {done && <Booked organization={props.organization} booking={done} name={props.item.name} />}
+      {done && <Booked organization={props.organization} {...done} name={props.item.name} />}
       {open && start !== null && end !== null && (
         <BookDialog
           data={data}
@@ -440,8 +440,8 @@ function BookIt(props: {
           start={start}
           end={end}
           amount={1}
-          onBooked={(made) => {
-            setDone(made);
+          onBooked={(booking, series) => {
+            setDone({ booking, series });
             setOpen(false);
             props.onBooked();
           }}

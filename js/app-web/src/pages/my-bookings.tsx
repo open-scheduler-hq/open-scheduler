@@ -1,19 +1,22 @@
 /**
  * My bookings (`/o/:org/my`): the person's bookings from today to 400 days ahead (the library's widest window), by
- * start, with their status, their workspace, and "Cancel booking" where the server allows it.
+ * start, with their status, their workspace, and "Cancel booking" where the server allows it. One of a series says that
+ * it repeats, and its "Cancel booking" asks which ones.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import type { ApiClient, Booking, BookingAction, Problem, User } from '@open-scheduler/core';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { StatusLine } from '../admin/status-line';
 import { problemOf, unwrap } from '../api/problems';
 import type { AiProposalSummary } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
+import { CancelRepeated } from '../reads/cancel-repeated';
 import { decideBooking } from '../reads/decide';
 import { workspaceLink } from '../reads/describe';
 import { type Names, readNames } from '../reads/names';
@@ -26,6 +29,7 @@ import { Empty } from '../ui/empty';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { Tag } from '../ui/tag';
 import { When, windowFromToday } from '../ui/when';
 import { useDiscard } from './proposal';
 
@@ -99,16 +103,32 @@ export function MyBookingsPage() {
     [library, org, zone],
   );
   const items = paged.items ?? [];
+  const [seriesCancelled, setSeriesCancelled] = useState(0);
+  const said = useRef<HTMLParagraphElement>(null);
+  // Its row is drawn anew: the line that says so takes the focus.
+  useEffect(() => {
+    if (seriesCancelled > 0) said.current?.focus();
+  }, [seriesCancelled]);
   return (
     <Page title={t('app.my.title')}>
       <Proposals organization={org} />
+      <StatusLine ref={said}>{seriesCancelled > 0 ? t('app.my.cancelledAll') : null}</StatusLine>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         {items.length === 0 ? (
           <Empty title={t('app.my.none')} />
         ) : (
           <Rows>
             {items.map((row) => (
-              <MyBookingRow key={row.booking.id} row={row} organization={org} />
+              <MyBookingRow
+                // Changed by the cancelling of its series, it is a new row: a row keeps the booking it began with.
+                key={`${row.booking.id} ${row.booking.version}`}
+                row={row}
+                organization={org}
+                onSeriesCancelled={() => {
+                  setSeriesCancelled((count) => count + 1);
+                  paged.reload();
+                }}
+              />
             ))}
           </Rows>
         )}
@@ -122,7 +142,8 @@ export function MyBookingsPage() {
  * A row of the person's bookings: what is booked, linked to its page, and its type, or the type alone for the person's
  * own time; its time, its status and its workspace, and "Cancel booking" where the server allows it, saying a refusal
  * under it. A product's page names its own `title` and `when`, puts a `picture` before them, adds a `note`, leaves out
- * the workspace, offers a `change` before Cancel, or no Cancel (`cancel: false`).
+ * the workspace, offers a `change` before Cancel, or no Cancel (`cancel: false`). One of a series says "Repeats", and
+ * its Cancel asks which ones.
  */
 export function MyBookingRow(props: {
   row: MyRow;
@@ -135,12 +156,15 @@ export function MyBookingRow(props: {
   /** A button, there until the booking is cancelled. */
   change?: ReactNode;
   cancel?: boolean;
+  /** All of its series that were still to come are cancelled, others of the list too: the page reads it again. */
+  onSeriesCancelled(): void;
 }) {
   const { t, translator, zone } = useI18n();
   const { library } = useClients();
   const { session } = useSignedIn();
   const [booking, setBooking] = useState(props.row.booking);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const { names, allowed } = props.row;
   const org = encodeURIComponent(props.organization);
@@ -160,11 +184,13 @@ export function MyBookingRow(props: {
     props.title === undefined ? myBookingTitle(booking, names, session.user.id, t) : { title: props.title };
   const live = booking.status !== 'cancelled' && booking.status !== 'declined' && !booking.returned_at;
   const mayCancel = props.cancel !== false && allowed.includes('cancel') && live;
+  const series = booking.series_id;
+  const when = props.when ?? <When start={booking.start} end={booking.end} dayZone={names.dayZone(booking)} />;
   const line = (
     <>
       <RowText title={title} to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`}>
         {subtitle && <span>{subtitle}</span>}
-        {props.when ?? <When start={booking.start} end={booking.end} dayZone={names.dayZone(booking)} />}
+        {when}
         {props.workspace !== false && (
           <MuiLink component={Link} to={workspaceLink(props.organization, booking.workspace_id, booking.start, zone)}>
             {names.workspace(booking.workspace_id) ?? t('app.names.unknown')}
@@ -172,12 +198,14 @@ export function MyBookingRow(props: {
         )}
       </RowText>
       {props.note}
+      {series && <Tag>{t('app.my.repeats')}</Tag>}
       <StatusChip status={booking.status} returned={Boolean(booking.returned_at)} />
       {live && (props.change || mayCancel) && (
         // Together: on a phone both go under the status.
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           {props.change}
-          {mayCancel && (
+          {mayCancel && series && <Button onClick={() => setAsking(true)}>{t('app.booking.cancel')}</Button>}
+          {mayCancel && !series && (
             <ConfirmButton
               label={t('app.booking.cancel')}
               confirm={t('app.booking.cancelConfirm')}
@@ -186,6 +214,23 @@ export function MyBookingRow(props: {
             />
           )}
         </Box>
+      )}
+      {asking && series && (
+        <CancelRepeated
+          booking={booking}
+          series={series}
+          title={title}
+          when={when}
+          onOne={(cancelled) => {
+            setAsking(false);
+            setBooking(cancelled);
+          }}
+          onAll={() => {
+            setAsking(false);
+            props.onSeriesCancelled();
+          }}
+          onClose={() => setAsking(false)}
+        />
       )}
       {refusal && (
         <Box sx={{ flexBasis: '100%' }}>

@@ -62,7 +62,7 @@ import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { barOf, FromBar } from '../parts/from-bar';
 import { instantOf, localOf } from '../times';
-import { BookDialog, type BookItem, InEquipmentZone } from './book';
+import { BookDialog, type BookItem, InEquipmentZone, type SeriesMade } from './book';
 import { Booked } from './booked';
 import { ChangeDialog, categoryOf, changeable } from './change';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
@@ -294,7 +294,12 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   const [booking, setBooking] = useState<Asked | null>(null);
   /** The booking open in Equipment's own form. */
   const [changing, setChanging] = useState<{ booking: Booking; room: Room; bar: HTMLElement | null } | null>(null);
-  const [done, setDone] = useState<{ booking: Booking; name: string; said?: string } | null>(null);
+  const [done, setDone] = useState<{
+    booking: Booking;
+    name: string;
+    said?: string;
+    series?: SeriesMade | undefined;
+  } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   /** Somebody else changed the booking meanwhile: the change wasn't saved. */
   const [outdated, setOutdated] = useState(false);
@@ -442,6 +447,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
           organization={props.organization}
           booking={done.booking}
           name={done.name}
+          series={done.series}
           {...(done.said ? { said: done.said } : {})}
         />
       )}
@@ -547,8 +553,8 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
           end={booking.end}
           amount={1}
           editTimes={booking.editTimes}
-          onBooked={(made) => {
-            setDone({ booking: made, name: booking.room.name });
+          onBooked={(made, series) => {
+            setDone({ booking: made, name: booking.room.name, series });
             setBooking(null);
             setRefusal(null);
             reload();

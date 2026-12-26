@@ -124,10 +124,17 @@ the times. "Book" starts with the next time the room is open, as an item's page 
 opens in a day. In a week, a short booking's bar has no room for a name: point at it to see what it is. The browser
 remembers which of the two you used last.
 
+**Booking every week.** In the booking form, choose under "Repeat" how often: every day, every weekday, every week,
+every two weeks or every month, and under "Until" the last day. The form says how many times that is and which of them
+aren't free or fall outside the opening hours; "Book the other 6" then books the rest. A booking over several days
+doesn't repeat, and an item that can only be booked a few days ahead repeats no further than that. On My bookings each
+date says "Repeats", and "Cancel booking" asks whether to cancel only this one or all that are still to come.
+
 **Changing a booking.** Press "Change" beside "Cancel booking", on My bookings or on the booking's own page. On Rooms,
 click or tap your own booking. Its day, times, note and how many can change; for another item, make another booking.
 The form says whether it's possible as you change it, and whether the booking then waits for approval again. Of a loan
-that is out, only when it's due back can change. Dragging a booking on Rooms still moves it.
+that is out, only when it's due back can change. Dragging a booking on Rooms still moves it. A booking that repeats has
+no "Change" on My bookings: click it on Rooms, or change its series in Advanced.
 
 ## Pages
 

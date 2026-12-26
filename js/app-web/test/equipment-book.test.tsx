@@ -349,7 +349,8 @@ describe('for whom', () => {
     Object.assign(people, { items: PEOPLE_FOUND, next_cursor: '2' });
     fireEvent.change(forWhom(), { target: { value: 'o' } });
     expect(await screen.findByText('More people match. Type more of the name.')).toBeTruthy();
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Bob', 'Carol']);
+    const list = within(screen.getByRole('listbox'));
+    expect(list.getAllByRole('option').map((option) => option.textContent)).toEqual(['Bob', 'Carol']);
     const asked = api.requests.filter((request) => request.path === '/api/app/v1/organization/people');
     expect(asked.map((request) => request.query.get('q'))).toEqual(['zz', 'o']);
   });

@@ -18,6 +18,10 @@
  * engine's "already booked". With `editTimes` (Rooms' "Book", the phone's way) the day and the times are picked in it,
  * in Equipment's zone at the category's step; the dry run runs again as they change.
  *
+ * A time within one day can repeat (`repeat.tsx`): then a series is checked and sent. The dry run says how many times
+ * that is and which of them aren't possible; the button then books the others, and never leaves any out unsaid: a
+ * series sent without that offer is refused as a whole when somebody was quicker, and checked again.
+ *
  * What it says of an item at a time (`useItemCheck`, `CheckLines`) and how it shows both (`What`, `DayAndTimes`) are
  * the form's that changes a booking too (`change.tsx`).
  *
@@ -30,7 +34,14 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import Typography from '@mui/material/Typography';
-import { type ApiClient, type Booking, type BookingPatch, dateFormat, type Problem } from '@open-scheduler/core';
+import {
+  type ApiClient,
+  type Booking,
+  type BookingPatch,
+  dateFormat,
+  type Problem,
+  type SeriesWrite,
+} from '@open-scheduler/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { nextDay } from '../../admin/zoned';
@@ -46,11 +57,20 @@ import { Dialog } from '../../ui/dialog';
 import { TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Notice } from '../../ui/notice';
-import { type BookingIn, type Check, useCheck } from '../parts/use-check';
+import { type BookingIn, type Check, type DryRun, useCheck, useSeriesCheck } from '../parts/use-check';
 import { instantOf, localOf } from '../times';
 import type { EquipmentCategory, EquipmentData } from './data';
 import { CountField, ItemPicture, PlaceLine, toneOf } from './parts';
 import { PersonSearch } from './person-search';
+import {
+  type Line,
+  type RepeatChoice,
+  RepeatFields,
+  refusedCodes,
+  repeatEnds,
+  repeatRule,
+  seriesLines,
+} from './repeat';
 import { equipmentWords } from './words';
 
 type OutOfService = components['schemas']['OutOfServiceOut'];
@@ -408,6 +428,12 @@ export function useItemCheck(
   };
 }
 
+/** A series that was made: its id and how many times it has. */
+export interface SeriesMade {
+  id: string;
+  times: number;
+}
+
 export function BookDialog(props: {
   data: EquipmentData;
   item: BookItem;
@@ -423,7 +449,8 @@ export function BookDialog(props: {
   note?: string;
   /** A line above the form: what of a description was left out (Describe it). */
   intro?: string;
-  onBooked(booking: Booking): void;
+  /** `series`: when it repeats; `booking` is then its first. */
+  onBooked(booking: Booking, series?: SeriesMade): void;
   onRefused(): void;
   onClose(): void;
 }) {
@@ -459,30 +486,77 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
       ? bookingBody(category, item, { start, end }, amount, note, person?.id ?? null)
       : null;
   const need = several ? amount : item.capacity;
-  const { check, refusals, requested, notBack, refused } = useItemCheck(
-    item,
-    { body, start, end, need },
-    props.onRefused,
-  );
+
+  const [choice, setChoice] = useState<RepeatChoice>('none');
+  const [lastDay, setLastDay] = useState<string | null>(null);
+  // While a time is half typed, "Repeat" stays as it was for the last whole one.
+  const whole = useRef({ start: props.start, end: props.end });
+  if (start !== null && end !== null && timesOk) whole.current = { start, end };
+  const ends =
+    category && repeatEnds(choice, whole.current, { category, item: item.id, zone: data.zone, now: Date.now() });
+  const repeats = ends && choice !== 'none';
+  const until = lastDay ?? ends?.first ?? '';
+  const { rule, wrong: untilWrong } = repeatRule(choice, whole.current.start, until, data.zone);
+  const [round, setRound] = useState(0);
+  const seriesBody = body && repeats && rule !== null && until !== '' && !untilWrong ? { ...body, rule } : null;
+  const series = useSeriesCheck(seriesBody && { ...seriesBody, on_conflict: 'skip' }, round);
+
+  const single = useItemCheck(item, { body: repeats ? null : body, start, end, need }, props.onRefused);
+  const refusals = repeats ? refusedCodes(series.problem) : single.refusals;
+  const requested = repeats
+    ? (series.answer?.bookings.some((made) => made.status === 'requested') ?? false)
+    : single.requested;
+  // How many can be booked although others can't: the button's offer.
+  const others =
+    !series.checking && series.answer && series.answer.skipped.length > 0 ? series.answer.bookings.length : 0;
   // Desk staff refused for their own missing qualification book for someone who has it.
   const forNeeded = data.can.desk && person === null && refusals.some((code) => QUALIFICATION.has(code));
+
+  async function submitSeries() {
+    if (untilWrong) throw formProblem([{ path: ['until'], code: untilWrong }]);
+    if (!seriesBody) return;
+    let made: SeriesWrite;
+    try {
+      made = await unwrap(
+        library.POST('/v1/series', { body: { ...seriesBody, on_conflict: others > 0 ? 'skip' : 'fail' } }),
+      );
+    } catch (error) {
+      if (!(error instanceof ApiProblem)) throw error;
+      const { problem } = error;
+      if (problem.status === 409) {
+        props.onRefused();
+        setRound((count) => count + 1);
+      }
+      // What is wrong with the rule is "Until": the form's other choices can't be.
+      const errors = problem.errors?.map((one) => (one.path.at(-1) === 'rule' ? { ...one, path: ['until'] } : one));
+      throw new ApiProblem(errors ? { ...problem, errors } : problem, error.handled);
+    }
+    const [first] = made.bookings;
+    if (first) props.onBooked(first, { id: made.id, times: made.bookings.length });
+  }
 
   async function submit() {
     const wrong = picked ? wrongTimes(picked.errors) : [];
     if (wrong.length > 0) throw formProblem(wrong);
     if (forNeeded) throw formProblem([{ path: ['booked_for'], code: 'app.equipment.book.chooseFor' }]);
     if (!body) throw formProblem([{ path: ['amount'], code: 'app.equipment.book.amountNeeded' }]);
+    if (repeats) return submitSeries();
     let made: Booking;
     try {
       made = await unwrap(library.POST('/v1/bookings', { body }));
     } catch (error) {
       if (!(error instanceof ApiProblem) || error.problem.status !== 409) throw error;
-      throw await refused(error, body);
+      throw await single.refused(error, body);
     }
     props.onBooked(made);
   }
 
   const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
+  const about = body ? JSON.stringify({ ...body, ...(repeats ? { rule } : {}), description: null }) : null;
+  const submitText =
+    others > 0
+      ? t(requested ? 'app.equipment.repeat.requestOthers' : 'app.equipment.repeat.bookOthers', { count: others })
+      : t(requested ? 'app.equipment.book.request' : 'app.equipment.book.submit');
   return (
     <Dialog title={t('app.equipment.book.title', { name: item.name })} onClose={props.onClose}>
       {!category ? (
@@ -491,11 +565,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
           {cancel}
         </Box>
       ) : (
-        <Form
-          onSubmit={submit}
-          submit={requested ? t('app.equipment.book.request') : t('app.equipment.book.submit')}
-          actions={cancel}
-        >
+        <Form onSubmit={submit} submit={submitText} actions={cancel}>
           {props.intro && <Notice kind="info">{props.intro}</Notice>}
           <What
             data={data}
@@ -511,6 +581,17 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
               times={times}
               errors={picked.errors}
               onChange={setTimes}
+            />
+          )}
+          {ends && (
+            <RepeatFields
+              choice={choice}
+              onChoice={setChoice}
+              until={until}
+              last={ends.last}
+              from={localOf(whole.current.start, data.zone).day}
+              error={untilWrong}
+              onUntil={setLastDay}
             />
           )}
           {several && (
@@ -546,13 +627,17 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             value={note}
             onChange={(event) => setNote(event.target.value)}
           />
-          <CheckLines
-            check={check}
-            about={body ? JSON.stringify({ ...body, description: null }) : null}
-            requested={requested}
-            notBack={notBack}
-            name={item.name}
-          />
+          {repeats ? (
+            <SeriesLines check={series} about={seriesBody && about} notBack={single.notBack} name={item.name} />
+          ) : (
+            <CheckLines
+              check={single.check}
+              about={about}
+              requested={requested}
+              notBack={single.notBack}
+              name={item.name}
+            />
+          )}
         </Form>
       )}
     </Dialog>
@@ -679,22 +764,52 @@ export function CheckLines(props: {
 }) {
   const { t, translator } = useI18n();
   const { answer, problem, checking } = props.check;
-  const lines: { text: string; kind: 'info' | 'warning' | 'error' }[] = [];
+  const lines: Line[] = [];
   if (answer && props.requested) lines.push({ text: props.approval ?? t('app.equipment.book.approval'), kind: 'info' });
   for (const warning of answer?.warnings ?? []) lines.push({ text: t(warning.code, warning.params), kind: 'warning' });
   if (props.notBack) lines.push({ text: t(NOT_BACK, { resource_name: props.name }), kind: 'warning' });
   if (problem) {
     for (const text of translator.formatProblem(problem).split('\n')) lines.push({ text, kind: 'error' });
   }
-  // What the last answer was about.
-  const answered = useRef(props.about);
-  useEffect(() => {
-    if (!checking) answered.current = props.about;
-  }, [checking, props.about]);
-  const free = answer !== null && lines.length === 0 && (!checking || answered.current === props.about);
+  const known = useKnown(checking, props.about);
+  const free = answer !== null && lines.length === 0 && known ? t('app.equipment.book.free') : null;
   if (checking && problem === null && lines.length === 0 && !free) {
     lines.push({ text: t('app.equipment.book.checking'), kind: 'info' });
   }
+  return <Lines checking={checking} free={free} lines={lines} />;
+}
+
+/** Whether the last answer was about `about`, though the form is checked again (its note alone changed). */
+function useKnown(checking: boolean, about: string | null): boolean {
+  const answered = useRef(about);
+  useEffect(() => {
+    if (!checking) answered.current = about;
+  }, [checking, about]);
+  return !checking || answered.current === about;
+}
+
+/** The same of a booking that repeats. What it says of other times is wrong at once, so "Checking…" takes its place. */
+function SeriesLines(props: {
+  check: DryRun<SeriesWrite>;
+  /** What is asked for, without the note; null while the form can't be checked. */
+  about: string | null;
+  notBack: boolean;
+  name: string;
+}) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { checking } = props.check;
+  const known = useKnown(checking, props.about);
+  const said = seriesLines(props.check, i18n);
+  const lines = known ? said.lines : [];
+  if (props.notBack) lines.push({ text: t(NOT_BACK, { resource_name: props.name }), kind: 'warning' });
+  if (!known) lines.push({ text: t('app.equipment.book.checking'), kind: 'info' });
+  return <Lines checking={checking} free={known && lines.length === 0 ? said.free : null} lines={lines} />;
+}
+
+/** `free`: that it's free, when there is nothing else to say. */
+function Lines(props: { checking: boolean; free: string | null; lines: readonly Line[] }) {
+  const { checking, free, lines } = props;
   const kind = (['error', 'warning'] as const).find((one) => lines.some((line) => line.kind === one)) ?? 'info';
   return (
     // There from the start, for who listens; empty it's out of the form's grid: no track, so no gap around it.
@@ -702,7 +817,7 @@ export function CheckLines(props: {
       {(free || lines.length > 0) && (
         // MUI's Alert is an alert whatever it says: the status around it is what is read out.
         <Alert role="none" severity={free ? 'success' : kind} sx={{ opacity: checking && !free ? 0.75 : 1 }}>
-          {free && t('app.equipment.book.free')}
+          {free}
           {lines.map((line) => (
             <div key={line.text}>{line.text}</div>
           ))}

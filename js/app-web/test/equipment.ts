@@ -275,6 +275,55 @@ export function equipmentBooking(overrides: Partial<Schemas['BookingOut']> = {})
   } as Schemas['BookingOut'];
 }
 
+/** What the library answers for a series of an item: its bookings at `starts`, an hour each, and what it left out. */
+export function seriesWrite(
+  starts: readonly string[],
+  options: { status?: 'confirmed' | 'requested'; skipped?: readonly Schemas['RejectedOccurrence'][] } = {},
+): Schemas['SeriesWrite'] {
+  const { status = 'confirmed', skipped = [] } = options;
+  const bookings = starts.map((start, index) => ({
+    ...equipmentBooking({ id: `b-${index + 1}`, start, end: hourAfter(start), series_id: 's-1', status }),
+    warnings: [],
+  }));
+  const first = starts[0] ?? '';
+  return {
+    ...equipmentBooking({ start: first, end: hourAfter(first) }),
+    id: 's-1',
+    rule: 'FREQ=WEEKLY;UNTIL=20270517;BYDAY=MO',
+    time_zone: EQUIPMENT_ZONE,
+    excluded: skipped.map((one) => one.start),
+    allowed: null,
+    tentative: false,
+    bookings,
+    skipped: [...skipped],
+  } as unknown as Schemas['SeriesWrite'];
+}
+
+const hourAfter = (start: string) => (start ? new Date(Date.parse(start) + 3_600_000).toISOString() : '');
+
+/** A date a series can't have, with why: a refusal's code, as an item of a 422 or as a 409 of its own. */
+export function rejected(
+  start: string,
+  code: string,
+  params: Record<string, unknown> = {},
+  status: 409 | 422 = 422,
+): Schemas['RejectedOccurrence'] {
+  const issue = { code, path: ['start'], params, overridable: false };
+  return {
+    recurrence_id: start,
+    start,
+    end: hourAfter(start),
+    problem: {
+      status,
+      code: status === 409 ? code : 'validation_failed',
+      detail: '',
+      params: status === 409 ? params : {},
+      errors: status === 409 ? null : [issue],
+      conflicts: null,
+    },
+  } as Schemas['RejectedOccurrence'];
+}
+
 export const isDryRun = (request: { query: URLSearchParams }) => request.query.get('dry_run') === 'true';
 
 /** The organization's people, as the "For" picker finds them. */

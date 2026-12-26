@@ -61,6 +61,7 @@ const CATEGORIES: EquipmentData['categories'] = [
     qualificationRequired: true,
     approval: true,
     archived: false,
+    ahead: [],
     calendarId: null,
   },
   {
@@ -73,6 +74,7 @@ const CATEGORIES: EquipmentData['categories'] = [
     qualificationRequired: false,
     approval: false,
     archived: false,
+    ahead: [],
     calendarId: null,
   },
   {
@@ -85,6 +87,7 @@ const CATEGORIES: EquipmentData['categories'] = [
     qualificationRequired: false,
     approval: false,
     archived: false,
+    ahead: [],
     calendarId: null,
   },
 ];
