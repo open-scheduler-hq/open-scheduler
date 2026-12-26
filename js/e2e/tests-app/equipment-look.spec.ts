@@ -11,6 +11,7 @@ import type { Locator, Page } from '@playwright/test';
 import { type Api, asPerson, PEOPLE } from './api';
 import { setTime } from './controls';
 import { expect, test } from './fixtures';
+import { measured, tabbed } from './look';
 import { germanOrganization, tagOf } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
@@ -392,4 +393,81 @@ test('a closed day’s fields stand inside its frame, on a laptop and on the nar
     expect(measured.parts).toBeGreaterThanOrEqual(4);
     expect(measured.narrow).toBeGreaterThan(120);
   }
+});
+
+test('the administration’s long forms stand in two columns where there is room, in the order of before', async ({
+  page,
+}, info) => {
+  test.slow();
+  await measured(page);
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const tag = tagOf('en', info);
+  const organization = await germanOrganization(alice, `Long forms ${tag}`, 'en', 'Europe/Berlin');
+  const { id: workspace } = await alice.library<{ id: string }>(
+    'POST',
+    '/workspaces',
+    { name: `Laboratory ${tag}`, time_zone: 'Europe/Berlin' },
+    organization,
+  );
+  const admin = `/o/${organization}/admin/advanced`;
+  const field = (code: string) => page.locator('.field').filter({ has: page.getByLabel(t(code), { exact: true }) });
+  const group = (code: string) => page.getByRole('group', { name: t(code), exact: true });
+  /** Each form, with what begins each of its columns: the first pair beside each other, the next under that. */
+  const forms = [
+    { path: `${admin}/calendars/new`, rows: [[field('app.calendars.name'), group('app.calendars.holidays')]] },
+    {
+      path: `${admin}/resource-types/new`,
+      rows: [[field('app.resourceTypes.name'), group('app.resourceTypes.fields')]],
+    },
+    {
+      path: `${admin}/workspaces/${workspace}/booking-types/new`,
+      rows: [
+        [field('app.bookingTypes.name'), field('app.bookingTypes.amount')],
+        [group('app.bookingTypes.fields'), group('app.bookingTypes.rules')],
+      ],
+    },
+  ];
+  for (const { path, rows } of forms) {
+    for (const [width, height] of [
+      [1440, 900],
+      [2502, 1300],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(path);
+      await placeOf(rows[0]?.[0] as Locator);
+      const main = await placeOf(page.getByRole('main'));
+      let under = 0;
+      for (const [first, second] of rows) {
+        const [left, right] = [await placeOf(first as Locator), await placeOf(second as Locator)];
+        expect(right.top).toBe(left.top);
+        expect(right.left).toBeGreaterThan(left.right);
+        expect(main.right - right.right).toBeLessThan(5);
+        expect(left.top).toBeGreaterThan(under);
+        under = left.top;
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(path);
+    await placeOf(rows[0]?.[0] as Locator);
+    expect(await tabbed(page, 'Tab')).toEqual([]);
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(path);
+    const phone = [];
+    for (const part of rows.flat()) phone.push(await placeOf(part));
+    expect(new Set(phone.map(({ left }) => left)).size).toBe(1);
+    expect(phone.map(({ top }) => top)).toEqual(phone.map(({ top }) => top).sort((a, b) => a - b));
+  }
+
+  // The week keeps a day a line, and a field refused in the second column takes the focus and is in sight.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${admin}/calendars/new`);
+  await page.getByLabel(t('app.calendars.name'), { exact: true }).fill('Laboratory');
+  expect((await weekLines(page)).map(({ lines }) => lines)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  await page.getByRole('button', { name: t('app.calendars.addHolidays'), exact: true }).click();
+  await page.getByRole('button', { name: t('app.calendars.create'), exact: true }).click();
+  const country = page.getByLabel(t('app.calendars.country'), { exact: true });
+  await expect(country).toBeFocused();
+  await expect(country).toBeInViewport({ ratio: 1 });
 });

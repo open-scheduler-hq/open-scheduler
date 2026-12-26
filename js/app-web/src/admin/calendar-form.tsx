@@ -4,7 +4,8 @@
  * of three ways: its own patterns, the parent's (with a parent), or around the clock (without one); the last two send
  * `weeks: []`. A new calendar without a parent starts with its own weeks, Monday to Friday 9 to 5, in the browser's
  * time zone; picking a parent for it switches to the parent's weeks and zone. A saved calendar's form sends only the
- * parts that changed, and starts again from the server's answer.
+ * parts that changed, and starts again from the server's answer. Where there is room, the public holidays and the
+ * exceptions stand beside the rest.
  */
 import Box from '@mui/material/Box';
 import { useState } from 'react';
@@ -12,6 +13,7 @@ import type { CalendarIn, CalendarOut, CalendarPatch } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
+import { FormColumns, FormPart, LongForm } from '../ui/form-columns';
 import { ChoiceLine, ChoiceList } from './choices';
 import { ExceptionsEditor, exceptionsOf, normalExceptions } from './exceptions-editor';
 import { HolidaysEditor, holidaysOf, normalHolidays } from './holidays-editor';
@@ -125,49 +127,63 @@ function CalendarFields(props: {
   const zone = calendar ? calendar.time_zone : null;
 
   return (
-    <Form onSubmit={save} submit={props.submit}>
-      <Field name="name" label={t('app.calendars.name')} required autoComplete="off" defaultValue={calendar?.name} />
-      <TextAreaField
-        name="description"
-        label={t('app.calendars.description')}
-        rows={2}
-        defaultValue={calendar?.description ?? ''}
-      />
-      <SelectField
-        name="parent_id"
-        label={t('app.calendars.parent')}
-        hint={t('app.calendars.parentHint')}
-        options={parentOptions}
-        value={parent}
-        onChange={pickParent}
-      />
-      <TimeZoneField
-        key={parent ? 'inherit' : 'own'}
-        name="time_zone"
-        label={t('app.calendars.timeZone')}
-        inherit={parent ? t('app.calendars.inheritZone') : undefined}
-        defaultValue={parent ? zone : (zone ?? undefined)}
-      />
-      <FieldGroup name="weeks" legend={t('app.calendars.weeks')}>
-        <ChoiceList role="radiogroup" aria-label={t('app.calendars.weeks')}>
-          {modes.map((item) => (
-            <ChoiceLine
-              key={item}
-              kind="radio"
-              name="weeks_mode"
-              value={item}
-              label={t(`app.calendars.mode.${item}`)}
-              checked={mode === item}
-              onChange={() => setMode(item)}
+    <LongForm>
+      <Form onSubmit={save} submit={props.submit}>
+        <FormColumns>
+          <FormPart>
+            <Field
+              name="name"
+              label={t('app.calendars.name')}
+              required
+              autoComplete="off"
+              defaultValue={calendar?.name}
             />
-          ))}
-        </ChoiceList>
-        <Box hidden={mode !== 'own'} sx={{ mt: 1.5 }}>
-          <WeekEditor name="weeks" defaultValue={calendar?.weeks ?? []} />
-        </Box>
-      </FieldGroup>
-      <HolidaysEditor defaultValue={calendar?.holidays ?? []} />
-      <ExceptionsEditor defaultValue={calendar?.exceptions ?? []} />
-    </Form>
+            <TextAreaField
+              name="description"
+              label={t('app.calendars.description')}
+              rows={2}
+              defaultValue={calendar?.description ?? ''}
+            />
+            <SelectField
+              name="parent_id"
+              label={t('app.calendars.parent')}
+              hint={t('app.calendars.parentHint')}
+              options={parentOptions}
+              value={parent}
+              onChange={pickParent}
+            />
+            <TimeZoneField
+              key={parent ? 'inherit' : 'own'}
+              name="time_zone"
+              label={t('app.calendars.timeZone')}
+              inherit={parent ? t('app.calendars.inheritZone') : undefined}
+              defaultValue={parent ? zone : (zone ?? undefined)}
+            />
+            <FieldGroup name="weeks" legend={t('app.calendars.weeks')}>
+              <ChoiceList role="radiogroup" aria-label={t('app.calendars.weeks')}>
+                {modes.map((item) => (
+                  <ChoiceLine
+                    key={item}
+                    kind="radio"
+                    name="weeks_mode"
+                    value={item}
+                    label={t(`app.calendars.mode.${item}`)}
+                    checked={mode === item}
+                    onChange={() => setMode(item)}
+                  />
+                ))}
+              </ChoiceList>
+              <Box hidden={mode !== 'own'} sx={{ mt: 1.5 }}>
+                <WeekEditor name="weeks" defaultValue={calendar?.weeks ?? []} />
+              </Box>
+            </FieldGroup>
+          </FormPart>
+          <FormPart>
+            <HolidaysEditor defaultValue={calendar?.holidays ?? []} />
+            <ExceptionsEditor defaultValue={calendar?.exceptions ?? []} />
+          </FormPart>
+        </FormColumns>
+      </Form>
+    </LongForm>
   );
 }

@@ -19,6 +19,7 @@ import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
+import { FormColumns, FormPart, LongForm } from '../ui/form-columns';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { readCatalog } from './catalog';
@@ -143,37 +144,39 @@ function TypeFields(props: {
   const { t } = useI18n();
   const { type } = props;
   return (
-    <>
-      <Field name="name" label={t('app.resourceTypes.name')} required autoComplete="off" defaultValue={type?.name} />
-      <UnitFields unit={type ?? NEW_UNIT} />
-      <Field
-        name="default_capacity"
-        label={t('app.resourceTypes.capacity')}
-        type="number"
-        min="0"
-        step="any"
-        required
-        defaultValue={type?.default_capacity ?? 1}
-      />
-      <SelectField
-        name="calendar_id"
-        label={t('app.resourceTypes.calendar')}
-        options={calendarOptions(t, props.calendars, type?.calendar_id ?? null)}
-        defaultValue={type?.calendar_id ?? ''}
-      />
-      <TextAreaField
-        name="description"
-        label={t('app.resourceTypes.description')}
-        rows={2}
-        defaultValue={type?.description ?? ''}
-      />
+    <FormColumns>
+      <FormPart>
+        <Field name="name" label={t('app.resourceTypes.name')} required autoComplete="off" defaultValue={type?.name} />
+        <UnitFields unit={type ?? NEW_UNIT} />
+        <Field
+          name="default_capacity"
+          label={t('app.resourceTypes.capacity')}
+          type="number"
+          min="0"
+          step="any"
+          required
+          defaultValue={type?.default_capacity ?? 1}
+        />
+        <SelectField
+          name="calendar_id"
+          label={t('app.resourceTypes.calendar')}
+          options={calendarOptions(t, props.calendars, type?.calendar_id ?? null)}
+          defaultValue={type?.calendar_id ?? ''}
+        />
+        <TextAreaField
+          name="description"
+          label={t('app.resourceTypes.description')}
+          rows={2}
+          defaultValue={type?.description ?? ''}
+        />
+      </FormPart>
       <FieldDefsEditor
         name="field_defs"
         legend={t('app.resourceTypes.fields')}
         defaultValue={type?.field_defs ?? []}
         types={props.fieldTypes}
       />
-    </>
+    </FormColumns>
   );
 }
 
@@ -286,9 +289,11 @@ export function NewResourceTypePage() {
     <Page title={t('app.resourceTypes.new')}>
       <BackLink to={`/o/${org}/admin/advanced/resource-types`}>{t('app.resourceTypes.all')}</BackLink>
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
-        <Form onSubmit={create} submit={t('app.resourceTypes.create')}>
-          <TypeFields calendars={catalog.data?.calendars ?? []} fieldTypes={fieldTypes.types} />
-        </Form>
+        <LongForm>
+          <Form onSubmit={create} submit={t('app.resourceTypes.create')}>
+            <TypeFields calendars={catalog.data?.calendars ?? []} fieldTypes={fieldTypes.types} />
+          </Form>
+        </LongForm>
       </Loaded>
     </Page>
   );
@@ -374,9 +379,11 @@ export function ResourceTypePage() {
         }}
       >
         {type && (
-          <Form key={type.updated_at + JSON.stringify(type)} onSubmit={save} submit={t('app.save')}>
-            <TypeFields type={type} calendars={catalog.data?.calendars ?? []} fieldTypes={fieldTypes.types} />
-          </Form>
+          <LongForm>
+            <Form key={type.updated_at + JSON.stringify(type)} onSubmit={save} submit={t('app.save')}>
+              <TypeFields type={type} calendars={catalog.data?.calendars ?? []} fieldTypes={fieldTypes.types} />
+            </Form>
+          </LongForm>
         )}
       </Loaded>
     </Page>

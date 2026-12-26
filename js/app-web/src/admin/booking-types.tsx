@@ -21,6 +21,7 @@ import { Coloured } from '../ui/coloured';
 import { ConfirmButton } from '../ui/confirm-button';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
+import { FormColumns, FormPart, LongForm } from '../ui/form-columns';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
@@ -212,146 +213,150 @@ function TypeFields(props: {
     String(a).localeCompare(String(b)),
   );
   return (
-    <>
-      <Field
-        name="name"
-        label={t('app.bookingTypes.name')}
-        required
-        autoComplete="off"
-        defaultValue={type?.name}
-        disabled={disabled}
-      />
-      <Field
-        name="color"
-        label={t('app.bookingTypes.color')}
-        type="color"
-        defaultValue={(type?.color ?? '#3b82f6').toLowerCase()}
-        disabled={disabled}
-      />
-      <TextAreaField
-        name="description"
-        label={t('app.bookingTypes.description')}
-        rows={2}
-        defaultValue={type?.description ?? ''}
-        disabled={disabled}
-      />
-      <CheckboxField
-        name="approval"
-        label={t('app.bookingTypes.approval')}
-        hint={t('app.bookingTypes.approvalHint')}
-        defaultChecked={type?.approval === 'required'}
-        disabled={disabled}
-      />
-      <CheckboxField
-        name="tentative"
-        label={t('app.bookingTypes.tentative')}
-        hint={t('app.bookingTypes.tentativeHint')}
-        defaultChecked={type?.tentative === true}
-        disabled={disabled}
-      />
-      <Field
-        name="category"
-        label={t('app.bookingTypes.category')}
-        hint={t('app.bookingTypes.categoryHint')}
-        autoComplete="off"
-        maxLength={100}
-        list={categoriesId}
-        defaultValue={type?.category ?? ''}
-        disabled={disabled}
-      />
-      <datalist id={categoriesId}>
-        {categories.map((category) => (
-          <option key={category} value={String(category)} />
-        ))}
-      </datalist>
-      <CheckboxField
-        name="archived"
-        label={t('app.bookingTypes.archived')}
-        hint={t('app.bookingTypes.archivedHint')}
-        defaultChecked={type?.archived === true}
-        disabled={disabled}
-      />
-      <Field
-        name="default_amount"
-        label={t('app.bookingTypes.amount')}
-        hint={t('app.bookingTypes.amountHint')}
-        type="number"
-        min="0"
-        step="any"
-        defaultValue={type?.default_amount ?? ''}
-        disabled={disabled}
-      />
-      <Choices
-        name="blocks"
-        legend={t('app.bookingTypes.blocks')}
-        choices={BLOCKS.map((value) => ({
-          value,
-          label: t(`app.bookingTypes.blocks.${value}`),
-          hint: t(`app.bookingTypes.blocksHint.${value}`),
-        }))}
-        value={type?.blocks ?? 'shared'}
-        disabled={disabled}
-      />
-      <Choices
-        name="on_conflict"
-        legend={t('app.bookingTypes.onConflict')}
-        choices={(['reject', 'warn'] as const).map((value) => ({
-          value,
-          label: t(`app.bookingTypes.conflict.${value}`),
-        }))}
-        value={type?.on_conflict ?? 'reject'}
-        disabled={disabled}
-      />
-      <SelectField
-        name="granularity"
-        label={t('app.bookingTypes.granularity')}
-        options={GRANULARITIES.map((value) => ({ value, label: t(`app.bookingTypes.granularity.${value}`) }))}
-        value={granularity}
-        onChange={setGranularity}
-        disabled={disabled}
-      />
-      <div hidden={granularity !== 'minute'}>
+    <FormColumns>
+      <FormPart>
         <Field
-          name="minute_step"
-          label={t('app.bookingTypes.minuteStep')}
-          hint={t('app.bookingTypes.minuteStepHint')}
-          type="number"
-          min="1"
-          max="1440"
-          step="1"
-          defaultValue={type?.minute_step ?? 1}
-          disabled={disabled}
-        />
-      </div>
-      <Choices
-        name="privacy"
-        legend={t('app.bookingTypes.privacy')}
-        choices={(['public', 'private'] as const).map((value) => ({
-          value,
-          label: t(`app.bookingTypes.privacy.${value}`),
-        }))}
-        value={type?.privacy ?? 'public'}
-        disabled={disabled}
-        onChange={setPrivacy}
-      />
-      <div hidden={privacy !== 'private'}>
-        <Field
-          name="private_label"
-          label={t('app.bookingTypes.privateLabel')}
-          hint={t('app.bookingTypes.privateLabelHint')}
+          name="name"
+          label={t('app.bookingTypes.name')}
+          required
           autoComplete="off"
-          defaultValue={type?.private_label ?? ''}
+          defaultValue={type?.name}
           disabled={disabled}
         />
-      </div>
-      <SelectField
-        name="handover"
-        label={t('app.bookingTypes.handover')}
-        hint={t('app.bookingTypes.handoverHint')}
-        options={HANDOVERS.map((value) => ({ value, label: t(`app.bookingTypes.handover.${value}`) }))}
-        defaultValue={type?.handover ?? 'none'}
-        disabled={disabled}
-      />
+        <Field
+          name="color"
+          label={t('app.bookingTypes.color')}
+          type="color"
+          defaultValue={(type?.color ?? '#3b82f6').toLowerCase()}
+          disabled={disabled}
+        />
+        <TextAreaField
+          name="description"
+          label={t('app.bookingTypes.description')}
+          rows={2}
+          defaultValue={type?.description ?? ''}
+          disabled={disabled}
+        />
+        <CheckboxField
+          name="approval"
+          label={t('app.bookingTypes.approval')}
+          hint={t('app.bookingTypes.approvalHint')}
+          defaultChecked={type?.approval === 'required'}
+          disabled={disabled}
+        />
+        <CheckboxField
+          name="tentative"
+          label={t('app.bookingTypes.tentative')}
+          hint={t('app.bookingTypes.tentativeHint')}
+          defaultChecked={type?.tentative === true}
+          disabled={disabled}
+        />
+        <Field
+          name="category"
+          label={t('app.bookingTypes.category')}
+          hint={t('app.bookingTypes.categoryHint')}
+          autoComplete="off"
+          maxLength={100}
+          list={categoriesId}
+          defaultValue={type?.category ?? ''}
+          disabled={disabled}
+        />
+        <datalist id={categoriesId}>
+          {categories.map((category) => (
+            <option key={category} value={String(category)} />
+          ))}
+        </datalist>
+        <CheckboxField
+          name="archived"
+          label={t('app.bookingTypes.archived')}
+          hint={t('app.bookingTypes.archivedHint')}
+          defaultChecked={type?.archived === true}
+          disabled={disabled}
+        />
+      </FormPart>
+      <FormPart>
+        <Field
+          name="default_amount"
+          label={t('app.bookingTypes.amount')}
+          hint={t('app.bookingTypes.amountHint')}
+          type="number"
+          min="0"
+          step="any"
+          defaultValue={type?.default_amount ?? ''}
+          disabled={disabled}
+        />
+        <Choices
+          name="blocks"
+          legend={t('app.bookingTypes.blocks')}
+          choices={BLOCKS.map((value) => ({
+            value,
+            label: t(`app.bookingTypes.blocks.${value}`),
+            hint: t(`app.bookingTypes.blocksHint.${value}`),
+          }))}
+          value={type?.blocks ?? 'shared'}
+          disabled={disabled}
+        />
+        <Choices
+          name="on_conflict"
+          legend={t('app.bookingTypes.onConflict')}
+          choices={(['reject', 'warn'] as const).map((value) => ({
+            value,
+            label: t(`app.bookingTypes.conflict.${value}`),
+          }))}
+          value={type?.on_conflict ?? 'reject'}
+          disabled={disabled}
+        />
+        <SelectField
+          name="granularity"
+          label={t('app.bookingTypes.granularity')}
+          options={GRANULARITIES.map((value) => ({ value, label: t(`app.bookingTypes.granularity.${value}`) }))}
+          value={granularity}
+          onChange={setGranularity}
+          disabled={disabled}
+        />
+        <div hidden={granularity !== 'minute'}>
+          <Field
+            name="minute_step"
+            label={t('app.bookingTypes.minuteStep')}
+            hint={t('app.bookingTypes.minuteStepHint')}
+            type="number"
+            min="1"
+            max="1440"
+            step="1"
+            defaultValue={type?.minute_step ?? 1}
+            disabled={disabled}
+          />
+        </div>
+        <Choices
+          name="privacy"
+          legend={t('app.bookingTypes.privacy')}
+          choices={(['public', 'private'] as const).map((value) => ({
+            value,
+            label: t(`app.bookingTypes.privacy.${value}`),
+          }))}
+          value={type?.privacy ?? 'public'}
+          disabled={disabled}
+          onChange={setPrivacy}
+        />
+        <div hidden={privacy !== 'private'}>
+          <Field
+            name="private_label"
+            label={t('app.bookingTypes.privateLabel')}
+            hint={t('app.bookingTypes.privateLabelHint')}
+            autoComplete="off"
+            defaultValue={type?.private_label ?? ''}
+            disabled={disabled}
+          />
+        </div>
+        <SelectField
+          name="handover"
+          label={t('app.bookingTypes.handover')}
+          hint={t('app.bookingTypes.handoverHint')}
+          options={HANDOVERS.map((value) => ({ value, label: t(`app.bookingTypes.handover.${value}`) }))}
+          defaultValue={type?.handover ?? 'none'}
+          disabled={disabled}
+        />
+      </FormPart>
       <FieldDefsEditor
         name="field_defs"
         legend={t('app.bookingTypes.fields')}
@@ -359,23 +364,25 @@ function TypeFields(props: {
         types={fieldTypes.types}
         disabled={disabled}
       />
-      <RulesEditor
-        name="rules"
-        defaultValue={type?.rules ?? []}
-        self={type?.id ?? null}
-        types={props.types.filter((item) => item.id !== type?.id)}
-        ruleKinds={ruleKinds}
-        resourceFields={resourceFields}
-        disabled={disabled}
-      />
-      <ApprovalStagesEditor
-        name="approval_stages"
-        defaultValue={type?.approval_stages ?? []}
-        resourceFields={resourceFields}
-        privateType={privacy === 'private'}
-        disabled={disabled}
-      />
-    </>
+      <FormPart>
+        <RulesEditor
+          name="rules"
+          defaultValue={type?.rules ?? []}
+          self={type?.id ?? null}
+          types={props.types.filter((item) => item.id !== type?.id)}
+          ruleKinds={ruleKinds}
+          resourceFields={resourceFields}
+          disabled={disabled}
+        />
+        <ApprovalStagesEditor
+          name="approval_stages"
+          defaultValue={type?.approval_stages ?? []}
+          resourceFields={resourceFields}
+          privateType={privacy === 'private'}
+          disabled={disabled}
+        />
+      </FormPart>
+    </FormColumns>
   );
 }
 
@@ -535,14 +542,16 @@ export function NewBookingTypePage() {
         </Lead>
       )}
       <Loaded loading={types.loading && !types.data} problem={types.problem} reload={types.reload}>
-        <Form
-          onSubmit={create}
-          submit={t('app.bookingTypes.create')}
-          disabled={!admin}
-          notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
-        >
-          <TypeFields type={null} disabled={!admin} types={types.data?.items ?? []} />
-        </Form>
+        <LongForm>
+          <Form
+            onSubmit={create}
+            submit={t('app.bookingTypes.create')}
+            disabled={!admin}
+            notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
+          >
+            <TypeFields type={null} disabled={!admin} types={types.data?.items ?? []} />
+          </Form>
+        </LongForm>
       </Loaded>
     </WorkspaceSection>
   );
@@ -630,15 +639,17 @@ export function BookingTypePage() {
         }}
       >
         {type && types.data && (
-          <Form
-            key={type.updated_at + JSON.stringify(type)}
-            onSubmit={save}
-            submit={t('app.save')}
-            disabled={!admin}
-            notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
-          >
-            <TypeFields type={type} disabled={!admin} types={types.data.items} />
-          </Form>
+          <LongForm>
+            <Form
+              key={type.updated_at + JSON.stringify(type)}
+              onSubmit={save}
+              submit={t('app.save')}
+              disabled={!admin}
+              notes={{ forbidden: t(FORBIDDEN_PRIVATE) }}
+            >
+              <TypeFields type={type} disabled={!admin} types={types.data.items} />
+            </Form>
+          </LongForm>
         )}
         {type && admin && <BudgetSection type={type} base={base} disabled={!admin} />}
       </Loaded>
