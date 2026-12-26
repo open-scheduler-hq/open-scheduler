@@ -161,7 +161,7 @@ no account then is HR's to change: My leave says "Ask HR to change this" there.
 | Reports | HR | each person's allowance and balance for a leave year, by team, and its CSV file |
 | Settings | HR | leave types, approval, how many may be away, allowances, the leave year, blocked periods |
 
-![The team calendar: who is off today, and everyone's leave by team on a month's timeline](../images/products/leave-team-calendar.png)
+![The team calendar: who is off today and next week, and everyone's leave by team on a month's timeline](../images/products/leave-team-calendar.png)
 
 - **My leave** starts with a card for each allowance: how many days are left, and how many are taken, planned and
   waiting. "How this comes about" leads to the person's page in People, which says where the allowance comes from. "Long

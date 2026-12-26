@@ -73,7 +73,7 @@ written for the admins who set it up.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/products/leave-team-calendar.png" alt="Leave's team calendar: who is off today, and everyone's leave by team on a month's timeline"></td>
+    <td width="50%"><img src="docs/images/products/leave-team-calendar.png" alt="Leave's team calendar: who is off today and next week, and everyone's leave by team on a month's timeline"></td>
     <td width="50%"><img src="docs/images/products/equipment-find.png" alt="Equipment &amp; rooms' Find &amp; book: a search, a time, a site and the categories, and a card for each item free then"></td>
   </tr>
   <tr>
