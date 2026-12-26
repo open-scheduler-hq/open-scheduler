@@ -132,13 +132,18 @@ describe('locations', () => {
   it('keeps the list while it is read again, and gives the focus to the location that was added or changed', async () => {
     const vienna = locationOut('loc-vienna', 'Vienna', { position: 2 });
     let items = LOCATIONS;
-    let answer = () => {};
+    const held: (() => void)[] = [];
+    /** Answers the list's next reading, once it is asked for. */
+    const answer = async () => {
+      await waitFor(() => expect(held).toHaveLength(1));
+      held.pop()?.();
+    };
     const api = world(WRITER, {
       [`GET ${LOCATIONS_PATH}`]: () =>
         items === LOCATIONS
           ? json({ items })
           : new Promise<Response>((resolve) => {
-              answer = () => resolve(json({ items }));
+              held.push(() => resolve(json({ items })));
             }),
       [`POST ${LOCATIONS_PATH}`]: () => {
         items = [...LOCATIONS, vienna];
@@ -156,7 +161,7 @@ describe('locations', () => {
     await closed();
     expect(berlin.isConnected).toBe(true);
     expect(screen.getByText('Vienna was added.')).toBeTruthy();
-    answer();
+    await answer();
     const edit = await waitFor(() => within(rowOf('Vienna')).getByRole('button', { name: 'Edit' }));
     await waitFor(() => expect(document.activeElement).toBe(edit));
 
@@ -165,7 +170,7 @@ describe('locations', () => {
     fireEvent.change(again.getByRole('textbox', { name: 'Name' }), { target: { value: 'Wien' } });
     fireEvent.click(again.getByRole('button', { name: 'Save' }));
     await closed();
-    answer();
+    await answer();
     await waitFor(() => expect(rowOf('Vienna').contains(document.activeElement)).toBe(true));
     expect(screen.getByText('Saved.')).toBeTruthy();
     expect(berlin.isConnected).toBe(true);

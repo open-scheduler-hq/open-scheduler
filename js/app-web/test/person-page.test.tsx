@@ -599,7 +599,7 @@ describe('adding a person by hand', () => {
     const reads = () => api.requests.filter((request) => request.method === 'GET' && request.path === PEOPLE).length;
     await screen.findByRole('link', { name: 'Bo' });
     const before = reads();
-    fireEvent.click(screen.getByRole('link', { name: 'Add a person' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Add a person' }));
     const form = within(await screen.findByRole('dialog', { name: 'Add a person' }));
     expect(location()).toBe('/o/a/people/new');
     fireEvent.change(await form.findByRole('textbox', { name: 'Name' }), { target: { value: 'Ana' } });
