@@ -131,8 +131,8 @@ to date. Every organization has a preset role named Planner too, so in English t
    One click on a bar, or a tap on a phone, opens the allocation to change it: the person, the project, the days, the
    hours, whether it's tentative, and the note. "Save changes"; "Remove allocation" asks first. Bars also move and
    stretch on the timeline. An allocation of several people, or one that repeats, opens in the timeline's own form.
-3. **Open roles hold a place.** "Add an open role", beside the title, leads to the form below the Schedule. It makes a
-   row such as "Senior developer", which is allocated like a person.
+3. **Open roles hold a place.** "Add an open role", beside the title, asks for its name and makes a row such as "Senior
+   developer", which is allocated like a person. The open roles are listed below the Schedule, to rename and remove them.
 4. **A person is swapped in.** "Swap in a person" on an open role moves its allocations to the person chosen: all of
    them from today, or those in a period. A click on one of the role's bars leads there too. The dialog says first what
    moves, what is split at the period's edges and what stays with the open role. "Swap".

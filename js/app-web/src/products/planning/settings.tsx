@@ -2,15 +2,15 @@
  * Settings (M10 spec §7.2), for planners: the plan's clients and the default allocation.
  *
  * Clients are the plugin's (§7.1): a name, which no other client of the plan has whatever its case, and a color a new
- * project of the client starts in. Renaming one renames it on its projects; deleting one leaves its projects without a
+ * project of the client starts in, added and edited in a dialog. Renaming one renames it on its projects; deleting one leaves its projects without a
  * client; recoloring one recolors none of them. The default allocation is the hours a day a new project's allocations
  * take; projects made before keep theirs. Beside it, read-only, the hours of a working day: the first location's
  * working week sets them, under Locations, not here. Each section saves on its own and reads the plan again, so it
  * shows what is stored. `can.plan` hides the forms; the server decides, and a refusal is said as a sentence.
  */
+import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { RowActions } from '../../admin/list';
@@ -24,12 +24,14 @@ import { Coloured } from '../../ui/coloured';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Empty } from '../../ui/empty';
 import { Field } from '../../ui/field';
+import { useFocusRow } from '../../ui/focus-row';
 import { Form } from '../../ui/form';
+import { FormDialog } from '../../ui/form-dialog';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import { Pair } from '../../ui/pair';
-import { COLUMN, COLUMN_GAP, SettingsColumns, THREE } from '../../ui/settings-columns';
+import { SettingsColumns } from '../../ui/settings-columns';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
 import { nextColor, type PlanningClient, type PlanningData, usePlanning } from './data';
@@ -40,27 +42,6 @@ const ONE = '/v1/plugins/products/planning/clients/{client_id}';
 
 /** A name another client has, said at the name. */
 const TAKEN = { 'products.client_name_taken': 'name' } as const;
-
-const notAdds = { shouldForwardProp: (name: string) => name !== 'adds' };
-
-/** The clients; for who may add one, over two of a wide screen's three columns. */
-const Clients = styled(
-  'div',
-  notAdds,
-)<{ adds: boolean }>(({ adds }) => (adds ? { [THREE]: { gridColumn: 'span 2' } } : {}));
-
-/** The list, and for who may add to it the form under it, in the second of those columns beside it. */
-const ListAndForm = styled(
-  'div',
-  notAdds,
-)<{ adds: boolean }>(({ adds }) => ({
-  display: 'grid',
-  gap: 20,
-  '& > *': { minWidth: 0 },
-  ...(adds
-    ? { [THREE]: { gridTemplateColumns: `repeat(2, ${COLUMN})`, columnGap: COLUMN_GAP, alignItems: 'start' } }
-    : {}),
-}));
 
 export function SettingsPage(props: BuiltinPageProps) {
   const { t } = useI18n();
@@ -77,9 +58,7 @@ export function SettingsPage(props: BuiltinPageProps) {
               </Box>
             )}
             <SettingsColumns>
-              <Clients adds={data.can.plan}>
-                <ClientsSection data={data} reload={plan.reload} />
-              </Clients>
+              <ClientsSection data={data} reload={plan.reload} />
               <AllocationSection data={data} reload={plan.reload} />
             </SettingsColumns>
           </>
@@ -100,9 +79,9 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
   const { t, tag } = useI18n();
   const { products } = useClients();
   const status = useStatus();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [added, setAdded] = useState(0);
+  const [editing, setEditing] = useState<PlanningClient | 'new' | null>(null);
   const { data } = props;
+  const focusRow = useFocusRow(data, status.line);
   const can = data.can.plan;
   const clients = [...data.clients.values()];
   const list = new Intl.ListFormat(tag, { type: 'conjunction' });
@@ -114,9 +93,9 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
     const made = await unwrap(
       products.POST('/v1/plugins/products/planning/clients', { body: { name, color: colorOf(form) } }),
     );
-    setAdded((value) => value + 1);
     status.say(said('added', { name: made.name }));
     props.reload();
+    focusRow(made.id);
   };
 
   const save = async (client: PlanningClient, form: FormData) => {
@@ -129,9 +108,9 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
     if (Object.keys(body).length > 0) {
       await unwrap(products.PATCH(ONE, { params: { path: { client_id: client.id } }, body }));
     }
-    setEditing(null);
-    status.say(said('saved', { name }), true);
+    status.say(said('saved', { name }));
     props.reload();
+    focusRow(client.id);
   };
 
   const remove = async (client: PlanningClient) => {
@@ -153,7 +132,7 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
   return (
     <Section title={said('clients')} status={status}>
       <Typography sx={{ mb: 2, color: 'text.secondary', maxWidth: '44rem' }}>{said('clientsHint')}</Typography>
-      <ListAndForm adds={can}>
+      <Box sx={{ mb: 2 }}>
         {clients.length === 0 ? (
           <Empty title={said('noClients')} />
         ) : (
@@ -162,7 +141,7 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
               const projects = data.projectsOfClient(client.id).map((project) => project.name);
               const names = list.format(projects);
               return (
-                <li key={client.id}>
+                <li key={client.id} data-row={client.id}>
                   <Box sx={{ flex: '1 1 14rem', minWidth: 0 }}>
                     <Coloured color={client.color}>
                       <Typography component="span" variant="subtitle1" className="planning-client-name">
@@ -177,12 +156,12 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
                       {projects.length > 0 ? said('projectsOf', { projects: names }) : said('noProjects')}
                     </Typography>
                   </Box>
-                  {can && editing !== client.id && (
+                  {can && (
                     <RowActions name={client.name}>
                       <Button
                         key="edit"
                         aria-label={said('editClient', { name: client.name })}
-                        onClick={() => setEditing(client.id)}
+                        onClick={() => setEditing(client)}
                       >
                         {said('edit')}
                       </Button>
@@ -195,42 +174,43 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
                       />
                     </RowActions>
                   )}
-                  {can && editing === client.id && (
-                    <Box sx={{ flexBasis: '100%', pt: 0.5, pb: 1 }}>
-                      <Form
-                        label={said('editClient', { name: client.name })}
-                        submit={t('app.save')}
-                        codeFields={TAKEN}
-                        onSubmit={(form) => save(client, form)}
-                        actions={<Button onClick={() => setEditing(null)}>{t('app.cancel')}</Button>}
-                      >
-                        <Pair>
-                          <Field name="name" label={said('name')} defaultValue={client.name} maxLength={100} required />
-                          <Field
-                            name="color"
-                            type="color"
-                            label={said('color')}
-                            hint={said('colorHint')}
-                            defaultValue={client.color.toLowerCase()}
-                          />
-                        </Pair>
-                      </Form>
-                    </Box>
-                  )}
                 </li>
               );
             })}
           </Rows>
         )}
-        {can && (
-          <Form key={added} label={said('addClient')} submit={said('addClient')} codeFields={TAKEN} onSubmit={add}>
-            <Pair>
-              <Field name="name" label={said('newClient')} maxLength={100} required />
-              <Field name="color" type="color" label={said('color')} defaultValue={nextColor(clients)} />
-            </Pair>
-          </Form>
-        )}
-      </ListAndForm>
+      </Box>
+      {can && (
+        <Button startIcon={<AddOutlined />} onClick={() => setEditing('new')}>
+          {said('addClient')}
+        </Button>
+      )}
+      {editing && (
+        <FormDialog
+          title={editing === 'new' ? said('addClient') : said('editClient', { name: editing.name })}
+          submit={editing === 'new' ? said('addButton') : t('app.save')}
+          codeFields={TAKEN}
+          onSubmit={(form) => (editing === 'new' ? add(form) : save(editing, form))}
+          onClose={() => setEditing(null)}
+        >
+          <Pair>
+            <Field
+              name="name"
+              label={said('name')}
+              defaultValue={editing === 'new' ? '' : editing.name}
+              maxLength={100}
+              required
+            />
+            <Field
+              name="color"
+              type="color"
+              label={said('color')}
+              hint={editing === 'new' ? undefined : said('colorHint')}
+              defaultValue={editing === 'new' ? nextColor(clients) : editing.color.toLowerCase()}
+            />
+          </Pair>
+        </FormDialog>
+      )}
     </Section>
   );
 }

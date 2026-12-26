@@ -58,6 +58,15 @@ const itemOf = async (name: string) => {
   return within(item);
 };
 
+const adding = async () => {
+  fireEvent.click(within(await clients()).getByRole('button', { name: 'Add client' }));
+  return within(await screen.findByRole('dialog', { name: 'Add client' }));
+};
+const editing = async (name: string) => {
+  fireEvent.click((await itemOf(name)).getByRole('button', { name: `Edit ${name}` }));
+  return within(await screen.findByRole('dialog', { name: `Edit ${name}` }));
+};
+
 beforeEach(() => window.localStorage.clear());
 
 describe('the clients', () => {
@@ -73,8 +82,9 @@ describe('the clients', () => {
     renderApp('/o/a/planning/settings', api);
     const section = within(await clients());
     const before = planReads(api);
-    fireEvent.change(section.getByLabelText('New client'), { target: { value: '  Initech ' } });
-    fireEvent.click(section.getByRole('button', { name: 'Add client' }));
+    const form = await adding();
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: '  Initech ' } });
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
     expect(await section.findByText('Added Initech.')).toBeTruthy();
     expect(sent(api, 'POST', /\/clients$/).map((request) => request.body)).toEqual([
       { name: 'Initech', color: '#22c55e' },
@@ -85,10 +95,10 @@ describe('the clients', () => {
   it('wants a name, and sends nothing without one', async () => {
     const api = world();
     renderApp('/o/a/planning/settings', api);
-    const section = within(await clients());
-    fireEvent.click(section.getByRole('button', { name: 'Add client' }));
-    await waitFor(() => expect(section.getByLabelText('New client').getAttribute('aria-invalid')).toBe('true'));
-    expect(section.getByText('Enter the client’s name.')).toBeTruthy();
+    const form = await adding();
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(form.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true'));
+    expect(form.getByText('Enter the client’s name.')).toBeTruthy();
     expect(sent(api, 'POST', /\/clients$/)).toEqual([]);
   });
 
@@ -97,31 +107,30 @@ describe('the clients', () => {
       '/o/a/planning/settings',
       world({ post: () => refused(409, 'products.client_name_taken', { params: { name: 'acme' } }) }),
     );
-    const section = within(await clients());
-    fireEvent.change(section.getByLabelText('New client'), { target: { value: 'acme' } });
-    fireEvent.click(section.getByRole('button', { name: 'Add client' }));
-    expect(await section.findByText('A client named “acme” exists already. Choose another name.')).toBeTruthy();
-    expect(section.getByLabelText('New client').getAttribute('aria-invalid')).toBe('true');
+    const form = await adding();
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'acme' } });
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
+    expect(await form.findByText('A client named “acme” exists already. Choose another name.')).toBeTruthy();
+    expect(form.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true');
   });
 
   it('renames one, sending only what changed', async () => {
     const api = world();
     renderApp('/o/a/planning/settings', api);
-    const acme = await itemOf('Acme');
-    fireEvent.click(acme.getByRole('button', { name: 'Edit Acme' }));
-    const form = within(screen.getByRole('form', { name: 'Edit Acme' }));
+    const form = await editing('Acme');
     expect(form.getByText(/existing projects keep theirs/)).toBeTruthy();
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Acme Corp' } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved Acme Corp.')).toBeTruthy();
     expect(sent(api, 'PATCH', /\/clients\/c-acme$/).map((request) => request.body)).toEqual([{ name: 'Acme Corp' }]);
+    // The plan is read again, and the focus is on the client.
+    await waitFor(() => expect(document.activeElement?.closest('[data-row]')?.getAttribute('data-row')).toBe('c-acme'));
   });
 
   it('recolors one', async () => {
     const api = world();
     renderApp('/o/a/planning/settings', api);
-    fireEvent.click((await itemOf('Globex')).getByRole('button', { name: 'Edit Globex' }));
-    const form = within(screen.getByRole('form', { name: 'Edit Globex' }));
+    const form = await editing('Globex');
     fireEvent.change(form.getByLabelText('Color'), { target: { value: '#123456' } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
     await screen.findByText('Saved Globex.');
@@ -133,8 +142,7 @@ describe('the clients', () => {
       '/o/a/planning/settings',
       world({ patch: () => refused(409, 'products.client_name_taken', { params: { name: 'Globex' } }) }),
     );
-    fireEvent.click((await itemOf('Acme')).getByRole('button', { name: 'Edit Acme' }));
-    const form = within(screen.getByRole('form', { name: 'Edit Acme' }));
+    const form = await editing('Acme');
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Globex' } });
     fireEvent.click(form.getByRole('button', { name: 'Save' }));
     expect(await form.findByText('A client named “Globex” exists already. Choose another name.')).toBeTruthy();

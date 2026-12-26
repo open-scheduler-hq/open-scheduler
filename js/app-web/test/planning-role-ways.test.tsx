@@ -1,6 +1,6 @@
 /**
  * The ways to the open roles from the rest of the Schedule (M10 spec §7.1, §7.2): "Add an open role" beside the title
- * leads to the form below the timeline, and the form of an open role's allocation to swapping a person in.
+ * opens its dialog, and the form of an open role's allocation to swapping a person in.
  */
 import type { Booking } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -51,12 +51,26 @@ const beside = () =>
     .filter((button) => !button.closest('section'));
 
 describe('“Add an open role” beside the title', () => {
-  it('leads to the form below the timeline', async () => {
-    await schedule();
+  it('opens the dialog, and shows the new role below the timeline', async () => {
+    const roles = [...PLAN_STATE.roles];
+    const made = { id: 'r-new', name: 'QA engineer', capacity: 8, active_until: null, node_id: 'n-new' };
+    await schedule({
+      more: {
+        'GET /api/v1/plugins/products/planning': () => json({ ...PLAN_STATE, roles }),
+        'POST /api/v1/plugins/products/planning/roles': () => {
+          roles.push(made);
+          return json(made, 201);
+        },
+      },
+    });
     expect(beside().map((button) => button.textContent)).toEqual(['New allocation', 'Add an open role']);
     fireEvent.click(beside()[1] as HTMLElement);
-    const form = within(screen.getByRole('form', { name: 'Add an open role' }));
-    expect(document.activeElement).toBe(form.getByLabelText('Name'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add an open role' }));
+    await waitFor(() => expect(document.activeElement).toBe(dialog.getByLabelText('Name')));
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'QA engineer' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+    const row = (await screen.findByText('QA engineer')).closest('li');
+    await waitFor(() => expect(row?.contains(document.activeElement)).toBe(true));
   });
 
   it('is there for who may arrange open roles, without planning anyone', async () => {
@@ -84,7 +98,7 @@ describe('“Add an open role” beside the title', () => {
       }),
     );
     await screen.findByText('No one is in People yet.');
-    await screen.findByRole('form', { name: 'Add an open role' });
+    await screen.findByRole('region', { name: 'Open roles' });
     expect(screen.getAllByRole('button', { name: 'Add an open role' })).toHaveLength(1);
   });
 });

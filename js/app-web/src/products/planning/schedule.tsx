@@ -31,7 +31,7 @@ import {
   type Warning,
 } from '@open-scheduler/core';
 import { Timeline, type TimelineProps } from '@open-scheduler/react';
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { StatusLine } from '../../admin/status-line';
 import { unwrap } from '../../api/problems';
@@ -130,13 +130,9 @@ export function SchedulePage(props: BuiltinPageProps) {
   const [asked, setAsked] = useState<Asked | null>(null);
   // While the plan has nobody to plan, adding people is the one thing to do. Null until the plan below says so.
   const [nobody, setNobody] = useState<boolean | null>(null);
-  const roleName = useRef<HTMLInputElement>(null);
+  const [addingRole, setAddingRole] = useState(false);
   const someone = plan.data !== undefined && !(nobody ?? isBare(plan.data));
   const plans = someone && plan.data?.can.plan === true;
-  const addRole = () => {
-    roleName.current?.scrollIntoView?.({ block: 'center' });
-    roleName.current?.focus({ preventScroll: true });
-  };
   return (
     <Page
       wide
@@ -149,7 +145,9 @@ export function SchedulePage(props: BuiltinPageProps) {
               {t('app.planning.allocate.title')}
             </AddButton>
           )}
-          {someone && plan.data?.can.roles && <Button onClick={addRole}>{t('app.planning.roles.add')}</Button>}
+          {someone && plan.data?.can.roles && (
+            <Button onClick={() => setAddingRole(true)}>{t('app.planning.roles.add')}</Button>
+          )}
         </>
       }
     >
@@ -162,7 +160,8 @@ export function SchedulePage(props: BuiltinPageProps) {
             asked={asked}
             onAsked={setAsked}
             onNobody={setNobody}
-            roleName={roleName}
+            addingRole={addingRole}
+            onAddingRole={setAddingRole}
           />
         )}
       </Loaded>
@@ -210,8 +209,8 @@ function Schedule(
     onAsked(asked: Asked | null): void;
     /** Whether the plan has nobody to plan. */
     onNobody(nobody: boolean): void;
-    /** The name's field of the form that adds an open role. */
-    roleName: RefObject<HTMLInputElement | null>;
+    addingRole: boolean;
+    onAddingRole(adding: boolean): void;
   },
 ) {
   const { t, tag } = useI18n();
@@ -426,7 +425,7 @@ function Schedule(
     </>
   );
 
-  // The open roles keep their place whatever is above them: what is typed there stays.
+  // The open roles keep their place whatever is above them: what is typed in their dialog stays.
   return (
     <>
       {plan}
@@ -434,7 +433,8 @@ function Schedule(
         <OpenRoles
           data={data}
           reload={readAgain}
-          nameField={props.roleName}
+          adding={props.addingRole}
+          onAdding={props.onAddingRole}
           swapping={swapping}
           onSwapping={setSwapping}
         />

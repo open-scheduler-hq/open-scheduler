@@ -273,7 +273,7 @@ test('Resource planning’s settings stand side by side where there is room', as
     await page.goto(`/o/${organization}/planning/settings`);
     return {
       list: await placeOf(page.getByRole('list').filter({ hasText: 'Northwind' })),
-      add: await placeOf(page.getByRole('form', { name: t('app.planning.settings.addClient'), exact: true })),
+      add: await placeOf(page.getByRole('button', { name: t('app.planning.settings.addClient'), exact: true })),
       clients: await placeOf(page.getByRole('region', { name: t('app.planning.settings.clients'), exact: true })),
       hours: await placeOf(page.getByRole('region', { name: t('app.planning.settings.allocation'), exact: true })),
       main: await placeOf(page.getByRole('main')),
@@ -287,18 +287,19 @@ test('Resource planning’s settings stand side by side where there is room', as
   expect(laptop.hours.left).toBeGreaterThan(laptop.clients.right);
   expect(laptop.main.right - laptop.hours.right).toBeLessThan(50);
 
-  // Three on a wide screen: the clients, the form that adds one, and the hours.
+  // Also on a wide screen, where neither is stretched.
   const wide = await parts(2502, 1300);
-  expect(wide.add.left).toBeGreaterThan(wide.list.right);
+  expect(wide.add.left).toBe(wide.list.left);
   expect(wide.hours.top).toBe(wide.clients.top);
-  expect(wide.hours.left).toBeGreaterThan(wide.add.right);
+  expect(wide.hours.left).toBeGreaterThan(wide.clients.right);
+  expect(wide.clients.right - wide.clients.left).toBeLessThan(700);
 
   const phone = await parts(390, 800);
   expect([phone.add.left, phone.hours.left]).toEqual([phone.list.left, phone.list.left]);
   expect(phone.add.top).toBeGreaterThan(phone.list.top);
   expect(phone.hours.top).toBeGreaterThan(phone.add.top);
 
-  // Who may not plan has no form beside the list: it fills its column, and the notice over it is no wider.
+  // For who may not plan, the list fills its column, and the notice over it is no wider.
   await page.route(/\/plugins\/products\/planning$/, async (route) => {
     const response = await route.fetch();
     const plan = (await response.json()) as { can: object };

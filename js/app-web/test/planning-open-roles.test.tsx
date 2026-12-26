@@ -38,12 +38,23 @@ const SHORT: RoleOut = { id: 'r-qa', name: 'QA tester', capacity: 6, active_unti
 function Roles() {
   const plan = usePlanning('a', PLANNING_WORKSPACE);
   const [swapping, setSwapping] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   // The plugins' texts: the server's refusals say their sentences.
   const plugins = usePlugins('a');
   if (!plan.data || !plugins.ready) return <p>reading</p>;
   return (
     <PlanningWords>
-      <OpenRoles data={plan.data} reload={plan.reload} swapping={swapping} onSwapping={setSwapping} />
+      {/* `main`, as on the page: the focus goes to a row in it. */}
+      <main>
+        <OpenRoles
+          data={plan.data}
+          reload={plan.reload}
+          adding={adding}
+          onAdding={setAdding}
+          swapping={swapping}
+          onSwapping={setSwapping}
+        />
+      </main>
     </PlanningWords>
   );
 }
@@ -106,6 +117,16 @@ const entry = async (name: string) => {
 const roleNames = (roles: ReturnType<typeof within>) =>
   roles.queryAllByText(/./, { selector: '.planning-role-name' }).map((item: HTMLElement) => item.textContent);
 
+/** The dialog that adds a role. */
+const adding = async () => {
+  fireEvent.click((await section()).getByRole('button', { name: 'Add an open role' }));
+  return within(await screen.findByRole('dialog', { name: 'Add an open role' }));
+};
+const editing = async () => {
+  fireEvent.click((await entry('Senior designer')).getByRole('button', { name: 'Edit' }));
+  return within(await screen.findByRole('dialog', { name: 'Edit Senior designer' }));
+};
+
 beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
@@ -135,23 +156,25 @@ describe('the open roles', () => {
     const { world } = rolesWorld();
     renderTree('/o/a/planning', world, <Roles />);
     const roles = await section();
-    const form = within(roles.getByRole('form', { name: 'Add an open role' }));
+    const form = await adding();
     expect(form.queryByLabelText('Hours a day')).toBeNull();
     fireEvent.change(form.getByLabelText('Name'), { target: { value: '  QA engineer ' } });
-    fireEvent.click(form.getByRole('button', { name: 'Add an open role' }));
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
     expect(await roles.findByText('Added: QA engineer.')).toBeTruthy();
     expect(sent(world.requests, 'POST', ROLES).map((request) => request.body)).toEqual([{ name: 'QA engineer' }]);
     await waitFor(() => expect(roleNames(roles)).toEqual(['Senior designer', 'QA engineer']));
-    // The form starts over for the next one.
-    expect((roles.getByLabelText('Name') as HTMLInputElement).value).toBe('');
+    // The dialog is gone, and the focus on the new role.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const row = (await entry('QA engineer')).getByRole('button', { name: 'Swap in a person' });
+    await waitFor(() => expect(document.activeElement).toBe(row));
   });
 
   it('says at the name that it’s missing, and sends nothing', async () => {
     const { world } = rolesWorld();
     renderTree('/o/a/planning', world, <Roles />);
-    const form = within((await section()).getByRole('form', { name: 'Add an open role' }));
+    const form = await adding();
     fireEvent.change(form.getByLabelText('Name'), { target: { value: '   ' } });
-    fireEvent.click(form.getByRole('button', { name: 'Add an open role' }));
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(form.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true'));
     expect(form.getByText('Enter a name.')).toBeTruthy();
     expect(sent(world.requests, 'POST', ROLES)).toEqual([]);
@@ -167,18 +190,17 @@ describe('the open roles', () => {
       },
     });
     renderTree('/o/a/planning', world, <Roles />);
-    const form = within((await section()).getByRole('form', { name: 'Add an open role' }));
+    const form = await adding();
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'QA' } });
-    fireEvent.click(form.getByRole('button', { name: 'Add an open role' }));
+    fireEvent.click(form.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(form.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true'));
   });
 
   it('renames a role', async () => {
     const { world } = rolesWorld();
     renderTree('/o/a/planning', world, <Roles />);
-    fireEvent.click((await entry('Senior designer')).getByRole('button', { name: 'Edit' }));
     const roles = await section();
-    const form = within(roles.getByRole('form', { name: 'Edit Senior designer' }));
+    const form = await editing();
     expect((form.getByLabelText('Name') as HTMLInputElement).value).toBe('Senior designer');
     expect(form.queryByLabelText('Hours a day')).toBeNull();
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Lead designer' } });
@@ -188,18 +210,14 @@ describe('the open roles', () => {
       { name: 'Lead designer' },
     ]);
     await waitFor(() => expect(roleNames(roles)).toEqual(['Lead designer']));
-    expect(roles.queryByRole('form', { name: 'Edit Senior designer' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('closes the edit form on Cancel without a request', async () => {
+  it('closes the edit dialog on Cancel without a request', async () => {
     const { world } = rolesWorld();
     renderTree('/o/a/planning', world, <Roles />);
-    fireEvent.click((await entry('Senior designer')).getByRole('button', { name: 'Edit' }));
-    const roles = await section();
-    fireEvent.click(
-      within(roles.getByRole('form', { name: 'Edit Senior designer' })).getByRole('button', { name: 'Cancel' }),
-    );
-    expect(roles.queryByRole('form', { name: 'Edit Senior designer' })).toBeNull();
+    fireEvent.click((await editing()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent(world.requests, 'PATCH', `${ROLES}/${OPEN_ROLE.id}`)).toEqual([]);
   });
 
@@ -246,7 +264,7 @@ describe('the open roles', () => {
     expect(row.getByRole('button', { name: 'Edit' })).toBeTruthy();
     expect(row.getByRole('button', { name: 'Remove' })).toBeTruthy();
     expect(row.queryByRole('button', { name: 'Swap in a person' })).toBeNull();
-    expect((await section()).getByRole('form', { name: 'Add an open role' })).toBeTruthy();
+    expect((await section()).getByRole('button', { name: 'Add an open role' })).toBeTruthy();
   });
 
   it('offers a planner to swap a person in', async () => {
@@ -258,8 +276,14 @@ describe('the open roles', () => {
 
 describe('Planning’s words', () => {
   const NAMES = {
-    en: { region: 'Open roles', edit: 'Edit', remove: 'Remove', yes: 'Yes, remove it' },
-    de: { region: 'Offene Stellen', edit: 'Bearbeiten', remove: 'Entfernen', yes: 'Ja, entfernen' },
+    en: { region: 'Open roles', edit: 'Edit', remove: 'Remove', yes: 'Yes, remove it', cancel: 'Cancel' },
+    de: {
+      region: 'Offene Stellen',
+      edit: 'Bearbeiten',
+      remove: 'Entfernen',
+      yes: 'Ja, entfernen',
+      cancel: 'Abbrechen',
+    },
   } as const;
 
   it.each(['en', 'de'] as const)('says none of the engine’s words (%s)', async (language) => {
@@ -274,7 +298,10 @@ describe('Planning’s words', () => {
     const roles = within(await screen.findByRole('region', { name: names.region }));
     const row = within((await roles.findByText('Senior designer')).closest('li') as HTMLElement);
     fireEvent.click(row.getByRole('button', { name: names.edit }));
+    const dialog = within(await screen.findByRole('dialog'));
     expectPlanningWords(document.body, language);
+    fireEvent.click(dialog.getByRole('button', { name: names.cancel }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(row.getByRole('button', { name: names.remove }));
     expectPlanningWords(document.body, language);
     fireEvent.click(row.getByRole('button', { name: names.yes }));

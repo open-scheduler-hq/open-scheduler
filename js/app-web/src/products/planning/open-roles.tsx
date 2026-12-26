@@ -1,15 +1,16 @@
 /**
  * The Schedule's open roles (M10 spec §7.1, §7.2): places on projects no person holds yet. A role has no hours of its
  * own: it works the plan's day, which the section says once (a role whose hours were changed under Advanced shows
- * its own). Planners, and those who arrange People's teams, add, rename and remove them; the server refuses to remove
- * one with allocations to come and says how many, and closes one with past allocations only, which keeps them.
+ * its own). Planners, and those who arrange People's teams, add and rename them in a dialog and remove them; the server
+ * refuses to remove one with allocations to come and says how many, and closes one with past allocations only, which keeps them.
  * Planners also swap a person in (`SwapDialog`). Only open ones are listed; nobody else sees this part of the page.
- * The rest of the page leads here too: to the form that adds one (`nameField`), and to swapping a person in.
+ * The rest of the page leads here too: to adding one, and to swapping a person in.
  */
+import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
-import { type Ref, useState } from 'react';
+import { useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
@@ -19,7 +20,8 @@ import { Actions } from '../../ui/actions';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Empty } from '../../ui/empty';
 import { Field } from '../../ui/field';
-import { Form } from '../../ui/form';
+import { useFocusRow } from '../../ui/focus-row';
+import { FormDialog } from '../../ui/form-dialog';
 import { Section, useStatus } from '../parts/section';
 import type { PlanningData, PlanningRole } from './data';
 import { SwapDialog, swappedText } from './swap';
@@ -31,35 +33,22 @@ export function roleOf(form: FormData): { name: string } {
   return { name };
 }
 
-function RoleFields(props: { role?: PlanningRole; nameField?: Ref<HTMLInputElement> }) {
-  const { t } = useI18n();
-  return (
-    <Field
-      ref={props.nameField}
-      name="name"
-      label={t('app.planning.roles.name')}
-      defaultValue={props.role?.name}
-      maxLength={200}
-      required
-    />
-  );
-}
-
 export function OpenRoles(props: {
   data: PlanningData;
   reload(): void;
-  /** The name's field of the form that adds a role. */
-  nameField?: Ref<HTMLInputElement>;
+  /** Whether a role is being added. */
+  adding: boolean;
+  onAdding(adding: boolean): void;
   /** The role a person is being swapped into; null while none is. */
   swapping: string | null;
   onSwapping(role: string | null): void;
 }) {
-  const { data, reload, swapping, onSwapping } = props;
+  const { data, reload, adding, onAdding, swapping, onSwapping } = props;
   const { t } = useI18n();
   const { products } = useClients();
   const status = useStatus();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [added, setAdded] = useState(0);
+  const [editing, setEditing] = useState<PlanningRole | null>(null);
+  const focusRow = useFocusRow(data, status.line);
   if (!data.can.roles) return null;
   const open = data.roles.filter((role) => role.activeUntil === null);
   const swapped = open.find((role) => role.id === swapping) ?? null;
@@ -68,9 +57,9 @@ export function OpenRoles(props: {
     const body = roleOf(form);
     status.say(null);
     const made = await unwrap(products.POST('/v1/plugins/products/planning/roles', { body }));
-    setAdded((value) => value + 1);
     status.say(t('app.planning.roles.added', { name: made.name }));
     reload();
+    focusRow(made.id);
   };
 
   const save = async (role: PlanningRole, form: FormData) => {
@@ -79,9 +68,9 @@ export function OpenRoles(props: {
     const changed = await unwrap(
       products.PATCH('/v1/plugins/products/planning/roles/{role_id}', { params: { path: { role_id: role.id } }, body }),
     );
-    setEditing(null);
-    status.say(t('app.planning.roles.saved', { name: changed.name }), true);
+    status.say(t('app.planning.roles.saved', { name: changed.name }));
     reload();
+    focusRow(role.id);
   };
 
   const remove = async (role: PlanningRole) => {
@@ -111,7 +100,7 @@ export function OpenRoles(props: {
         ) : (
           <Rows>
             {open.map((role) => (
-              <li key={role.id}>
+              <li key={role.id} data-row={role.id}>
                 <Box sx={{ flex: '1 1 14rem', minWidth: 0, overflowWrap: 'anywhere' }}>
                   <Typography component="span" variant="subtitle1" className="planning-role-name">
                     {role.name}
@@ -124,7 +113,7 @@ export function OpenRoles(props: {
                 </Box>
                 <Actions>
                   {data.can.plan && <Button onClick={() => onSwapping(role.id)}>{t('app.planning.roles.swap')}</Button>}
-                  <Button onClick={() => setEditing(role.id)}>{t('app.planning.roles.edit')}</Button>
+                  <Button onClick={() => setEditing(role)}>{t('app.planning.roles.edit')}</Button>
                   <ConfirmButton
                     label={t('app.planning.roles.remove')}
                     confirm={t('app.planning.roles.removeConfirm')}
@@ -132,26 +121,33 @@ export function OpenRoles(props: {
                     onConfirm={() => void remove(role)}
                   />
                 </Actions>
-                {editing === role.id && (
-                  <Box sx={{ flexBasis: '100%', pt: 0.5, pb: 1 }}>
-                    <Form
-                      label={t('app.planning.roles.editTitle', { name: role.name })}
-                      submit={t('app.save')}
-                      onSubmit={(form) => save(role, form)}
-                      actions={<Button onClick={() => setEditing(null)}>{t('app.cancel')}</Button>}
-                    >
-                      <RoleFields role={role} />
-                    </Form>
-                  </Box>
-                )}
               </li>
             ))}
           </Rows>
         )}
       </Box>
-      <Form key={added} label={t('app.planning.roles.add')} submit={t('app.planning.roles.add')} onSubmit={add}>
-        <RoleFields nameField={props.nameField} />
-      </Form>
+      <Button startIcon={<AddOutlined />} onClick={() => onAdding(true)}>
+        {t('app.planning.roles.add')}
+      </Button>
+      {(adding || editing) && (
+        <FormDialog
+          title={editing ? t('app.planning.roles.editTitle', { name: editing.name }) : t('app.planning.roles.add')}
+          submit={t(editing ? 'app.save' : 'app.planning.roles.addButton')}
+          onSubmit={(form) => (editing ? save(editing, form) : add(form))}
+          onClose={() => {
+            setEditing(null);
+            onAdding(false);
+          }}
+        >
+          <Field
+            name="name"
+            label={t('app.planning.roles.name')}
+            defaultValue={editing?.name}
+            maxLength={200}
+            required
+          />
+        </FormDialog>
+      )}
       {swapped && (
         <SwapDialog
           data={data}

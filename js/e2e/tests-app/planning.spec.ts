@@ -315,9 +315,10 @@ for (const run of RUNS) {
       await page.goto(`${base}/settings`);
       await expect(heading).toHaveText(words.pages.settings);
       const clients = page.getByRole('region', { name: t('app.planning.settings.clients'), exact: true });
-      const addClient = clients.getByRole('form', { name: t('app.planning.settings.addClient') });
-      await addClient.getByLabel(t('app.planning.settings.newClient'), { exact: true }).fill(words.client);
-      await addClient.getByRole('button', { name: t('app.planning.settings.addClient'), exact: true }).click();
+      await clients.getByRole('button', { name: t('app.planning.settings.addClient'), exact: true }).click();
+      const addClient = page.getByRole('dialog', { name: t('app.planning.settings.addClient') });
+      await addClient.getByLabel(t('app.planning.settings.name'), { exact: true }).fill(words.client);
+      await addClient.getByRole('button', { name: t('app.planning.settings.addButton'), exact: true }).click();
       await expect(said(clients, t('app.planning.settings.added', { name: words.client }))).toBeVisible();
       await speaksPlanning(page);
 
@@ -353,10 +354,11 @@ for (const run of RUNS) {
       await page.goto(`${base}?scale=week&date=${monday}`);
       await expect(heading).toHaveText(words.pages.home);
       const roles = page.getByRole('region', { name: t('app.planning.shared.openRoles'), exact: true });
-      const addRole = roles.getByRole('form', { name: t('app.planning.roles.add') });
-      await addRole.getByLabel(t('app.planning.roles.name'), { exact: true }).fill(words.role);
       await expect(roles).toContainText(filled(t('app.planning.roles.hours'), { hours: 8 }));
-      await addRole.getByRole('button', { name: t('app.planning.roles.add'), exact: true }).click();
+      await roles.getByRole('button', { name: t('app.planning.roles.add'), exact: true }).click();
+      const addRole = page.getByRole('dialog', { name: t('app.planning.roles.add') });
+      await addRole.getByLabel(t('app.planning.roles.name'), { exact: true }).fill(words.role);
+      await addRole.getByRole('button', { name: t('app.planning.roles.addButton'), exact: true }).click();
       await expect(said(roles, t('app.planning.roles.added', { name: words.role }))).toBeVisible();
       await expect(treeRows(page).filter({ hasText: words.role })).toHaveCount(1);
       state = await library<PlanState>('GET', '/plugins/products/planning');
