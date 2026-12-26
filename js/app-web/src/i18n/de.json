@@ -831,7 +831,6 @@
   "app.providers.organizationHint": "Wo Personen beitreten, die sich darüber registrieren, und deren Gruppen er abgleicht. Ihm wird dann nur innerhalb dieser Organisation vertraut; ohne eine für jede Adresse hier.",
   "app.providers.redirectUri": "Weiterleitungs-URI",
   "app.providers.removeSecret": "Client-Geheimnis entfernen",
-  "app.providers.save": "Anbieter speichern",
   "app.providers.scopes": "Scopes",
   "app.providers.scopesHint": "Einer pro Zeile; openid ist nötig.",
   "app.providers.secretHint": "Leer lassen für einen öffentlichen Client.",

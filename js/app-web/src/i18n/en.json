@@ -831,7 +831,6 @@
   "app.providers.organizationHint": "Where people who sign up through it join, and whose groups it syncs. It's then trusted only within that organization; with none, it's trusted for every address here.",
   "app.providers.redirectUri": "Redirect URI",
   "app.providers.removeSecret": "Remove the client secret",
-  "app.providers.save": "Save provider",
   "app.providers.scopes": "Scopes",
   "app.providers.scopesHint": "One per line; openid is needed.",
   "app.providers.secretHint": "Leave empty for a public client.",

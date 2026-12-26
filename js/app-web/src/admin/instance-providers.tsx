@@ -2,8 +2,8 @@
  * The instance's sign-in providers (`/admin/sign-in`): each with its redirect URI to give
  * the provider, where it comes from and whether it's on; the environment's are read-only, and a saved one the
  * environment replaces says so. "Add a provider", "Edit" and "Delete" (after asking) go through the confirmation the
- * server may ask for; each change rereads the status, whose providers the sign-in page and the groups show. While a
- * provider's form is open, the other providers can't be edited or deleted.
+ * server may ask for; each change rereads the status, whose providers the sign-in page and the groups show. A
+ * provider's form is a dialog over the page (provider-form.tsx).
  */
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -22,6 +22,7 @@ import { Actions } from '../ui/actions';
 import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
+import { useFocusRow } from '../ui/focus-row';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
 import { CopyField } from '../ui/shown-once';
@@ -29,8 +30,7 @@ import { Tag } from '../ui/tag';
 import { Named } from './entry';
 import { RowRefusal, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
-import { NewCard } from './new-card';
-import { ProviderForm } from './provider-form';
+import { ProviderDialog } from './provider-form';
 import { refusalText } from './refusal';
 import { StatusLine } from './status-line';
 
@@ -57,6 +57,7 @@ export function InstanceProvidersPage() {
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
+  const focusRow = useFocusRow(providers.data, statusLine);
   const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const known = organizations.data?.items ?? [];
   const items = (providers.data?.items ?? []).filter((provider) => !removed.has(provider.id));
@@ -81,7 +82,7 @@ export function InstanceProvidersPage() {
   };
 
   const holds = useHolds(providers.data && organizations.data ? items : undefined);
-  const start = !editing && (
+  const start = (
     <AddButton
       onClick={() => {
         setNote(null);
@@ -95,38 +96,25 @@ export function InstanceProvidersPage() {
     <Page title={t('app.instance.signIn')} actions={holds && start}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded
-        loading={(providers.loading && !providers.data) || (organizations.loading && !organizations.data)}
+        loading={providers.loading || organizations.loading}
         problem={providers.problem ?? organizations.problem}
         reload={() => {
           providers.reload();
           organizations.reload();
         }}
+        kept={providers.data !== undefined && organizations.data !== undefined}
       >
-        {editing && (
-          <NewCard
-            title={editing === 'new' ? t('app.providers.newForm') : t('app.providers.editForm', { name: editing.name })}
-          >
-            <ProviderForm
-              // One form per provider: its fields' values are the provider's, never another's.
-              key={editing === 'new' ? 'new' : editing.id}
-              provider={editing === 'new' ? undefined : editing}
-              organizations={known}
-              onCancel={() => setEditing(null)}
-              onSaved={(provider) => {
-                setEditing(null);
-                setNote(t(editing === 'new' ? 'app.providers.added' : 'app.admin.saved', { name: provider.name }));
-                providers.reload();
-                void reload();
-              }}
-            />
-          </NewCard>
-        )}
         {items.length === 0 ? (
-          start && <Empty title={t('app.providers.none')} action={start} />
+          <Empty title={t('app.providers.none')} action={start} />
         ) : (
           <Providers>
             {items.map((provider) => (
-              <ProviderCard key={provider.id} component="article" aria-labelledby={`provider-${provider.id}`}>
+              <ProviderCard
+                key={provider.id}
+                component="article"
+                aria-labelledby={`provider-${provider.id}`}
+                data-row={provider.id}
+              >
                 <Named as="div">
                   <Typography variant="h2" id={`provider-${provider.id}`}>
                     {provider.name}
@@ -158,7 +146,6 @@ export function InstanceProvidersPage() {
                 {provider.source !== 'environment' && (
                   <Actions>
                     <Button
-                      disabled={editing !== null}
                       onClick={() => {
                         setNote(null);
                         setEditing(provider);
@@ -168,7 +155,6 @@ export function InstanceProvidersPage() {
                     </Button>
                     <ConfirmButton
                       label={t('app.providers.delete')}
-                      disabled={editing !== null}
                       confirm={t('app.providers.deleteConfirm', { name: provider.name })}
                       onConfirm={() => void remove(provider)}
                     />
@@ -180,6 +166,21 @@ export function InstanceProvidersPage() {
           </Providers>
         )}
       </Loaded>
+      {editing && (
+        <ProviderDialog
+          provider={editing === 'new' ? undefined : editing}
+          organizations={known}
+          onClose={() => setEditing(null)}
+          onSaved={(provider) => {
+            if (!provider) return setNote(t('app.admin.unchanged'));
+            setNote(t(editing === 'new' ? 'app.providers.added' : 'app.admin.saved', { name: provider.name }));
+            // The focus comes back to an edited one's "Edit" by itself.
+            if (editing === 'new') focusRow(provider.id);
+            providers.reload();
+            void reload();
+          }}
+        />
+      )}
     </Page>
   );
 }

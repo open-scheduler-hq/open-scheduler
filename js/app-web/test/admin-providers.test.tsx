@@ -68,8 +68,9 @@ function api(routes: Record<string, Handler> = {}) {
   });
 }
 
-async function card(name: string): Promise<HTMLElement> {
-  const heading = await screen.findByRole('heading', { name, level: 2 });
+/** `hidden`: also while a dialog is over it. */
+async function card(name: string, hidden = false): Promise<HTMLElement> {
+  const heading = await screen.findByRole('heading', { name, level: 2, hidden });
   const element = heading.closest('article');
   if (!element) throw new Error(`no card for ${name}`);
   return element;
@@ -77,7 +78,7 @@ async function card(name: string): Promise<HTMLElement> {
 
 async function openForm(button: HTMLElement) {
   fireEvent.click(button);
-  return screen.findByRole('form', { name: /provider/i });
+  return screen.findByRole('dialog', { name: /provider/i });
 }
 
 function check(form: HTMLElement, name: string | RegExp, value: boolean) {
@@ -111,11 +112,18 @@ describe("the instance's sign-in providers", () => {
   });
 
   it('add one with its fields, scopes from lines, no empty secret and no default groups', async () => {
+    const made: OidcProviderOut[] = [];
+    const created = (body: { slug: string; name: string }) => {
+      made.push(providerOut({ id: 'p-new', ...body }));
+      return made[0];
+    };
     const app = api({
       'POST /api/app/v1/instance/oidc-providers': (request) =>
-        json(providerOut({ id: 'p-new', ...(request.body as { slug: string; name: string }) }), 201),
+        json(created(request.body as { slug: string; name: string }), 201),
+      'GET /api/app/v1/instance/oidc-providers': () => json({ items: [TEST_ID, CORP, OLD, ...made] }),
     });
     renderApp('/admin/sign-in', app);
+    const first = await card('Test ID');
     const form = await openForm(await screen.findByRole('button', { name: 'Add a provider' }));
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Lab ID' } });
     fireEvent.change(within(form).getByLabelText('Slug'), { target: { value: 'lab-id' } });
@@ -126,7 +134,7 @@ describe("the instance's sign-in providers", () => {
     fireEvent.change(within(form).getByLabelText('Email domains'), { target: { value: ' beta.example\n\n' } });
     check(form, /^Let new people sign up/, true);
     fireEvent.click(within(form).getByRole('button', { name: 'Add provider' }));
-    await waitFor(() => expect(screen.queryByRole('form', { name: /provider/i })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent(app.requests, 'POST', '/api/app/v1/instance/oidc-providers').map((r) => r.body)).toEqual([
       {
         name: 'Lab ID',
@@ -145,6 +153,11 @@ describe("the instance's sign-in providers", () => {
         email_domains: ['beta.example'],
       },
     ]);
+    // The page stayed as it was under the dialog; the focus goes to what the provider needs next, its redirect URI.
+    expect(screen.getByText('Lab ID was added.')).toBeTruthy();
+    const lab = await card('Lab ID');
+    await waitFor(() => expect(document.activeElement).toBe(within(lab).getByLabelText('Redirect URI')));
+    expect(first.isConnected).toBe(true);
   });
 
   it('stop syncing groups without a groups claim and an organization, sending nothing', async () => {
@@ -171,8 +184,8 @@ describe("the instance's sign-in providers", () => {
     renderApp('/admin/sign-in', app);
     const form = await openForm(within(await card('Test ID')).getByRole('button', { name: 'Edit' }));
     await choose(within(form).getByLabelText('Organization'), 'Beta');
-    fireEvent.click(within(form).getByRole('button', { name: 'Save provider' }));
-    await waitFor(() => expect(screen.queryByRole('form', { name: /provider/i })).toBeNull());
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent(app.requests, 'PATCH', '/api/app/v1/instance/oidc-providers/p-test').map((r) => r.body)).toEqual([
       { organization_id: 'o-beta' },
     ]);
@@ -193,25 +206,35 @@ describe("the instance's sign-in providers", () => {
     expect(within(form).getByText('2 default groups are set; the API sets them.')).toBeTruthy();
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Test Identity' } });
     check(form, /^Enabled/, false);
-    fireEvent.click(within(form).getByRole('button', { name: 'Save provider' }));
-    await waitFor(() => expect(screen.queryByRole('form', { name: /provider/i })).toBeNull());
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent(app.requests, 'PATCH', '/api/app/v1/instance/oidc-providers/p-test').map((r) => r.body)).toEqual([
       { name: 'Test Identity', enabled: false },
     ]);
   });
 
-  it("keep one provider's form to that provider: the others can't be edited or deleted while it's open", async () => {
-    renderApp('/admin/sign-in', api());
-    const form = await openForm(within(await card('Test ID')).getByRole('button', { name: 'Edit' }));
-    expect(screen.getByRole('heading', { name: 'Edit the provider Test ID', level: 2 })).toBeTruthy();
+  it("keep what's typed for one provider to that provider, and ask before it's lost", async () => {
+    const app = api();
+    renderApp('/admin/sign-in', app);
+    const edit = within(await card('Test ID')).getByRole('button', { name: 'Edit' });
+    edit.focus();
+    const form = await openForm(edit);
+    expect(screen.getByRole('dialog', { name: 'Edit the provider Test ID' })).toBe(form);
+    // The cards stay under it, out of reach: `modal`, and hidden to a screen reader.
+    expect((await card('Old SSO', true)).closest('[aria-hidden="true"]')).toBeTruthy();
     fireEvent.change(within(form).getByLabelText('Client secret'), { target: { value: 'typed for Test ID' } });
-    const other = await card('Old SSO');
-    expect((within(other).getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(other).getByRole('button', { name: 'Delete' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(within(form).getByText('Discard your changes?')).toBeTruthy();
+    fireEvent.click(within(form).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(edit);
     const next = await openForm(within(await card('Old SSO')).getByRole('button', { name: 'Edit' }));
     expect((within(next).getByLabelText('Name') as HTMLInputElement).value).toBe('Old SSO');
     expect((within(next).getByLabelText('Client secret') as HTMLInputElement).value).toBe('');
+    fireEvent.click(within(next).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Nothing changed.')).toBeTruthy();
+    expect(app.requests.filter((request) => request.method === 'PATCH')).toEqual([]);
   });
 
   it('send a typed secret, and leave the field empty after the save', async () => {
@@ -222,8 +245,8 @@ describe("the instance's sign-in providers", () => {
     renderApp('/admin/sign-in', app);
     const form = await openForm(within(await card('Test ID')).getByRole('button', { name: 'Edit' }));
     fireEvent.change(within(form).getByLabelText('Client secret'), { target: { value: 's3cret' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save provider' }));
-    await waitFor(() => expect(screen.queryByRole('form', { name: /provider/i })).toBeNull());
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent(app.requests, 'PATCH', '/api/app/v1/instance/oidc-providers/p-test').map((r) => r.body)).toEqual([
       { client_secret: 's3cret' },
     ]);
@@ -239,8 +262,8 @@ describe("the instance's sign-in providers", () => {
     renderApp('/admin/sign-in', app);
     const form = await openForm(within(await card('Test ID')).getByRole('button', { name: 'Edit' }));
     check(form, /^Remove the client secret/, true);
-    fireEvent.click(within(form).getByRole('button', { name: 'Save provider' }));
-    await waitFor(() => expect(screen.queryByRole('form', { name: /provider/i })).toBeNull());
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent(app.requests, 'PATCH', '/api/app/v1/instance/oidc-providers/p-test').map((r) => r.body)).toEqual([
       { client_secret: null },
     ]);
@@ -283,7 +306,7 @@ describe("the instance's sign-in providers", () => {
     );
     const form = await openForm(within(await card('Test ID')).getByRole('button', { name: 'Edit' }));
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Test Identity' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save provider' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await confirmPassword();
     await waitFor(() => expect(seen).toHaveLength(2));
     expect(seen.map((request) => request.body)).toEqual([{ name: 'Test Identity' }, { name: 'Test Identity' }]);
@@ -296,9 +319,9 @@ describe("the instance's sign-in providers", () => {
     );
     const form = await openForm(within(await card('Test ID')).getByRole('button', { name: 'Edit' }));
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Test Identity' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save provider' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await cancelConfirmation();
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm it’s you' })).toBeNull());
     expect((within(form).getByLabelText('Name') as HTMLInputElement).value).toBe('Test Identity');
   });
 
