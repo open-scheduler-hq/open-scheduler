@@ -400,12 +400,49 @@ test('the measures see what they are for', async ({ page, browserName }) => {
   expect(behind).toContain('7 px of it are under the top');
 });
 
+test('over an open dialog, the measures are the dialog’s', async ({ page, browserName }) => {
+  await measured(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('about:blank');
+  await page.setContent(`
+    <style>
+      body { margin: 0; font: 16px sans-serif; background: #fff }
+      header { position: sticky; top: 0; height: 200px; background: #fff }
+      .dialog { position: fixed; inset: 0; background: #fff }
+      .dialog-body { height: 300px; overflow: auto }
+    </style>
+    <div aria-hidden="true"><header></header><h1>Page</h1><button tabindex="-1">Behind</button></div>
+    <div class="dialog" role="dialog" aria-label="Edit">
+      <h2>Edit</h2>
+      <div class="dialog-body">
+        <button>First</button>
+        <div style="height: 400px"></div>
+        <button id="low" style="height: 40px">Low</button>
+        <div style="height: 200px"></div>
+      </div>
+      <button>Save</button>
+    </div>`);
+  expect(await structure(page)).toEqual([]);
+  // Nothing of it is under the page's header, and what is behind it is no control of it.
+  expect(await tabbed(page, tabOf(browserName))).toEqual([]);
+  const cut = await page.evaluate(() => {
+    const [low, body] = [document.getElementById('low'), document.querySelector('.dialog-body')];
+    if (!low || !body) return [];
+    // Its last 9 px are behind the dialog's buttons.
+    body.scrollTop += low.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom - 9;
+    low.focus({ preventScroll: true });
+    return window.__osLook.stop()?.problems;
+  });
+  expect(cut).toContain('9 px of it are under the bottom');
+});
+
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 320, height: 640 };
 
 /** Until the page is all there: its heading, nothing still loading, and no request on its way. */
 async function settled(page: Page, open: ReadonlySet<unknown>): Promise<void> {
-  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  // Behind an open dialog too, where it is there for the eye alone.
+  await expect(page.locator('h1').first()).toBeVisible();
   let quiet = 0;
   await expect
     .poll(

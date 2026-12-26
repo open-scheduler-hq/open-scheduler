@@ -1,7 +1,8 @@
 /**
  * What every page of the app must be (every-page.spec.ts), measured in the page itself: how its texts, its fields'
  * edges and the ring around the focused control stand out from their ground, ids used twice, what sticks out of the
- * screen, and where Tab goes. Each finding is a line that names the part, so a failure says where to look.
+ * screen, and where Tab goes. Each finding is a line that names the part, so a failure says where to look. Over an
+ * open dialog, Tab and the headings are the dialog's: the page behind it is hidden from both.
  */
 import type { Page } from '@playwright/test';
 
@@ -226,11 +227,15 @@ export async function measured(page: Page): Promise<void> {
       return { colour: borderTopColor, ground: around(box ?? field) };
     };
 
-    /** The bars that stay over the window's top and bottom, looked for once on each way through the page. */
+    /**
+     * The bars that stay over the window's top and bottom, looked for once on each way through the page. Those behind
+     * a dialog cover nothing of it.
+     */
     let over: Element[] = [];
     const bars = () =>
       elements().filter((element) => {
         if (!['fixed', 'sticky'].includes(getComputedStyle(element).position) || !shown(element)) return false;
+        if (within(element, '[aria-hidden="true"]')) return false;
         const { left, right, height } = element.getBoundingClientRect();
         return left <= 0 && right >= document.documentElement.clientWidth && height < innerHeight / 3;
       });
@@ -365,8 +370,13 @@ export async function measured(page: Page): Promise<void> {
         const problems: string[] = [];
         if (!inBar) {
           const edges = over.map((bar) => bar.getBoundingClientRect());
-          const head = Math.max(0, ...edges.filter((bar) => bar.top <= 0).map((bar) => bar.bottom));
-          const foot = Math.min(innerHeight, ...edges.filter((bar) => bar.bottom >= innerHeight).map((bar) => bar.top));
+          // A dialog's fields scroll between its title and its buttons.
+          const room = within(active, '.dialog-body')?.getBoundingClientRect();
+          const head = Math.max(room?.top ?? 0, ...edges.filter((bar) => bar.top <= 0).map((bar) => bar.bottom));
+          const foot = Math.min(
+            room?.bottom ?? innerHeight,
+            ...edges.filter((bar) => bar.bottom >= innerHeight).map((bar) => bar.top),
+          );
           if (top < head - 0.5) problems.push(`${Math.round(head - top)} px of it are under the top`);
           // Higher than the room between the bars: its beginning is in sight.
           else if (bottom > foot + 0.5 && height <= foot - head) {
@@ -384,7 +394,12 @@ export async function measured(page: Page): Promise<void> {
         return {
           name: named(active),
           box: { top: top + y, bottom: bottom + y, left: left + x, right: right + x },
-          apart: inBar || within(active, PLANS) !== null,
+          // A dialog's buttons stay in place too, whatever its fields scroll, and Tab comes to the main one first
+          // (src/ui/actions.tsx).
+          apart:
+            inBar ||
+            within(active, PLANS) !== null ||
+            (within(active, '.dialog') !== null && within(active, '.dialog-body') === null),
           planned: within(active, '.os-root') !== null,
           problems,
         };
@@ -491,7 +506,10 @@ export async function tabbed(page: Page, key: string): Promise<string[]> {
 
 const CONTROL = /^\s*- (button|link|textbox|searchbox|combobox|checkbox|radio|switch|slider|spinbutton|tab)\b(.*)$/;
 
-/** Controls without a name, and headings that skip a level or aren't one `h1` first: from what a screen reader gets. */
+/**
+ * Controls without a name, and headings that skip a level or aren't one `h1` first: from what a screen reader gets. In
+ * an open dialog that is the dialog alone, whose title is of the second level.
+ */
 export async function structure(page: Page): Promise<string[]> {
   const lines = (await page.locator('body').ariaSnapshot()).split('\n');
   const found = lines.flatMap((line, at) => {
@@ -503,7 +521,8 @@ export async function structure(page: Page): Promise<string[]> {
     return level ? [{ name, level: Number(level) }] : [];
   });
   const tops = levels.filter(({ level }) => level === 1).length;
-  if (tops !== 1) found.push(`${tops} headings of the first level`);
+  const dialog = lines.some((line) => /^\s*- dialog\b/.test(line));
+  if (tops !== (dialog ? 0 : 1)) found.push(`${tops} headings of the first level`);
   for (const [at, { name, level }] of levels.entries()) {
     // The navigation's headings may come before the page's own first one.
     const before = levels[at - 1]?.level ?? 1;
