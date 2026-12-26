@@ -209,7 +209,7 @@
   "ui.ics.copy_failed": "Couldn’t copy. The address is selected: copy it with your keyboard.",
   "ui.ics.open": "Open in a calendar app",
   "ui.ics.feeds_title": "Calendar feeds",
-  "ui.ics.feeds_none": "No calendar feeds yet. Make one with “Subscribe” in a workspace’s toolbar.",
+  "ui.ics.feeds_none": "No calendar feeds yet. Make one with “Subscribe” in the toolbar of a timeline or calendar; on a phone it’s in the toolbar’s “…” menu.",
   "ui.ics.feeds_all": "Everyone’s bookings",
   "ui.ics.feeds_every_workspace": "Every workspace you can see",
   "ui.ics.feeds_details": "With details",
