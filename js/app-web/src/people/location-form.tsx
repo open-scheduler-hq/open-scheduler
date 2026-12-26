@@ -11,7 +11,7 @@ import type { LocationIn, LocationOut, LocationPatch } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { zoneOfCountry } from '../pages/place-defaults';
 import { CountryRegionFields } from '../ui/country-region';
-import { Field } from '../ui/field';
+import { Field, FieldGroup } from '../ui/field';
 import { FormColumns, FormPart } from '../ui/form-columns';
 import { FormDialog } from '../ui/form-dialog';
 
@@ -97,7 +97,9 @@ export function LocationDialog(props: {
           <ExceptionsEditor words="app.locations" defaultValue={location?.days_off ?? []} />
         </FormPart>
         <FormPart>
-          <WeekEditor name="weeks" defaultValue={location?.weeks ?? [OFFICE_WEEK]} />
+          <FieldGroup name="weeks" legend={t('app.people.week')}>
+            <WeekEditor name="weeks" defaultValue={location?.weeks ?? [OFFICE_WEEK]} />
+          </FieldGroup>
         </FormPart>
       </FormColumns>
     </FormDialog>

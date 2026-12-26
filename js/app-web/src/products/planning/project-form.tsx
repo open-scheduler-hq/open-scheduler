@@ -9,7 +9,6 @@
  * made when the project is sent, just before it. From then on it is one of the clients and the one chosen, so a project
  * that was refused and is sent again finds it there.
  */
-import Box from '@mui/material/Box';
 import { useState } from 'react';
 import { formatDay } from '../../admin/numbers';
 import { formProblem } from '../../admin/refusal';
@@ -185,36 +184,38 @@ export function ProjectDialog(props: {
         defaultValue={project?.name}
       />
       <Pair>
-        <Box sx={{ display: 'grid', gap: '18px' }}>
-          <SelectField
-            name="client_id"
-            label={t('app.planning.shared.client')}
-            options={[
-              { value: '', label: t('app.planning.shared.noClient') },
-              ...clients.map((each) => ({ value: each.id, label: each.name })),
-              ...(data.can.plan ? [{ value: NEW_CLIENT, label: t('app.planning.project.form.newClient') }] : []),
-            ]}
-            value={client}
-            onChange={setClient}
-          />
-          {client === NEW_CLIENT && (
-            <Field
-              name="client_name"
-              label={t('app.planning.project.form.newClientName')}
-              required
-              autoComplete="off"
-              maxLength={100}
-            />
-          )}
-        </Box>
+        <SelectField
+          name="client_id"
+          label={t('app.planning.shared.client')}
+          options={[
+            { value: '', label: t('app.planning.shared.noClient') },
+            ...clients.map((each) => ({ value: each.id, label: each.name })),
+            ...(data.can.plan ? [{ value: NEW_CLIENT, label: t('app.planning.project.form.newClient') }] : []),
+          ]}
+          value={client}
+          onChange={setClient}
+        />
         <SelectField
           name="status"
           label={t('app.planning.project.status')}
           options={STATUSES.map((status) => ({ value: status, label: t(`app.planning.shared.status.${status}`) }))}
           defaultValue={project?.status ?? 'active'}
         />
+      </Pair>
+      {client === NEW_CLIENT && (
+        <Field
+          name="client_name"
+          label={t('app.planning.project.form.newClientName')}
+          required
+          autoComplete="off"
+          maxLength={100}
+        />
+      )}
+      <Pair>
         <DayField name="start" label={t('app.planning.project.form.start')} defaultValue={project?.start ?? ''} />
         <DayField name="end" label={t('app.planning.project.form.end')} defaultValue={project?.end ?? ''} />
+      </Pair>
+      <Pair>
         <Field
           name="budget_hours"
           type="number"
