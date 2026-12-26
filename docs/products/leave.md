@@ -155,7 +155,7 @@ no account then: My leave says "Ask HR to change this" there.
 | Page | Who sees it | What it's for |
 |---|---|---|
 | My leave | everyone | the person's allowances, their next time off, a "Long weekend", their leave to come and waiting, "Off today"; "Request leave" (HR: "Record leave"), "Report sick", "Describe your leave" when AI is on |
-| Team calendar | everyone | "Off today", and everyone's leave on a timeline by team, a month at a time; "Request leave" (HR: "Record leave") |
+| Team calendar | everyone | "Off today", "Off next week", and everyone's leave on a timeline by team, a month at a time; "Request leave" (HR: "Record leave") |
 | Approvals | everyone; it lists what the person may decide | requests waiting, each with its days, its note and who else in the team is away then; "Approve", "Decline" and "Add a comment" |
 | Reports | HR | each person's allowance and balance for a leave year, by team, and its CSV file |
 | Settings | HR | leave types, approval, how many may be away, allowances, the leave year, blocked periods |
@@ -170,9 +170,11 @@ no account then: My leave says "Ask HR to change this" there.
   midday on the last. A note is optional, and colleagues can read it. Working days follow the person's own week and
   their location's public holidays. Vacation that falls only on days off, such as a weekend, is refused. When the
   person is planned on projects or has other leave then, the form names those days; that is a warning, not a refusal.
-- **The team calendar** shows private leave as "Away" to everyone but the person and HR. Drawing on the timeline opens
-  the request form: an employee draws on their own row, HR on anyone's. A click on one's own leave, for HR on anyone's,
-  opens it to change; "All about this leave" there leads to its own page, where it can be cancelled or decided.
+- **The team calendar** says who is off today, and under it who is off next week, each with the days, when somebody is.
+  The week starts as in the country of your first location. Private leave shows as "Away" to everyone but the person and
+  HR. Drawing on the timeline opens the request form: an employee draws on their own row, HR on anyone's. A click on
+  one's own leave, for HR on anyone's, opens it to change; "All about this leave" there leads to its own page, where it
+  can be cancelled or decided.
 - **Approvals** in Leave lists Leave's requests. "Also away then" lists who else in the person's team is away, the
   whole team, sub-teams included. "Approvals" in the header, beside the bell, shows how many wait and lists those of
   every product; on a narrow screen, such as a phone, it's an icon with the count.

@@ -2083,6 +2083,7 @@
   "app.leave.home.noneHint": "Was Sie beantragen, erscheint hier mit dem Stand der Genehmigung.",
   "app.leave.home.openCalendar": "Teamkalender",
   "app.leave.calendar.today": "Heute abwesend",
+  "app.leave.calendar.nextWeek": "Nächste Woche abwesend",
   "app.leave.calendar.nobody": "Heute sind alle da.",
   "app.leave.calendar.nobodyHint": "Niemand aus Ihrer Organisation ist abwesend.",
   "app.leave.calendar.away": "{name}, {type}",

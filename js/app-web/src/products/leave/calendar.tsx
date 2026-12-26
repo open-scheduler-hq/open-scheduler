@@ -1,5 +1,5 @@
 /**
- * Leave's Team calendar (M10 spec §5.3): who is off today, and everyone's leave on the timeline, by month at first, in
+ * Leave's Team calendar (M10 spec §5.3): who is off today and next week, and everyone's leave on the timeline, by month at first, in
  * the company's zone. A phone gets the timeline too, under the list. Drawing on it asks with Leave's own form, which
  * says the working days and records leave for the person drawn on, never for whoever draws; who may not record leave
  * for others draws on their own row only. Leave the reader may change opens in that form too, with one click as well;
@@ -29,7 +29,7 @@ import { barOf, FromBar } from '../parts/from-bar';
 import { type LeaveData, type LeavePerson, useLeave } from './data';
 import { daysOf } from './dates';
 import { NotInPeople } from './not-in-people';
-import { OffTodayStrip, useOffToday } from './off-today';
+import { OffNextWeekStrip, OffTodayStrip, Strips, useOffNextWeek, useOffToday } from './off-today';
 import type { BuiltinPageProps } from './pages';
 import { ChangeDialog, changedText, fitsForm, RequestDialog, type RequestInitial, savedText } from './request';
 import { leaveRegistry } from './words';
@@ -93,8 +93,14 @@ function Calendar(
   const [refusal, setRefusal] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter | null>(null);
   const off = useOffToday(workspace, data.zone);
+  const nextWeek = useOffNextWeek(workspace, data.zone, off.today);
+  const second = nextWeek.problem || nextWeek.data?.length ? '40px' : '0px';
+  const readOff = () => {
+    off.read.reload();
+    nextWeek.reload();
+  };
   // Who is off follows the timeline's stream: one of its own would be a second one for the same workspace.
-  const changedElsewhere = useSettled(off.read.reload);
+  const changedElsewhere = useSettled(readOff);
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
@@ -146,7 +152,7 @@ function Calendar(
   };
   const changed = () => {
     setRefusal(null);
-    off.read.reload();
+    readOff();
   };
   const saved = (booking: Booking, person: LeavePerson) => {
     onAsk(null);
@@ -156,9 +162,10 @@ function Calendar(
 
   return (
     <>
-      <Box sx={{ mb: 2 }}>
+      <Strips>
         <OffTodayStrip off={off} data={data} />
-      </Box>
+        <OffNextWeekStrip read={nextWeek} />
+      </Strips>
       {!data.own && (
         <Box sx={{ mb: 2 }}>
           <NotInPeople organization={props.organization} />
@@ -173,7 +180,8 @@ function Calendar(
       <Card
         sx={{
           overflow: 'hidden',
-          height: { xs: 'calc(100dvh - 19.5rem)', md: 'calc(100dvh - 13rem)' },
+          // To the window's end: the line about next week takes its height from the timeline.
+          height: { xs: `calc(100dvh - 19.5rem - ${second})`, md: `calc(100dvh - 13rem - ${second})` },
           minHeight: 360,
           '& > os-timeline': { display: 'block', height: '100%' },
         }}

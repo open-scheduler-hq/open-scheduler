@@ -1,4 +1,7 @@
-/** Who is off today, approved leave only: a card beside My leave, a line of chips over the Team calendar. */
+/**
+ * Who is off today, approved leave only: a card beside My leave, a line of chips over the Team calendar. There a second
+ * line says who is off next week.
+ */
 import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import WavingHandOutlined from '@mui/icons-material/WavingHandOutlined';
 import Box from '@mui/material/Box';
@@ -7,16 +10,18 @@ import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import { useId } from 'react';
+import { weekStartDay } from '@open-scheduler/core';
+import { type ReactNode, useId } from 'react';
 import { Link } from 'react-router';
 import { dayStart, nextDay } from '../../admin/zoned';
+import { unwrap } from '../../api/problems';
 import { type ApiState, useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { useClients } from '../../session/session';
 import { Loaded } from '../../ui/loaded';
 import { PersonAvatar } from '../../ui/person-avatar';
-import { type Away, awayIn, readTimeline } from './away';
+import { type Away, type AwayDays, awayDays, awayIn, readTimeline } from './away';
 import type { LeaveData } from './data';
 import { Quiet, TypeDot } from './parts';
 
@@ -40,6 +45,39 @@ export function useOffToday(workspace: string, zone: string | null): OffToday {
     [library, workspace, zone, today],
   );
   return { read, today };
+}
+
+/** The day `days` after `day`. */
+const daysAfter = (day: string, days: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * The first day of the week after the one `today` is in. The company's weeks start as its country's do, that of its
+ * first location, as Resource planning counts them; on Monday without one. `weekStartDay` and `getUTCDay`: 0 Sunday.
+ */
+function nextWeek(today: string, country: string | null | undefined): string {
+  const start = country ? weekStartDay(`und-${country}`) : 1;
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+  return daysAfter(today, 7 - ((weekday - start + 7) % 7));
+}
+
+/** Who is off in the week after `today`'s (`OffToday`'s), each once; undefined until it's known. */
+export function useOffNextWeek(
+  workspace: string,
+  zone: string,
+  today: string | null,
+): ApiState<AwayDays[] | undefined> {
+  const { library, products } = useClients();
+  return useApi(
+    async (signal): Promise<AwayDays[] | undefined> => {
+      if (!today) return undefined;
+      const locations = await unwrap(products.GET('/v1/plugins/products/locations', { signal }));
+      const first = nextWeek(today, locations.items[0]?.country);
+      const span = { start: dayStart(first, zone), end: dayStart(daysAfter(first, 7), zone) };
+      return awayDays(await readTimeline(library, workspace, span, signal), span);
+    },
+    [library, products, workspace, zone, today],
+  );
 }
 
 /** "Ben, Vacation, until Jan 13": the day only when it isn't `today`. */
@@ -179,33 +217,100 @@ const Chips = styled('ul')(({ theme }) => ({
   },
 }));
 
+/** The lines over the Team calendar. Their people stand under each other; a phone has no room for that. */
+export const Strips = styled('div')(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  gap: '8px 12px',
+  marginBottom: 16,
+  [theme.breakpoints.up('sm')]: { gridTemplateColumns: 'max-content minmax(0, 1fr)' },
+}));
+
+const Line = styled('section')(({ theme }) => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 12,
+  minWidth: 0,
+  [theme.breakpoints.up('sm')]: { display: 'grid', gridColumn: '1 / -1', gridTemplateColumns: 'subgrid' },
+}));
+
+/** One of the lines: what it says, then `children`, which gets the title's id. */
+function Strip(props: { title: string; children(id: string): ReactNode }) {
+  const id = useId();
+  return (
+    <Line>
+      <Typography id={id} variant="subtitle2" component="h2" sx={{ flex: 'none', color: 'text.secondary' }}>
+        {props.title}
+      </Typography>
+      {props.children(id)}
+    </Line>
+  );
+}
+
+/** Someone in a strip, and what is said of them. */
+function Someone(props: { name: string; children: ReactNode }) {
+  return (
+    <li>
+      <Chip
+        variant="outlined"
+        avatar={<PersonAvatar name={props.name} size={24} />}
+        label={props.children}
+        sx={{ height: 32, borderRadius: 4, bgcolor: 'background.paper' }}
+      />
+    </li>
+  );
+}
+
 export function OffTodayStrip(props: { off: OffToday; data: LeaveData }) {
   const { t } = useI18n();
-  const id = useId();
   const { read, today } = props.off;
   return (
-    <Box component="section" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-      <Typography id={id} variant="subtitle2" component="h2" sx={{ flex: 'none', color: 'text.secondary' }}>
-        {t('app.leave.calendar.today')}
-      </Typography>
-      <Loaded loading={!read.data && !read.problem} problem={read.problem} reload={read.reload}>
-        {read.data?.length === 0 ? (
-          <Typography variant="body2">{t('app.leave.calendar.nobody')}</Typography>
-        ) : (
+    <Strip title={t('app.leave.calendar.today')}>
+      {(id) => (
+        <Loaded loading={!read.data && !read.problem} problem={read.problem} reload={read.reload}>
+          {read.data?.length === 0 ? (
+            <Typography variant="body2">{t('app.leave.calendar.nobody')}</Typography>
+          ) : (
+            <Chips aria-labelledby={id}>
+              {read.data?.map((away) => (
+                <Someone key={keyOf(away)} name={away.name}>
+                  <AwayParts away={away} today={today} data={props.data} />
+                </Someone>
+              ))}
+            </Chips>
+          )}
+        </Loaded>
+      )}
+    </Strip>
+  );
+}
+
+/** Who is off next week, with the days; nothing while it isn't known, nor when nobody is. */
+export function OffNextWeekStrip(props: { read: ApiState<AwayDays[] | undefined> }) {
+  const { t, tag } = useI18n();
+  const { read } = props;
+  if (!read.problem && !read.data?.length) return null;
+  const format = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const at = (day: string) => new Date(`${day}T00:00:00Z`);
+  return (
+    <Strip title={t('app.leave.calendar.nextWeek')}>
+      {(id) => (
+        <Loaded loading={false} problem={read.problem} reload={read.reload}>
           <Chips aria-labelledby={id}>
-            {read.data?.map((away) => (
-              <li key={keyOf(away)}>
-                <Chip
-                  variant="outlined"
-                  avatar={<PersonAvatar name={away.name} size={24} />}
-                  label={<AwayParts away={away} today={today} data={props.data} />}
-                  sx={{ height: 32, borderRadius: 4, bgcolor: 'background.paper' }}
-                />
-              </li>
+            {read.data?.map(({ personId, name, days }) => (
+              <Someone key={personId} name={name}>
+                <Box component="span" sx={{ fontWeight: 600 }}>
+                  {name}
+                </Box>
+                <span className="visually-hidden">, </span>
+                <Box component="span" sx={{ ml: 0.75, color: 'text.secondary' }}>
+                  {days.map(({ first, last }) => format.formatRange(at(first), at(last))).join(', ')}
+                </Box>
+              </Someone>
             ))}
           </Chips>
-        )}
-      </Loaded>
-    </Box>
+        </Loaded>
+      )}
+    </Strip>
   );
 }

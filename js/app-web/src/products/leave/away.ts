@@ -4,6 +4,7 @@
  * approval counts as away while it waits; the presets' private type (Sick leave) needs none.
  */
 import type { ApiClient, Schemas } from '@open-scheduler/core';
+import { nextDay } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
 import { daysOf } from './dates';
 
@@ -65,35 +66,38 @@ function teamOf(nodes: TimelineOut['nodes'], person: string): ReadonlySet<string
   return found;
 }
 
-/** By name. `teamOf`: only the people in that person's team (`teamOf` above), without them. */
-export function awayIn(read: TimelineOut, span: Span, options: { teamOf?: string } = {}): Away[] {
+interface Absence {
+  personId: string;
+  name: string;
+  group: string | null;
+  label: string;
+  requested: boolean;
+  start: string;
+  end: string;
+}
+
+/** Each person's leave that `span` touches, of the people the tree holds. */
+function absencesIn(read: TimelineOut, span: Span): Absence[] {
   const from = Date.parse(span.start);
   const to = Date.parse(span.end);
-  const zone = read.workspace.time_zone;
   const nodes = new Map(read.nodes.flatMap((node) => (node.resource_id ? [[node.resource_id, node] as const] : [])));
   const names = new Map(read.resources.map((resource) => [resource.id, resource.name]));
   const labels = new Map(read.nodes.map((node) => [node.id, node.label ?? null]));
   const leave = new Map(read.booking_types.filter((type) => type.kind === 'leave').map((type) => [type.id, type.name]));
-  const team = options.teamOf === undefined ? undefined : teamOf(read.nodes, options.teamOf);
 
-  const found = new Map<string, Away>();
+  const found: Absence[] = [];
   const add = (
-    item: { start: string; end: string; resources: readonly { resource_id: string }[] },
+    { start, end, resources }: { start: string; end: string; resources: readonly { resource_id: string }[] },
     label: string,
     requested: boolean,
   ) => {
-    if (Date.parse(item.start) >= to || Date.parse(item.end) <= from) return;
-    for (const { resource_id: personId } of item.resources) {
+    if (Date.parse(start) >= to || Date.parse(end) <= from) return;
+    for (const { resource_id: personId } of resources) {
       const node = nodes.get(personId);
       const name = names.get(personId);
       if (!node || name === undefined) continue;
-      if (team && (personId === options.teamOf || !team.has(personId))) continue;
-      const until = daysOf(item.start, item.end, zone).last;
-      const key = `${personId}\n${label}\n${requested}`;
-      const before = found.get(key);
-      if (before && before.until >= until) continue;
       const group = node.parent_id ? (labels.get(node.parent_id) ?? null) : null;
-      found.set(key, { personId, name, team: group, label, until, requested });
+      found.push({ personId, name, group, label, requested, start, end });
     }
   };
   for (const booking of read.bookings) {
@@ -101,5 +105,52 @@ export function awayIn(read: TimelineOut, span: Span, options: { teamOf?: string
     if (type !== undefined) add(booking, type, booking.status === 'requested');
   }
   for (const block of read.private_bookings) add(block, block.label ?? '', false);
+  return found;
+}
+
+/** By name. `teamOf`: only the people in that person's team (`teamOf` above), without them. */
+export function awayIn(read: TimelineOut, span: Span, options: { teamOf?: string } = {}): Away[] {
+  const zone = read.workspace.time_zone;
+  const team = options.teamOf === undefined ? undefined : teamOf(read.nodes, options.teamOf);
+  const found = new Map<string, Away>();
+  for (const { personId, name, group, label, requested, start, end } of absencesIn(read, span)) {
+    if (team && (personId === options.teamOf || !team.has(personId))) continue;
+    const until = daysOf(start, end, zone).last;
+    const key = `${personId}\n${label}\n${requested}`;
+    const before = found.get(key);
+    if (before && before.until >= until) continue;
+    found.set(key, { personId, name, team: group, label, until, requested });
+  }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name) || a.label.localeCompare(b.label));
+}
+
+/** A person and their days away in a span, those that follow each other as one stretch. */
+export interface AwayDays {
+  personId: string;
+  name: string;
+  days: { first: string; last: string }[];
+}
+
+const earlier = (a: string, b: string): string => (a < b ? a : b);
+const later = (a: string, b: string): string => (a > b ? a : b);
+
+/** By name, each person once, whatever leave they are on; approved leave only. */
+export function awayDays(read: TimelineOut, span: Span): AwayDays[] {
+  const zone = read.workspace.time_zone;
+  const week = daysOf(span.start, span.end, zone);
+  const found = new Map<string, AwayDays>();
+  const absences = absencesIn(read, span)
+    .filter((item) => !item.requested)
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  for (const { personId, name, start, end } of absences) {
+    const away = daysOf(start, end, zone);
+    const first = later(away.first, week.first);
+    const last = earlier(away.last, week.last);
+    const person = found.get(personId) ?? { personId, name, days: [] };
+    found.set(personId, person);
+    const before = person.days.at(-1);
+    if (!before || first > nextDay(before.last)) person.days.push({ first, last });
+    else if (last > before.last) before.last = last;
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

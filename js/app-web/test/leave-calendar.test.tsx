@@ -2,8 +2,9 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { leaveRegistry } from '../src/products/leave/words';
-import { json, refused } from './fake-api';
+import { type FakeRequest, json, refused } from './fake-api';
 import { expectLeaveWords, HR, isDryRun, type LeaveWorld, leave, leaveWorld, liveStream, NODES } from './leave';
+import { locationOut } from './people';
 import { renderApp } from './render';
 
 const seen: { props: Record<string, unknown> } = { props: {} };
@@ -22,6 +23,7 @@ vi.mock('@open-scheduler/react', () => {
 vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
 
 const MONDAY = { start: '2027-01-10T23:00:00Z', end: '2027-01-11T23:00:00Z' };
+const FAR = '2027-01-31T23:00:00Z';
 const ZONE = process.env.TZ;
 
 function world(options: LeaveWorld = {}) {
@@ -33,7 +35,7 @@ function world(options: LeaveWorld = {}) {
         leave('p-dan', MONDAY.start, MONDAY.end, { status: 'requested' }),
       ],
       private_bookings: [
-        { id: 'x', resources: [{ resource_id: 'p-cleo', amount: 1 }], ...MONDAY, label: 'Away' },
+        { id: 'x', resources: [{ resource_id: 'p-cleo', amount: 1 }], ...MONDAY, end: FAR, label: 'Away' },
       ] as never,
       ...options.timeline,
     },
@@ -51,6 +53,9 @@ afterEach(() => {
   process.env.TZ = ZONE;
   vi.useRealTimers();
 });
+
+const ofToday = (request: FakeRequest) =>
+  request.path.endsWith('/timeline') && request.query.get('from') === '2027-01-10T23:00:00.000Z';
 
 const today = async () => {
   const list = await screen.findByRole('list', { name: 'Off today' });
@@ -73,7 +78,7 @@ describe('Off today', () => {
   it('is the company’s today: who is away, a private absence only as its label, no mere requests', async () => {
     const api = world();
     renderApp('/o/a/leave/calendar', api);
-    expect(await today()).toEqual(['Ben, Vacation, until Jan 13', 'Cleo, Away']);
+    expect(await today()).toEqual(['Ben, Vacation, until Jan 13', 'Cleo, Away, until Jan 31']);
     const query = api.requests.find((request) => request.path.endsWith('/timeline'))?.query;
     expect(query?.get('from')).toBe('2027-01-10T23:00:00.000Z');
     expect(query?.get('to')).toBe('2027-01-11T23:00:00.000Z');
@@ -90,10 +95,71 @@ describe('Off today', () => {
     const api = world();
     renderApp('/o/a/leave/calendar', api);
     await today();
-    const reads = () => api.requests.filter((request) => request.path.endsWith('/timeline')).length;
+    const reads = () => api.requests.filter(ofToday).length;
     const before = reads();
     act(() => (seen.props.onBookingSaved as (event: unknown) => void)(new CustomEvent('os-booking-saved')));
     await waitFor(() => expect(reads()).toBe(before + 1));
+  });
+});
+
+describe('Off next week', () => {
+  const next = async () => {
+    const list = await screen.findByRole('list', { name: 'Off next week' });
+    return within(list)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent?.replace(/\s/g, ' ')); // Intl puts thin spaces around a range's dash
+  };
+  const bookings = [
+    leave('p-ben', '2027-01-17T23:00:00Z', '2027-01-19T23:00:00Z'),
+    leave('p-dan', '2027-01-16T23:00:00Z', '2027-01-17T23:00:00Z'), // Sunday 17 January
+  ];
+  const reads = (api: ReturnType<typeof world>) =>
+    api.requests.filter((request) => request.path.endsWith('/timeline')).map((request) => request.query);
+
+  it('names who is away in the company’s next week, with the days', async () => {
+    const api = world({ timeline: { bookings } });
+    renderApp('/o/a/leave/calendar', api);
+    expect(await next()).toEqual(['Ben, Jan 18 – 19', 'Cleo, Jan 18 – 24']);
+    expect(reads(api).map((query) => [query?.get('from'), query?.get('to')])).toContainEqual([
+      '2027-01-17T23:00:00.000Z',
+      '2027-01-24T23:00:00.000Z',
+    ]);
+    expectLeaveWords(screen.getByRole('main'));
+  });
+
+  it('starts the week as the company’s country does, whatever the reader’s language', async () => {
+    const locations = [locationOut('l-1', 'Boston', { country: 'US', region: null })];
+    const more = { 'GET /api/v1/plugins/products/locations': () => json({ items: locations }) };
+    renderApp('/o/a/leave/calendar', world({ timeline: { bookings }, more }));
+    // Sunday 17 to Saturday 23 January.
+    expect(await next()).toEqual(['Ben, Jan 18 – 19', 'Cleo, Jan 17 – 23', 'Dan, Jan 17']);
+  });
+
+  it('says nothing when nobody is', async () => {
+    const api = world({ timeline: { bookings: [], private_bookings: [] } });
+    renderApp('/o/a/leave/calendar', api);
+    await screen.findByText('Everyone is in today.');
+    await waitFor(() => expect(reads(api)).toHaveLength(2));
+    await act(async () => {});
+    expect(screen.queryByText('Off next week')).toBeNull();
+  });
+
+  it('says so when it can’t be read, which isn’t nobody', async () => {
+    const more = { 'GET /api/v1/plugins/products/locations': () => refused(500, 'internal') };
+    renderApp('/o/a/leave/calendar', world({ more }));
+    const strip = (await screen.findByRole('heading', { name: 'Off next week' })).closest('section') as HTMLElement;
+    expect(await within(strip).findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(await today()).toHaveLength(2);
+  });
+
+  it('is said in German, and read again after a save on the timeline', async () => {
+    const api = world({ language: 'de', timeline: { bookings } });
+    renderApp('/o/a/leave/calendar', api);
+    const list = await screen.findByRole('list', { name: 'Nächste Woche abwesend' });
+    expect(within(list).getAllByRole('listitem')[0]?.textContent).toBe('Ben, 18.–19. Jan.');
+    const before = reads(api).length;
+    act(() => (seen.props.onBookingSaved as (event: unknown) => void)(new CustomEvent('os-booking-saved')));
+    await waitFor(() => expect(reads(api)).toHaveLength(before + 2));
   });
 });
 
@@ -102,7 +168,7 @@ describe('changes made elsewhere', () => {
     const api = world();
     renderApp('/o/a/leave/calendar', api);
     await today();
-    const reads = () => api.requests.filter((request) => request.path.endsWith('/timeline')).length;
+    const reads = () => api.requests.filter(ofToday).length;
     const before = reads();
     act(() => {
       for (let count = 0; count < 3; count += 1) {

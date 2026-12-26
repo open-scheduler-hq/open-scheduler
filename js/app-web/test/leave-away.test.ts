@@ -1,6 +1,6 @@
 /** Who is away in a span (M10 spec §5.3): for "Off today" and an approval's "Also away then". */
 import { describe, expect, it } from 'vitest';
-import { awayIn } from '../src/products/leave/away';
+import { awayDays, awayIn } from '../src/products/leave/away';
 import { resourceOut } from './admin';
 import { LEAVE_WORKSPACE, leave, NODES, RESOURCES, timelineOut } from './leave';
 
@@ -97,5 +97,45 @@ describe('awayIn', () => {
       ],
     });
     expect(awayIn(read, day)).toEqual([]);
+  });
+});
+
+describe('awayDays', () => {
+  const week = { start: '2027-01-17T23:00:00Z', end: '2027-01-24T23:00:00Z' }; // 18 to 24 January in Berlin
+
+  it('names each person once with their days of the span, in the company’s zone', () => {
+    const read = timelineOut({
+      bookings: [
+        // Two that follow each other are one; a third isn't; days outside the week aren't said.
+        leave('p-ben', '2027-01-12T23:00:00Z', '2027-01-18T23:00:00Z'),
+        leave('p-ben', '2027-01-18T23:00:00Z', '2027-01-20T11:00:00Z', { booking_type_id: 't-unpaid' }),
+        leave('p-ben', '2027-01-21T23:00:00Z', '2027-01-22T23:00:00Z'),
+        leave('p-alice', '2027-01-23T23:00:00Z', '2027-02-02T23:00:00Z'),
+        leave('p-dan', '2027-01-24T23:00:00Z', '2027-01-25T23:00:00Z'),
+      ],
+    });
+    expect(awayDays(read, week)).toEqual([
+      { personId: 'p-alice', name: 'Alice', days: [{ first: '2027-01-24', last: '2027-01-24' }] },
+      {
+        personId: 'p-ben',
+        name: 'Ben',
+        days: [
+          { first: '2027-01-18', last: '2027-01-20' },
+          { first: '2027-01-22', last: '2027-01-22' },
+        ],
+      },
+    ]);
+  });
+
+  it('counts private leave, but no mere request and nothing that isn’t leave', () => {
+    const block = { id: 'x', resources: [{ resource_id: 'p-cleo', amount: 1 }], ...week, label: 'Away' };
+    const read = timelineOut({
+      bookings: [
+        leave('p-alice', week.start, week.end, { status: 'requested' }),
+        leave('p-ben', week.start, week.end, { booking_type_id: 't-meeting' }),
+      ],
+      private_bookings: [block] as never,
+    });
+    expect(awayDays(read, week).map((item) => item.name)).toEqual(['Cleo']);
   });
 });
