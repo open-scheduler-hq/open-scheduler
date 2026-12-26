@@ -51,15 +51,13 @@ export function AdminList<T>(props: {
   rowKey(row: T): string;
   actions?(row: T): ReactNode;
   empty: string;
-  /** The button for a list with nothing in it, under `empty` (ui/add-button.tsx); `false` while its form is open. */
+  /** The button for a list with nothing in it, under `empty` (ui/add-button.tsx). */
   start?: ReactNode;
   /** What the list is, for those who hear it (the section's heading shows it to the rest). */
   caption: string;
 }) {
   const { t } = useI18n();
   if (props.rows.length === 0) {
-    // While the first one is being made, nothing says there are none.
-    if (props.start === false) return null;
     return (
       <Box sx={{ my: 2 }}>
         <Empty title={props.empty} action={props.start} />

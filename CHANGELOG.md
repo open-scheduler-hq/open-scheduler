@@ -78,6 +78,14 @@ differently there too: see the end of Changed, and Fixed.
 - **For everyone, the header stays in view** and holds the organization, the product, approvals, notifications and your
   own menu; the entries of the side menu and of the phone's bar have icons, and that bar no longer jumps while a page
   loads. The products' pages use the whole window, and "Getting started" is one line over them.
+- **Adding and editing opens a dialog over the list**, in the whole app, instead of another page: items, categories and
+  sites, people and locations, leave types and allowances, projects, clients and open roles, groups, roles, invitations
+  and webhooks, sign-in providers, and everything under Advanced. The list stays where it was, says what was done and
+  goes to what you saved. What you entered isn't lost by accident: closing the dialog asks first, and so does the
+  browser's Back. The addresses are the same as before. Imports, QR codes and a new workspace are still pages.
+- **Some things take fewer steps**: several people are added to a group at once, and several resources to a workspace's
+  tree. A category can be added while you add an item, and an item's last day is in its form. A booking type's budget
+  and a calendar's working hours open from their rows. The pages of a quota and of a webhook say what it is set to.
 - **Forms are quicker to fill in.** With a mouse: a calendar, a list of times, and days typed in the order the person's
   language and region have; on a phone, the system's own pickers. A day that is half typed or doesn't exist is refused
   at its field, which says how to write it. Dialogs fill a phone's screen and have a button that closes them; elsewhere
@@ -105,8 +113,8 @@ differently there too: see the end of Changed, and Fixed.
   "Closed", not "Day off". A custom field's definition, as a category's, takes much less room: one line or two, with
   description and key folded away, and the key says what it is for. The field for a color shows a small swatch with its
   value.
-- **A booking's page is titled by what is booked** ("Camera X1"), with the kind of booking under it. The way back from a
-  form looks the same everywhere and names the page it leads to. "My bookings" in your own menu names what is booked
+- **A booking's page is titled by what is booked** ("Camera X1"), with the kind of booking under it. The way back to a
+  list looks the same everywhere and names the page it leads to. "My bookings" in your own menu names what is booked
   too.
 - **A stand-in is picked by name.** "Stand-ins while I'm away" offers the colleagues with an account whom you can see;
   anyone else is still named by their email. Approvals leads there. The app's English says "stand-in" for it now, not
