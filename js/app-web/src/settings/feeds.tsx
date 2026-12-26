@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography';
 import { useId } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
-import { keyOrText } from '../plugins/load';
+import { nameOf } from '../plugins/load';
 import { productPagePath } from '../products/addresses';
 import { useShell } from '../products/shell-data';
 
@@ -41,7 +41,10 @@ export function FeedPlaces() {
         .filter(({ delivery }) => (delivery.kind === 'generic' ? VIEWS.has(delivery.view) : PAGES.has(delivery.page)))
         .map((page) => ({
           to: productPagePath(shell.organization, product, page.id),
-          text: t('app.settings.feeds.place', { product: keyOrText(t, product.name), page: keyOrText(t, page.label) }),
+          text: t('app.settings.feeds.place', {
+            product: nameOf(t, product.name, 'product'),
+            page: nameOf(t, page.label, 'page'),
+          }),
         })),
     ),
     ...shell.others.map((workspace) => ({

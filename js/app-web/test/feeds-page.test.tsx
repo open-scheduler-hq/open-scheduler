@@ -8,6 +8,7 @@ import { pluginOut, workspaceOut } from './admin';
 import { type Handler, json, productsMessages } from './fake-api';
 import { LEAVE_SPACE, type LeaveWorld, leaveWorld } from './leave';
 import { renderApp } from './render';
+import { productOut } from './shelf';
 
 const FEEDS = '/o/a/settings/panels/ics.feeds';
 const FEED = {
@@ -74,5 +75,16 @@ describe('the calendar feeds’ page', () => {
     expect(await screen.findByText(/^Noch keine Kalender-Feeds\./)).toBeTruthy();
     expect(screen.getByText(/^Mit einem Feed zeigt eine andere Kalender-App/)).toBeTruthy();
     expect(await screen.findByRole('list', { name: 'Feed anlegen in' })).toBeTruthy();
+  });
+
+  it('names a product without its texts by neutral words, never by their codes', async () => {
+    const page = { id: 'plan', label: 'shelf.desks.plan', icon: 'grid', permissions: [] };
+    const desks = productOut('shelf.desks', 'shelf.desks.name', {
+      pages: [{ ...page, delivery: { kind: 'generic', view: 'timeline' } }],
+      home: 'plan',
+    });
+    renderApp(FEEDS, world([], {}, { 'GET /api/app/v1/products': () => json([desks]) }));
+    expect((await places()).map(([text]) => text)).toEqual(['Product: Page']);
+    expect(document.body.textContent).not.toContain('shelf.');
   });
 });
