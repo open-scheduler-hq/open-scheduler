@@ -204,12 +204,12 @@ const Definition = styled('div')({
 const FoldLine = styled('div')(({ theme }) => ({
   color: (theme.vars ?? theme).palette.text.secondary,
   display: 'flex',
-  flexWrap: 'wrap',
   alignItems: 'center',
-  '& > button': { paddingInlineStart: 0, whiteSpace: 'normal', textAlign: 'start' },
+  // Its German words take two lines on a phone, so that the signs stay beside them.
+  '& > button': { minWidth: 0, paddingInlineStart: 0, whiteSpace: 'normal', textAlign: 'start' },
   '& > button svg': { transition: 'transform 150ms' },
   '& > button[aria-expanded="true"] svg': { transform: 'rotate(90deg)' },
-  '& > div': { display: 'flex', marginInlineStart: 'auto', '& > :not(:disabled)': { color: 'inherit' } },
+  '& > div': { flex: 'none', display: 'flex', marginInlineStart: 'auto', '& > :not(:disabled)': { color: 'inherit' } },
 }));
 
 /** What the fold holds: under each other, as the key's hint is long, and side by side in a wide definition. */

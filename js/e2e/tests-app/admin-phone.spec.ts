@@ -2,7 +2,8 @@
  * The admin screens on a phone and a tablet, in German: every
  * organization and instance section, a group's, a role's, a workspace's, a resource type's, a resource's, a calendar's
  * and a webhook's page, and the open forms fit the screen's width, with their headings in German, and without a CSP
- * violation or a page error (the fixture).
+ * violation or a page error (the fixture). What moves and removes a field's definition stands in one line with what
+ * opens the rest of it.
  */
 import type { Page } from '@playwright/test';
 import { misplacedChoices, openFromMenu, openSection, rowMenuEntry, unstyledButtons, wrappedHeaders } from './admin';
@@ -450,3 +451,35 @@ for (const viewport of [
     });
   });
 }
+
+test.describe('a field’s definition', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('has its three signs in one line with “Beschreibung und Schlüssel”, each large enough for a finger', async ({
+    page,
+  }) => {
+    await signIn(page, PEOPLE.alice, t);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`/o/${readSeed().organization}/admin/advanced/resource-types/new`);
+      await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+      const field = page.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }), exact: true });
+      const boxOf = async (code: string) => {
+        const box = await field.getByRole('button', { name: t(code), exact: true }).boundingBox();
+        if (!box) throw new Error(`no ${code}`);
+        return { ...box, middle: Math.round(box.y + box.height / 2) };
+      };
+      const fold = await boxOf('app.fieldDefs.more');
+      let before = fold;
+      for (const code of ['app.fieldDefs.up', 'app.fieldDefs.down', 'app.fieldDefs.remove']) {
+        const sign = await boxOf(code);
+        expect(Math.abs(sign.middle - fold.middle), `${code} at ${width}px`).toBeLessThanOrEqual(1);
+        expect(sign.x).toBeGreaterThanOrEqual(before.x + before.width);
+        expect(Math.min(sign.width, sign.height)).toBeGreaterThanOrEqual(44);
+        before = sign;
+      }
+      expect(fold.height).toBeGreaterThanOrEqual(44);
+      await stillFits(page, 'a new field', width);
+    }
+  });
+});
