@@ -233,7 +233,9 @@ describe('a new quota’s settings over time', () => {
 /** The form of the quota's page: "Edit" at its title opens it. */
 async function editing(name: string): Promise<HTMLElement> {
   fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0] as HTMLElement);
-  return opened(`Edit ${name}`);
+  const dialog = await opened(`Edit ${name}`);
+  await within(dialog).findByLabelText('Name');
+  return dialog;
 }
 
 /** What stands beside `name` among the quota's settings. */

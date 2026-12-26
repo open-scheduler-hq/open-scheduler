@@ -103,7 +103,9 @@ async function editing(name: string): Promise<HTMLElement> {
   const edit = await screen.findByRole('button', { name: 'Edit' });
   edit.focus();
   fireEvent.click(edit);
-  return opened(`Edit ${name}`);
+  const dialog = await opened(`Edit ${name}`);
+  await within(dialog).findByLabelText('Name');
+  return dialog;
 }
 
 function patches(fake: ReturnType<typeof api>) {
