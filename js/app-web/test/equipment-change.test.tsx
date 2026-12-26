@@ -141,9 +141,11 @@ describe('changing a booking', () => {
     expect(api.requests.some((request) => request.method === 'POST')).toBe(false); // never a new one
   });
 
-  it('changes the note alone', async () => {
-    const { form, sent } = await open();
+  it('changes the note alone, which there is nothing to check about', async () => {
+    const { form, checks, sent } = await open();
     fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Board meeting' } });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(checks()).toHaveLength(0);
     await save(form);
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]?.body).toEqual({ description: 'Board meeting' });

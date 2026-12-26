@@ -1,6 +1,7 @@
 /**
  * "Booked: Tripod." with a link to the booking, or that it waits for an approval, or what else the page did with it
- * (`said`); of a series how many times, with a link to its page. It takes the focus as it comes.
+ * (`said`); of a series how many times and which were left out, with a link to its page. It takes the focus as it
+ * comes.
  */
 import Box from '@mui/material/Box';
 import MuiLink from '@mui/material/Link';
@@ -42,6 +43,7 @@ export function Booked(props: {
           {t(series ? 'app.equipment.repeat.open' : 'app.equipment.find.open')}
         </MuiLink>
       </Box>
+      {series?.left && <div>{t('app.equipment.repeat.left', { dates: series.left })}</div>}
     </Notice>
   );
 }

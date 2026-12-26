@@ -7,7 +7,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePlugins } from '../src/plugins/load';
-import { BookDialog } from '../src/products/equipment/book';
+import { BookDialog, type SeriesMade } from '../src/products/equipment/book';
 import { Booked } from '../src/products/equipment/booked';
 import { useEquipment } from '../src/products/equipment/data';
 import { daysText } from '../src/products/equipment/repeat';
@@ -251,6 +251,26 @@ describe('“Repeat” in the booking dialog', () => {
   });
 });
 
+describe('an empty “Until”', () => {
+  it.each([
+    ['en', 'Repeat', 'Every week', 'Until', 'Book', 'Pick the last day.'],
+    ['de', 'Wiederholen', 'Jede Woche', 'Wiederholen bis', 'Buchen', 'Wählen Sie den letzten Tag.'],
+  ] as const)('is said beside it, and nothing is sent (%s)', async (language, list, choice, until, button, text) => {
+    const { form, asked, sent } = await open({ language });
+    await choose(field(list), choice);
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    await setDay(field(until), '');
+    fireEvent.click(form.getByRole('button', { name: button }));
+    await waitFor(() => expect(field(until).closest('.field')?.textContent).toContain(text));
+    expect(form.getAllByText(text)).toHaveLength(1);
+    expect(sent()).toHaveLength(0);
+    await setDay(field(until), '2027-04-30');
+    fireEvent.click(form.getByRole('button', { name: button }));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(rule(sent()[0])).toContain('UNTIL=20270430');
+  });
+});
+
 describe('a day the choice doesn’t have', () => {
   /** Saturday, March 20, 10:00 to 11:00 in Berlin; the clocks change on March 28. */
   const SATURDAY = { start: '2027-03-20T09:00:00.000Z', end: '2027-03-20T10:00:00.000Z' };
@@ -384,8 +404,44 @@ describe('what the dialog says of the times', () => {
     await choose(field('Repeat'), 'Every week');
     expect(await form.findByText('3 of 9 aren’t free: Mar 29, Apr 5, 12')).toBeTruthy();
     fireEvent.click(await form.findByRole('button', { name: 'Book the other 6' }));
-    await waitFor(() => expect(booked).toHaveBeenCalledWith('b-1', { id: 's-1', times: 6 }));
+    await waitFor(() => expect(booked).toHaveBeenCalledWith('b-1', { id: 's-1', times: 6, left: 'Mar 29, Apr 5, 12' }));
     expect(sent()[0]?.body).toMatchObject({ on_conflict: 'skip' });
+  });
+
+  it('says which were left out as it was booked, also one that somebody took meanwhile', async () => {
+    const { form } = await open({
+      answer: (request) => {
+        const left = isDryRun(request) ? [1, 2, 3] : [1, 2, 3, 6];
+        const free = MONDAYS.filter((_, index) => !left.includes(index));
+        return json(seriesWrite(free, { skipped: left.map((index) => taken(MONDAYS[index])) }), 201);
+      },
+    });
+    await choose(field('Repeat'), 'Every week');
+    fireEvent.click(await form.findByRole('button', { name: 'Book the other 6' }));
+    const series = { id: 's-1', times: 5, left: 'Mar 29, Apr 5, 12, May 3' };
+    await waitFor(() => expect(booked).toHaveBeenCalledWith('b-1', series));
+  });
+
+  it('keeps the offer and its lines while a note is typed, and sends the note with it', async () => {
+    const free = MONDAYS.filter((_, index) => ![1, 2, 3].includes(index));
+    const { form, dialog, asked, sent } = await open({
+      held: DESK,
+      answer: answers(free, [taken(MONDAYS[1]), taken(MONDAYS[2]), taken(MONDAYS[3])]),
+    });
+    await choose(field('Repeat'), 'Every week');
+    await form.findByRole('button', { name: 'Book the other 6' });
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'W' } });
+    const status = within(dialog)
+      .getByText(/aren’t free/)
+      .closest('[role="status"]') as HTMLElement;
+    expect(status.textContent).toBe('3 of 9 aren’t free: Mar 29, Apr 5, 12');
+    expect(status.getAttribute('aria-busy')).toBeNull();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(asked()).toHaveLength(1);
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Weekly' } });
+    fireEvent.click(form.getByRole('button', { name: 'Book the other 6' }));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.body).toMatchObject({ on_conflict: 'skip', description: 'Weekly' });
   });
 
   it('says closed days, and any other reason, apart', async () => {
@@ -541,7 +597,7 @@ describe('the days in a line', () => {
 });
 
 describe('what the page says afterwards', () => {
-  const note = async (series: { id: string; times: number }, status: 'confirmed' | 'requested', language?: 'de') => {
+  const note = async (series: SeriesMade, status: 'confirmed' | 'requested', language?: 'de') => {
     renderTree(
       '/o/a/equipment',
       equipmentWorld(language ? { language } : {}),
@@ -558,14 +614,21 @@ describe('what the page says afterwards', () => {
     expect(link.getAttribute('href')).toBe('/o/a/series/s-1');
   });
 
+  it('says which were left out', async () => {
+    const { text } = await note({ id: 's-1', times: 5, left: 'Mar 29, Apr 5' }, 'confirmed');
+    expect(text).toContain('Booked 5 times: Microscope.');
+    expect(text).toContain('Left out: Mar 29, Apr 5');
+  });
+
   it('says that they wait for approval', async () => {
     const { text } = await note({ id: 's-1', times: 9 }, 'requested');
     expect(text).toContain('Requested 9 times: Microscope. You’ll hear when it’s decided.');
   });
 
   it('says it in German', async () => {
-    const { text, link } = await note({ id: 's-1', times: 9 }, 'confirmed', 'de');
-    expect(text).toContain('9-mal gebucht: Microscope.');
+    const { text, link } = await note({ id: 's-1', times: 8, left: '29. März' }, 'confirmed', 'de');
+    expect(text).toContain('8-mal gebucht: Microscope.');
+    expect(text).toContain('Ausgelassen: 29. März');
     expect(link.textContent).toBe('Serie öffnen');
   });
 });

@@ -583,7 +583,7 @@ describe('with a mouse', () => {
 });
 
 describe('what the check says', () => {
-  it('says it is checking until the first answer, then the same while it checks again', async () => {
+  it('says it is checking until the first answer, and asks nothing again for a note', async () => {
     let answer: () => void = () => undefined;
     const { form, posts } = await open({
       answer: () =>
@@ -597,13 +597,12 @@ describe('what the check says', () => {
     await act(async () => answer());
     await waitFor(() => expect(status.getAttribute('aria-busy')).toBeNull());
     expect(status.textContent).toBe('It’s free then.');
-    // The note changes: it checks again, and nothing comes, goes or changes that would move the buttons.
+    // A note changes nothing about what is free.
     fireEvent.change(form.getByLabelText('Note'), { target: { value: 'For the workshop' } });
-    expect(status.getAttribute('aria-busy')).toBe('true');
+    expect(status.getAttribute('aria-busy')).toBeNull();
     expect(status.textContent).toBe('It’s free then.');
-    await waitFor(() => expect(posts()).toHaveLength(2));
-    await act(async () => answer());
-    await waitFor(() => expect(status.getAttribute('aria-busy')).toBeNull());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(posts()).toHaveLength(1);
     expect(status.textContent).toBe('It’s free then.');
   });
 

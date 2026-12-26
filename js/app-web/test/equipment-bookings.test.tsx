@@ -265,6 +265,48 @@ describe('My bookings', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('changes when a loan that is out is due back, and nothing else of it', async () => {
+    const loan = equipmentBooking('b-out', {
+      start: '2027-01-11T08:00:00Z',
+      end: '2027-01-12T16:00:00Z',
+      checked_out_at: '2027-01-11T08:05:00Z',
+      version: 3,
+    });
+    let now = loan;
+    const patched: FakeRequest[] = [];
+    const allowed = { 'b-out': ['view', 'update'] };
+    renderApp(
+      '/o/a/equipment/bookings',
+      world({
+        more: {
+          more: {
+            'GET /api/v1/bookings': (request) =>
+              json(page(request.query.get('overdue') === 'true' ? [] : [now], null, { allowed, users: [] })),
+            'GET /api/v1/resources/{resource_id}': () => json(ITEMS[1]),
+            'PATCH /api/v1/bookings/{booking_id}': (request) => {
+              const answer = { ...now, ...(request.body as object), version: 4 };
+              if (request.query.get('dry_run') !== 'true') {
+                patched.push(request);
+                now = answer as typeof now;
+              }
+              return json(answer);
+            },
+          },
+        },
+      }),
+    );
+    const out = await sectionNamed('On loan');
+    fireEvent.click(await within(out).findByRole('button', { name: 'Change' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Change booking' }));
+    expect(form.queryByLabelText('Start day')).toBeNull();
+    fireEvent.change(form.getByLabelText('End day'), { target: { value: '2027-01-14' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/^Changed\./)).toBeTruthy();
+    expect(patched.map((request) => request.body)).toEqual([{ end: '2027-01-14T16:00:00.000Z' }]);
+    await waitFor(() => expect(rowsOf(out)[0]).toContain('Due back Jan 14, 2027, 5:00 PM'));
+    expect(within(out).queryByRole('button', { name: 'Cancel booking' })).toBeNull();
+  });
+
   it('offers no change of what the form can’t show, or the server doesn’t allow', async () => {
     renderApp(
       '/o/a/equipment/bookings',

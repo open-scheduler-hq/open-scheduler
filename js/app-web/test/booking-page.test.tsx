@@ -537,6 +537,20 @@ describe('a product’s booking', () => {
     expect(await screen.findByText(/^Mar 23, 2027, 10:00\s–\s11:00\sAM$/)).toBeTruthy();
   });
 
+  it.each([
+    ['cancelled', { status: 'cancelled' }],
+    ['declined', { status: 'declined' }],
+    ['returned', { checked_out_at: '2027-03-22T09:00:00Z', returned_at: '2027-03-22T09:40:00Z' }],
+  ] as const)('offers no change of a booking that is %s', async (_, how) => {
+    const item = equipmentBooking({ id: 'b-1', booking_type_id: 'bt-room', resources: ADA, ...how });
+    const api = editable(item);
+    renderApp('/o/a/bookings/b-1', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Room Ada' })).toBeTruthy();
+    await waitFor(() => expect(api.requests.some((request) => request.path === '/api/v1/bookings')).toBe(true));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+  });
+
   it('offers no change of an item out of service, of a series, or of several items', async () => {
     for (const [item, words] of [
       [equipmentBooking({ id: 'b-out', booking_type_id: 'bt-maintenance', booked_for: null }), 'Microscope'],

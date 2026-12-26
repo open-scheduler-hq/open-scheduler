@@ -126,17 +126,17 @@ remembers which of the two you used last.
 
 **Booking every week.** In the booking form, choose under "Repeat" how often: every day, every weekday, every week,
 every two weeks or every month, and under "Until" the last day. The form says how many times that is and which of them
-aren't free or fall outside the opening hours; "Book the other 6" then books the rest. "Every weekday" picked on a
-weekend begins on the Monday after, and "Every month" on the 31st leaves out the months without one; the form says so.
-A booking over several days doesn't repeat, and an item that can only be booked a few days ahead repeats no further than
-that. On My bookings each date says "Repeats", and "Cancel booking" asks whether to cancel only this one or all that are
-still to come.
+aren't free or fall outside the opening hours; "Book the other 6" then books the rest, and the page says which were left
+out. "Every weekday" picked on a weekend begins on the Monday after, and "Every month" on the 31st leaves out the months
+without one; the form says so. A booking over several days doesn't repeat, and an item that can only be booked a few
+days ahead repeats no further than that. On My bookings each date says "Repeats", and "Cancel booking" asks whether to
+cancel only this one or all that are still to come.
 
 **Changing a booking.** Press "Change" beside "Cancel booking", on My bookings or on the booking's own page. On Rooms,
 click or tap your own booking. Its day, times, note and how many can change; for another item, make another booking.
 The form says whether it's possible as you change it, and whether the booking then waits for approval again. Of a loan
-that is out, only when it's due back can change. Dragging a booking on Rooms still moves it. A booking that repeats has
-no "Change" on My bookings: click it on Rooms, or change its series in Advanced.
+that is out, listed under "On loan", only when it's due back can change. Dragging a booking on Rooms still moves it. A
+booking that repeats has no "Change" on My bookings: click it on Rooms, or change its series in Advanced.
 
 ## Pages
 
@@ -144,7 +144,7 @@ no "Change" on My bookings: click it on Rooms, or change its series in Advanced.
 |---|---|---|
 | Find & book | everyone | the items free at a time, each with its picture and how many are left, a search, and "Book"; "Describe what you need" when AI is on |
 | Rooms | everyone | a meeting room's day or week on a calendar, or all rooms' on a timeline; drawing on either books the room |
-| My bookings | everyone | their loans out (due back, or overdue since, and where each belongs), their bookings to come with "Change" and "Cancel booking", their qualifications |
+| My bookings | everyone | their loans out (due back, or overdue since, and where each belongs) with "Change", their bookings to come with "Change" and "Cancel booking", their qualifications |
 | Today at the desk | desk staff | loans overdue, to hand over, due back today and (folded) due back later; items out of service now with the bookings in the way, and (folded) those planned to go out of service later |
 | Catalogue | equipment admins | sites, groups and items; categories and their fields; CSV files; QR codes |
 | Qualifications | equipment admins | who may use what, until when |

@@ -17,7 +17,7 @@ import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { CancelRepeated } from '../reads/cancel-repeated';
-import { decideBooking } from '../reads/decide';
+import { decideBooking, stale } from '../reads/decide';
 import { workspaceLink } from '../reads/describe';
 import { type Names, readNames } from '../reads/names';
 import { Rows, RowText, StatusChip } from '../reads/rows';
@@ -103,16 +103,16 @@ export function MyBookingsPage() {
     [library, org, zone],
   );
   const items = paged.items ?? [];
-  const [seriesCancelled, setSeriesCancelled] = useState(0);
-  const said = useRef<HTMLParagraphElement>(null);
-  // Its row is drawn anew: the line that says so takes the focus.
+  const [said, setSaid] = useState<{ text: string } | null>(null);
+  const line = useRef<HTMLParagraphElement>(null);
+  // The row is drawn anew: the line that says why takes the focus.
   useEffect(() => {
-    if (seriesCancelled > 0) said.current?.focus();
-  }, [seriesCancelled]);
+    if (said) line.current?.focus();
+  }, [said]);
   return (
     <Page title={t('app.my.title')}>
       <Proposals organization={org} />
-      <StatusLine ref={said}>{seriesCancelled > 0 ? t('app.my.cancelledAll') : null}</StatusLine>
+      <StatusLine ref={line}>{said?.text ?? null}</StatusLine>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         {items.length === 0 ? (
           <Empty title={t('app.my.none')} />
@@ -120,12 +120,12 @@ export function MyBookingsPage() {
           <Rows>
             {items.map((row) => (
               <MyBookingRow
-                // Changed by the cancelling of its series, it is a new row: a row keeps the booking it began with.
+                // Changed, it is a new row: a row keeps the booking it began with.
                 key={`${row.booking.id} ${row.booking.version}`}
                 row={row}
                 organization={org}
-                onSeriesCancelled={() => {
-                  setSeriesCancelled((count) => count + 1);
+                onOutdated={(text) => {
+                  setSaid({ text });
                   paged.reload();
                 }}
               />
@@ -156,8 +156,11 @@ export function MyBookingRow(props: {
   /** A button, there until the booking is cancelled. */
   change?: ReactNode;
   cancel?: boolean;
-  /** All of its series that were still to come are cancelled, others of the list too: the page reads it again. */
-  onSeriesCancelled(): void;
+  /**
+   * The list is no longer so: all of a series are cancelled, others of the list too, or somebody else changed this one
+   * meanwhile. The page reads it again, and says `said`.
+   */
+  onOutdated(said: string): void;
 }) {
   const { t, translator, zone } = useI18n();
   const { library } = useClients();
@@ -175,7 +178,8 @@ export function MyBookingRow(props: {
       setBooking(await decideBooking(library, booking.id, 'cancel', booking.version));
     } catch (error) {
       const found = problemOf(error);
-      if (!found.handled) setRefusal(found.problem);
+      if (stale(found.problem)) props.onOutdated(t('app.booking.changed'));
+      else if (!found.handled) setRefusal(found.problem);
     } finally {
       setBusy(false);
     }
@@ -227,7 +231,11 @@ export function MyBookingRow(props: {
           }}
           onAll={() => {
             setAsking(false);
-            props.onSeriesCancelled();
+            props.onOutdated(t('app.my.cancelledAll'));
+          }}
+          onStale={() => {
+            setAsking(false);
+            props.onOutdated(t('app.booking.changed'));
           }}
           onClose={() => setAsking(false)}
         />

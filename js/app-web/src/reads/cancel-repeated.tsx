@@ -1,6 +1,7 @@
 /**
  * Cancelling a booking that repeats: which ones, only this one or all that are still to come. The second is there when
  * the server lets the person cancel the series; it cancels every one that hasn't started, those before this one too.
+ * When somebody else changed it meanwhile, what it asks about is no longer so: the page around reads it again.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -14,7 +15,7 @@ import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { Dialog } from '../ui/dialog';
 import { Notice } from '../ui/notice';
-import { decideBooking, decideSeries } from './decide';
+import { decideBooking, decideSeries, stale } from './decide';
 import { ruleInWords } from './rule';
 
 const readSeries = (library: ApiClient, id: string, signal: AbortSignal) =>
@@ -35,6 +36,7 @@ export function CancelRepeated(props: {
   /** This one is cancelled: as it's now. */
   onOne(booking: Booking): void;
   onAll(): void;
+  onStale(): void;
   onClose(): void;
 }) {
   const { t, translator } = useI18n();
@@ -51,6 +53,7 @@ export function CancelRepeated(props: {
       await send();
     } catch (error) {
       const found = problemOf(error);
+      if (stale(found.problem)) return props.onStale();
       if (!found.handled) setRefusal(found.problem);
       setBusy(false);
     }

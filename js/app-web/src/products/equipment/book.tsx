@@ -20,7 +20,8 @@
  *
  * A time within one day can repeat (`repeat.tsx`): then a series is checked and sent. The dry run says how many times
  * that is and which of them aren't possible; the button then books the others, and never leaves any out unsaid: a
- * series sent without that offer is refused as a whole when somebody was quicker, and checked again.
+ * series sent without that offer is refused as a whole when somebody was quicker, and checked again; one sent with it
+ * says which were left out as it was saved (`SeriesMade`).
  *
  * What it says of an item at a time (`useItemCheck`, `CheckLines`) and how it shows both (`What`, `DayAndTimes`) are
  * the form's that changes a booking too (`change.tsx`).
@@ -57,7 +58,7 @@ import { Dialog } from '../../ui/dialog';
 import { TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Notice } from '../../ui/notice';
-import { type BookingIn, type Check, type DryRun, useCheck, useSeriesCheck } from '../parts/use-check';
+import { type BookingIn, type Check, type DryRun, useCheck, useSeriesCheck, withoutNote } from '../parts/use-check';
 import { instantOf, localOf } from '../times';
 import type { EquipmentCategory, EquipmentData } from './data';
 import { CountField, ItemPicture, PlaceLine, toneOf } from './parts';
@@ -72,6 +73,7 @@ import {
   repeatEnds,
   repeatRule,
   seriesLines,
+  shownDays,
 } from './repeat';
 import { equipmentWords } from './words';
 
@@ -430,10 +432,11 @@ export function useItemCheck(
   };
 }
 
-/** A series that was made: its id and how many times it has. */
+/** A series that was made: its id, how many times it has, and the days of those left out, when there are any. */
 export interface SeriesMade {
   id: string;
   times: number;
+  left?: string;
 }
 
 export function BookDialog(props: {
@@ -504,10 +507,11 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   const body =
     category && amountOk && timesOk ? bookingBody(category, item, firstSpan, amount, note, person?.id ?? null) : null;
   const [round, setRound] = useState(0);
-  const seriesBody = body && repeats && rule !== null && until !== '' && !untilWrong ? { ...body, rule } : null;
-  const series = useSeriesCheck(seriesBody && { ...seriesBody, on_conflict: 'skip' }, round);
+  const asked = body && withoutNote(body);
+  const seriesBody = body && repeats && rule !== null && !untilWrong ? { ...body, rule } : null;
+  const series = useSeriesCheck(seriesBody && { ...withoutNote(seriesBody), on_conflict: 'skip' }, round);
 
-  const single = useItemCheck(item, { body: repeats ? null : body, start, end, need }, props.onRefused);
+  const single = useItemCheck(item, { body: repeats ? null : asked, start, end, need }, props.onRefused);
   const refusals = repeats ? refusedCodes(series.problem) : single.refusals;
   const requested = repeats
     ? (series.answer?.bookings.some((made) => made.status === 'requested') ?? false)
@@ -538,7 +542,8 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
       throw new ApiProblem(errors ? { ...problem, errors } : problem, error.handled);
     }
     const [first] = made.bookings;
-    if (first) props.onBooked(first, { id: made.id, times: made.bookings.length });
+    const left = made.skipped.length > 0 ? { left: shownDays(made.skipped, { t, tag, zone: data.zone }) } : {};
+    if (first) props.onBooked(first, { id: made.id, times: made.bookings.length, ...left });
   }
 
   async function submit() {
@@ -558,7 +563,6 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   }
 
   const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
-  const about = body ? JSON.stringify({ ...body, ...(repeats ? { rule } : {}), description: null }) : null;
   const submitText =
     others > 0
       ? t(requested ? 'app.equipment.repeat.requestOthers' : 'app.equipment.repeat.bookOthers', { count: others })
@@ -636,15 +640,9 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             onChange={(event) => setNote(event.target.value)}
           />
           {repeats ? (
-            <SeriesLines check={series} about={seriesBody && about} notBack={single.notBack} name={item.name} />
+            <SeriesLines check={series} notBack={single.notBack} name={item.name} />
           ) : (
-            <CheckLines
-              check={single.check}
-              about={about}
-              requested={requested}
-              notBack={single.notBack}
-              name={item.name}
-            />
+            <CheckLines check={single.check} requested={requested} notBack={single.notBack} name={item.name} />
           )}
         </Form>
       )}
@@ -757,13 +755,11 @@ export function What(props: {
 /**
  * What the check says, in one box with the colour of the gravest: that it needs approval, the warnings, an earlier loan
  * not back, or why it would be refused; that it's free when there is none of it. "Checking…" until the first answer:
- * checked again, what it said stays, marked busy, so the buttons under it don't move with each pause in typing. That
- * it's free stays only while the note alone changes: of another time or amount nothing is known yet.
+ * checked again, what it said stays, marked busy, so the buttons under it don't move with each pause in typing; but not
+ * that it's free: of another time or amount nothing is known yet. A note alone isn't checked (`withoutNote`).
  */
 export function CheckLines(props: {
   check: Check;
-  /** What is asked for, without the note; null while the form can't be checked. */
-  about: string | null;
   requested: boolean;
   /** What it says when it needs approval. */
   approval?: string;
@@ -779,40 +775,23 @@ export function CheckLines(props: {
   if (problem) {
     for (const text of translator.formatProblem(problem).split('\n')) lines.push({ text, kind: 'error' });
   }
-  const known = useKnown(checking, props.about);
-  const free = answer !== null && lines.length === 0 && known ? t('app.equipment.book.free') : null;
-  if (checking && problem === null && lines.length === 0 && !free) {
+  const free = answer !== null && lines.length === 0 && !checking ? t('app.equipment.book.free') : null;
+  if (checking && problem === null && lines.length === 0) {
     lines.push({ text: t('app.equipment.book.checking'), kind: 'info' });
   }
   return <Lines checking={checking} free={free} lines={lines} />;
 }
 
-/** Whether the last answer was about `about`, though the form is checked again (its note alone changed). */
-function useKnown(checking: boolean, about: string | null): boolean {
-  const answered = useRef(about);
-  useEffect(() => {
-    if (!checking) answered.current = about;
-  }, [checking, about]);
-  return !checking || answered.current === about;
-}
-
 /** The same of a booking that repeats. What it says of other times is wrong at once, so "Checking…" takes its place. */
-function SeriesLines(props: {
-  check: DryRun<SeriesWrite>;
-  /** What is asked for, without the note; null while the form can't be checked. */
-  about: string | null;
-  notBack: boolean;
-  name: string;
-}) {
+function SeriesLines(props: { check: DryRun<SeriesWrite>; notBack: boolean; name: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   const { checking } = props.check;
-  const known = useKnown(checking, props.about);
   const said = seriesLines(props.check, i18n);
-  const lines = known ? said.lines : [];
+  const lines = checking ? [] : said.lines;
   if (props.notBack) lines.push({ text: t(NOT_BACK, { resource_name: props.name }), kind: 'warning' });
-  if (!known) lines.push({ text: t('app.equipment.book.checking'), kind: 'info' });
-  return <Lines checking={checking} free={known && lines.length === 0 ? said.free : null} lines={lines} />;
+  if (checking) lines.push({ text: t('app.equipment.book.checking'), kind: 'info' });
+  return <Lines checking={checking} free={lines.length === 0 ? said.free : null} lines={lines} />;
 }
 
 /** `free`: that it's free, when there is nothing else to say. */
@@ -824,7 +803,7 @@ function Lines(props: { checking: boolean; free: string | null; lines: readonly 
     <Box role="status" aria-busy={checking || undefined} sx={{ '&:empty': { position: 'absolute' } }}>
       {(free || lines.length > 0) && (
         // MUI's Alert is an alert whatever it says: the status around it is what is read out.
-        <Alert role="none" severity={free ? 'success' : kind} sx={{ opacity: checking && !free ? 0.75 : 1 }}>
+        <Alert role="none" severity={free ? 'success' : kind} sx={{ opacity: checking ? 0.75 : 1 }}>
           {free}
           {lines.map((line) => (
             <div key={line.text}>{line.text}</div>

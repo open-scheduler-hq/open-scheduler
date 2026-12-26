@@ -2,9 +2,9 @@
  * My bookings (M10 spec §6.3): the person's own bookings and loans in Equipment & rooms, with due dates. Only those of a
  * category that are for the person (`booked_for`, else who made it): not what the desk entered for others, nor an
  * item out of service. The loans out come first, with when they are due back or since when they are overdue (a second
- * read brings those whose end is past); then what comes, with its status, whether it repeats, Change in Equipment's own
- * form (`change.tsx`) and Cancel; then the person's qualifications with their last day, when they have any. "Subscribe"
- * makes a calendar feed of them. Times are Equipment's, in its zone.
+ * read brings those whose end is past), and Change of when that is; then what comes, with its status, whether it
+ * repeats, Change in Equipment's own form (`change.tsx`) and Cancel; then the person's qualifications with their last
+ * day, when they have any. "Subscribe" makes a calendar feed of them. Times are Equipment's, in its zone.
  */
 import WorkspacePremiumOutlined from '@mui/icons-material/WorkspacePremiumOutlined';
 import Box from '@mui/material/Box';
@@ -121,6 +121,10 @@ export function MyBookingsPage(props: BuiltinPageProps) {
     problem: equipment.problem ?? mine.problem,
     reload: () => (equipment.problem ? equipment.reload() : mine.reload()),
   };
+  const changed = (next: Said) => {
+    setSaid(next);
+    state.reload();
+  };
   return (
     <Page
       wide
@@ -141,7 +145,12 @@ export function MyBookingsPage(props: BuiltinPageProps) {
               {said && <ChangeSaid organization={props.organization} said={said} />}
               {state.data.out.length > 0 && (
                 <Section title={t('app.equipment.bookings.out')}>
-                  <BookingRows rows={state.data.out} data={data} organization={props.organization} />
+                  <BookingRows
+                    rows={state.data.out}
+                    data={data}
+                    organization={props.organization}
+                    onChanged={changed}
+                  />
                 </Section>
               )}
               <Section title={t('app.equipment.bookings.coming')}>
@@ -159,10 +168,7 @@ export function MyBookingsPage(props: BuiltinPageProps) {
                     rows={state.data.coming}
                     data={data}
                     organization={props.organization}
-                    onChanged={(next) => {
-                      setSaid(next);
-                      state.reload();
-                    }}
+                    onChanged={changed}
                   />
                 )}
               </Section>
@@ -232,13 +238,8 @@ function keptAt(row: MyRow, data: EquipmentData): string | null {
   return items.map((item) => (item.name ? `${item.place} (${item.name})` : item.place)).join(', ');
 }
 
-/** `onChanged`: bookings of the list were changed, or somebody else had changed one; without it none has a Change. */
-function BookingRows(props: {
-  rows: MyRow[];
-  data: EquipmentData;
-  organization: string;
-  onChanged?(said: Said): void;
-}) {
+/** `onChanged`: bookings of the list were changed, or somebody else had changed one. */
+function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: string; onChanged(said: Said): void }) {
   const { t, tag } = useI18n();
   const [changing, setChanging] = useState<Booking | null>(null);
   const { onChanged } = props;
@@ -286,14 +287,13 @@ function BookingRows(props: {
             note={due}
             workspace={false}
             change={
-              onChanged &&
               row.allowed.includes('update') &&
               changeable(booking) && (
                 <Button onClick={() => setChanging(booking)}>{t('app.equipment.change.button')}</Button>
               )
             }
             cancel={!out}
-            onSeriesCancelled={() => onChanged?.({ changed: null, text: t('app.my.cancelledAll') })}
+            onOutdated={(text) => onChanged({ changed: null, text })}
           />
         );
       })}
@@ -303,7 +303,7 @@ function BookingRows(props: {
   return (
     <>
       {rows}
-      {changing && onChanged && (
+      {changing && (
         <ChangeOf
           data={props.data}
           booking={changing}

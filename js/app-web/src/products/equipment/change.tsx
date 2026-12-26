@@ -6,7 +6,8 @@
  * - A room booked within one day has a day and two times, as Rooms' "Book"; anything else a first and a last day.
  * - A loan that is out keeps its start and how many (the server takes no other): only when it's due back changes.
  * - A start that hasn't been touched may be over: the booking has begun.
- * - A booking of several items, or of a series, has more than the form shows: `changeable` says no.
+ * - A booking of several items, or of a series, has more than the form shows, and one that is cancelled, declined or
+ *   returned is over: `changeable` says no.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -23,6 +24,7 @@ import { Dialog } from '../../ui/dialog';
 import { FieldGroup, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
+import { withoutNote } from '../parts/use-check';
 import { localOf } from '../times';
 import type { ChangeButtonProps } from '../words';
 import {
@@ -45,8 +47,12 @@ import { type EquipmentData, useEquipment } from './data';
 import { DayAndTime } from './out-of-service';
 import { CountField } from './parts';
 
-/** Whether the form can show all of `booking`: one item, on its own. */
-export const changeable = (booking: Booking): boolean => booking.resources.length === 1 && !booking.series_id;
+/** Whether there is something to change, and the form can show all of `booking`: one item, on its own. */
+export const changeable = (booking: Booking): boolean =>
+  (booking.status === 'requested' || booking.status === 'confirmed') &&
+  !booking.returned_at &&
+  booking.resources.length === 1 &&
+  !booking.series_id;
 
 /** The category `booking` is of; undefined for an item out of service. */
 export const categoryOf = (data: EquipmentData, booking: Booking) =>
@@ -130,10 +136,12 @@ function ChangeForm(props: ChangeProps) {
         )
       : null;
   const differs = patch !== null && Object.keys(patch).length > 0;
+  const asked = patch && withoutNote(patch);
+  const asks = asked !== null && Object.keys(asked).length > 0;
   const need = item.capacity > 1 ? amount : item.capacity;
   const { check, requested, notBack, refused } = useItemCheck(
     item,
-    { body: differs ? patch : null, of: booking.id, start, end, need },
+    { body: asks ? asked : null, of: booking.id, start, end, need },
     nothing,
   );
 
@@ -245,11 +253,10 @@ function ChangeForm(props: ChangeProps) {
         />
         <CheckLines
           check={check}
-          about={differs ? JSON.stringify({ ...patch, description: null }) : null}
           // One that waited before still does: nothing new to say.
           requested={requested && booking.status !== 'requested'}
           approval={t('app.equipment.change.approval')}
-          notBack={differs && notBack}
+          notBack={asks && notBack}
           name={item.name}
         />
       </Form>

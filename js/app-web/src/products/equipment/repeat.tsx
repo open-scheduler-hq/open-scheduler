@@ -131,7 +131,8 @@ export function repeatFor(choice: RepeatChoice, day: string, until: string): Rep
 /** The rule of a choice for a series that starts at `start`, and what is wrong with "Until" (a code), if anything. */
 export function repeatRule(choice: RepeatChoice, start: string, until: string, zone: string) {
   const repeat = repeatFor(choice, localOf(start, zone).day, until);
-  return { rule: ruleText(repeat), wrong: until === '' ? undefined : repeatProblem(repeat, new Date(start), zone) };
+  const wrong = until === '' ? 'app.equipment.repeat.untilNeeded' : repeatProblem(repeat, new Date(start), zone);
+  return { rule: ruleText(repeat), wrong };
 }
 
 export function RepeatFields(props: {
@@ -234,6 +235,17 @@ const CLOSED = new Set(['booking.outside_working_time', 'booking.blocked']);
 type Items = readonly { code: string; params?: Record<string, unknown> | null }[];
 const itemsOf = ({ problem }: RejectedOccurrence): Items => (problem.errors?.length ? problem.errors : [problem]);
 
+/** The days of `times`: the first `SHOWN_DAYS`, and how many more there are. */
+export function shownDays(
+  times: readonly { start: string }[],
+  { t, tag, zone }: { t: Translator['t']; tag: string; zone: string },
+): string {
+  const starts = times.map((time) => time.start);
+  const dates = daysText(starts.slice(0, SHOWN_DAYS), zone, tag);
+  const more = starts.length - SHOWN_DAYS;
+  return more > 0 ? t('app.equipment.repeat.more', { dates, count: more }) : dates;
+}
+
 /** The codes of why no time of a series is possible; none when some are, or it was refused as a whole. */
 export function refusedCodes(problem: Problem | null): string[] {
   return (problem?.occurrences ?? []).flatMap((one) => itemsOf(one).map((item) => item.code));
@@ -273,13 +285,7 @@ function refusedLines(
       const code = why === 'taken' ? 'noneFree' : why === 'closed' ? 'noneOpen' : 'nonePossible';
       return { text: t(`app.equipment.repeat.${code}`, { total, reason }), kind: 'error' as const };
     }
-    const shown = daysText(
-      times.slice(0, SHOWN_DAYS).map((time) => time.start),
-      zone,
-      tag,
-    );
-    const dates =
-      count > SHOWN_DAYS ? t('app.equipment.repeat.more', { dates: shown, count: count - SHOWN_DAYS }) : shown;
+    const dates = shownDays(times, { t, tag, zone });
     const code = why === 'taken' ? 'notFree' : why === 'closed' ? 'closed' : 'notPossible';
     return { text: t(`app.equipment.repeat.${code}`, { count, total, dates, reason }), kind: 'warning' as const };
   });

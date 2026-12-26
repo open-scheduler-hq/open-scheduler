@@ -20,6 +20,12 @@ export interface DryRun<Answer> {
 }
 export type Check = DryRun<BookingWrite>;
 
+/** `body` without its note, which changes nothing about what is free: while one is typed, nothing is asked anew. */
+export function withoutNote<Body extends BookingIn | BookingPatch>(body: Body): Omit<Body, 'description'> {
+  const { description, ...asked } = body;
+  return asked;
+}
+
 const NOTHING = { checking: false, answer: null, problem: null };
 
 /** What a checked body (as JSON) books, and for whom; a change says it only when it changes that. */
