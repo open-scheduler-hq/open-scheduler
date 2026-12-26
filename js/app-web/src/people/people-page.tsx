@@ -88,7 +88,8 @@ const CARDS = `@container (max-width: ${NARROW_PX - 0.02}px)`;
 const PeopleTable = styled(ListTable)({
   '& th:has(> .visually-hidden), & .people-select': { width: 52, paddingInlineEnd: 0 },
   [CARDS]: {
-    '& tbody tr': { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 12 },
+    '& tbody tr': { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0 12px' },
+    '& tbody td': { minWidth: 0 },
     '& tbody tr:has(> .people-select)': { gridTemplateColumns: 'auto repeat(2, minmax(0, 1fr))' },
     '& tbody td.people-name, & tbody td.people-email': { gridColumn: 'span 2' },
     // Beside all lines of the card; what they are is plain to see, and said by the names of the box and the link.
@@ -131,12 +132,15 @@ const PersonRow = memo(function PersonRow(props: {
         </ListCell>
       )}
       <ListCell label={labels.name} className="people-name">
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <PersonAvatar name={name} size={28} />
-          <MuiLink component={Link} to={props.to} sx={{ minWidth: 0, fontWeight: 550, overflowWrap: 'anywhere' }}>
-            {name}
-          </MuiLink>
-          {props.mark && <Tag>{props.mark}</Tag>}
+          {/* A long name takes a second line beside the picture, not under it. */}
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px', minWidth: 0 }}>
+            <MuiLink component={Link} to={props.to} sx={{ minWidth: 0, fontWeight: 550, overflowWrap: 'anywhere' }}>
+              {name}
+            </MuiLink>
+            {props.mark && <Tag>{props.mark}</Tag>}
+          </Box>
         </Box>
       </ListCell>
       <ListCell label={labels.team}>{props.team}</ListCell>

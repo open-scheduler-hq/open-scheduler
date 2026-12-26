@@ -1,7 +1,9 @@
 /**
- * A list as a table; where it has less than 600 px, on a phone or beside something else, each row is a card with its
- * cells under each other, each under its column's name. It stays a table for a screen reader: the roles are written
- * out, since a browser takes them from what isn't drawn as a table.
+ * A list as a table; where it has less than 600 px, on a phone or beside something else, each row is a card. Its first
+ * cell is the card's title; the others follow, each under its column's name, as many beside each other as fit; its
+ * buttons stand last. A cell with nothing in it, or a dash, takes no room there. It stays a table for a screen reader:
+ * the roles are written out, since a browser takes them from what isn't drawn as a table, and what a card leaves out
+ * is still read, so every cell keeps its column.
  */
 import { styled } from '@mui/material/styles';
 import Table from '@mui/material/Table';
@@ -17,6 +19,18 @@ export type ListColumn = string | { label: string; hidden?: boolean; number?: bo
 
 const CARDS = `@container (max-width: ${NARROW_PX - 0.02}px)`;
 
+/** Out of sight and out of the way, still read out. */
+const UNSEEN = {
+  position: 'absolute',
+  width: 1,
+  minWidth: 0,
+  height: 1,
+  padding: 0,
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+} as const;
+
 const Frame = styled('div')(({ theme }) => ({
   position: 'relative',
   containerType: 'inline-size',
@@ -26,29 +40,22 @@ const Frame = styled('div')(({ theme }) => ({
   overflowX: 'auto',
   '& tbody tr:last-of-type > :is(td, th)': { borderBottom: 0 },
   [CARDS]: {
-    '& table, & tbody, & tbody tr': { display: 'block' },
-    // Out of sight, still read out with each cell.
-    '& thead': {
-      position: 'absolute',
-      width: 1,
-      height: 1,
-      overflow: 'hidden',
-      clipPath: 'inset(50%)',
-      whiteSpace: 'nowrap',
-    },
+    '& table, & tbody': { display: 'block' },
+    '& thead': UNSEEN,
     '& tbody tr': {
-      padding: '12px 14px',
+      display: 'flex',
+      flexWrap: 'wrap',
+      gap: '2px 12px',
+      padding: '10px 14px 12px',
       borderBottom: '1px solid',
       borderColor: theme.vars?.palette.divider ?? theme.palette.divider,
     },
     '& tbody tr:last-of-type': { borderBottom: 0 },
-    '& tbody :is(td, th)': {
-      display: 'block',
-      padding: '3px 0',
-      border: 0,
-      overflowWrap: 'anywhere',
-      textAlign: 'left',
-    },
+    '& tbody :is(td, th)': { display: 'block', border: 0, overflowWrap: 'anywhere', textAlign: 'left' },
+    // `:where` leaves a list that lays its cards out itself (its own `th`, a class) the last word.
+    '& tbody :where(td, th)': { flex: '0 1 auto', minWidth: '4.5rem', maxWidth: '100%', padding: '3px 0' },
+    '& tbody :where(td:not([data-label]), td[data-actions])': { flexBasis: '100%' },
+    '& tbody :where(tr > :first-child[data-label])': { flexBasis: '100%', fontWeight: 600 },
     '& tbody :is(td, th)[data-label]:not([data-actions])::before': {
       content: 'attr(data-label)',
       display: 'block',
@@ -56,8 +63,16 @@ const Frame = styled('div')(({ theme }) => ({
       fontSize: '0.75rem',
       fontWeight: 550,
     },
+    '& tbody tr > :first-child[data-label]::before': { display: 'none' },
+    // "3" alone says nothing: "Row 3".
+    '& tbody tr > :first-child[data-number]::before': {
+      content: "attr(data-label) ' '",
+      display: 'inline',
+      color: 'inherit',
+      font: 'inherit',
+    },
     '& tbody td[data-actions]': { paddingTop: 8 },
-    '& tbody td:empty': { display: 'none' },
+    '& tbody :is(td, th):is(:empty, [data-none])': UNSEEN,
   },
 }));
 
@@ -103,6 +118,10 @@ export function ListRow(props: {
   );
 }
 
+/** Whether a cell says that there is nothing: it holds nothing, or a dash. */
+export const isNothing = (content: ReactNode) =>
+  content === undefined || content === null || content === false || content === '' || content === '–';
+
 export function ListCell(props: {
   /** Its column's name, over it on a card; none for a cell over several columns. */
   label?: string;
@@ -123,6 +142,8 @@ export function ListCell(props: {
       {...(props.rowHeader ? { component: 'th', scope: 'row', role: 'rowheader' } : { role: 'cell' })}
       data-label={props.label}
       data-actions={props.actions ? '' : undefined}
+      data-none={isNothing(props.children) ? '' : undefined}
+      data-number={typeof props.children === 'number' ? '' : undefined}
       align={props.actions || props.number ? 'right' : 'left'}
       colSpan={props.span}
       title={props.title}

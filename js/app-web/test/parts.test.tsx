@@ -142,6 +142,26 @@ describe('ListTable', () => {
         .map((cell) => cell.getAttribute('data-label')),
     ).toEqual(['Name', 'Email', 'Actions']);
   });
+
+  it('marks what isn’t there, which a card leaves out, and a title that is only a number, which keeps its name', () => {
+    renderPart(
+      <ListTable label="Rows" columns={['Row', 'Team', 'Email', 'Over', 'Hours', 'Note']}>
+        <ListRow>
+          <ListCell label="Row">{3}</ListCell>
+          <ListCell label="Team">–</ListCell>
+          <ListCell label="Email">{''}</ListCell>
+          <ListCell label="Over">{false}</ListCell>
+          <ListCell label="Hours">{0}</ListCell>
+          <ListCell label="Note">0 – 1</ListCell>
+        </ListRow>
+      </ListTable>,
+    );
+    const cells = screen.getAllByRole('cell');
+    const marked = (name: string) => cells.filter((cell) => cell.hasAttribute(name)).map((cell) => cell.dataset.label);
+    expect(marked('data-none')).toEqual(['Team', 'Email', 'Over']);
+    expect(marked('data-number')).toEqual(['Row', 'Hours']);
+    expect(cells.map((cell) => cell.textContent)).toEqual(['3', '–', '', '', '0', '0 – 1']);
+  });
 });
 
 describe('Empty', () => {

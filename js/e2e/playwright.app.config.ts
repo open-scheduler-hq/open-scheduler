@@ -119,7 +119,7 @@ export default defineConfig({
         /shell\.spec\.ts/,
         /\/controls\.spec\.ts$/,
         /\/(people|leave|equipment|equipment-admin|equipment-rooms|planning)\.spec\.ts$/,
-        /\/(first-run|leave-hr|equipment-overdue|equipment-describe|phone-header|phone-bar|mode)\.spec\.ts$/,
+        /\/(first-run|leave-hr|equipment-overdue|equipment-describe|phone-header|phone-bar|list-cards|mode)\.spec\.ts$/,
       ],
       // Less motion: Playwright's WebKit takes a sheet still sliding in for one that stands still, and taps beside its
       // entry. The other projects keep the motion.

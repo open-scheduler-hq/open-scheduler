@@ -25,7 +25,7 @@ import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
 import { MenuButton } from '../ui/menu-button';
 import { Notice } from '../ui/notice';
-import { ListCell, ListRow, ListTable } from '../ui/table';
+import { isNothing, ListCell, ListRow, ListTable } from '../ui/table';
 
 export interface Column<T> {
   key: string;
@@ -77,11 +77,14 @@ export function AdminList<T>(props: {
         const key = props.rowKey(row);
         return (
           <ListRow key={key} rowKey={key}>
-            {props.columns.map((column) => (
-              <ListCell key={column.key} label={column.label}>
-                {column.room ? <Box sx={{ minWidth: column.room }}>{column.cell(row)}</Box> : column.cell(row)}
-              </ListCell>
-            ))}
+            {props.columns.map((column) => {
+              const cell = column.cell(row);
+              return (
+                <ListCell key={column.key} label={column.label}>
+                  {column.room && !isNothing(cell) ? <Box sx={{ minWidth: column.room }}>{cell}</Box> : cell}
+                </ListCell>
+              );
+            })}
             {props.actions && (
               <ListCell label={actions} actions>
                 {props.actions(row)}
