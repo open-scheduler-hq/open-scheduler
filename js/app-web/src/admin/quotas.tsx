@@ -15,6 +15,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
+import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
@@ -366,9 +367,7 @@ export function NewQuotaPage() {
 
   return (
     <WorkspaceSection label="app.quotas.new">
-      <p>
-        <Link to={`${base}/quotas`}>{t('app.quotas.all')}</Link>
-      </p>
+      <BackLink to={`${base}/quotas`}>{t('app.quotas.all')}</BackLink>
       {!admin && (
         <Lead>
           <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
@@ -409,17 +408,13 @@ export function QuotaPage() {
     (signal) => (quota ? readSubjects(clients, signal, quota, workspace.id, scope.tenant, t) : Promise.resolve(null)),
     [clients, quota?.id, quota?.per, workspace.id, scope.tenant],
   );
-  const all = (
-    <p>
-      <Link to={`${base}/quotas`}>{t('app.quotas.all')}</Link>
-    </p>
-  );
+  const all = <BackLink to={`${base}/quotas`}>{t('app.quotas.all')}</BackLink>;
 
   if (gone || read.problem?.status === 404 || (quota && quota.workspace_id !== workspace.id)) {
     return (
       <WorkspaceSection label="app.workspaceAdmin.quotas">
-        <p>{t('app.quotas.gone')}</p>
         {all}
+        <p>{t('app.quotas.gone')}</p>
       </WorkspaceSection>
     );
   }

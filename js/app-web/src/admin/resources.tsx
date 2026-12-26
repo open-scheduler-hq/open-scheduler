@@ -21,6 +21,7 @@ import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
+import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
@@ -334,11 +335,7 @@ export function NewResourcePage() {
   const navigate = useNavigate();
   const catalog = useApi((signal) => readCatalog(library, signal, { resourceTypes: true, calendars: true }), [library]);
   useRereadOnForbidden(catalog.problem);
-  const all = (
-    <p>
-      <Link to={`/o/${org}/admin/advanced/resources`}>{t('app.resources.all')}</Link>
-    </p>
-  );
+  const all = <BackLink to={`/o/${org}/admin/advanced/resources`}>{t('app.resources.all')}</BackLink>;
 
   const create = async (values: ResourceValues) => {
     const capacity = values.capacity === '' ? undefined : Number(values.capacity);
@@ -412,17 +409,13 @@ export function ResourcePage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const resource = saved?.id === id ? saved : read.data;
-  const all = (
-    <p>
-      <Link to={`/o/${org}/admin/advanced/resources`}>{t('app.resources.all')}</Link>
-    </p>
-  );
+  const all = <BackLink to={`/o/${org}/admin/advanced/resources`}>{t('app.resources.all')}</BackLink>;
 
   if (gone || read.problem?.status === 404) {
     return (
       <Page title={t('app.admin.resources')}>
-        <p>{t('app.resources.gone')}</p>
         {all}
+        <p>{t('app.resources.gone')}</p>
       </Page>
     );
   }

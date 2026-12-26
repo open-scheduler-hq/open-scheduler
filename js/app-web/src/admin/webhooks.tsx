@@ -17,6 +17,7 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { AddButton, useHolds } from '../ui/add-button';
+import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
 import { CheckboxField, Field, TextAreaField } from '../ui/field';
@@ -264,9 +265,7 @@ export function NewWebhookPage() {
 
   return (
     <Page title={t('app.webhooks.new')}>
-      <p>
-        <Link to={`/o/${org}/admin/webhooks`}>{t('app.webhooks.all')}</Link>
-      </p>
+      <BackLink to={`/o/${org}/admin/webhooks`}>{t('app.webhooks.all')}</BackLink>
       {made ? (
         <>
           <Lead>
@@ -389,19 +388,15 @@ export function WebhookPage() {
   const rotating = useRef(false);
   const later = useFocusLater();
   const webhook = saved?.id === id ? saved : read.data;
-  const all = (
-    <p>
-      <Link to={`/o/${org}/admin/webhooks`}>{t('app.webhooks.all')}</Link>
-    </p>
-  );
+  const all = <BackLink to={`/o/${org}/admin/webhooks`}>{t('app.webhooks.all')}</BackLink>;
 
   if (gone || read.problem?.status === 404) {
     return (
       <Page title={t('app.admin.webhooks')}>
+        {all}
         <Lead>
           <Notice kind="info">{t('app.webhooks.gone')}</Notice>
         </Lead>
-        {all}
       </Page>
     );
   }

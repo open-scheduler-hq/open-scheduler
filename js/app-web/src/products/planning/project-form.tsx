@@ -5,17 +5,16 @@
  * only what changed is sent. A new project takes its client's color unless another is chosen; an empty budget is none,
  * and emptying a project's budget removes it.
  */
-import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
-import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { formatDay } from '../../admin/numbers';
 import { formProblem } from '../../admin/refusal';
 import { unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import { type I18n, useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
+import { BackLink } from '../../ui/back-link';
 import { DayField } from '../../ui/day-field';
 import { Field, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
@@ -66,21 +65,10 @@ export function datesText(t: I18n['t'], tag: string, start: string | null, end: 
   return t('app.planning.projects.noDates');
 }
 
-/** The "All projects" link above a project's views. */
+/** The way back above a project's views. */
 export function AllProjects(props: { organization: string }) {
   const { t } = useI18n();
-  return (
-    <Typography sx={{ mb: 1.5 }}>
-      <MuiLink
-        component={Link}
-        to={projectsHref(props.organization)}
-        sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, minHeight: { xs: 44, sm: 'auto' } }}
-      >
-        <ArrowBackOutlined aria-hidden="true" sx={{ fontSize: 18 }} />
-        {t('app.planning.project.back')}
-      </MuiLink>
-    </Typography>
-  );
+  return <BackLink to={projectsHref(props.organization)}>{t('app.planning.project.back')}</BackLink>;
 }
 
 /** `?project=new`: the form for planners, which opens the new project's page; others are told it's planners'. */

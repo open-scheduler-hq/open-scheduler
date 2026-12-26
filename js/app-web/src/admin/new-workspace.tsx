@@ -14,7 +14,7 @@ import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { ApiProblem, problemOf, unwrap } from '../api/problems';
 import type {
   TemplateAppliedOut,
@@ -27,6 +27,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { browserZone, localeRegion, type Place, placeValues } from '../pages/place-defaults';
 import { useClients, useSession } from '../session/session';
+import { BackLink } from '../ui/back-link';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { FileField } from '../ui/file-field';
 import { Form } from '../ui/form';
@@ -409,9 +410,7 @@ export function NewWorkspacePage() {
 
   return (
     <Page title={t('app.adminWorkspaces.new')}>
-      <p>
-        <Link to={`/o/${org}/admin/advanced/workspaces`}>{t('app.adminWorkspaces.all')}</Link>
-      </p>
+      <BackLink to={`/o/${org}/admin/advanced/workspaces`}>{t('app.adminWorkspaces.all')}</BackLink>
       <StartFromGroup>
         <FieldGroup name="start_from" legend={t('app.adminWorkspaces.startFrom')}>
           <ChoiceList>

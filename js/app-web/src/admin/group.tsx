@@ -18,6 +18,7 @@ import { useI18n } from '../i18n/provider';
 import { Rows } from '../reads/rows';
 import { useClients, useSession } from '../session/session';
 import { useHolds } from '../ui/add-button';
+import { BackLink } from '../ui/back-link';
 import { Empty } from '../ui/empty';
 import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
@@ -63,19 +64,15 @@ export function GroupPage() {
   if (gone || (known && !group)) {
     return (
       <Page title={t('app.admin.groups')}>
+        <BackLink to={`/o/${org}/admin/groups`}>{t('app.groups.all')}</BackLink>
         <p>{t('app.groups.gone')}</p>
-        <p>
-          <Link to={`/o/${org}/admin/groups`}>{t('app.groups.all')}</Link>
-        </p>
       </Page>
     );
   }
 
   return (
     <Page title={group?.name ?? t('app.admin.groups')}>
-      <p>
-        <Link to={`/o/${org}/admin/groups`}>{t('app.groups.all')}</Link>
-      </p>
+      <BackLink to={`/o/${org}/admin/groups`}>{t('app.groups.all')}</BackLink>
       <Loaded loading={names.loading && !known} problem={names.problem} reload={names.reload}>
         {known && group && <GroupBody group={group} names={known} onSaved={setSaved} onGone={() => setGone(true)} />}
       </Loaded>

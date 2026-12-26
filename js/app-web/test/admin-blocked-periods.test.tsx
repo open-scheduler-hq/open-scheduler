@@ -5,11 +5,13 @@
  * and dropped by a change; a stored period of whole days opening as such; seconds kept through a rename; only changes
  * sent; the server's "end not after start" at the end.
  */
+
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatWhen } from '../src/ui/when';
 import { adminApi, bookingTypeOut, resourceOut, STAMPS, sent, workspaceOut } from './admin';
+import { wayBack } from './back';
 import { choose, mouse, setDay } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp } from './render';
@@ -375,6 +377,6 @@ describe('a blocked period’s page', () => {
   it('says a period is gone, with the way back', async () => {
     renderApp(`${BASE}/p-none`, api());
     expect(await screen.findByText('This blocked period is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All blocked periods' }).getAttribute('href')).toBe(BASE);
+    expect(wayBack('Back to Blocked periods')).toBe(BASE);
   });
 });

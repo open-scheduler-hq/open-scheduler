@@ -3,9 +3,11 @@
  * secret shown once and kept nowhere; a webhook's page (what changed, never the secret; ping, rotate, the attempts);
  * and where refusals land.
  */
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, keptBeyondThePage, sent, workspaceOut } from './admin';
+import { wayBack } from './back';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -285,6 +287,6 @@ describe('the webhooks in the admin area', () => {
   it('says a webhook that’s gone is gone', async () => {
     renderApp('/o/a/admin/webhooks/h-nope', api());
     expect(await screen.findByText('This webhook is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All webhooks' }).getAttribute('href')).toBe('/o/a/admin/webhooks');
+    expect(wayBack('Back to Webhooks')).toBe('/o/a/admin/webhooks');
   });
 });

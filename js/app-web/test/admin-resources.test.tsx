@@ -3,6 +3,7 @@
  * filter, a new one, editing one (only what changed; `fields` whole when a value changed), its person, its custom
  * field values of every kind, and the refusals.
  */
+
 import { createRegistry, type FieldDef, type FieldEditorContribution } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,7 @@ import {
   resourceTypeOut,
   sent,
 } from './admin';
+import { wayBack } from './back';
 import { choose, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp } from './render';
@@ -456,8 +458,6 @@ describe('the resources', () => {
   it('says a resource that’s gone is gone', async () => {
     renderApp('/o/a/admin/advanced/resources/r-nope', api());
     expect(await screen.findByText('This resource is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All resources' }).getAttribute('href')).toBe(
-      '/o/a/admin/advanced/resources',
-    );
+    expect(wayBack('Back to Resources')).toBe('/o/a/admin/advanced/resources');
   });
 });

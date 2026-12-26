@@ -197,7 +197,7 @@ describe('a new item', () => {
     expect(input('Name').value).toBe('Camera');
     expect(input('Needs a qualification').checked).toBe(true);
     expect(input('Needs a qualification').disabled).toBe(false);
-    fireEvent.click(screen.getByRole('link', { name: 'Back to the catalogue' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Catalogue' }));
     const row = (await screen.findByRole('link', { name: 'Camera' })).closest('[data-entry]');
     expect(row?.textContent).toContain('Needs a qualification');
   });

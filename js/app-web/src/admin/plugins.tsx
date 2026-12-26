@@ -18,6 +18,7 @@ import { NotFound } from '../pages/not-found';
 import { PluginsFailed } from '../plugins/failed';
 import { nameOf, usePlugins, useSaysFailed } from '../plugins/load';
 import { useClients } from '../session/session';
+import { BackLink } from '../ui/back-link';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -157,11 +158,7 @@ export function TenantPanelPage() {
   }, [ready, registry, panel, library, translator, tag]);
 
   if (server && ready && !panel) return <NotFound />;
-  const back = (
-    <p>
-      <Link to={`/o/${org}/admin/plugins`}>{t('app.plugins.all')}</Link>
-    </p>
-  );
+  const back = <BackLink to={`/o/${org}/admin/plugins`}>{t('app.plugins.all')}</BackLink>;
   if (!server && failed) {
     return (
       <Page title={t('app.admin.plugins')}>

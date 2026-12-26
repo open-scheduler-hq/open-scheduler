@@ -15,6 +15,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
+import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
@@ -283,9 +284,7 @@ export function NewResourceTypePage() {
 
   return (
     <Page title={t('app.resourceTypes.new')}>
-      <p>
-        <Link to={`/o/${org}/admin/advanced/resource-types`}>{t('app.resourceTypes.all')}</Link>
-      </p>
+      <BackLink to={`/o/${org}/admin/advanced/resource-types`}>{t('app.resourceTypes.all')}</BackLink>
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         <Form onSubmit={create} submit={t('app.resourceTypes.create')}>
           <TypeFields calendars={catalog.data?.calendars ?? []} fieldTypes={fieldTypes.types} />
@@ -315,17 +314,13 @@ export function ResourceTypePage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const type = saved?.id === id ? saved : read.data;
-  const all = (
-    <p>
-      <Link to={`/o/${org}/admin/advanced/resource-types`}>{t('app.resourceTypes.all')}</Link>
-    </p>
-  );
+  const all = <BackLink to={`/o/${org}/admin/advanced/resource-types`}>{t('app.resourceTypes.all')}</BackLink>;
 
   if (gone || read.problem?.status === 404) {
     return (
       <Page title={t('app.admin.resourceTypes')}>
-        <p>{t('app.resourceTypes.gone')}</p>
         {all}
+        <p>{t('app.resourceTypes.gone')}</p>
       </Page>
     );
   }

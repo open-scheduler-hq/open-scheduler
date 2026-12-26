@@ -16,6 +16,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
+import { BackLink } from '../ui/back-link';
 import { Coloured } from '../ui/coloured';
 import { ConfirmButton } from '../ui/confirm-button';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
@@ -527,9 +528,7 @@ export function NewBookingTypePage() {
 
   return (
     <WorkspaceSection label="app.bookingTypes.new">
-      <p>
-        <Link to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</Link>
-      </p>
+      <BackLink to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</BackLink>
       {!admin && (
         <Lead>
           <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
@@ -568,17 +567,13 @@ export function BookingTypePage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const type = saved?.id === id ? saved : read.data;
-  const all = (
-    <p>
-      <Link to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</Link>
-    </p>
-  );
+  const all = <BackLink to={`${base}/booking-types`}>{t('app.bookingTypes.all')}</BackLink>;
 
   if (gone || read.problem?.status === 404 || (type && type.workspace_id !== workspace.id)) {
     return (
       <WorkspaceSection label="app.workspaceAdmin.bookingTypes">
-        <p>{t('app.bookingTypes.gone')}</p>
         {all}
+        <p>{t('app.bookingTypes.gone')}</p>
       </WorkspaceSection>
     );
   }

@@ -2,12 +2,10 @@
  * What the Catalogue's views share (M10 spec §6.3): their addresses, what the view before said it did, and a view's
  * top, the way back over its title.
  */
-import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
-import type { ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { BackLink } from '../../ui/back-link';
 import { productBase } from '../addresses';
 
 /** The Catalogue's address with `query` (`?item=…`), at the organization's Equipment. */
@@ -26,23 +24,8 @@ export function useSaid(): string | null {
   return state && typeof state === 'object' && 'said' in state && typeof state.said === 'string' ? state.said : null;
 }
 
-/** The way back, over a view. `back-link`: a printed sheet of QR codes leaves it out (`admin/qr-sheet.tsx`). */
-export function BackTo(props: { to: string; children: ReactNode }) {
-  return (
-    <Box className="back-link" sx={{ mb: 0.5 }}>
-      <Button
-        component={Link}
-        to={props.to}
-        variant="text"
-        size="small"
-        startIcon={<ArrowBackOutlined />}
-        sx={{ ml: -1 }}
-      >
-        {props.children}
-      </Button>
-    </Box>
-  );
-}
+/** The way back, over a view. */
+export const BackTo = BackLink;
 
 /** The way back and what the view is about, above sections that have the page's second headings. */
 export function ViewLead(props: { title: string; back: string; to: string }) {

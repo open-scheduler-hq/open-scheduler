@@ -16,6 +16,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { nameOf, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
+import { BackLink } from '../ui/back-link';
 import { Loaded } from '../ui/loaded';
 import { Main, Page } from '../ui/page';
 import { LINE } from '../ui/sections';
@@ -135,25 +136,21 @@ export function WorkspaceAdminLayout() {
   const [saved, setSaved] = useState<WorkspaceOut | null>(null);
   const workspace = saved?.id === id ? saved : read.data;
   const base = `/o/${org}/admin/advanced/workspaces/${id}`;
-  const all = (
-    <Box component="p" sx={{ mt: 2, mb: 0 }}>
-      <Link to={`/o/${org}/admin/advanced/workspaces`}>{t('app.adminWorkspaces.all')}</Link>
-    </Box>
-  );
+  const all = <BackLink to={`/o/${org}/admin/advanced/workspaces`}>{t('app.adminWorkspaces.all')}</BackLink>;
 
   if (read.problem?.status === 404) {
     return (
       <Page title={t('app.admin.workspaces')}>
-        <p>{t('app.adminWorkspaces.gone')}</p>
         {all}
+        <p>{t('app.adminWorkspaces.gone')}</p>
       </Page>
     );
   }
   if (read.problem?.code === 'forbidden') {
     return (
       <Page title={t('app.admin.workspaces')}>
-        <CantView />
         {all}
+        <CantView />
       </Page>
     );
   }
@@ -189,7 +186,7 @@ export function WorkspaceAdminLayout() {
     <WorkspaceContext.Provider value={value}>
       <div>
         <Over>
-          {all}
+          <Box sx={{ mt: 1.5 }}>{all}</Box>
           <Sections aria-label={workspace.name}>
             <Typography variant="h2" sx={{ mt: 1, mb: 0.5, overflowWrap: 'anywhere' }}>
               {workspace.name}

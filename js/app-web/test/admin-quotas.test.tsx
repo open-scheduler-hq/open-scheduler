@@ -3,10 +3,12 @@
  * one (unit and per fixed; a gone booking type kept out of a rename), the refusals, the private-type note, and the
  * balances: their default date in the workspace's zone, their numbers in the UI's language, and whose they are.
  */
+
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, balanceOut, bookingTypeOut, memberOut, quotaOut, resourceOut, sent, workspaceOut } from './admin';
+import { wayBack } from './back';
 import { choose, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
@@ -280,7 +282,7 @@ describe('a quota’s page', () => {
   it('says a quota is gone, with the way back', async () => {
     renderApp(`${BASE}/q-none`, api());
     expect(await screen.findByText('This quota is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All quotas' }).getAttribute('href')).toBe(BASE);
+    expect(wayBack('Back to Quotas')).toBe(BASE);
   });
 });
 

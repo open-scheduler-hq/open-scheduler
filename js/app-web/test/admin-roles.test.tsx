@@ -1,7 +1,9 @@
 /** The roles. */
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, memberOut, namesRoutes, ROLES, roleOut, sent } from './admin';
+import { wayBack } from './back';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 
@@ -299,6 +301,6 @@ describe("a role's page", () => {
   it('says when the role is gone', async () => {
     renderApp('/o/a/admin/roles/r-gone', api());
     expect(await screen.findByText("This role doesn't exist any more.")).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All roles' }).getAttribute('href')).toBe('/o/a/admin/roles');
+    expect(wayBack('Back to Roles')).toBe('/o/a/admin/roles');
   });
 });

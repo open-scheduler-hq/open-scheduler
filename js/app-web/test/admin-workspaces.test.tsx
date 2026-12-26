@@ -3,9 +3,11 @@
  * an empty one, a workspace's page (its settings, the template export, deleting it), and what a page says when the
  * admin may not change or view one.
  */
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, sent, workspaceOut } from './admin';
+import { wayBack } from './back';
 import { choose, chosen, mouse } from './controls';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
@@ -275,9 +277,7 @@ describe('the workspaces in the admin area', () => {
   it('says a workspace that’s gone is gone', async () => {
     renderApp('/o/a/admin/advanced/workspaces/w-nope', api());
     expect(await screen.findByText('This workspace is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All workspaces' }).getAttribute('href')).toBe(
-      '/o/a/admin/advanced/workspaces',
-    );
+    expect(wayBack('Back to Workspaces')).toBe('/o/a/admin/advanced/workspaces');
   });
 
   it('says how to see a workspace the admin’s roles don’t let them view', async () => {

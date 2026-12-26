@@ -3,9 +3,11 @@
  * against its budget, the budget's used and left from its balance, the range it shows (at most 400 days, the balance
  * counting all of it), and, for planners, editing and archiving it.
  */
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { balanceOut, bookingTypeOut } from './admin';
+import { wayBack } from './back';
 import { type FakeRequest, json, refused } from './fake-api';
 import {
   APOLLO,
@@ -137,7 +139,7 @@ describe('a project’s page', () => {
     expect(details).toContain('Active');
     expect(details).toContain('Jan 4, 2027 – Jun 30, 2027');
     expect(details).toContain('200 h');
-    expect(screen.getByRole('link', { name: 'All projects' }).getAttribute('href')).toBe(PROJECTS);
+    expect(wayBack('Back to Projects')).toBe(PROJECTS);
   });
 
   it('shows the budget’s used and left from its balance', async () => {
@@ -237,7 +239,7 @@ describe('a project’s page', () => {
 
   it('puts the link to all projects above the name, and who’s on it before the hours by week', async () => {
     await open('bt-apollo');
-    const link = screen.getByRole('link', { name: 'All projects' });
+    const link = screen.getByRole('link', { name: 'Back to Projects' });
     const name = screen.getByRole('heading', { level: 2, name: 'Apollo' });
     expect(link.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await waitFor(() => expect(personRow('p-alice')).not.toBeNull());
@@ -344,7 +346,7 @@ describe('a project’s page', () => {
   it('says a project the plan doesn’t have doesn’t exist', async () => {
     await open('bt-nothing');
     expect(screen.getByText('This project doesn’t exist.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All projects' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Projects' })).toBeTruthy();
   });
 
   it('offers a team member no editing or archiving', async () => {

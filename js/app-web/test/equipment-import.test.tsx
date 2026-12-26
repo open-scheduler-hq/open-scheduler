@@ -327,7 +327,7 @@ describe('importing a category’s items', () => {
       expect(real?.csv).toBe(check?.csv);
       expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
       const back = screen.getByRole('link', {
-        name: language === 'en' ? 'Back to the catalogue' : 'Zurück zum Katalog',
+        name: language === 'en' ? 'Back to Catalogue' : 'Zurück zum Katalog',
       });
       expect(back.getAttribute('href')).toBe(PAGE);
       expect(view.current()?.search).toContain('step=done');

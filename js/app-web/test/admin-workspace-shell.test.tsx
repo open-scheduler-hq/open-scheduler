@@ -133,7 +133,7 @@ describe('a workspace’s own sections (decisions 1 and 2)', () => {
   it('has a back link and a navigation headed by its name, with its settings first and its panels last', async () => {
     renderApp('/o/a/admin/advanced/workspaces/w-team', api(), { plugins: panelHost() });
     expect(await screen.findByRole('heading', { level: 1, name: 'Team' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All workspaces' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: 'Back to Workspaces' }).getAttribute('href')).toBe(
       '/o/a/admin/advanced/workspaces',
     );
     const nav = screen.getByRole('navigation', { name: 'Team' });
@@ -176,7 +176,7 @@ describe('a workspace’s own sections (decisions 1 and 2)', () => {
   it('says a workspace is gone, with the way back', async () => {
     renderApp('/o/a/admin/advanced/workspaces/w-none/tree', api());
     expect(await screen.findByText('This workspace is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All workspaces' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Workspaces' })).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 1, name: 'Tree' })).toBeNull();
   });
 

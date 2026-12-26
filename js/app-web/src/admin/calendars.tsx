@@ -12,6 +12,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
+import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -123,9 +124,7 @@ export function NewCalendarPage() {
 
   return (
     <Page title={t('app.calendars.new')}>
-      <p>
-        <Link to={`/o/${org}/admin/advanced/calendars`}>{t('app.calendars.all')}</Link>
-      </p>
+      <BackLink to={`/o/${org}/admin/advanced/calendars`}>{t('app.calendars.all')}</BackLink>
       <Loaded loading={catalog.loading && !catalog.data} problem={catalog.problem} reload={catalog.reload}>
         {catalog.data && (
           <CalendarForm calendars={catalog.data.calendars} submit={t('app.calendars.create')} onSave={create} />
@@ -153,17 +152,13 @@ export function CalendarPage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const calendar = saved?.id === id ? saved : read.data;
-  const all = (
-    <p>
-      <Link to={`/o/${org}/admin/advanced/calendars`}>{t('app.calendars.all')}</Link>
-    </p>
-  );
+  const all = <BackLink to={`/o/${org}/admin/advanced/calendars`}>{t('app.calendars.all')}</BackLink>;
 
   if (gone || read.problem?.status === 404) {
     return (
       <Page title={t('app.admin.calendars')}>
-        <p>{t('app.calendars.isGone')}</p>
         {all}
+        <p>{t('app.calendars.isGone')}</p>
       </Page>
     );
   }

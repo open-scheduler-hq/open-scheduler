@@ -872,7 +872,7 @@ describe('a category’s items with their own', () => {
     fireEvent.click(hours.getByRole('radio', { name: 'Its own opening hours' }));
     save(hours);
     expect(await hours.findByText('Saved.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: 'All settings of Instruments' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Instruments' }));
     await waitFor(() => expect(view.location()).toBe('/o/a/equipment/settings?category=rt-instrument'));
     const part = await section('Items with their own limits or hours');
     const microscope = (await part.findByRole('link', { name: 'Microscope' })).closest('li') as HTMLElement;
@@ -887,7 +887,7 @@ describe('a category’s items with their own', () => {
     fireEvent.change(bound(limits, 'How long', 'At most').number, { target: { value: '3' } });
     save(limits);
     expect(await limits.findByText('Saved.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: 'All settings of Instruments' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Instruments' }));
     await waitFor(() => expect(view.location()).toBe('/o/a/equipment/settings?category=rt-instrument'));
     const part = await section('Items with their own limits or hours');
     const microscope = (await part.findByRole('link', { name: 'Microscope' })).closest('li') as HTMLElement;
@@ -1051,7 +1051,7 @@ describe('an item’s own limits', () => {
   it('name the item and its category', async () => {
     await open('?item=r-old');
     expect(await screen.findByText('Old microscope, in Instruments')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All settings of Instruments' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Instruments' })).toBeTruthy();
   });
 
   it('say when there is no such item or category', async () => {

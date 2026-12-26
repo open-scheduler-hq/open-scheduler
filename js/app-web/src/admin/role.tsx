@@ -11,6 +11,7 @@ import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
+import { BackLink } from '../ui/back-link';
 import { Field, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Loaded, ShowMore } from '../ui/loaded';
@@ -64,10 +65,8 @@ export function RolePage() {
   if (role.problem?.status === 404) {
     return (
       <Page title={t('app.admin.roles')}>
+        <BackLink to={`/o/${org}/admin/roles`}>{t('app.roles.all')}</BackLink>
         <p>{t('app.roles.gone')}</p>
-        <p>
-          <Link to={`/o/${org}/admin/roles`}>{t('app.roles.all')}</Link>
-        </p>
       </Page>
     );
   }
@@ -101,9 +100,7 @@ export function RolePage() {
 
   return (
     <Page title={role.data ? roleName(t, role.data, []) : t('app.admin.roles')}>
-      <p>
-        <Link to={`/o/${org}/admin/roles`}>{t('app.roles.all')}</Link>
-      </p>
+      <BackLink to={`/o/${org}/admin/roles`}>{t('app.roles.all')}</BackLink>
       <Loaded
         loading={(role.loading && !role.data) || (permissions.loading && !permissions.data)}
         problem={role.problem ?? permissions.problem}

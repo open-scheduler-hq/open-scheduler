@@ -18,6 +18,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
+import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { DayField, DayTimeField } from '../ui/day-field';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
@@ -506,9 +507,7 @@ export function NewBlockedPeriodPage() {
 
   return (
     <WorkspaceSection label="app.blocked.new">
-      <p>
-        <Link to={`${base}/blocked-periods`}>{t('app.blocked.all')}</Link>
-      </p>
+      <BackLink to={`${base}/blocked-periods`}>{t('app.blocked.all')}</BackLink>
       {!admin && (
         <Lead>
           <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
@@ -544,17 +543,13 @@ export function BlockedPeriodPage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const later = useFocusLater();
   const period = saved?.id === id ? saved : read.data;
-  const all = (
-    <p>
-      <Link to={`${base}/blocked-periods`}>{t('app.blocked.all')}</Link>
-    </p>
-  );
+  const all = <BackLink to={`${base}/blocked-periods`}>{t('app.blocked.all')}</BackLink>;
 
   if (gone || read.problem?.status === 404 || (period && period.workspace_id !== workspace.id)) {
     return (
       <WorkspaceSection label="app.workspaceAdmin.blockedPeriods">
-        <p>{t('app.blocked.gone')}</p>
         {all}
+        <p>{t('app.blocked.gone')}</p>
       </WorkspaceSection>
     );
   }

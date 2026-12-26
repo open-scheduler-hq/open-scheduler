@@ -67,7 +67,7 @@ describe('QR codes of Equipment', () => {
     expect(seen.at(-1)?.query.has('node')).toBe(false);
     expect((screen.getByLabelText('Site or group') as HTMLSelectElement).value).toBe('');
     expect(screen.getByRole('button', { name: 'Print' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Back to the catalogue' }).getAttribute('href')).toBe(PAGE);
+    expect(screen.getByRole('link', { name: 'Back to Catalogue' }).getAttribute('href')).toBe(PAGE);
   });
 
   it('narrows the sheet to a site or a group, named in the address', async () => {

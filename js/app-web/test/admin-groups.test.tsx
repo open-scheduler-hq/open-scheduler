@@ -1,8 +1,10 @@
 /** The groups. */
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GroupOut } from '../src/api/types';
 import { adminApi, GROUPS, groupOut, memberOut, namesRoutes, ROLES, sent } from './admin';
+import { wayBack } from './back';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
@@ -288,7 +290,7 @@ describe("a group's page", () => {
   it('says when the group is gone', async () => {
     renderApp('/o/a/admin/groups/g-gone', api());
     expect(await screen.findByText("This group doesn't exist any more.")).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All groups' }).getAttribute('href')).toBe('/o/a/admin/groups');
+    expect(wayBack('Back to Groups')).toBe('/o/a/admin/groups');
   });
 
   it('says so when the group was deleted elsewhere meanwhile', async () => {

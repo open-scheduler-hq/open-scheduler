@@ -3,9 +3,11 @@
  * hours planned on it in the coming weeks, the archived ones apart, and New project in one short form for planners,
  * which makes the project in one write and opens its page.
  */
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bookingTypeOut } from './admin';
+import { wayBack } from './back';
 import { choose, chosen, mouse, setDay } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import {
@@ -238,7 +240,7 @@ describe('New project', () => {
     expect(select('Status').value).toBe('active');
     for (const label of ['Name', 'First day', 'Last day', 'Budget in hours', 'Color'])
       expect(input(label)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All projects' }).getAttribute('href')).toBe(PROJECTS);
+    expect(wayBack('Back to Projects')).toBe(PROJECTS);
   });
 
   it('makes the project in one write and opens its page', async () => {

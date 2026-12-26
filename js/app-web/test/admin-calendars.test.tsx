@@ -2,9 +2,11 @@
  * The calendars: the list, a new calendar's defaults, its parent and time zone, the
  * three ways of working weeks, the week patterns and their hours, the refusals at their fields, and editing one.
  */
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, calendarOut, page, sent } from './admin';
+import { wayBack } from './back';
 import { choose, mouse, setDay, setTime } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
@@ -392,8 +394,6 @@ describe('the calendars', () => {
   it('says a calendar that’s gone is gone', async () => {
     renderApp('/o/a/admin/advanced/calendars/c-nope', api());
     expect(await screen.findByText('This calendar is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All calendars' }).getAttribute('href')).toBe(
-      '/o/a/admin/advanced/calendars',
-    );
+    expect(wayBack('Back to Calendars')).toBe('/o/a/admin/advanced/calendars');
   });
 });

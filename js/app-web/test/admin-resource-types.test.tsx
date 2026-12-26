@@ -1,7 +1,9 @@
 /** The resource types: the list, a new one, editing one, deleting, and the refusals. */
+
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, calendarOut, page, resourceTypeOut, sent } from './admin';
+import { wayBack } from './back';
 import { choose, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
@@ -363,9 +365,7 @@ describe('the resource types', () => {
   it('says a type that’s gone is gone', async () => {
     renderApp('/o/a/admin/advanced/resource-types/rt-nope', api());
     expect(await screen.findByText('This resource type is gone.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All resource types' }).getAttribute('href')).toBe(
-      '/o/a/admin/advanced/resource-types',
-    );
+    expect(wayBack('Back to Resource types')).toBe('/o/a/admin/advanced/resource-types');
   });
 
   it('shows a refusal in core’s words, without the line about giving roles', async () => {
