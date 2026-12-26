@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { Outlet, useParams, useSearchParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { oidcErrorText, providerReason } from '../pages/sign-in';
-import { keyOrText, usePlugins } from '../plugins/load';
+import { nameOf, usePlugins } from '../plugins/load';
 import { accountOrganization, useSignedIn } from '../session/session';
 import { Notice } from '../ui/notice';
 import { Sections } from '../ui/sections';
@@ -62,7 +62,7 @@ export function SettingsLayout(props: { organization?: string | null }) {
   // The plugins' panels have their names from the plugins' texts: they come with them.
   const plugins = (ready ? panels : []).map((panel) => ({
     to: `${base}/panels/${encodeURIComponent(panel.id)}`,
-    label: keyOrText(t, panel.title),
+    label: nameOf(t, panel.title, 'panel'),
   }));
   const name = session.organizations.find((item) => item.id === organization)?.name;
   return (

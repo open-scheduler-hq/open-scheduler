@@ -15,7 +15,7 @@ import { unwrap } from '../api/problems';
 import type { ProductPageOut, ProductStateOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { type Directory, readDirectory } from '../people/directory';
-import { keyOrText, usePlugins } from '../plugins/load';
+import { keyOrText, nameOf, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 
 export interface ShownProduct {
@@ -60,7 +60,7 @@ const ShellContext = createContext<Shell | null>(null);
 
 /**
  * The name of the product a workspace holds (M10 spec §2.5), in `t`'s language (the server sends a message key), or
- * null for a workspace of its own.
+ * null for a workspace of its own. Empty while the names are still read.
  */
 export function productName(
   t: (code: string) => string,
@@ -69,7 +69,8 @@ export function productName(
 ): string | null {
   if (!workspace.product) return null;
   const found = shell?.products.find((product) => product.id === workspace.product);
-  return found ? keyOrText(t, found.name) : workspace.product;
+  const key = found?.name ?? `${workspace.product}.name`;
+  return shell?.named === false ? keyOrText(t, key) : nameOf(t, key, 'product');
 }
 
 /** The shell's data, inside an organization's pages; null elsewhere (the account pages). */

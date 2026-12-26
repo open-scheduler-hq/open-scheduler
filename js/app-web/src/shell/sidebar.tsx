@@ -21,7 +21,7 @@ import { type MouseEvent, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { canWriteLocations } from '../people/directory';
-import { keyOrText } from '../plugins/load';
+import { nameOf } from '../plugins/load';
 import { productBase, productPagePath } from '../products/addresses';
 import { browserStorage, readRememberedProduct } from '../products/remembered';
 import { type Shell, type ShownProduct, useShell } from '../products/shell-data';
@@ -66,7 +66,7 @@ function productEntries(organization: string, current: ShownProduct, t: (key: st
   return current.pages.map((page) => ({
     key: `page:${page.id}`,
     to: productPagePath(organization, current.product, page.id),
-    label: keyOrText(t, page.label),
+    label: nameOf(t, page.label, 'page'),
     icon: page.icon,
     end: page.id === current.product.home,
   }));
@@ -228,7 +228,7 @@ export function Sidebar() {
       {current && (
         <div>
           <Typography component="h2" sx={HEADING}>
-            {keyOrText(t, current.product.name)}
+            {nameOf(t, current.product.name, 'product')}
           </Typography>
           <Entries entries={pages} />
         </div>

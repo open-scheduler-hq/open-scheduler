@@ -7,6 +7,7 @@ import Box from '@mui/material/Box';
 import { styled } from '@mui/material/styles';
 import type { ReactNode } from 'react';
 import { Outlet } from 'react-router';
+import { PluginsNotice } from '../plugins/failed';
 import { useClearFields } from './clear-field';
 import { Header } from './header';
 import { ModeSwitch } from './mode-switch';
@@ -44,6 +45,7 @@ export function OrganizationFrame(props: { organization: string }) {
         {!narrow && <Sidebar />}
         {/* A page never grows past its column. */}
         <Box sx={{ flex: '1 1 0', minWidth: 0, ...clearOfBars(narrow) }}>
+          <PluginsNotice organization={props.organization} />
           <Outlet />
         </Box>
       </Beside>
@@ -57,7 +59,10 @@ export function AccountFrame(props: { organization: string | null; children: Rea
   return (
     <Column>
       <Header organization={props.organization} />
-      <Box sx={clearOfBars(false)}>{props.children}</Box>
+      <Box sx={clearOfBars(false)}>
+        {props.organization !== null && <PluginsNotice organization={props.organization} />}
+        {props.children}
+      </Box>
     </Column>
   );
 }

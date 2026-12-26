@@ -14,7 +14,7 @@ import { unwrap } from '../api/problems';
 import type { WorkspaceOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { keyOrText, usePlugins } from '../plugins/load';
+import { nameOf, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
 import { Main, Page } from '../ui/page';
@@ -204,7 +204,9 @@ export function WorkspaceAdminLayout() {
               ))}
               {panelsFor('workspace').map((panel) => (
                 <li key={panel.id}>
-                  <NavLink to={`${base}/panels/${encodeURIComponent(panel.id)}`}>{keyOrText(t, panel.title)}</NavLink>
+                  <NavLink to={`${base}/panels/${encodeURIComponent(panel.id)}`}>
+                    {nameOf(t, panel.title, 'panel')}
+                  </NavLink>
                 </li>
               ))}
             </ul>

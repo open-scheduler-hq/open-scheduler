@@ -120,7 +120,7 @@ describe('the plugins’ settings panels', () => {
     expect(screen.queryByText('Demo panel body')).toBeNull();
   });
 
-  it('names a plugin’s notice kinds by the plugin’s own texts, and by their ids without one', async () => {
+  it('names a plugin’s notice kinds by the plugin’s own texts, and never by their codes', async () => {
     const demo = pluginOut('demo', { messages: { 'demo.due.name': 'A loan is due', 'demo.due.title': '{x} is due' } });
     const kinds = ['demo.due', 'demo.other'].map((kind) => ({
       kind,
@@ -138,7 +138,8 @@ describe('the plugins’ settings panels', () => {
       { plugins: { registry: createRegistry() } },
     );
     expect(await screen.findByRole('rowheader', { name: 'A loan is due' })).toBeTruthy();
-    expect(screen.getByRole('rowheader', { name: 'demo.other' })).toBeTruthy();
+    expect(screen.getByRole('rowheader', { name: 'Other notifications' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('demo.');
   });
 
   it('shows a plain title as it is', async () => {
@@ -147,6 +148,15 @@ describe('the plugins’ settings panels', () => {
       plugins: { registry: createRegistry(), importModule: async () => module },
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Ticket sync' })).toBeTruthy();
+  });
+
+  it('titles a panel without its text by a neutral word, in the list and on its page', async () => {
+    const { module } = demoModule([{ title: 'demo.gone.title' }]);
+    renderApp('/o/a/settings/panels/demo.panel', api([DEMO]), {
+      plugins: { registry: createRegistry(), importModule: async () => module },
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('demo.gone');
   });
 
   it('has no page for a panel whose plugin isn’t active', async () => {

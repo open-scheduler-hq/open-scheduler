@@ -119,9 +119,13 @@ describe('the plugins in the admin area', () => {
       'GET /api/v1/plugins': () => (fail ? new Response('down', { status: 503 }) : json([CSV])),
     });
     renderApp('/o/a/admin/plugins', fake, { plugins: host().plugins });
-    const again = await screen.findByRole('button', { name: 'Try again' });
+    await screen.findByRole('button', { name: 'Try again' });
+    // The page says it, so the notice over the pages doesn't as well; one button reads both.
+    await waitFor(() => expect(screen.queryByText(/names and settings couldn’t be loaded/)).toBeNull());
     fail = false;
-    fireEvent.click(again);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('region', { name: 'csv' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByText(/names and settings couldn’t be loaded/)).toBeNull();
   });
 });

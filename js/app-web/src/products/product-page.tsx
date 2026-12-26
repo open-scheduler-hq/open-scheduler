@@ -17,7 +17,7 @@ import { NotFound } from '../pages/not-found';
 import { WorkspacePage } from '../pages/workspace';
 import type { WorkspaceView } from '../pages/workspace-url';
 import { WorkspacesPage } from '../pages/workspaces';
-import { keyOrText, usePlugins } from '../plugins/load';
+import { nameOf, usePlugins } from '../plugins/load';
 import { useSignedIn } from '../session/session';
 import { LoadingPage } from '../ui/loading-page';
 import { Page } from '../ui/page';
@@ -71,11 +71,11 @@ function ProductPage(props: { organization: string; shown: ShownProduct; pageId:
   if (!page) return <NotFound />;
   const delivery = page.delivery as { kind?: unknown; view?: unknown; tag?: unknown; page?: unknown };
   const home = page.id === shown.product.home;
-  const title = keyOrText(t, page.label);
+  const title = nameOf(t, page.label, 'page');
   const Builtin =
     delivery.kind === 'builtin' && typeof delivery.page === 'string' ? BUILTIN_PAGES.get(delivery.page) : undefined;
-  // A page has its name from its plugin's texts: until those are read, there would only be its code to show.
-  if (title === page.label && shell?.named === false) return <Loading />;
+  // A page has its name and its words from its plugin's texts: it waits until those are read, or can't be.
+  if (shell?.named === false) return <Loading />;
   let body = <NotFound />;
   if (delivery.kind === 'generic' && GENERIC_VIEWS.includes(delivery.view as WorkspaceView)) {
     body = <WorkspacePage workspace={shown.workspace} view={delivery.view as WorkspaceView} title={title} />;

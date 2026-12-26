@@ -17,7 +17,7 @@ import { unwrap } from '../api/problems';
 import type { PreferencesOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { keyOrText } from '../plugins/load';
+import { keyOrText, nameOf } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Form } from '../ui/form';
 import { Loaded } from '../ui/loaded';
@@ -37,8 +37,9 @@ export function NotificationsPage() {
   for (const kind of shown?.kinds ?? []) {
     for (const [channel, enabled] of Object.entries(kind.channels)) stored.set(cell(kind.kind, channel), enabled);
   }
-  const kindName = (kind: string) => keyOrText(t, `app.notifications.kind.${kind}`, keyOrText(t, `${kind}.name`, kind));
-  const channelName = (channel: string) => keyOrText(t, `app.notifications.channel.${channel}`, channel);
+  const kindName = (kind: string) =>
+    keyOrText(t, `app.notifications.kind.${kind}`) || nameOf(t, `${kind}.name`, 'notice');
+  const channelName = (channel: string) => nameOf(t, `app.notifications.channel.${channel}`, 'channel');
 
   const toggle = (kind: string, channel: string, enabled: boolean) => {
     setNote(null);

@@ -301,7 +301,8 @@ describe('the start page', () => {
       '/o/a/start?step=products',
       world({ tenantAdmin: true, products, more: { ...more, 'GET /api/v1/plugins': () => json({}, 500) } }),
     );
-    expect(await screen.findByRole('heading', { level: 3, name: 'shelf.name' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 3, name: 'Product' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('shelf.');
   });
 
   it('offers importing and adding people right after the company step set People up', async () => {

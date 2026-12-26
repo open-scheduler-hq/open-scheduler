@@ -10,7 +10,7 @@ import { useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { PluginsFailed } from '../plugins/failed';
-import { keyOrText, usePlugins } from '../plugins/load';
+import { nameOf, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -49,7 +49,7 @@ export function WorkspacePanelPage() {
       </Page>
     );
   }
-  const title = keyOrText(t, panel.title);
+  const title = nameOf(t, panel.title, 'panel');
   return (
     <Page title={title} documentTitle={t('app.workspaceAdmin.tab', { section: title, workspace: workspace.name })}>
       <div ref={box} className="settings-panel" />

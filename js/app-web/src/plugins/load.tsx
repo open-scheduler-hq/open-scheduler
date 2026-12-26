@@ -15,7 +15,17 @@ import {
   type SettingsPanelContribution,
 } from '@open-scheduler/core';
 import { csvUi, icsUi } from '@open-scheduler/elements/plugins';
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 
@@ -38,6 +48,9 @@ interface PluginsState {
   layersOf(server: ServerPlugins): readonly Messages[];
   /** Counts the registry's changes. */
   readonly version: number;
+  /** How many parts of the page say themselves that the plugins couldn't be read (`useSaysFailed`). */
+  readonly saying: number;
+  setSaying(change: (before: number) => number): void;
 }
 
 const PluginsContext = createContext<PluginsState | null>(null);
@@ -57,6 +70,7 @@ export function PluginsProvider(props: { host?: PluginHost | undefined; children
   const done = useRef(new Set<string>());
   const layers = useRef(new WeakMap<ServerPlugins, { version: number; layers: readonly Messages[] }>());
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const [saying, setSaying] = useState(0);
   // A failed read is tried again by the next page that needs it, or by `retry`.
   const load = useCallback((key: string, run: () => Promise<ServerPlugins | null>) => {
     if (pending.current.has(key) || done.current.has(key)) return;
@@ -80,8 +94,8 @@ export function PluginsProvider(props: { host?: PluginHost | undefined; children
       layers.current.set(server, { version, layers: made });
       return made;
     };
-    return { host, version, loaded, failed, load, layersOf };
-  }, [host, version, loaded, failed, load, language]);
+    return { host, version, loaded, failed, load, layersOf, saying, setSaying };
+  }, [host, version, loaded, failed, load, language, saying]);
   return <PluginsContext.Provider value={value}>{props.children}</PluginsContext.Provider>;
 }
 
@@ -158,10 +172,44 @@ export function usePlugins(organization: string | null): Plugins {
 }
 
 /**
- * The text of the message `key`, or `fallback` when the translator has none (by default the key itself: a
- * contribution's title that is plain text shows as it is).
+ * For a part that says itself that the plugins couldn't be read, while `says`: the notice over the pages leaves it to
+ * that part.
  */
-export function keyOrText(t: (code: string) => string, key: string, fallback: string = key): string {
+export function useSaysFailed(says = true): void {
+  const setSaying = useContext(PluginsContext)?.setSaying;
+  useLayoutEffect(() => {
+    if (!says) return;
+    setSaying?.((before) => before + 1);
+    return () => setSaying?.((before) => before - 1);
+  }, [setSaying, says]);
+}
+
+/** Whether a part of the page says itself that the plugins couldn't be read. */
+export function useFailureIsSaid(): boolean {
+  return (useContext(PluginsContext)?.saying ?? 0) > 0;
+}
+
+/** A message's code ("shelf.desks.name"), and no text to read. */
+const CODE = /^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+$/;
+
+/**
+ * The text of the message `key`, or `fallback` when the translator has none. By default that is a contribution's title
+ * as it is when it is plain text, and nothing for a message's code, which nobody is to read.
+ */
+export function keyOrText(
+  t: (code: string) => string,
+  key: string,
+  fallback: string = CODE.test(key) ? '' : key,
+): string {
   const text = t(key);
   return key !== 'unknown' && text === t('unknown') ? fallback : text;
+}
+
+/** The name a plugin gives one of its parts by the message `key`: without its text, a neutral word for such a part. */
+export function nameOf(
+  t: (code: string) => string,
+  key: string,
+  part: 'product' | 'page' | 'panel' | 'notice' | 'channel',
+): string {
+  return keyOrText(t, key) || t(`app.unnamed.${part}`);
 }

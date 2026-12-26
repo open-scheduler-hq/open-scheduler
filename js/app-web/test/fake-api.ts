@@ -68,9 +68,9 @@ const AI_CODES = new Set(
   ].map((match) => match[1] ?? ''),
 );
 /** The products plugin's codes, from its English texts (M10 spec §9): the `"en"` block, its permissions' names left out. */
-/** The `"en"` block of a Python plugin's texts. */
-function englishBlock(file: string): string {
-  return readFileSync(join(ROOT, file), 'utf8').split('"en": {')[1]?.split('\n    },\n')[0] ?? '';
+/** A language's block of a Python plugin's texts. */
+function blockOf(file: string, language: 'en' | 'de'): string {
+  return readFileSync(join(ROOT, file), 'utf8').split(`"${language}": {`)[1]?.split('\n    },\n')[0] ?? '';
 }
 
 /** A block's texts by code: those on one line, and those written over several, as `"code": ("part " "part"),`. */
@@ -88,15 +88,16 @@ function oneLineTexts(block: string): Record<string, string> {
   return Object.fromEntries([...single, ...several]);
 }
 
-const PRODUCTS_ENGLISH = englishBlock('python/open-scheduler-products/src/open_scheduler_products/texts.py');
-const CSV_ENGLISH = englishBlock('python/open-scheduler/src/open_scheduler/data_out/csv_texts.py');
+const PRODUCTS_TEXTS = 'python/open-scheduler-products/src/open_scheduler_products/texts.py';
+const PRODUCTS_ENGLISH = blockOf(PRODUCTS_TEXTS, 'en');
+const CSV_ENGLISH = blockOf('python/open-scheduler/src/open_scheduler/data_out/csv_texts.py', 'en');
 const codesOf = (block: string) => [...block.matchAll(/^ {8}"([a-z0-9_.]+)":/gm)].map((match) => match[1] ?? '');
 const PRODUCTS_CODES = new Set(codesOf(PRODUCTS_ENGLISH).filter((code) => !code.includes('.permission.')));
 const CSV_CODES = new Set(codesOf(CSV_ENGLISH));
 
-/** The products plugin's English texts written on one line, as its `messages` give them (its codes' sentences). */
-export function productsMessages(): Record<string, string> {
-  return oneLineTexts(PRODUCTS_ENGLISH);
+/** The products plugin's texts, as its `messages` give them (its codes' sentences). */
+export function productsMessages(language: 'en' | 'de' = 'en'): Record<string, string> {
+  return oneLineTexts(blockOf(PRODUCTS_TEXTS, language));
 }
 
 /** The built-in `csv` plugin's English texts, as its `messages` give them. */

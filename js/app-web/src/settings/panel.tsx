@@ -9,7 +9,7 @@ import { useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { PluginsFailed } from '../plugins/failed';
-import { keyOrText, usePlugins } from '../plugins/load';
+import { nameOf, usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -46,7 +46,7 @@ export function PanelPage() {
     );
   }
   return (
-    <Page title={keyOrText(t, panel.title)}>
+    <Page title={nameOf(t, panel.title, 'panel')}>
       <div ref={box} className="settings-panel" />
     </Page>
   );

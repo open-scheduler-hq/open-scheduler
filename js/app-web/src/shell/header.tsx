@@ -18,7 +18,7 @@ import { Link } from 'react-router';
 import { useTenantAdmin } from '../admin/use-me';
 import { problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
-import { keyOrText } from '../plugins/load';
+import { nameOf } from '../plugins/load';
 import { useShell } from '../products/shell-data';
 import { useClients, useSession } from '../session/session';
 import { ApprovalsLink, readApprovalsCount, useApprovalsChanged } from './approvals-count';
@@ -129,7 +129,7 @@ export function Header(props: { organization: string | null; products?: boolean 
           {several && <ProductSwitcher shell={shell} current={current} />}
           {inProducts && !several && narrow && (
             <Typography component="span" variant="subtitle1" noWrap sx={{ px: 0.5 }}>
-              {keyOrText(t, current.product.name)}
+              {nameOf(t, current.product.name, 'product')}
             </Typography>
           )}
         </Box>

@@ -30,7 +30,7 @@ import { TimeZoneField } from '../admin/time-zone';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { keyOrText } from '../plugins/load';
+import { keyOrText, nameOf } from '../plugins/load';
 import { ProductCard, ProductCards } from '../products/product-card';
 import { useShell } from '../products/shell-data';
 import { ProductWizard } from '../products/wizard';
@@ -172,7 +172,7 @@ function ProductsStep(props: { onDone(): void }) {
             {products.map((product) => (
               <ProductCard
                 key={product.id}
-                name={keyOrText(t, product.name)}
+                name={nameOf(t, product.name, 'product')}
                 description={keyOrText(t, product.description)}
               >
                 {product.added ? (

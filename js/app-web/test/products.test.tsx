@@ -144,6 +144,22 @@ describe('the sidebar', () => {
   });
 });
 
+/** The plugin "shelf" as the server lists it, with its texts. */
+const shelf = (messages: Record<string, string>) => ({
+  name: 'shelf',
+  version: '1.0.0',
+  builtin: false,
+  routes: false,
+  permissions: [],
+  field_types: [],
+  rule_kinds: [],
+  templates: [],
+  messages,
+  notice_kinds: [],
+  channels: [],
+  ui: null,
+});
+
 describe('a product’s names', () => {
   const WORDS = { 'shelf.name': 'Desks', 'shelf.board': 'Desk board', 'shelf.other': 'Rooms' };
   const products = [
@@ -160,20 +176,6 @@ describe('a product’s names', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const plugin = {
-      name: 'shelf',
-      version: '1.0.0',
-      builtin: false,
-      routes: false,
-      permissions: [],
-      field_types: [],
-      rule_kinds: [],
-      templates: [],
-      messages: WORDS,
-      notice_kinds: [],
-      channels: [],
-      ui: null,
-    };
     renderApp(
       '/o/a/w/w-team',
       world({
@@ -181,7 +183,7 @@ describe('a product’s names', () => {
         more: {
           'GET /api/v1/plugins': async () => {
             await held;
-            return json([plugin]);
+            return json([shelf(WORDS)]);
           },
         },
       }),
@@ -204,22 +206,7 @@ describe('a product’s names', () => {
     const more = {
       'GET /api/v1/plugins': async () => {
         await held;
-        return json([
-          {
-            name: 'shelf',
-            version: '1.0.0',
-            builtin: false,
-            routes: false,
-            permissions: [],
-            field_types: [],
-            rule_kinds: [],
-            templates: [],
-            messages: WORDS,
-            notice_kinds: [],
-            channels: [],
-            ui: null,
-          },
-        ]);
+        return json([shelf(WORDS)]);
       },
     };
     renderApp('/o/a/p/shelf.desks', world({ products, more }));
@@ -232,9 +219,80 @@ describe('a product’s names', () => {
     expect(document.title).toContain('Desk board');
   });
 
-  it('are shown as the server wrote them when the texts can’t be read', async () => {
-    renderApp('/o/a/w/w-team', world({ products, more: { 'GET /api/v1/plugins': () => json({}, 500) } }));
-    expect(await within(await sidebar()).findByRole('link', { name: 'shelf.board' })).toBeTruthy();
+  it('are neutral words when the texts can’t be read, and never the codes', async () => {
+    const more = { 'GET /api/v1/plugins': () => json({}, 500) };
+    renderApp('/o/a/p/shelf.desks', world({ products, more }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page' })).toBeTruthy();
+    expect(document.title).toMatch(/^Page/);
+    expect(within(await sidebar()).getByRole('link', { name: 'Page' })).toBeTruthy();
+    expect(within(await sidebar()).getByRole('heading', { level: 2, name: 'Product' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('shelf.');
+    expect(document.title).not.toContain('shelf.');
+  });
+
+  it('are the app’s own for its built-in products when the texts can’t be read', async () => {
+    const leave = productOut('products.leave', 'products.leave.name', {
+      pages: [page('home', 'products.leave.page.home'), page('calendar', 'products.leave.page.calendar')],
+    });
+    const more = { 'GET /api/v1/plugins': () => json({}, 500) };
+    renderApp('/o/a/w/w-team', world({ products: [leave], more }));
+    const nav = await sidebar();
+    expect(await within(nav).findByRole('link', { name: 'My leave' })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: 'Team calendar' })).toBeTruthy();
+    expect(within(nav).getByRole('heading', { level: 2, name: 'Leave' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('products.');
+  });
+
+  it('say once that they couldn’t be read, and “Try again” reads them', async () => {
+    let fails = true;
+    const more = {
+      'GET /api/v1/plugins': () => (fails ? json({}, 500) : json([shelf(WORDS)])),
+    };
+    renderApp('/o/a/w/w-team', world({ products, more }));
+    const failure = 'Some names and settings couldn’t be loaded.';
+    expect(await screen.findByText(failure)).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
+    fails = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await within(await sidebar()).findByRole('link', { name: 'Desk board' })).toBeTruthy();
+    expect(screen.queryByText(failure)).toBeNull();
+    // The button that had the focus is gone: the page's heading takes it, not the window.
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it('go on being missing, by the notice, while another page reads them again', async () => {
+    const failure = 'Some names and settings couldn’t be loaded.';
+    let again = false;
+    let reads = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const more = {
+      'GET /api/v1/plugins': async () => {
+        if (!again) return json({}, 500);
+        reads += 1;
+        await held;
+        return json([shelf(WORDS)]);
+      },
+    };
+    const app = renderApp('/o/a/w/w-team', world({ tenantAdmin: true, products, more }));
+    expect(await screen.findByText(failure)).toBeTruthy();
+    again = true;
+    app.go('/o/a/admin/plugins');
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+    expect(screen.getByText(failure)).toBeTruthy();
+    release();
+    expect(await within(await sidebar()).findByRole('link', { name: 'Desk board' })).toBeTruthy();
+    expect(screen.queryByText(failure)).toBeNull();
+  });
+
+  it('leave the page’s own word about it alone, where a page has one', async () => {
+    const more = { 'GET /api/v1/plugins': () => json({}, 500) };
+    renderApp('/o/a/admin/data', world({ tenantAdmin: true, products, more }));
+    expect(await screen.findByText('The plugins’ settings couldn’t be loaded.')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1));
+    expect(screen.queryByText('Some names and settings couldn’t be loaded.')).toBeNull();
   });
 });
 

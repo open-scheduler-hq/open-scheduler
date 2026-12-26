@@ -8,7 +8,7 @@ import ListItemText from '@mui/material/ListItemText';
 import MenuItem from '@mui/material/MenuItem';
 import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
-import { keyOrText } from '../plugins/load';
+import { nameOf } from '../plugins/load';
 import { productBase } from '../products/addresses';
 import type { Shell, ShownProduct } from '../products/shell-data';
 import { MenuButton } from '../ui/menu-button';
@@ -19,7 +19,7 @@ import { SwitcherName } from './switcher-name';
 export function ProductSwitcher(props: { shell: Shell; current: ShownProduct }) {
   const { t } = useI18n();
   const { shell, current } = props;
-  const name = keyOrText(t, current.product.name);
+  const name = nameOf(t, current.product.name, 'product');
   const narrow = useNarrow();
   return (
     <MenuButton
@@ -44,7 +44,7 @@ export function ProductSwitcher(props: { shell: Shell; current: ShownProduct }) 
               <ListItemIcon>
                 <NavIcon name={productIcon(item)} fontSize="small" />
               </ListItemIcon>
-              <ListItemText primary={keyOrText(t, item.product.name)} />
+              <ListItemText primary={nameOf(t, item.product.name, 'product')} />
               {here && <CheckOutlined fontSize="small" color="primary" />}
             </MenuItem>
           );

@@ -13,7 +13,7 @@ import { problemOf, unwrap } from '../api/problems';
 import type { ProductStateOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { keyOrText } from '../plugins/load';
+import { keyOrText, nameOf } from '../plugins/load';
 import { productBase } from '../products/addresses';
 import { ProductCard, ProductCards } from '../products/product-card';
 import { SamplePanel } from '../products/sample-panel';
@@ -84,7 +84,7 @@ function Offer(props: {
   const navigate = useNavigate();
   const { product, organization, adding } = props;
   const [refusal, setRefusal] = useState<Problem | null>(null);
-  const name = keyOrText(t, product.name);
+  const name = nameOf(t, product.name, 'product');
   const path = { params: { path: { product_id: product.id } } };
 
   const changed = () => {

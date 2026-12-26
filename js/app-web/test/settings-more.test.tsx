@@ -385,10 +385,11 @@ describe('the notification settings', () => {
     );
     const requested = (await screen.findByLabelText('A booking waits for approval: Inbox')) as HTMLInputElement;
     expect(requested.checked).toBe(true);
-    // A plugin's kind and channel by their names
-    expect((screen.getByLabelText('acme.kind: chat.post') as HTMLInputElement).checked).toBe(false);
+    // A plugin's kind and channel without a text of their own are in the app's words, not their codes.
+    expect((screen.getByLabelText('Other notifications: Another way') as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByRole('main').textContent).not.toMatch(/acme\.kind|chat\.post/);
     fireEvent.click(requested);
-    const email = screen.getByLabelText('acme.kind: Email') as HTMLInputElement;
+    const email = screen.getByLabelText('Other notifications: Email') as HTMLInputElement;
     fireEvent.click(email);
     fireEvent.click(email); // and back
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

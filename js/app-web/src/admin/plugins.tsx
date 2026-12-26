@@ -16,7 +16,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { PluginsFailed } from '../plugins/failed';
-import { keyOrText, usePlugins } from '../plugins/load';
+import { nameOf, usePlugins, useSaysFailed } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
@@ -48,7 +48,9 @@ function PanelLinks(props: { panels: readonly { id: string; title: string }[] })
     <Links>
       {props.panels.map((panel) => (
         <li key={panel.id}>
-          <Link to={`/o/${org}/admin/plugins/panels/${encodeURIComponent(panel.id)}`}>{keyOrText(t, panel.title)}</Link>
+          <Link to={`/o/${org}/admin/plugins/panels/${encodeURIComponent(panel.id)}`}>
+            {nameOf(t, panel.title, 'panel')}
+          </Link>
         </li>
       ))}
     </Links>
@@ -106,7 +108,13 @@ export function AdminPluginsPage() {
     (signal) => unwrap(library.GET('/v1/plugins', { params: { query: { locale: language } }, signal })),
     [library, language],
   );
-  const { panelsFor } = usePlugins(org);
+  const { panelsFor, failed, retry } = usePlugins(org);
+  // The list can't be read for the reason their names can't: said once, and tried again together.
+  useSaysFailed(list.problem !== null);
+  const again = () => {
+    list.reload();
+    if (failed) retry();
+  };
   const tenant = panelsFor('tenant');
   const names = new Set((list.data ?? []).map((plugin) => plugin.name));
   const other = tenant.filter((panel) => !panel.requires || !names.has(panel.requires));
@@ -114,7 +122,7 @@ export function AdminPluginsPage() {
   return (
     <Page title={t('app.admin.plugins')}>
       <p>{t('app.plugins.intro')}</p>
-      <Loaded loading={list.loading && !list.data} problem={list.problem} reload={list.reload}>
+      <Loaded loading={list.loading && !list.data} problem={list.problem} reload={again}>
         {list.data?.length === 0 && <Empty title={t('app.plugins.none')} />}
         {(list.data ?? []).map((plugin) => (
           <PluginCard
@@ -171,7 +179,7 @@ export function TenantPanelPage() {
     );
   }
   return (
-    <Page title={keyOrText(t, panel.title)}>
+    <Page title={nameOf(t, panel.title, 'panel')}>
       {back}
       <div ref={box} className="settings-panel" />
     </Page>
