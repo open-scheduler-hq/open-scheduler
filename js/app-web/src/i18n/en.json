@@ -1854,6 +1854,8 @@
   "app.people.linkedToAn": "Linked to an account.",
   "app.people.noAccount": "Not linked to an account.",
   "app.people.unlink": "Unlink",
+  "app.people.unlinked": "Their account isn’t linked to this entry any more. It can still sign in.",
+  "app.people.openMembers": "Open Members",
   "app.people.emailDiffers": "This person’s Email isn’t their account’s verified email.",
   "app.people.linkConflict": "An account with this Email is linked to another person already: {name}.",
   "app.people.anAccount": "an account",

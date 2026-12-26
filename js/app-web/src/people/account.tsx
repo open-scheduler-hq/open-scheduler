@@ -1,5 +1,6 @@
 /**
- * A person's account (M10 spec §4.2): the linked one by name, unlinking, linking to one picked by name, the warnings
+ * A person's account (M10 spec §4.2): the linked one by name, unlinking (the account can still sign in: Members is
+ * where that ends, one link away for an administrator), linking to one picked by name, the warnings
  * (the Email isn't the account's verified one; an account with this Email is linked to another person), and for those
  * who may invite people, the pending invitation (withdrawn here) or "Invite". Accounts are named through the library's
  * principals, which needs `principals.search`: someone without it reads "an account" and gets no picker. An account
@@ -10,12 +11,14 @@ import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router';
 import { PersonPicker } from '../admin/person-picker';
 import { problemOf, unwrap } from '../api/problems';
 import type { PeopleInvitationOut, Person } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { Notice } from '../ui/notice';
@@ -51,7 +54,9 @@ export function AccountSection(props: {
   const { library, app, products } = useClients();
   const { person } = props;
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [note, setNote] = useState<{ text: string; done: boolean } | null>(null);
+  const [note, setNote] = useState<{ text: string; done: boolean; members?: boolean } | null>(null);
+  const { org = '' } = useParams();
+  const admin = useShell()?.tenantAdmin === true;
   const [picking, setPicking] = useState(false);
   const [blind, setBlind] = useState(false); // the principals answered 403 or 501
   const ids = [person.user_id, person.link_conflict_user_id].filter((id): id is string => !!id);
@@ -74,6 +79,12 @@ export function AccountSection(props: {
     [library, ids.join(',')],
   );
   const nameOf = (id: string) => names.data?.get(id) ?? null;
+  // The button that was pressed goes with the link: the focus goes to what was done.
+  const unlinked = useRef<HTMLDivElement>(null);
+  const said = note?.members === true;
+  useEffect(() => {
+    if (said) unlinked.current?.focus();
+  }, [said]);
 
   const act = async (run: () => Promise<void>) => {
     setProblem(null);
@@ -94,6 +105,7 @@ export function AccountSection(props: {
           }),
         ),
       );
+      setNote({ text: t('app.people.unlinked'), done: true, members: true });
     });
   const link = (userId: string) =>
     act(async () => {
@@ -197,8 +209,14 @@ export function AccountSection(props: {
           </Actions>
         )}
         {note && (
-          <Notice kind={note.done ? 'success' : 'info'} role="status">
+          <Notice kind={note.done ? 'success' : 'info'} role="status" ref={unlinked} tabIndex={-1}>
             {note.text}
+            {note.members && admin && (
+              <>
+                {' '}
+                <Link to={`/o/${encodeURIComponent(org)}/admin/members`}>{t('app.people.openMembers')}</Link>
+              </>
+            )}
           </Notice>
         )}
         {problem && <Notice kind="error">{translator.formatProblem(problem)}</Notice>}

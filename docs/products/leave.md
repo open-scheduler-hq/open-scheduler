@@ -93,7 +93,8 @@ the sidebar.
 
 This happens by itself, whichever comes first. Until someone is linked, they can't request leave themselves: My leave
 tells them to ask HR. HR and the organization's admins can link or unlink by hand on the person's page, under
-Account ("Link to an account", "Unlink").
+Account ("Link to an account", "Unlink"). Unlinking doesn't sign anyone out: an organization admin takes the account out
+of the organization in Members.
 
 **Inviting.** In People, tick the people to invite (or "Select all shown") and press "Invite". Each gets an email with
 a link that joins the organization; accepting it links their account to them. People without an Email are skipped,

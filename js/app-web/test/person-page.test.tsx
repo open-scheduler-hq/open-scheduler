@@ -291,6 +291,22 @@ describe('a person’s account', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unlink' }));
     await waitFor(() => expect(sentTo(api, 'POST', '/unlink')).toHaveLength(1));
     expect(await screen.findByRole('button', { name: 'Link to an account' })).toBeTruthy();
+    // Unlinked isn't signed out: that is Members' to do, which this person can't open.
+    const said = 'Their account isn’t linked to this entry any more. It can still sign in.';
+    const status = (await screen.findByText(said)).closest('[role="status"]');
+    await waitFor(() => expect(document.activeElement).toBe(status)); // the button that had the focus is gone
+    expect(screen.queryByRole('link', { name: 'Open Members' })).toBeNull();
+  });
+
+  it('leads whoever administers the organization to Members after unlinking', async () => {
+    const api = world({ ...ANA, user_id: 'u-ana' }, MANAGER, {
+      'POST /api/v1/plugins/products/people/{person_id}/unlink': () => json(ANA),
+      'GET /api/v1/me': () => json({ user: { id: 'u-alice', display_name: 'Alice', groups: [] }, tenant_admin: true }),
+    });
+    renderApp('/o/a/people/p-ana', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    const members = await screen.findByRole('link', { name: 'Open Members' });
+    expect(members.getAttribute('href')).toBe('/o/a/admin/members');
   });
 
   it('links a person to an account picked by name', async () => {

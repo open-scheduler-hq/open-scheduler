@@ -199,7 +199,8 @@ export function PersonPage() {
                 />
                 {(manage || inviting) && (
                   <AccountSection
-                    key={`account:${person.id}:${round}`}
+                    // Not drawn anew by a change, as the others: it says itself what unlinking did.
+                    key={`account:${person.id}`}
                     person={person}
                     manage={manage}
                     invite={inviting}
