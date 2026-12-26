@@ -768,6 +768,7 @@ describe('own opening hours', () => {
     const { api } = await open('?category=rt-instrument');
     let part = await section('Opening hours');
     fireEvent.click(part.getByRole('radio', { name: 'Its own opening hours' }));
+    expect(within(part.getByRole('group', { name: 'Sunday' })).getByText('Closed.')).toBeTruthy();
     save(part);
     expect(await part.findByText('Saved.')).toBeTruthy();
     expect(sent(api.requests, 'PUT', `${PLUGIN}/categories/rt-instrument/hours`).map((r) => r.body)).toEqual([

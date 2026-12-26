@@ -138,6 +138,18 @@ beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 describe('the opening hours', () => {
+  it.each([
+    { language: 'en', name: 'Opening hours', sunday: 'Sunday', closed: 'Closed.', dayOff: 'Day off.' },
+    { language: 'de', name: 'Öffnungszeiten', sunday: 'Sonntag', closed: 'Geschlossen.', dayOff: 'Arbeitsfrei.' },
+  ] as const)('say that a day without hours is closed, not a day off ($language)', async (words) => {
+    renderApp('/o/a/equipment/settings', world({ language: words.language }));
+    const hours = await section(words.name);
+    await loaded();
+    expect(group(hours, words.sunday).getByText(words.closed)).toBeTruthy();
+    expect(hours.getAllByText(words.closed)).toHaveLength(2); // Saturday too
+    expect(document.body.textContent).not.toContain(words.dayOff);
+  });
+
   it('saves the weeks, the public holidays and the closed days in one write: Dec 24 as a closed day', async () => {
     const { api } = await openSettings();
     const hours = await section('Opening hours');

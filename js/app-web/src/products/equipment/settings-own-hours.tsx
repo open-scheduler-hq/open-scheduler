@@ -166,7 +166,11 @@ function OwnHoursFields(props: { stored: OwnHours; follows: 'general' | 'categor
         ))}
       </ChoiceList>
       <div hidden={mode !== 'own'}>
-        <WeekEditor name="weeks" defaultValue={props.stored.weeks as WeekPatternIn[]} />
+        <WeekEditor
+          name="weeks"
+          defaultValue={props.stored.weeks as WeekPatternIn[]}
+          none={t('app.equipment.settings.closed')}
+        />
       </div>
     </FieldGroup>
   );

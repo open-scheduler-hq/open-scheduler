@@ -290,7 +290,11 @@ export function OpeningHoursSection(props: { zone: string }) {
             <Hint sx={{ mb: 1.5 }}>{t('app.equipment.settings.hoursHint', { zone: props.zone })}</Hint>
             <Halves>
               <FieldGroup name="weeks" legend={t('app.equipment.settings.weeks')}>
-                <WeekEditor name="weeks" defaultValue={stored.weeks as WeekPatternIn[]} />
+                <WeekEditor
+                  name="weeks"
+                  defaultValue={stored.weeks as WeekPatternIn[]}
+                  none={t('app.equipment.settings.closed')}
+                />
               </FieldGroup>
               <Box sx={{ display: 'grid', gap: '18px', '& > *': { minWidth: 0 } }}>
                 <HolidaysEditor defaultValue={stored.holidays} />

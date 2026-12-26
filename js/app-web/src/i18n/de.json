@@ -2520,6 +2520,7 @@
   "app.equipment.settings.hours": "Öffnungszeiten",
   "app.equipment.settings.hoursHint": "Uhrzeiten in {zone}. Eine Kategorie oder ein Gegenstand kann eigene Öffnungszeiten haben; die Feiertage und Schließtage hier gelten für alle.",
   "app.equipment.settings.weeks": "Jede Woche",
+  "app.equipment.settings.closed": "Geschlossen.",
   "app.equipment.settings.closedDays": "Schließtage",
   "app.equipment.settings.closedDaysHint": "Tage, an denen nichts gebucht werden kann, etwa Betriebsferien. Für einen einzelnen Tag lassen Sie den letzten Tag leer.",
   "app.equipment.settings.closedDay": "Schließtag {n}",

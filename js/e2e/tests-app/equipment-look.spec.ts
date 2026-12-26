@@ -147,7 +147,7 @@ test('a week of opening hours fits a laptop’s window, a day a line, and a refu
     const phone = await weekLines(page);
     expect(phone.map(({ lines }) => lines)).toEqual([2, 2, 2, 2, 2, 1, 1]);
     const off = hours.getByRole('group', { name: 'Sunday' });
-    const said = await off.getByText(t('app.calendars.dayOff')).boundingBox();
+    const said = await off.getByText(t('app.equipment.settings.closed')).boundingBox();
     const add = await off.getByRole('button').boundingBox();
     expect((said?.x ?? 0) + (said?.width ?? Number.NaN)).toBeLessThanOrEqual(add?.x ?? 0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);

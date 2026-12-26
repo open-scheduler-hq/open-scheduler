@@ -2520,6 +2520,7 @@
   "app.equipment.settings.hours": "Opening hours",
   "app.equipment.settings.hoursHint": "Times of day in {zone}. A category or an item can have opening hours of its own; the public holidays and closed days here apply to all.",
   "app.equipment.settings.weeks": "Each week",
+  "app.equipment.settings.closed": "Closed.",
   "app.equipment.settings.closedDays": "Closed days",
   "app.equipment.settings.closedDaysHint": "Days nothing can be booked, such as a company holiday. For a single day, leave the last day empty.",
   "app.equipment.settings.closedDay": "Closed day {n}",

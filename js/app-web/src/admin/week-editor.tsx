@@ -144,7 +144,8 @@ const DayList = styled('div')(({ theme }) => ({
   },
 }));
 
-export function WeekEditor(props: { name: string; defaultValue: readonly WeekPatternIn[] }) {
+/** `none`: what a day without hours says; left out, that it is a day off, as in a person’s week. */
+export function WeekEditor(props: { name: string; defaultValue: readonly WeekPatternIn[]; none?: string }) {
   const { t, tag } = useI18n();
   const [patterns, setPatterns] = useState<Pattern[]>(() =>
     baseFirst(props.defaultValue.length > 0 ? props.defaultValue : [OFFICE_WEEK]).map(patternOf),
@@ -180,7 +181,7 @@ export function WeekEditor(props: { name: string; defaultValue: readonly WeekPat
                   <HoursLines
                     name={`${at}.days.${day}`}
                     hours={pattern.days[day]}
-                    none={t('app.calendars.dayOff')}
+                    none={props.none ?? t('app.calendars.dayOff')}
                     onChange={(update) => changeDay(pattern.id, day, update)}
                   />
                 </FieldGroup>
