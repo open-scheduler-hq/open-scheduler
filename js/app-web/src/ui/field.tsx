@@ -9,6 +9,7 @@ import OutlinedInput from '@mui/material/OutlinedInput';
 import Select from '@mui/material/Select';
 import type { SxProps, Theme } from '@mui/material/styles';
 import {
+  type ChangeEvent,
   type ComponentProps,
   type InputHTMLAttributes,
   type ReactNode,
@@ -27,20 +28,41 @@ export type FieldType = 'text' | 'email' | 'password' | 'url' | 'tel' | 'search'
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'name' | 'id' | 'type' | 'className' | 'size'>;
 
-/** The colour fills its field, but for a line of the field's ground around it: the browser's own is a thin bar. */
-const SWATCH = {
+/** The swatch's edge: seen around white on a light page, and around a colour like the ground in both themes. */
+const EDGE = { border: '1px solid', borderColor: 'control.border', borderRadius: '5px' } as const;
+
+/**
+ * A colour's field: the browser's control fills it, so a press anywhere opens the palette, but draws only a small swatch
+ * at its start; the value stands beside that (`ColorCode`).
+ */
+const COLOR = {
+  pr: 0,
   '& input': {
     boxSizing: 'border-box',
     height: CONTROL,
-    p: '4px',
+    p: '0 12px',
     cursor: 'pointer',
     [TOUCH]: { height: CONTROL_TOUCH },
   },
   '& input:disabled': { cursor: 'default' },
-  '& input::-webkit-color-swatch-wrapper': { p: 0 },
-  '& input::-webkit-color-swatch': { border: 0, borderRadius: '4px' },
-  '& input::-moz-color-swatch': { border: 0, borderRadius: '4px' },
+  '& input::-webkit-color-swatch-wrapper': { width: 20, height: '100%', p: 0, display: 'flex', alignItems: 'center' },
+  '& input::-webkit-color-swatch': { boxSizing: 'border-box', flex: 'none', width: 20, height: 20, ...EDGE },
+  '& input::-moz-color-swatch': { boxSizing: 'border-box', width: 20, height: 20, m: 0, ...EDGE },
 } as const;
+
+/** The value in letters, over the control; a screen reader has it from that. */
+function ColorCode(props: { value: string }) {
+  return (
+    <Box
+      component="span"
+      className="color-code"
+      aria-hidden="true"
+      sx={{ position: 'absolute', left: 42, pointerEvents: 'none', fontVariantNumeric: 'tabular-nums' }}
+    >
+      {props.value.toUpperCase()}
+    </Box>
+  );
+}
 
 export function Field(
   props: {
@@ -54,6 +76,9 @@ export function Field(
 ) {
   const { name, label, hint, type = 'text', className, ref, ...input } = props;
   const parts = useFieldParts(name, hint);
+  // What was picked, where the form holds the value; browsers start with black.
+  const [picked, setPicked] = useState(String(input.defaultValue || '#000000'));
+  const color = type === 'color';
   return (
     <FieldShell
       name={name}
@@ -68,10 +93,27 @@ export function Field(
         name={name}
         type={type}
         inputRef={ref}
-        {...(type === 'color' ? { sx: SWATCH } : {})}
+        {...(color
+          ? {
+              sx: COLOR,
+              endAdornment: <ColorCode value={String(input.value ?? picked)} />,
+            }
+          : {})}
         // The attributes and the events are the control's own, not those of MUI's box around it.
         slotProps={{
-          input: { ...input, 'aria-invalid': parts.error ? true : undefined, 'aria-describedby': parts.described },
+          input: {
+            ...input,
+            ...(color
+              ? {
+                  onChange: (event: ChangeEvent<HTMLInputElement>) => {
+                    setPicked(event.currentTarget.value);
+                    input.onChange?.(event);
+                  },
+                }
+              : {}),
+            'aria-invalid': parts.error ? true : undefined,
+            'aria-describedby': parts.described,
+          },
         }}
       />
     </FieldShell>

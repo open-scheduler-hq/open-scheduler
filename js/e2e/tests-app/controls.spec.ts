@@ -1,7 +1,8 @@
 /**
  * The app's own lists, days and times in real browsers (M11): typed as each place writes them, in English, British
  * English and German; a day typed halfway or one that doesn't exist, which the form stops at and doesn't send; and in a
- * dialog, Escape, which closes only what is open in it, then the dialog, with the focus back at what opened it. The
+ * dialog, Escape, which closes only what is open in it, then the dialog, with the focus back at what opened it; and a
+ * colour's field, as high as the others, with a small swatch whose edge is seen around any colour in both themes. The
  * desktops (Chromium, Firefox) have a mouse and MUI's pickers, the iPhone the system's own controls.
  */
 import type { Locator, Page, Request } from '@playwright/test';
@@ -200,3 +201,73 @@ test('in a dialog, Escape closes what is open in it, then the dialog, and the fo
   await expect(dialog).toHaveCount(0);
   await expect(record).toBeFocused();
 });
+
+/** What `part` paints along its middle: a pixel's red, green and blue after the other, from its left edge on. */
+async function paintedAlong(part: Locator): Promise<number[][]> {
+  const shot = await part.screenshot({ scale: 'css' });
+  return part.evaluate(async (_, data) => {
+    const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+    const picture = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = document.createElement('canvas');
+    canvas.width = picture.width;
+    canvas.height = picture.height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('no canvas');
+    context.drawImage(picture, 0, 0);
+    const line = context.getImageData(0, Math.floor(picture.height / 2), picture.width, 1).data;
+    return Array.from({ length: picture.width }, (_, x) => [...line.slice(x * 4, x * 4 + 3)]);
+  }, shot.toString('base64'));
+}
+
+/** The contrast of two colours, as WCAG counts it. */
+function contrast(a: readonly number[], b: readonly number[]): number {
+  const light = (color: readonly number[]) => {
+    const [red = 0, green = 0, blue = 0] = color.map((part) => {
+      const share = part / 255;
+      return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const [less = 0, more = 0] = [light(a), light(b)].sort((x, y) => x - y);
+  return (more + 0.05) / (less + 0.05);
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`a colour’s field is as high as the others, its small swatch seen in any colour (${scheme})`, async ({
+    page,
+    browserName,
+  }, info) => {
+    const t = textsOf('en');
+    const { organization, workspace } = await withLeave(info.project.name);
+    await page.emulateMedia({ colorScheme: scheme });
+    await signIn(page, PEOPLE.alice, t);
+    await page.goto(`/o/${organization}/admin/advanced/workspaces/${workspace}/booking-types/new`);
+    const boxOf = (name: string) =>
+      page.getByLabel(name, { exact: true }).locator('xpath=ancestor::*[contains(@class, "MuiInputBase-root")][1]');
+    const color = page.getByLabel(t('app.bookingTypes.color'), { exact: true });
+    const box = boxOf(t('app.bookingTypes.color'));
+    await expect(box).toBeVisible();
+    const height = async (part: Locator) => (await part.boundingBox())?.height;
+    expect(await height(box)).toBe(await height(boxOf(t('app.bookingTypes.name'))));
+
+    await color.fill('#c2410c');
+    await expect(box.locator('.color-code')).toHaveText('#C2410C');
+    // For a screenshot Playwright adds a style element to a page in WebKit, which the pages' policy refuses.
+    if (browserName === 'webkit') return;
+
+    const ground = (await paintedAlong(box))[6] ?? [];
+    const hex = `#${ground.map((part) => part.toString(16).padStart(2, '0')).join('')}`;
+    // White, the ground's own colour, and one like neither.
+    for (const value of ['#ffffff', hex, '#c2410c']) {
+      await color.fill(value);
+      await expect(box.locator('.color-code')).toHaveText(value.toUpperCase());
+      const line = await paintedAlong(box);
+      const edges = line.slice(0, 40).flatMap((pixel, x) => (x > 4 && contrast(pixel, ground) >= 3 ? [x] : []));
+      const [first = Number.NaN, last = Number.NaN] = [edges[0], edges.at(-1)];
+      expect({ value, first: first >= 8 && first <= 16, wide: last - first }).toEqual({ value, first: true, wide: 19 });
+      const middle = line[Math.round((first + last) / 2)] ?? [];
+      const wanted = [1, 3, 5].map((at) => Number.parseInt(value.slice(at, at + 2), 16));
+      for (const [at, part] of wanted.entries()) expect(Math.abs((middle[at] ?? 999) - part)).toBeLessThanOrEqual(3);
+    }
+  });
+}

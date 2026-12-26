@@ -329,15 +329,36 @@ describe('SelectField by keys alone', () => {
 });
 
 describe('a colour', () => {
-  it('fills its field, which is as high as the others', () => {
+  const code = () => document.querySelector('.color-code');
+  const pick = (value: string) => fireEvent.input(screen.getByLabelText('Color'), { target: { value } });
+
+  it('is a field as high as the others, with its value beside a small swatch, for the eye alone', () => {
     mouse();
     renderForm(<Field name="color" type="color" label="Color" defaultValue="#3355aa" />);
-    const { height, boxSizing, paddingTop } = getComputedStyle(screen.getByLabelText('Color'));
-    expect({ height, boxSizing, paddingTop }).toEqual({
+    const input = screen.getByLabelText('Color') as HTMLInputElement;
+    const { height, boxSizing, paddingLeft } = getComputedStyle(input);
+    expect({ height, boxSizing, paddingLeft }).toEqual({
       height: `${CONTROL}px`,
       boxSizing: 'border-box',
-      paddingTop: '4px',
+      paddingLeft: '12px',
     });
+    expect([input.type, input.name, input.value]).toEqual(['color', 'color', '#3355aa']);
+    expect([code()?.textContent, code()?.getAttribute('aria-hidden')]).toEqual(['#3355AA', 'true']);
+    pick('#00ff7f');
+    expect([code()?.textContent, input.value]).toEqual(['#00FF7F', '#00ff7f']);
+  });
+
+  it('shows what the page holds, where the page holds it, and black where nothing is set, as browsers do', () => {
+    const heard = vi.fn();
+    const { rerender } = renderForm(
+      <Field name="color" type="color" label="Color" value="#ffffff" onChange={(event) => heard(event.target.value)} />,
+    );
+    expect(code()?.textContent).toBe('#FFFFFF');
+    pick('#112233');
+    expect(heard).toHaveBeenCalledWith('#112233');
+    expect(code()?.textContent).toBe('#FFFFFF');
+    rerender(<Field name="color" type="color" label="Color" />);
+    expect(code()?.textContent).toBe('#000000');
   });
 });
 
