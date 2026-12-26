@@ -21,6 +21,8 @@ differently there too: see the end of Changed, and Fixed.
   day or week, so it's easy to see which is free; drawing on a room's row books it. It opens in a day. A week has days
   wide enough to see an hour and to point at it, and scrolls to those that don't fit; a booking's tooltip says whom it
   is for, to those who may see that. The browser remembers which of the two you used last.
+- **Equipment & rooms: Rooms has "Subscribe"**, for a calendar feed of the room it shows or, on the timeline, of all its
+  rooms. The product's pages offered no feed.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
 - **The elements' look can follow your page's**: optional CSS properties on an element's tag set its corners, the
@@ -50,7 +52,8 @@ differently there too: see the end of Changed, and Fixed.
   loads. The products' pages use the whole window, and "Getting started" is one line over them.
 - **Forms are quicker to fill in.** With a mouse: a calendar, a list of times, and days typed in the order the person's
   language and region have; on a phone, the system's own pickers. A day that is half typed or doesn't exist is refused
-  at its field, which says how to write it. Dialogs fill a phone's screen and have a button that closes them.
+  at its field, which says how to write it. Dialogs fill a phone's screen and have a button that closes them; elsewhere
+  what comes into an open one, such as what the rules say, moves nothing above it.
 - **For employees, My leave says more at a glance**: a card for each allowance, with what is taken, planned and
   waiting, your next time off, and days that make a long weekend; under them, what is coming up and who is off today.
   The cards follow changes as they happen. In the request form, half days are buttons, and a box says how many working
@@ -63,17 +66,20 @@ differently there too: see the end of Changed, and Fixed.
 - **With nobody in People yet, Leave's Team calendar and Resource planning's Schedule say what will be there**, and lead
   to adding or importing people. They showed an empty grid.
 - **Who looks after People, and isn't in it yet, adds themselves in one step**: My leave, the Team calendar and My
-  schedule offer "Add yourself", with the name and email filled in; the account is linked by itself. "Getting started"
-  goes for good once everything on it is done.
+  schedule offer "Add yourself", with the name and email filled in; the account is linked by itself. When it already
+  belongs to something else, the page says to what. "Getting started" goes for good once everything on it is done.
 - **Adding a product asks its questions in a dialog** that can be left without adding it.
 - **Lists are much shorter on a phone**: a card begins with the row's name, short values share a line, and what is
   empty takes no room.
-- **Opening hours and working weeks show a day in one line**, on a phone in two. Equipment & rooms' settings use the
-  whole window. The fields of a category, a resource type or a booking type take much less room: a line each on a wide
-  page, two elsewhere, with description and key folded away, and the key says what it is for. The field for a color
-  shows a small swatch with its value.
+- **Settings and long forms use the width of a wide window**: the settings of all three products, and the forms of
+  calendars, resource types and booking types, stand in columns there. Public holidays take less room.
+- **Opening hours and working weeks show a day in one line**, on a phone in two; opening hours call a day without hours
+  "Closed", not "Day off". A custom field's definition, as a category's, takes much less room: one line or two, with
+  description and key folded away, and the key says what it is for. The field for a color shows a small swatch with its
+  value.
 - **A booking's page is titled by what is booked** ("Camera X1"), with the kind of booking under it. The way back from a
-  form looks the same everywhere and names the page it leads to.
+  form looks the same everywhere and names the page it leads to. "My bookings" in your own menu names what is booked
+  too.
 - **Calendar feeds, in your settings, say what a feed is for** and lead to the calendars and timelines where you can
   make one.
 - **Some texts are plainer**, mostly in the reports. That renames a few columns in the CSV files the app's reports
@@ -106,7 +112,7 @@ differently there too: see the end of Changed, and Fixed.
 ### Fixed
 
 - The app no longer shows internal names (`products.leave.page.home`) for a moment while a page loads, nor when the
-  plugins' texts can't be read: it says so then, with "Try again".
+  plugins' texts can't be read: it says so then, with "Try again", and so does a page that comes with a plugin.
 - **The timeline's week and month show today** where they're wider than the screen. A month always opened on its 1st, so
   late in a month today was off screen, and Today didn't bring it back; on a phone that was so for most of a week too.
   They now open far enough on for today, or the day in the address, to be on screen, and keep it there as the
