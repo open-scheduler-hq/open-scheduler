@@ -191,17 +191,24 @@ describe.each(Object.keys(PAGES) as (keyof typeof PAGES)[])('on %s page', (which
     return { more, change };
   }
   const SAID = 'This booking changed meanwhile. It now shows the latest state.';
+  /** The list is read again: its first row is another than `old`. */
+  const readAgain = (rows: () => HTMLElement[], old: HTMLElement | undefined) =>
+    waitFor(() => {
+      expect(rows()).toHaveLength(3);
+      expect(rows()[0]).not.toBe(old);
+    });
 
   it('reads the list again after a stale answer, so that “Only this one” works then', async () => {
     const { more, change } = changedMeanwhile();
     const { rows, posts, ask } = await open(which, more);
+    const [old] = rows();
     change();
     const first = await ask(0);
     fireEvent.click(first.getByRole('button', { name: 'Only this one' }));
     const said = await screen.findByText(SAID);
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(said.closest('[tabindex="-1"]')).toBe(document.activeElement));
-    await waitFor(() => expect(rows()).toHaveLength(3));
+    await readAgain(rows, old);
     const again = await ask(0);
     fireEvent.click(again.getByRole('button', { name: 'Only this one' }));
     await waitFor(() => expect(within(rows()[0] as HTMLElement).getByText('Cancelled')).toBeTruthy());
@@ -218,10 +225,11 @@ describe.each(Object.keys(PAGES) as (keyof typeof PAGES)[])('on %s page', (which
       return button;
     };
     const first = await all();
+    const [old] = rows();
     change();
     fireEvent.click(first);
     expect(await screen.findByText(SAID)).toBeTruthy();
-    await waitFor(() => expect(rows()).toHaveLength(3));
+    await readAgain(rows, old);
     fireEvent.click(await all());
     expect(await screen.findByText('All that were still to come are cancelled.')).toBeTruthy();
     expect(posts().map((request) => request.headers.get('If-Match'))).toEqual(['"7"', '"8"']);
@@ -230,6 +238,7 @@ describe.each(Object.keys(PAGES) as (keyof typeof PAGES)[])('on %s page', (which
   it('and for a booking alone', async () => {
     const { more, change } = changedMeanwhile();
     const { rows, posts } = await open(which, more);
+    const [old] = rows();
     change();
     const cancel = async () => {
       const row = within(rows()[2] as HTMLElement);
@@ -238,7 +247,7 @@ describe.each(Object.keys(PAGES) as (keyof typeof PAGES)[])('on %s page', (which
     };
     await cancel();
     expect(await screen.findByText(SAID)).toBeTruthy();
-    await waitFor(() => expect(rows()).toHaveLength(3));
+    await readAgain(rows, old);
     await cancel();
     await waitFor(() => expect(within(rows()[2] as HTMLElement).getByText('Cancelled')).toBeTruthy());
     expect(posts().map((request) => request.headers.get('If-Match'))).toEqual(['"3"', '"4"']);
