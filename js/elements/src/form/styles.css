@@ -346,6 +346,11 @@
   min-width: 11.6em;
 }
 
+/* Closer to its arrows: their row leaves the time a pixel, and a phone's font may have wider letters. */
+.osf.os-narrow .osf-clock bry-time {
+  padding-inline: 0.5em;
+}
+
 /* Whatever the form hides (rows the search leaves out, controls the user may not use): last, and more specific than
    the rules above that give these elements a display. */
 .osf [hidden] {

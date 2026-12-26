@@ -108,7 +108,8 @@ differently there too: see the end of Changed, and Fixed.
   goes to isn't left behind the phone's bar.
 - **A booking form opened for a resource on a workspace's page keeps it.** Now and then the resource was gone again a
   moment later, as the timeline behind the form finished loading.
-- In larger text on a phone, a time in the booking form shows both its arrows; the later one was cut off.
+- In larger text on a phone, a time in the booking form shows both its arrows, also in a font with wide letters; the
+  later one was cut off.
 - A timeline first drawn, or moved to another period, while the page hides it (in a tab, or in a window behind others)
   is drawn right once it's shown. It could show a single day across its whole width, or an empty header.
 - **A bar held while the timeline's width changes** (a window made narrower, a phone turned, a panel that opens) no
