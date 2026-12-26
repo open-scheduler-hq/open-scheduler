@@ -2,7 +2,7 @@
  * Resource planning's place in the app (M10 spec §2.4, §7.2, §9): its builtin pages and who sees which, its words over
  * the elements' and the library's, and the links that open its Schedule.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, TYPE } from '@formatjs/icu-messageformat-parser';
 import { createRegistry, createTranslator, pluginMessages } from '@open-scheduler/core';
@@ -50,6 +50,9 @@ const CORE = Object.fromEntries(
     >,
   ]),
 ) as Record<'en' | 'de', Record<string, string>>;
+
+/** The texts of the list of a person's calendar feeds, which their settings show, outside every product. */
+const FEEDS_LIST = /^ui\.ics\.feeds_/;
 
 type Element = ReturnType<typeof parse>[number];
 
@@ -220,8 +223,8 @@ describe('Planning’s words', () => {
       CORE[language],
       ...pluginMessages(planningRegistry(createRegistry()), server, language),
     );
-    const codes = [...new Set([...Object.keys(CORE.en), ...Object.keys(CORE[language])])].filter((code) =>
-      /^(ui|booking|series)\./.test(code),
+    const codes = [...new Set([...Object.keys(CORE.en), ...Object.keys(CORE[language])])].filter(
+      (code) => /^(ui|booking|series)\./.test(code) && !FEEDS_LIST.test(code),
     );
     expect(codes.length).toBeGreaterThan(200);
     expect(codes.filter((code) => code.startsWith('series.')).length).toBeGreaterThan(5);
@@ -230,6 +233,20 @@ describe('Planning’s words', () => {
       return words.length > 0 ? [`${code}: ${words.join(', ')}`] : [];
     });
     expect(found).toEqual([]);
+  });
+
+  it('leave the list of calendar feeds as it is: no page of a product shows it', () => {
+    const naming = (folder: string, what: RegExp) => {
+      const root = join(import.meta.dirname, '../..', folder);
+      return readdirSync(root, { recursive: true, encoding: 'utf8' })
+        .filter((name) => /\.tsx?$/.test(name) && what.test(readFileSync(join(root, name), 'utf8')))
+        .map((name) => name.replaceAll('\\', '/'));
+    };
+    expect(naming('elements/src', /ui\.ics\.feeds_/)).toEqual(['builtin/ics-feeds-panel.ts']);
+    // Neither its texts, nor what mounts a plugin's panel, nor one of the three pages that do.
+    const shows = /ui\.ics\.feeds_|mountSettingsPanel|\/(settings\/panel|admin\/workspace-panel|admin\/plugins)'/;
+    expect(naming('app-web/src/products', shows)).toEqual([]);
+    expect(Object.keys(planningWords('en')).filter((code) => FEEDS_LIST.test(code))).toEqual([]);
   });
 
   it('finds a booking’s words, but not in an argument’s name nor inside another word', () => {
