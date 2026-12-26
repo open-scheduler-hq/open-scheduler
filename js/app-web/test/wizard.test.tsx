@@ -51,6 +51,15 @@ function lateTexts(messages: Record<string, string>) {
   return { release: () => release(), plugins };
 }
 
+/** An answer held back until `open`. */
+function held() {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open: () => open() };
+}
+
 /** Long enough for every other read to have answered. */
 const others = () => new Promise((resolve) => setTimeout(resolve, 150));
 
@@ -189,6 +198,34 @@ describe('the wizard', () => {
     }
     expect(app.location()).toBe('/o/a/admin/products');
     expect(api.requests.filter((request) => request.method === 'POST')).toEqual([]);
+  });
+
+  it('left while it’s being sent, it takes nobody along: the product is in the list, the page stays', async () => {
+    const sent = held();
+    const state = { products: [NEW_DESKS] };
+    const api = world({
+      tenantAdmin: true,
+      more: {
+        'GET /api/app/v1/products': () => json(state.products),
+        'GET /api/app/v1/products/{product_id}/wizard': () => json([]),
+        'POST /api/app/v1/products/{product_id}': async () => {
+          await sent.opened;
+          state.products = [DESKS];
+          return json(DESKS, 201);
+        },
+      },
+    });
+    const app = renderApp('/o/a/admin/products', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    const form = await screen.findByRole('form', { name: 'Desks' });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.requests.some(({ method }) => method === 'POST')).toBe(true));
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    sent.open();
+    expect(await screen.findByRole('button', { name: 'Switch off' })).toBeTruthy();
+    await others();
+    expect(app.location()).toBe('/o/a/admin/products');
   });
 
   it('can be left when its questions can’t be read', async () => {
@@ -376,6 +413,43 @@ describe('the start page', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     // The button that opened it is gone: the keyboard is where the setup goes on.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Continue' })));
+  });
+
+  it('leaves the wizard that is open alone when one left before it is added after all', async () => {
+    const sent = held();
+    const rooms = (added: boolean) =>
+      productOut('shelf.rooms', 'Rooms', added ? {} : { added: false, enabled: null, workspace_id: null });
+    const state = { products: [NEW_DESKS, rooms(false)] };
+    renderApp(
+      '/o/a/start?step=products',
+      world({
+        tenantAdmin: true,
+        more: {
+          'GET /api/app/v1/products': () => json(state.products),
+          'GET /api/app/v1/organization': () => json({ ...organizationOut(), time_zone: 'Europe/Berlin' }),
+          'GET /api/app/v1/products/{product_id}/wizard': () => json([]),
+          'POST /api/app/v1/products/{product_id}': async () => {
+            await sent.opened;
+            state.products = [DESKS, rooms(false)];
+            return json(DESKS, 201);
+          },
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    const [desks] = await screen.findAllByRole('button', { name: 'Add' });
+    await user.click(desks as HTMLElement);
+    const first = await screen.findByRole('form', { name: 'Desks' });
+    await user.click(within(first).getByRole('button', { name: 'Add' }));
+    await user.click(within(first).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getAllByRole('button', { name: 'Add' })[1] as HTMLElement);
+    const second = await screen.findByRole('form', { name: 'Rooms' });
+    sent.open();
+    expect(await screen.findByText('Added')).toBeTruthy();
+    await others();
+    expect(screen.getByRole('form', { name: 'Rooms' })).toBe(second);
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
   });
 
   it('names the products once their plugins’ texts are read, never by their codes', async () => {

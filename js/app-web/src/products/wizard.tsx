@@ -146,12 +146,11 @@ const Questions = styled('div')({
   '& > [data-short="false"]': { gridColumn: '1 / -1' },
 });
 
-/** The wizard of `product`; `onAdded` once the organization has it, `onCancel` when it's left without. */
-export function ProductWizard(props: {
-  product: ProductStateOut;
-  onAdded(product: ProductStateOut): void;
-  onCancel(): void;
-}) {
+/**
+ * The wizard of `product`; `onCancel` when it's left, `onAdded` once the organization has it: `open` is false for
+ * someone who left while the answers were being sent, who is somewhere else by now.
+ */
+export function ProductWizard(props: { product: ProductStateOut; onAdded(open: boolean): void; onCancel(): void }) {
   const { t } = useI18n();
   const { app } = useClients();
   const { product } = props;
@@ -161,12 +160,19 @@ export function ProductWizard(props: {
       unwrap(app.GET('/v1/products/{product_id}/wizard', { params: { path: { product_id: product.id } }, signal })),
     [app, product.id],
   );
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const add = async (data: FormData) => {
     const answers = readAnswers(questions.data ?? [], data);
-    const added = await unwrap(
+    await unwrap(
       app.POST('/v1/products/{product_id}', { params: { path: { product_id: product.id } }, body: { answers } }),
     );
-    props.onAdded(added);
+    props.onAdded(open.current);
   };
   // The questions are the plugin's texts: without those there would only be fields nobody can name.
   const texts = usePlugins(shell?.organization ?? null);

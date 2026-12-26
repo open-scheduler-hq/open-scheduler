@@ -106,9 +106,9 @@ function Offer(props: { organization: string; product: ProductStateOut; changed(
         {!product.added && adding && (
           <ProductWizard
             product={product}
-            onAdded={() => {
+            onAdded={(open) => {
               changed();
-              navigate(productBase(organization, product.id));
+              if (open) navigate(productBase(organization, product.id));
             }}
             onCancel={() => setAdding(false)}
           />

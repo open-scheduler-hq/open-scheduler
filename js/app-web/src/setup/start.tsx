@@ -155,10 +155,11 @@ function ProductsStep(props: { onDone(): void }) {
   const some = products.some((product) => product.added);
   const next = useRef<HTMLButtonElement>(null);
   const later = useFocusLater();
-  const added = () => {
-    setAdding(null);
+  const added = (open: boolean) => {
     listed.reload();
     shell?.reload();
+    if (!open) return;
+    setAdding(null);
     later(() => next.current?.focus()); // the button that opened the wizard goes
   };
   // The products' names are their plugins' texts: until those are read, there would only be their codes to show.
@@ -192,7 +193,7 @@ function ProductsStep(props: { onDone(): void }) {
                     {t('app.products.add')}
                   </Button>
                 )}
-                {adding === product.id && (
+                {!product.added && adding === product.id && (
                   <ProductWizard product={product} onAdded={added} onCancel={() => setAdding(null)} />
                 )}
               </ProductCard>
