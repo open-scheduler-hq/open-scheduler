@@ -23,9 +23,9 @@ import { Field, FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
+import { Halves } from '../../ui/settings-columns';
 import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
-import { Halves } from './settings-columns';
 
 type Schemas = components['schemas'];
 type CalendarException = Schemas['CalendarExceptionIn'];

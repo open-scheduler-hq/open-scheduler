@@ -1,7 +1,7 @@
 /**
- * Settings side by side where there is room: two columns on a laptop, three on a wide screen, and under each other where
- * it is narrower. The parts keep their order in the page, so Tab and a screen reader go through a column after
- * the other. Forms are as wide as their column, which keeps their lines short.
+ * A product's settings side by side where there is room: two columns on a laptop, three on a wide screen, and under
+ * each other where it is narrower. The parts keep their order in the page, so Tab and a screen reader go through a
+ * column after the other. Forms are as wide as their column, which keeps their lines short.
  */
 import { styled } from '@mui/material/styles';
 import type { ReactNode } from 'react';
@@ -45,6 +45,9 @@ export const Halves = styled('div')({
   '& > *': { minWidth: 0 },
   [TWO]: { gridTemplateColumns: `repeat(2, ${COLUMN})`, columnGap: COLUMN_GAP, alignItems: 'start' },
 });
+
+/** A part at the start: the whole first column of two, however many parts the second has. */
+export const First = styled('div')({ [TWO]: { gridRow: 'span 2' } });
 
 /** A part over two columns, and all their rows once there is a third. */
 export const Across = styled('div')({ [TWO]: { gridColumn: 'span 2' }, [THREE]: { gridRow: 'span 2' } });

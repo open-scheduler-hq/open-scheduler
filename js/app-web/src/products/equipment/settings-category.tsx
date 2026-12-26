@@ -20,11 +20,11 @@ import { CheckboxField, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
+import { Last, SettingsColumns } from '../../ui/settings-columns';
 import { Section, useStatus } from '../parts/section';
 import { useStored } from '../use-stored';
 import type { EquipmentCategory, Handover } from './data';
 import type { SettingsViewProps } from './settings';
-import { Last, SettingsColumns } from './settings-columns';
 import { OwnHoursSection } from './settings-own-hours';
 import { PerPersonSection } from './settings-per-person';
 import {

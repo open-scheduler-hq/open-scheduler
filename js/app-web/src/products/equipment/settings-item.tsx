@@ -6,10 +6,10 @@
 import { useI18n } from '../../i18n/provider';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
+import { SettingsColumns } from '../../ui/settings-columns';
 import type { EquipmentCategory } from './data';
 import type { SettingsViewProps } from './settings';
 import { useBookingType } from './settings-category';
-import { SettingsColumns } from './settings-columns';
 import { OwnHoursSection } from './settings-own-hours';
 import { ItemLimitsSection } from './settings-rules';
 import type { EquipmentItem } from './tree';

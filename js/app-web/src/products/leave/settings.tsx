@@ -2,10 +2,12 @@
  * Leave's Settings (M10 spec §5.3), for HR: the leave types, how leave is approved, how many of a team may be away,
  * the allowances per location, the leave year and blocked periods. Each section saves on its own and is read again
  * afterwards, so it always shows what is stored. What isn't here (custom fields, other rules) is the workspace's own
- * administration, Advanced.
+ * administration, Advanced. Where the window has room, what may be asked for and who approves it stands beside the days
+ * a person has and the blocked periods.
  */
 import { Loaded } from '../../ui/loaded';
-import { Page, Readable } from '../../ui/page';
+import { Page } from '../../ui/page';
+import { First, SettingsColumns } from '../../ui/settings-columns';
 import { useLeave } from './data';
 import type { BuiltinPageProps } from './pages';
 
@@ -22,18 +24,20 @@ export function SettingsPage(props: BuiltinPageProps) {
     <Page wide title={props.title}>
       <Loaded loading={leave.loading && !data} problem={data ? null : leave.problem} reload={leave.reload}>
         {data && (
-          <Readable>
-            <TypesSection workspace={props.workspace} data={data} reload={leave.reload} />
-            <ApprovalSection workspace={props.workspace} data={data} reload={leave.reload} />
-            <MaxAwaySection workspace={props.workspace} data={data} reload={leave.reload} />
+          <SettingsColumns>
+            <First>
+              <TypesSection workspace={props.workspace} data={data} reload={leave.reload} />
+              <ApprovalSection workspace={props.workspace} data={data} reload={leave.reload} />
+              <MaxAwaySection workspace={props.workspace} data={data} reload={leave.reload} />
+            </First>
             {data.quotas.length > 0 && (
-              <>
+              <div>
                 <AllowancesSection data={data} />
                 <LeaveYearSection data={data} reload={leave.reload} />
-              </>
+              </div>
             )}
             <BlockedSection workspace={props.workspace} data={data} />
-          </Readable>
+          </SettingsColumns>
         )}
       </Loaded>
     </Page>

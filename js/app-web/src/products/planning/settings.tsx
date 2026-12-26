@@ -10,6 +10,7 @@
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { RowActions } from '../../admin/list';
@@ -26,8 +27,9 @@ import { Field } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
-import { Page, Readable } from '../../ui/page';
+import { Page } from '../../ui/page';
 import { Pair } from '../../ui/pair';
+import { COLUMN, COLUMN_GAP, SettingsColumns, THREE } from '../../ui/settings-columns';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
 import { type PlanningClient, type PlanningData, usePlanning } from './data';
@@ -48,6 +50,27 @@ export function nextColor(clients: Iterable<PlanningClient>): string {
   return PALETTE.find((color) => !taken.has(color)) ?? PALETTE[0];
 }
 
+const notAdds = { shouldForwardProp: (name: string) => name !== 'adds' };
+
+/** The clients; for who may add one, over two of a wide screen's three columns. */
+const Clients = styled(
+  'div',
+  notAdds,
+)<{ adds: boolean }>(({ adds }) => (adds ? { [THREE]: { gridColumn: 'span 2' } } : {}));
+
+/** The list, and for who may add to it the form under it, in the second of those columns beside it. */
+const ListAndForm = styled(
+  'div',
+  notAdds,
+)<{ adds: boolean }>(({ adds }) => ({
+  display: 'grid',
+  gap: 20,
+  '& > *': { minWidth: 0 },
+  ...(adds
+    ? { [THREE]: { gridTemplateColumns: `repeat(2, ${COLUMN})`, columnGap: COLUMN_GAP, alignItems: 'start' } }
+    : {}),
+}));
+
 export function SettingsPage(props: BuiltinPageProps) {
   const { t } = useI18n();
   const plan = usePlanning(props.organization, props.workspace);
@@ -56,15 +79,19 @@ export function SettingsPage(props: BuiltinPageProps) {
     <Page wide title={props.title}>
       <Loaded loading={plan.loading && !data} problem={data ? null : plan.problem} reload={plan.reload}>
         {data && (
-          <Readable>
+          <>
             {!data.can.plan && (
-              <Box sx={{ mb: 3 }}>
+              <Box sx={{ mb: 3, maxWidth: '36rem' }}>
                 <Notice kind="info">{t('app.planning.settings.plannersOnly')}</Notice>
               </Box>
             )}
-            <ClientsSection data={data} reload={plan.reload} />
-            <AllocationSection data={data} reload={plan.reload} />
-          </Readable>
+            <SettingsColumns>
+              <Clients adds={data.can.plan}>
+                <ClientsSection data={data} reload={plan.reload} />
+              </Clients>
+              <AllocationSection data={data} reload={plan.reload} />
+            </SettingsColumns>
+          </>
         )}
       </Loaded>
     </Page>
@@ -135,7 +162,7 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
   return (
     <Section title={said('clients')} status={status}>
       <Typography sx={{ mb: 2, color: 'text.secondary', maxWidth: '44rem' }}>{said('clientsHint')}</Typography>
-      <Box sx={{ mb: 2.5 }}>
+      <ListAndForm adds={can}>
         {clients.length === 0 ? (
           <Empty title={said('noClients')} />
         ) : (
@@ -204,15 +231,15 @@ function ClientsSection(props: { data: PlanningData; reload(): void }) {
             })}
           </Rows>
         )}
-      </Box>
-      {can && (
-        <Form key={added} label={said('addClient')} submit={said('addClient')} codeFields={TAKEN} onSubmit={add}>
-          <Pair>
-            <Field name="name" label={said('newClient')} maxLength={100} required />
-            <Field name="color" type="color" label={said('color')} defaultValue={nextColor(clients)} />
-          </Pair>
-        </Form>
-      )}
+        {can && (
+          <Form key={added} label={said('addClient')} submit={said('addClient')} codeFields={TAKEN} onSubmit={add}>
+            <Pair>
+              <Field name="name" label={said('newClient')} maxLength={100} required />
+              <Field name="color" type="color" label={said('color')} defaultValue={nextColor(clients)} />
+            </Pair>
+          </Form>
+        )}
+      </ListAndForm>
     </Section>
   );
 }

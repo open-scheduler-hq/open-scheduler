@@ -5,6 +5,7 @@
  * a week of opening hours fits a laptop's window, a day a line and on a phone two, a refused time stays in its line,
  * the groups stand side by side where a window has room and under each other on a phone, and a closed day has its
  * fields inside its frame, on a laptop and on the narrowest phone. A category's fields are defined in a line each.
+ * Leave's and Resource planning's settings use a wide window as well.
  */
 import type { Locator, Page } from '@playwright/test';
 import { type Api, asPerson, PEOPLE } from './api';
@@ -212,6 +213,103 @@ test('the settings’ groups stand side by side where there is room, and under e
   const hours = await placeOf(section('app.equipment.settings.hours'));
   expect(hours.top).toBe(limits.top);
   expect(hours.left).toBeGreaterThan(limits.right);
+});
+
+test('Leave’s settings stand in two columns on a laptop, in three on a wide screen, and as before on a phone', async ({
+  page,
+}, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `Leave columns ${tagOf('en', info)}`, 'en', 'Europe/Berlin');
+  await alice.app('POST', '/products/products.leave', { answers: {} }, organization);
+  const parts = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/o/${organization}/leave/settings`);
+    const place = (code: string) =>
+      placeOf(page.getByRole('region', { name: t(`app.leave.settings.${code}`), exact: true }));
+    return {
+      types: await place('types'),
+      approval: await place('approval'),
+      maxAway: await place('maxAway'),
+      allowances: await place('allowances'),
+      year: await place('year'),
+      blocked: await place('blocked'),
+      main: await placeOf(page.getByRole('main')),
+    };
+  };
+
+  const laptop = await parts(1440, 900);
+  expect([laptop.approval.left, laptop.maxAway.left]).toEqual([laptop.types.left, laptop.types.left]);
+  expect(laptop.allowances.top).toBe(laptop.types.top);
+  expect(laptop.allowances.left).toBeGreaterThan(laptop.types.right);
+  expect([laptop.year.left, laptop.blocked.left]).toEqual([laptop.allowances.left, laptop.allowances.left]);
+  expect(laptop.main.right - laptop.allowances.right).toBeLessThan(50);
+
+  const wide = await parts(2502, 1300);
+  expect([wide.allowances.top, wide.blocked.top]).toEqual([wide.types.top, wide.types.top]);
+  expect(wide.year.left).toBe(wide.allowances.left);
+  expect(wide.blocked.left).toBeGreaterThan(wide.allowances.right);
+
+  const { main: _, ...phone } = await parts(390, 800);
+  expect(new Set(Object.values(phone).map(({ left }) => left)).size).toBe(1);
+  const tops = Object.values(phone).map(({ top }) => top);
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+});
+
+test('Resource planning’s settings stand side by side where there is room', async ({ page }, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `Plan columns ${tagOf('en', info)}`, 'en', 'Europe/Berlin');
+  await alice.app('POST', '/products/products.planning', { answers: {} }, organization);
+  await alice.library(
+    'POST',
+    '/plugins/products/planning/clients',
+    { name: 'Northwind', color: '#0ea5e9' },
+    organization,
+  );
+  const parts = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/o/${organization}/planning/settings`);
+    return {
+      list: await placeOf(page.getByRole('list').filter({ hasText: 'Northwind' })),
+      add: await placeOf(page.getByRole('form', { name: t('app.planning.settings.addClient'), exact: true })),
+      clients: await placeOf(page.getByRole('region', { name: t('app.planning.settings.clients'), exact: true })),
+      hours: await placeOf(page.getByRole('region', { name: t('app.planning.settings.allocation'), exact: true })),
+      main: await placeOf(page.getByRole('main')),
+    };
+  };
+
+  const laptop = await parts(1440, 900);
+  expect(laptop.add.left).toBe(laptop.list.left);
+  expect(laptop.add.top).toBeGreaterThan(laptop.list.top);
+  expect(laptop.hours.top).toBe(laptop.clients.top);
+  expect(laptop.hours.left).toBeGreaterThan(laptop.clients.right);
+  expect(laptop.main.right - laptop.hours.right).toBeLessThan(50);
+
+  // Three on a wide screen: the clients, the form that adds one, and the hours.
+  const wide = await parts(2502, 1300);
+  expect(wide.add.left).toBeGreaterThan(wide.list.right);
+  expect(wide.hours.top).toBe(wide.clients.top);
+  expect(wide.hours.left).toBeGreaterThan(wide.add.right);
+
+  const phone = await parts(390, 800);
+  expect([phone.add.left, phone.hours.left]).toEqual([phone.list.left, phone.list.left]);
+  expect(phone.add.top).toBeGreaterThan(phone.list.top);
+  expect(phone.hours.top).toBeGreaterThan(phone.add.top);
+
+  // Who may not plan has no form beside the list: it fills its column, and the notice over it is no wider.
+  await page.route(/\/plugins\/products\/planning$/, async (route) => {
+    const response = await route.fetch();
+    const plan = (await response.json()) as { can: object };
+    await route.fulfill({ response, json: { ...plan, can: { ...plan.can, plan: false } } });
+  });
+  await page.setViewportSize({ width: 2502, height: 1300 });
+  await page.goto(`/o/${organization}/planning/settings`);
+  const notice = await placeOf(page.getByRole('main').getByText(t('app.planning.settings.plannersOnly')));
+  const list = await placeOf(page.getByRole('list').filter({ hasText: 'Northwind' }));
+  const clients = await placeOf(page.getByRole('region', { name: t('app.planning.settings.clients'), exact: true }));
+  expect([list.left, list.right]).toEqual([clients.left, clients.right]);
+  expect(notice.right).toBeLessThanOrEqual(clients.right);
 });
 
 test('a category’s fields are defined in a line each, and on a phone in a few', async ({ page }, info) => {
