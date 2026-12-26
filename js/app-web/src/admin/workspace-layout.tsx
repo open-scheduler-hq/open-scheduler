@@ -94,7 +94,7 @@ function CantView() {
 }
 
 /** The workspace's pages, under its name: they wrap, so that none is out of sight on a phone. */
-const Sections = styled('nav')(({ theme }) => {
+const WorkspacePages = styled('nav')(({ theme }) => {
   const { palette } = theme.vars ?? theme;
   return {
     borderBottom: `1px solid ${palette.divider}`,
@@ -187,7 +187,7 @@ export function WorkspaceAdminLayout() {
       <div>
         <Over>
           <Box sx={{ mt: 1.5 }}>{all}</Box>
-          <Sections aria-label={workspace.name}>
+          <WorkspacePages aria-label={workspace.name}>
             <Typography variant="h2" sx={{ mt: 1, mb: 0.5, overflowWrap: 'anywhere' }}>
               {workspace.name}
             </Typography>
@@ -207,7 +207,7 @@ export function WorkspaceAdminLayout() {
                 </li>
               ))}
             </ul>
-          </Sections>
+          </WorkspacePages>
         </Over>
         <Outlet />
       </div>
