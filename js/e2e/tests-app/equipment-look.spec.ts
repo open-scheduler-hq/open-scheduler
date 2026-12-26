@@ -1,10 +1,10 @@
 /**
- * How three of Equipment & rooms' pages look where a unit test can't measure them, in Chromium: the QR codes' sheet,
+ * How some of Equipment & rooms' pages look where a unit test can't measure them, in Chromium: the QR codes' sheet,
  * printed while the page is dark, is black on white as ever, with nothing of the app around it; "Take out of service",
  * with a planned start, an end and a number asked for, shows all of itself on a small laptop's screen; and in Settings
  * a week of opening hours fits a laptop's window, a day a line and on a phone two, a refused time stays in its line,
  * the groups stand side by side where a window has room and under each other on a phone, and a closed day has its
- * fields inside its frame, on a laptop and on the narrowest phone.
+ * fields inside its frame, on a laptop and on the narrowest phone. A category's fields are defined in a line each.
  */
 import type { Locator, Page } from '@playwright/test';
 import { type Api, asPerson, PEOPLE } from './api';
@@ -212,6 +212,59 @@ test('the settings’ groups stand side by side where there is room, and under e
   const hours = await placeOf(section('app.equipment.settings.hours'));
   expect(hours.top).toBe(limits.top);
   expect(hours.left).toBeGreaterThan(limits.right);
+});
+
+test('a category’s fields are defined in a line each, and on a phone in a few', async ({ page }, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const { organization, category } = await shop(await asPerson(page), `Fields ${tagOf('en', info)}`);
+  const field = page.getByRole('group', { name: t('app.fieldDefs.row', { n: 2 }), exact: true });
+  /**
+   * Of each field's definition: the middle, down the page, of what most people fill in, the height of it all, and what
+   * reaches out of its frame.
+   */
+  const measured = () =>
+    page.locator('.field-defs > fieldset').evaluateAll((rows) =>
+      rows.map((row) => {
+        const frame = row.getBoundingClientRect();
+        const middles = ['label', 'type', 'required', 'private'].map((name) => {
+          const control = row.querySelector(`[data-field$=".${name}"] :is(.MuiInputBase-root, .MuiCheckbox-root)`);
+          const box = control?.getBoundingClientRect();
+          return Math.round((box?.top ?? Number.NaN) + (box?.height ?? Number.NaN) / 2);
+        });
+        const outside = [...row.querySelectorAll('.field, button')].filter((part) => {
+          const { left, right, width } = part.getBoundingClientRect();
+          // What is folded has no box.
+          return width > 0 && (left < frame.left || right > frame.right);
+        }).length;
+        return { middles, height: frame.height, outside };
+      }),
+    );
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/o/${organization}/equipment/catalogue?category=${category}`);
+  await expect(field).toBeVisible();
+  const lines = await measured();
+  expect(lines.length).toBeGreaterThanOrEqual(3);
+  for (const { middles, height, outside } of lines) {
+    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(1);
+    expect(height).toBeLessThan(230);
+    expect(outside).toBe(0);
+  }
+  const key = field.getByLabel(t('app.fieldDefs.key'), { exact: true });
+  await expect(key).toBeHidden();
+  await field.getByRole('button', { name: t('app.fieldDefs.more'), exact: true }).click();
+  await expect(key).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.reload();
+  await expect(field).toBeVisible();
+  for (const { middles, height, outside } of await measured()) {
+    const [label = Number.NaN, type, required, others] = middles;
+    expect([type, others]).toEqual([label, required]);
+    expect(required).toBeGreaterThan(label);
+    expect(height).toBeLessThan(400);
+    expect(outside).toBe(0);
+  }
 });
 
 test('a closed day’s fields stand inside its frame, on a laptop and on the narrowest phone', async ({ page }, info) => {

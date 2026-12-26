@@ -133,7 +133,24 @@ describe('FieldDefsEditor', () => {
     type(key, 'sn');
     type(label, 'Serial no.');
     expect(key.value).toBe('sn');
-    expect(row(1).queryByText('Values saved under the old key stay behind when it changes.')).toBeNull();
+    expect(row(1).getByText('What other programs call this field, in the API and in imported files.')).toBeTruthy();
+    expect(row(1).queryByText(/Values saved under the old key/)).toBeNull();
+  });
+
+  it('folds the description and the key, which few people change, and sends them all the same', async () => {
+    show([ROOM]);
+    await screen.findByRole('group', { name: 'Field 1' });
+    const fold = row(1).getByRole('button', { name: 'Description and key' });
+    const folded = document.getElementById(fold.getAttribute('aria-controls') ?? '') as HTMLElement;
+    const inIt = () => [...folded.querySelectorAll('input')].map((input) => input.name);
+    expect([fold.getAttribute('aria-expanded'), folded.hidden]).toEqual(['false', true]);
+    expect(inIt()).toEqual(['field_defs.0.description', 'field_defs.0.key']);
+    fireEvent.click(fold);
+    expect([fold.getAttribute('aria-expanded'), folded.hidden]).toEqual(['true', false]);
+    type(row(1).getByLabelText('Description'), 'Its door');
+    fireEvent.click(fold);
+    expect(folded.hidden).toBe(true);
+    expect(await save()).toEqual([{ ...ROOM, description: 'Its door' }]);
   });
 
   it('shows the options of a choice list only', async () => {
@@ -258,8 +275,11 @@ describe('FieldDefsEditor', () => {
   it('says what happens to the values of a saved field when its key changes', async () => {
     show([SERIAL]);
     await screen.findByRole('group', { name: 'Field 1' });
-    expect(row(1).getByText('Values saved under the old key stay behind when it changes.')).toBeTruthy();
     const key = row(1).getByLabelText('Key') as HTMLInputElement;
+    expect(document.getElementById(key.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      'What other programs call this field, in the API and in imported files. ' +
+        'Values saved under the old key stay behind when it changes.',
+    );
     type(row(1).getByLabelText('Label'), 'Serial number');
     expect(key.value).toBe('serial');
   });
@@ -278,10 +298,14 @@ describe('FieldDefsEditor', () => {
     } as ConstructorParameters<typeof ApiProblem>[0]);
     show([SERIAL, ROOM], { refuse });
     await screen.findByRole('group', { name: 'Field 2' });
+    const fold = (n: number) => row(n).getByRole('button', { name: 'Description and key' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const key = row(1).getByLabelText('Key');
     await waitFor(() => expect(key.getAttribute('aria-invalid')).toBe('true'));
     expect(row(2).getByLabelText('Options').getAttribute('aria-invalid')).toBe('true');
+    // Its fold opens for it, so that it can be seen and take the focus; the other row's stays.
+    expect([fold(1), fold(2)].map((button) => button.getAttribute('aria-expanded'))).toEqual(['true', 'false']);
+    expect(key.closest('[hidden]')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(key));
   });
 
@@ -410,11 +434,16 @@ describe('lists of values (M8 spec §2.1, §2.2)', () => {
 });
 
 describe('a disabled editor', () => {
-  it('turns off every control and "Add a field"', async () => {
+  it('turns off every control and "Add a field", but what opens a fold', async () => {
     show([SERIAL, ROOM], { disabled: true });
     await screen.findByRole('group', { name: 'Field 2' });
+    const fold = row(2).getByRole('button', { name: 'Description and key' });
+    fireEvent.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
     const controls = [
-      ...screen.getByRole('group', { name: 'Fields' }).querySelectorAll('input, select, textarea, button'),
+      ...screen
+        .getByRole('group', { name: 'Fields' })
+        .querySelectorAll('input, select, textarea, button:not([aria-expanded])'),
     ].filter((element) => !(element instanceof HTMLInputElement && element.type === 'hidden'));
     expect(controls.length).toBeGreaterThan(10);
     for (const control of controls) expect((control as HTMLInputElement).disabled).toBe(true);

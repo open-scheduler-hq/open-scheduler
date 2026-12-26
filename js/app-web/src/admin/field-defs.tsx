@@ -1,24 +1,30 @@
 /**
- * Custom field definitions, for resource types here and booking types in part H2:
- * rows of label, key, type, required, private and description, a choice list's options as lines and a plugin type's
- * settings as JSON. A new row's key is made from its label until the key is edited; a saved row keeps its key, with a
- * hint about the values saved under it. Rows move up and down and are removed with buttons; their controls are named
- * by the body's paths (`field_defs.2.options`), so the server's errors land at them. A row nobody touched is sent as
- * the object that was read (the library takes a definition of a plugin that's off only when it equals the stored one).
- * A choice list may hold "Several values" (`multiple`); "People and groups" (`principals`) is offered where the library
- * allows it, on resource types (M8 spec §2.1, §2.2).
+ * Custom field definitions, for resource types and booking types: rows of label, type, required and private, a choice
+ * list's options as lines and a plugin type's settings as JSON, the description and the key folded. A new row's key is
+ * made from its label until the key is edited; a saved row keeps its key, with a hint about the values saved under it.
+ * Rows move up and down and are removed with buttons; their controls are named by the body's paths
+ * (`field_defs.2.options`), so the server's errors land at them. A row nobody touched is sent as the object that was
+ * read (the library takes a definition of a plugin that's off only when it equals the stored one). A choice list may
+ * hold "Several values" (`multiple`); "People and groups" (`principals`) is offered where the library allows it, on
+ * resource types (M8 spec §2.1, §2.2).
  */
+import ArrowDownwardOutlined from '@mui/icons-material/ArrowDownwardOutlined';
+import ArrowUpwardOutlined from '@mui/icons-material/ArrowUpwardOutlined';
+import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
+import CloseOutlined from '@mui/icons-material/CloseOutlined';
 import Button from '@mui/material/Button';
+import IconButton from '@mui/material/IconButton';
+import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { FieldDef, Problem } from '@open-scheduler/core';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { PluginOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
-import { Actions } from '../ui/actions';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
+import { useFormState } from '../ui/form';
 import { Extra, RowFrame } from './editor-row';
 import { formProblem } from './refusal';
 
@@ -170,6 +176,88 @@ interface Row {
 /** Where the focus goes after a row moves or goes away: a row's control, or the add button. */
 type Focus = { row: number; control: 'up' | 'down' | 'remove' } | { row: null };
 
+const TOOLS = { up: ArrowUpwardOutlined, down: ArrowDownwardOutlined, remove: CloseOutlined };
+
+/**
+ * What a definition is made of: two fields a line, and where there is room its label, type and checkboxes in one, the
+ * boxes level with the fields, which stand under their names. What the type asks for has the lines after that.
+ */
+const Definition = styled('div')({
+  container: 'definition / inline-size',
+  // Under the frame's name, which is a float: a container beside it would have no width at all.
+  clear: 'both',
+  '& > div': {
+    display: 'grid',
+    gap: '14px 12px',
+    alignItems: 'start',
+    '& > *': { minWidth: 0 },
+    '& > div:not(.field)': { gridColumn: '1 / -1' },
+    '@container definition (min-width: 19rem)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+    '@container definition (min-width: 40rem)': {
+      gridTemplateColumns: 'minmax(0, 5fr) minmax(0, 4fr) auto minmax(0, 5fr)',
+      columnGap: 20,
+      '& > .checkbox-field': { marginTop: 'calc(0.8125rem * 1.45 + 6px)' },
+    },
+  },
+});
+
+const FoldLine = styled('div')(({ theme }) => ({
+  color: (theme.vars ?? theme).palette.text.secondary,
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  '& > button': { paddingInlineStart: 0, whiteSpace: 'normal', textAlign: 'start' },
+  '& > button svg': { transition: 'transform 150ms' },
+  '& > button[aria-expanded="true"] svg': { transform: 'rotate(90deg)' },
+  '& > div': { display: 'flex', marginInlineStart: 'auto', '& > :not(:disabled)': { color: 'inherit' } },
+}));
+
+/** What the fold holds: under each other, as the key's hint is long, and side by side in a wide definition. */
+const Folded = styled('div')({
+  display: 'grid',
+  gap: '14px 12px',
+  alignItems: 'start',
+  marginTop: 8,
+  '&[hidden]': { display: 'none' },
+  '@container definition (min-width: 40rem)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+});
+
+/**
+ * The fields of a definition few people need, folded; what moves and removes the definition stands beside the button
+ * that opens them. They are sent whether they are seen or not, and a refusal of one (`names`) opens them.
+ */
+function More(props: { names: readonly string[]; summary: string; tools: ReactNode; children: ReactNode }) {
+  const id = useId();
+  const { errors } = useFormState();
+  const refused = props.names.some((name) => Object.hasOwn(errors, name));
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (refused) setOpen(true);
+  }, [refused]);
+  // At once, before the form moves the focus to the field.
+  const shown = open || refused;
+  return (
+    <div>
+      <FoldLine>
+        <Button
+          variant="text"
+          startIcon={<ChevronRightOutlined />}
+          aria-expanded={shown}
+          aria-controls={id}
+          onClick={() => setOpen(!shown)}
+          color="inherit"
+        >
+          {props.summary}
+        </Button>
+        <div>{props.tools}</div>
+      </FoldLine>
+      <Folded id={id} hidden={!shown}>
+        {props.children}
+      </Folded>
+    </div>
+  );
+}
+
 export function FieldDefsEditor(props: {
   name: string;
   legend: string;
@@ -237,6 +325,25 @@ export function FieldDefsEditor(props: {
     setRows((current) => [...current, { id, type: 'text', edited: true }]);
   };
 
+  const tool = (id: number, what: keyof typeof TOOLS, disabled: boolean, press: () => void) => {
+    const Sign = TOOLS[what];
+    const name = t(`app.fieldDefs.${what}`);
+    return (
+      <IconButton
+        ref={(element) => {
+          if (element) buttons.current.set(`${id}.${what}`, element);
+          else buttons.current.delete(`${id}.${what}`);
+        }}
+        aria-label={name}
+        title={name}
+        disabled={off || disabled}
+        onClick={press}
+      >
+        <Sign fontSize="small" />
+      </IconButton>
+    );
+  };
+
   return (
     <FieldGroup name={props.name} legend={props.legend} className="field-defs">
       {rows.map((row, index) => {
@@ -272,119 +379,105 @@ export function FieldDefsEditor(props: {
               </>
             )}
             {typeFixed && <input type="hidden" name={`${at}.type`} value={row.type} />}
-            <Field
-              name={`${at}.label`}
-              label={t('app.fieldDefs.label')}
-              defaultValue={def?.label ?? ''}
-              disabled={off}
-              onInput={(event) => {
-                if (def || keyTouched.current.has(row.id)) return;
-                const key = keys.current.get(row.id);
-                if (key) key.value = keyFrom(event.currentTarget.value);
-              }}
-            />
-            <Field
-              name={`${at}.key`}
-              label={t('app.fieldDefs.key')}
-              hint={def ? t('app.fieldDefs.keyHint') : undefined}
-              defaultValue={def?.key ?? ''}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={off || keyFixed}
-              ref={(element: HTMLInputElement | null) => {
-                if (element) keys.current.set(row.id, element);
-                else keys.current.delete(row.id);
-              }}
-              onInput={() => keyTouched.current.add(row.id)}
-            />
-            <SelectField
-              name={`${at}.type`}
-              label={t('app.fieldDefs.type')}
-              options={offered}
-              // Controlled: a saved plugin type's option moves under its plugin when the plugins are read, and an
-              // uncontrolled select would fall back to its first choice.
-              value={row.type}
-              disabled={off || typeFixed}
-              onChange={(value) => update(row.id, { type: value, edited: true })}
-            />
-            <CheckboxField
-              name={`${at}.required`}
-              label={t('app.fieldDefs.required')}
-              defaultChecked={def?.required ?? false}
-              disabled={off}
-            />
-            <CheckboxField
-              name={`${at}.private`}
-              label={t('app.fieldDefs.private')}
-              hint={t('app.fieldDefs.privateHint')}
-              defaultChecked={def?.private ?? false}
-              disabled={off}
-            />
-            <Field
-              name={`${at}.description`}
-              label={t('app.fieldDefs.description')}
-              defaultValue={def?.description ?? ''}
-              disabled={off}
-            />
-            <Extra hidden={row.type !== 'select'}>
-              <TextAreaField
-                name={`${at}.options`}
-                label={t('app.fieldDefs.options')}
-                hint={t('app.fieldDefs.optionsHint')}
-                rows={4}
-                defaultValue={optionsText(def?.options)}
-                disabled={off}
-              />
-              <CheckboxField
-                name={`${at}.multiple`}
-                label={t('app.fieldDefs.multiple')}
-                hint={t('app.fieldDefs.multipleHint')}
-                defaultChecked={def?.multiple ?? false}
-                disabled={off}
-              />
-            </Extra>
-            <Extra hidden={isCore(row.type)}>
-              <TextAreaField
-                name={`${at}.settings`}
-                label={t('app.fieldDefs.settings')}
-                rows={3}
-                spellCheck={false}
-                defaultValue={def?.settings ? JSON.stringify(def.settings, null, 2) : ''}
-                disabled={off}
-              />
-            </Extra>
-            <Actions>
-              <Button
-                ref={(element) => {
-                  if (element) buttons.current.set(`${row.id}.up`, element);
-                  else buttons.current.delete(`${row.id}.up`);
-                }}
-                disabled={off || index === 0}
-                onClick={() => move(index, -1)}
-              >
-                {t('app.fieldDefs.up')}
-              </Button>
-              <Button
-                ref={(element) => {
-                  if (element) buttons.current.set(`${row.id}.down`, element);
-                  else buttons.current.delete(`${row.id}.down`);
-                }}
-                disabled={off || index === rows.length - 1}
-                onClick={() => move(index, 1)}
-              >
-                {t('app.fieldDefs.down')}
-              </Button>
-              <Button
-                ref={(element) => {
-                  if (element) buttons.current.set(`${row.id}.remove`, element);
-                  else buttons.current.delete(`${row.id}.remove`);
-                }}
-                disabled={off || keyFixed}
-                onClick={() => remove(index)}
-              >
-                {t('app.fieldDefs.remove')}
-              </Button>
-            </Actions>
+            <Definition>
+              <div>
+                <Field
+                  name={`${at}.label`}
+                  label={t('app.fieldDefs.label')}
+                  defaultValue={def?.label ?? ''}
+                  disabled={off}
+                  onInput={(event) => {
+                    if (def || keyTouched.current.has(row.id)) return;
+                    const key = keys.current.get(row.id);
+                    if (key) key.value = keyFrom(event.currentTarget.value);
+                  }}
+                />
+                <SelectField
+                  name={`${at}.type`}
+                  label={t('app.fieldDefs.type')}
+                  options={offered}
+                  // Controlled: a saved plugin type's option moves under its plugin when the plugins are read, and an
+                  // uncontrolled select would fall back to its first choice.
+                  value={row.type}
+                  disabled={off || typeFixed}
+                  onChange={(value) => update(row.id, { type: value, edited: true })}
+                />
+                <CheckboxField
+                  name={`${at}.required`}
+                  label={t('app.fieldDefs.required')}
+                  defaultChecked={def?.required ?? false}
+                  disabled={off}
+                />
+                <CheckboxField
+                  name={`${at}.private`}
+                  label={t('app.fieldDefs.private')}
+                  hint={t('app.fieldDefs.privateHint')}
+                  defaultChecked={def?.private ?? false}
+                  disabled={off}
+                />
+                <Extra hidden={row.type !== 'select'}>
+                  <TextAreaField
+                    name={`${at}.options`}
+                    label={t('app.fieldDefs.options')}
+                    hint={t('app.fieldDefs.optionsHint')}
+                    rows={4}
+                    defaultValue={optionsText(def?.options)}
+                    disabled={off}
+                  />
+                  <CheckboxField
+                    name={`${at}.multiple`}
+                    label={t('app.fieldDefs.multiple')}
+                    hint={t('app.fieldDefs.multipleHint')}
+                    defaultChecked={def?.multiple ?? false}
+                    disabled={off}
+                  />
+                </Extra>
+                <Extra hidden={isCore(row.type)}>
+                  <TextAreaField
+                    name={`${at}.settings`}
+                    label={t('app.fieldDefs.settings')}
+                    rows={3}
+                    spellCheck={false}
+                    defaultValue={def?.settings ? JSON.stringify(def.settings, null, 2) : ''}
+                    disabled={off}
+                  />
+                </Extra>
+                <More
+                  names={[`${at}.description`, `${at}.key`]}
+                  summary={t('app.fieldDefs.more')}
+                  tools={
+                    <>
+                      {tool(row.id, 'up', index === 0, () => move(index, -1))}
+                      {tool(row.id, 'down', index === rows.length - 1, () => move(index, 1))}
+                      {tool(row.id, 'remove', keyFixed, () => remove(index))}
+                    </>
+                  }
+                >
+                  <Field
+                    name={`${at}.description`}
+                    label={t('app.fieldDefs.description')}
+                    defaultValue={def?.description ?? ''}
+                    disabled={off}
+                  />
+                  <Field
+                    name={`${at}.key`}
+                    label={t('app.fieldDefs.key')}
+                    hint={[t('app.fieldDefs.keyAbout'), ...(def && !keyFixed ? [t('app.fieldDefs.keyHint')] : [])].join(
+                      ' ',
+                    )}
+                    defaultValue={def?.key ?? ''}
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={off || keyFixed}
+                    ref={(element: HTMLInputElement | null) => {
+                      if (element) keys.current.set(row.id, element);
+                      else keys.current.delete(row.id);
+                    }}
+                    onInput={() => keyTouched.current.add(row.id)}
+                  />
+                </More>
+              </div>
+            </Definition>
           </RowFrame>
         );
       })}

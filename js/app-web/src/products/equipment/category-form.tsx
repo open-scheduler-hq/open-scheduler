@@ -182,9 +182,18 @@ function SavedCategory(props: { view: CatalogueViewProps; id: string }) {
     <>
       <StatusLine ref={statusLine}>{note === undefined ? said : note}</StatusLine>
       {category && (
-        <Typography sx={{ mb: 2, color: 'text.secondary' }}>
-          {t('app.equipment.catalogue.kindIs', { kind: t(`app.equipment.catalogue.kind.${category.preset}`) })}
-        </Typography>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 20px', mb: 2.5 }}>
+          <Typography sx={{ color: 'text.secondary' }}>
+            {t('app.equipment.catalogue.kindIs', { kind: t(`app.equipment.catalogue.kind.${category.preset}`) })}
+          </Typography>
+          <Button
+            component={Link}
+            to={equipmentHref(view.organization, 'settings', `?category=${encodeURIComponent(id)}`)}
+            sx={{ whiteSpace: 'normal' }} // its German words are wider than the narrowest phone
+          >
+            {t('app.equipment.catalogue.categoryRules')}
+          </Button>
+        </Box>
       )}
       <Loaded
         loading={(read.loading && !stored) || (!category && view.reloading === true)}
@@ -192,7 +201,8 @@ function SavedCategory(props: { view: CatalogueViewProps; id: string }) {
         reload={read.reload}
       >
         {stored && (
-          <Box sx={{ display: 'grid', justifyItems: 'start', gap: 4, '& > form': { width: '100%' } }}>
+          // The fields' form as wide as the page: a field's definition is a line there.
+          <Box sx={{ display: 'grid', gap: 4, '& > form + form': { maxWidth: 'none' } }}>
             <Form
               key={`name:${shownName}`}
               label={t('app.equipment.catalogue.nameForm')}
@@ -223,13 +233,6 @@ function SavedCategory(props: { view: CatalogueViewProps; id: string }) {
                 kept={{ types: KEPT_FIELDS, hint: t('app.equipment.catalogue.fieldKept') }}
               />
             </Form>
-            <Button
-              component={Link}
-              to={equipmentHref(view.organization, 'settings', `?category=${encodeURIComponent(id)}`)}
-              sx={{ whiteSpace: 'normal' }} // its German words are wider than the narrowest phone
-            >
-              {t('app.equipment.catalogue.categoryRules')}
-            </Button>
           </Box>
         )}
       </Loaded>
