@@ -114,6 +114,31 @@ describe("a resource's page", () => {
     expect(document.querySelector('main .MuiCard-root')).toBeNull();
   });
 
+  it('shows its description before its fields, and in a box of its own where it has nothing else', async () => {
+    const description = 'Stands by the window.\nThe lamp takes a minute to warm up.';
+    const described = { ...MICROSCOPE, description };
+    const { unmount } = renderApp('/o/a/r/r-1', api({ 'GET /api/v1/resources/{resource_id}': () => json(described) }));
+    const text = await screen.findByText(/^Stands by the window/);
+    expect(text.textContent).toBe(description);
+    expect(getComputedStyle(text).whiteSpace).toBe('pre-line');
+    const serial = screen.getByText('MS-1001');
+    expect(text.compareDocumentPosition(serial)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(text.closest('.MuiCard-root')).toBe(serial.closest('.MuiCard-root'));
+    unmount();
+
+    const alone = { ...described, fields: {} };
+    renderApp('/o/a/r/r-1', api({ 'GET /api/v1/resources/{resource_id}': () => json(alone) }));
+    const card = (await screen.findByText(/^Stands by the window/)).closest('.MuiCard-root');
+    expect(card?.textContent).toBe(description);
+  });
+
+  it('has no box for a description of blanks only', async () => {
+    const blank = { ...MICROSCOPE, fields: {}, description: ' \n ' };
+    renderApp('/o/a/r/r-1', api({ 'GET /api/v1/resources/{resource_id}': () => json(blank) }));
+    await screen.findByRole('heading', { level: 2, name: 'Lab A' });
+    expect(document.querySelector('main .MuiCard-root')).toBeNull();
+  });
+
   it('shows its picture under StrictMode, as main.tsx renders the app', async () => {
     renderApp('/o/a/r/r-1', api(), { strict: true });
     const picture = (await screen.findByRole('img', { name: 'Microscope 1' })) as HTMLImageElement;

@@ -261,6 +261,27 @@ describe('what the item is', () => {
     expect(head().querySelector('dl')).toBeNull();
   });
 
+  it('has its description after its number and before its fields, with its line breaks', async () => {
+    const description = 'For portraits and events.\n\nPlease charge both batteries before you return it.';
+    renderApp('/o/a/r/r-tripods', cameras({ item: { ...CAMERA, description } }));
+    await screen.findByRole('button', { name: 'Book' });
+    const text = within(head()).getByText(/^For portraits/);
+    expect(text.textContent).toBe(description);
+    expect(getComputedStyle(text).whiteSpace).toBe('pre-line');
+    expect(getComputedStyle(text).overflowWrap).toBe('anywhere');
+    const [number, serial] = ['There are 5 in all.', 'CN-1'].map((words) => within(head()).getByText(words));
+    expect(text.compareDocumentPosition(number as Node)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    expect(text.compareDocumentPosition(serial as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('has no place for a description of blanks only', async () => {
+    const blank = { ...TRIPODS, name: 'Label printer', capacity: 1, description: ' \n ' };
+    renderApp('/o/a/r/r-tripods', world({ item: blank }));
+    await screen.findByRole('button', { name: 'Book' });
+    expect(head().textContent).toBe('Loan items');
+    expect((head().lastElementChild as Element).children).toHaveLength(1);
+  });
+
   it('says it while the rest is read, and keeps it as that comes', async () => {
     let answer: (response: Response) => void = () => undefined;
     const page = () => new Promise<Response>((resolve) => (answer = resolve));
@@ -303,6 +324,24 @@ describe('what the item is', () => {
     expect(within(head()).queryByText('CN-1')).toBeNull();
     expect(book.compareDocumentPosition(screen.getByText('CN-1')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(head().compareDocumentPosition(book) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('has its description after "Book" on a phone, before its fields, and in a card of its own without any', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(mediaOf((query) => query.includes('max-width')));
+    const description = 'For portraits and events.';
+    const { unmount } = renderApp('/o/a/r/r-tripods', cameras({ item: { ...CAMERA, description } }));
+    const book = await screen.findByRole('button', { name: 'Book' });
+    const text = screen.getByText(description);
+    expect(head().contains(text)).toBe(false);
+    expect(text.compareDocumentPosition(book)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    expect(text.compareDocumentPosition(screen.getByText('CN-1'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(text.closest('.MuiCard-root')).toBe(screen.getByText('CN-1').closest('.MuiCard-root'));
+    unmount();
+
+    renderApp('/o/a/r/r-tripods', world({ item: { ...TRIPODS, description } }));
+    await screen.findByRole('button', { name: 'Book' });
+    expect(screen.getByText(description).closest('.MuiCard-root')).not.toBeNull();
+    expect(document.querySelector('main dl')).toBeNull();
   });
 
   it('has the time in short words on a phone, and its days and times once that is pressed', async () => {

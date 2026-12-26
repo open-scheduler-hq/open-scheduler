@@ -6,10 +6,10 @@
  * desk staff every loan of it that is out, returned with the desk's Return dialog (its out-of-service step takes this
  * item's units; the return takes back the whole loan, whose other items it names, read by their ids), and every
  * hand-over due today, each with its person and its button, and "Take out of service" (§6.2). On a phone the item's
- * fields come after "Book", which is so in view without scrolling. Every time on the page is in Equipment's zone,
- * which the page names when it isn't the reader's. The loans out are those begun, and those checked out up to a day
- * before their start (as the desk lists them). An item retired before Equipment's today (its `active_until`, §3.15)
- * isn't offered: no "Book", and since when instead; it stays bookable through the API.
+ * description and fields come after "Book", which is so in view without scrolling. Every time on the page is in
+ * Equipment's zone, which the page names when it isn't the reader's. The loans out are those begun, and those checked
+ * out up to a day before their start (as the desk lists them). An item retired before Equipment's today (its
+ * `active_until`, §3.15) isn't offered: no "Book", and since when instead; it stays bookable through the API.
  *
  * What the item is comes from what the page read of the resource, and is there while Equipment is asked (`useItem`): it
  * stays where it is when the answer comes, and the rest, whose times need Equipment's zone, waits for it.
@@ -158,8 +158,8 @@ export function ItemPage(props: {
   category: string | null;
   picture: string | null;
   path: readonly string[];
-  /** Its fields; null without any. */
-  facts: ReactNode;
+  /** Its description and fields; null without any. */
+  details: ReactNode;
   item: Exclude<ItemState, { is: 'not' }>;
   /** Whether the person may book in Equipment's workspace (a hint). */
   canBook: boolean;
@@ -186,7 +186,7 @@ export function ItemPage(props: {
           path={props.path}
           capacity={Number(resource.capacity)}
         >
-          {!phone && props.facts}
+          {!phone && props.details}
         </ItemHead>
         {read ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 }}>
@@ -204,7 +204,7 @@ export function ItemPage(props: {
           <Waiting />
         )}
       </Top>
-      {phone && read && props.facts && <Card sx={{ mt: 1.5, px: 2, py: 1.5 }}>{props.facts}</Card>}
+      {phone && read && props.details && <Card sx={{ mt: 1.5, px: 2, py: 1.5 }}>{props.details}</Card>}
       {read && (
         <InEquipmentZone zone={read.data.zone}>
           {props.agenda(read.data.maintenanceType)}

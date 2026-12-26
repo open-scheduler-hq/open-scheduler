@@ -2,8 +2,8 @@
  * The page a printed QR code opens for an item of Equipment & rooms (js/app-web/src/pages/resource.tsx), in Chromium,
  * where a unit test can't measure it: what the item is stands in its place while the rest is still read, and stays
  * there as that and the picture come, on a desktop and on a phone; and "Book" is in view on a phone, over the bar at its
- * foot, below a long name and a notice (on the smallest phone a short one), and still once its days and times are opened
- * and closed again.
+ * foot, below a long name and a notice (on the smallest phone a short name) and above a long description, and still
+ * once its days and times are opened and closed again.
  */
 import type { Page } from '@playwright/test';
 import { type Api, asPerson, PEOPLE } from './api';
@@ -14,8 +14,13 @@ import { PNG } from './templates';
 import { textsOf } from './texts';
 
 const LONG = 'Canon EOS R5 Mark II with the 24–105 mm travel lens and two batteries';
+const ABOUT = [
+  'For portraits, events and short films, with a strap, a charger and a card of 128 GB in the bag. ',
+  'Please charge both batteries and empty the card before you return it.',
+  '\n\nThe lens stays on the camera: dust on the sensor costs a day at the repair shop.',
+].join('');
 
-/** Equipment in an organization of Alice's: a camera with a picture and a field, and two tripods without. */
+/** Equipment in an organization of Alice's: a camera with a picture and a field, two tripods without; all described. */
 async function shop(alice: Api, name: string) {
   const organization = await germanOrganization(alice, name, 'en', 'Europe/Berlin');
   await alice.app('POST', '/products/products.equipment', { answers: {} }, organization);
@@ -33,9 +38,16 @@ async function shop(alice: Api, name: string) {
     category_id,
     name: LONG,
     parent_id: site.id,
+    description: ABOUT,
     fields: { image: picture.id, serial_number: 'CN-1' },
   });
-  const tripods = await library('POST', items, { category_id, name: 'Tripod', parent_id: site.id, capacity: 2 });
+  const tripods = await library('POST', items, {
+    category_id,
+    name: 'Tripod',
+    parent_id: site.id,
+    description: ABOUT,
+    capacity: 2,
+  });
   for (const { id } of [camera, tripods]) {
     await library('POST', `${items}/${id}/out-of-service`, { amount: 1, note: 'The strap is torn.' });
   }
@@ -129,6 +141,8 @@ for (const [language, viewport, item] of [
         return Math.round(foot.y - button.y - button.height);
       };
       expect(await room()).toBeGreaterThanOrEqual(0);
+      const [about, button] = [await page.getByText(ABOUT.slice(0, 40)).boundingBox(), await book.boundingBox()];
+      expect(about?.y).toBeGreaterThan(button?.y ?? Number.POSITIVE_INFINITY);
 
       const when = page
         .getByRole('group', { name: words('app.equipment.item.when') })

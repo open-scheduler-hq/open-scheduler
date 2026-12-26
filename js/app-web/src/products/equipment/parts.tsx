@@ -144,8 +144,8 @@ export function ItemTile(props: {
 
 /**
  * What an item is, at the top of its page: its picture or its category's icon, and beside it its category, its place,
- * how many there are when more than one, and its fields (`children`). The picture's place is there before Equipment's
- * categories are read (`categories` undefined), so nothing moves when they are.
+ * how many there are when more than one, and its description and fields (`children`). The picture's place is there
+ * before Equipment's categories are read (`categories` undefined), so nothing moves when they are.
  */
 export function ItemHead(props: {
   file: string | null;
@@ -194,7 +194,6 @@ export function ItemHead(props: {
           display: 'grid',
           gap: 0.75,
           p: { xs: 1.5, sm: 0 },
-          '& > dl': { mt: 1 },
         }}
       >
         <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
@@ -206,7 +205,7 @@ export function ItemHead(props: {
             {t('app.equipment.book.amountHint', { capacity: props.capacity })}
           </IconLine>
         )}
-        {props.children}
+        {props.children && <Box sx={{ mt: 1 }}>{props.children}</Box>}
       </Box>
     </Card>
   );

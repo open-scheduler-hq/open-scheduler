@@ -1,8 +1,8 @@
 /**
  * A resource's page (`/o/:org/r/:resource`, M8 spec §6.2), the permalink its QR code holds: its name and type, its
- * picture and fields, its handover state ("Out with Bob since …, due …", or "Overdue since …"), and for each workspace
- * that has it and the person may view, its next 14 days as a short agenda, busy blocks for what the person may not see,
- * and "Book", which opens that workspace's new-booking dialog with the resource picked (`?book=`).
+ * picture, description and fields, its handover state ("Out with Bob since …, due …", or "Overdue since …"), and for
+ * each workspace that has it and the person may view, its next 14 days as a short agenda, busy blocks for what the
+ * person may not see, and "Book", which opens that workspace's new-booking dialog with the resource picked (`?book=`).
  *
  * The reads: the resource and its type; the workspaces whose tree has it; each one's timeline for the 14 days, keeping
  * this resource's rows and its place in the tree; the loans out now and the overdue ones (`GET /v1/bookings?resource_id=…`,
@@ -245,22 +245,28 @@ function Picture(props: { library: ApiClient; file: string; name: string }) {
   return <PictureFrame src={url} alt={props.name} />;
 }
 
-/** Its fields that have a value, but for pictures; null without any. */
-function factsOf(resource: Resource, type: ResourceType | null, tag: string): ReactNode {
+/** Its description, as it was written, and under it its fields that have a value, but for pictures; null without any. */
+function detailsOf(resource: Resource, type: ResourceType | null, tag: string): ReactNode {
   const rows = ((type?.field_defs ?? []) as FieldDef[])
     .filter((def) => def.type !== 'image')
     .map((def) => ({ def, text: fieldValueText(def, resource.fields?.[def.key], tag) }))
     .filter((row) => row.text !== '');
-  if (rows.length === 0) return null;
+  const description = resource.description?.trim();
+  if (!description && rows.length === 0) return null;
   return (
-    <Facts>
-      {rows.map(({ def, text }) => (
-        <Fragment key={def.key}>
-          <dt>{def.label || def.key}</dt>
-          <dd>{text}</dd>
-        </Fragment>
-      ))}
-    </Facts>
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5, maxWidth: '46rem' }}>
+      {description && <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{description}</Typography>}
+      {rows.length > 0 && (
+        <Facts>
+          {rows.map(({ def, text }) => (
+            <Fragment key={def.key}>
+              <dt>{def.label || def.key}</dt>
+              <dd>{text}</dd>
+            </Fragment>
+          ))}
+        </Facts>
+      )}
+    </Box>
   );
 }
 
@@ -355,14 +361,13 @@ const AgendaPart = styled('section')({ display: 'grid', gap: 12, marginBlock: 28
 /** A line about the resource as it is now, on a row of its own. */
 const Line = styled('div')({ marginBlock: 16, '&:empty': { display: 'none' } });
 
-/** Its picture beside its fields, under each other on a phone. */
+/** Its picture beside its description and fields, under each other on a phone. */
 const Summary = styled(Card)({
   display: 'flex',
   flexWrap: 'wrap',
   alignItems: 'flex-start',
   gap: 24,
   padding: 20,
-  '& > dl': { flex: '1 1 14rem' },
 });
 
 export function ResourcePermalinkPage() {
@@ -385,7 +390,7 @@ function OneResource(props: { organization: string; id: string }) {
   // Whose page it is, nobody knows before the organization's products are read.
   const asking = equipment === null && shell !== null && shell.loading && !shell.settled;
   const others = data?.agendas.filter((agenda) => item.is === 'not' || agenda !== own) ?? [];
-  const facts = data ? factsOf(data.resource, data.type, tag) : null;
+  const details = data ? detailsOf(data.resource, data.type, tag) : null;
   const picture = data ? pictureOf(data.resource, data.type) : null;
   const handover = data && (
     <Handover organization={organization} out={data.out} overdue={data.overdue} failed={data.loansFailed} />
@@ -402,10 +407,10 @@ function OneResource(props: { organization: string; id: string }) {
       <Loaded loading={asking || (state.loading && !data)} problem={data ? null : state.problem} reload={state.reload}>
         {data && item.is === 'not' && (
           <>
-            {(picture || facts) && (
+            {(picture || details) && (
               <Summary>
                 {picture && <Picture library={library} file={picture} name={data.resource.name} />}
-                {facts}
+                {details && <Box sx={{ flex: '1 1 14rem', minWidth: 0 }}>{details}</Box>}
               </Summary>
             )}
             <Line>{handover}</Line>
@@ -422,7 +427,7 @@ function OneResource(props: { organization: string; id: string }) {
               category={data.type?.name ?? null}
               picture={picture}
               path={own.path}
-              facts={facts}
+              details={details}
               item={item}
               canBook={own.canBook}
               handover={handover}
