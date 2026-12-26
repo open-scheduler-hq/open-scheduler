@@ -6,8 +6,8 @@
  */
 import { type ApiClient, subscribe } from '@open-scheduler/core';
 import { useEffect } from 'react';
-import { useSettled } from '../../reads/use-settled';
-import { useClients } from '../../session/session';
+import { useClients } from '../session/session';
+import { useSettled } from './use-settled';
 
 /** Follows the stream from now until the returned function is called. */
 function follow(library: ApiClient, workspace: string, changed: () => void): () => void {

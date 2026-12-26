@@ -31,6 +31,8 @@ export interface LeaveData {
   me: string;
   /** The signed-in person's own entry in People, or null. */
   own: LeavePerson | null;
+  /** Whether anyone is in People. */
+  anyone: boolean;
   can: { bookOthers: boolean; settings: boolean };
 }
 
@@ -83,6 +85,7 @@ export async function readLeave(library: ApiClient, workspace: string, signal: A
     counted,
     me: me.user.id,
     own: mine.items.map((resource) => personIn(nodes, resource)).find((person) => person !== null) ?? null,
+    anyone: nodes.some((node) => node.resource_id !== null),
     can: { bookOthers: held.has('booking.book_any'), settings: held.has('workspace.admin') },
   };
 }

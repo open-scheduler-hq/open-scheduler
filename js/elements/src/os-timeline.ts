@@ -121,6 +121,7 @@ import { askComment } from './comment';
 import { Controls, timelineParts } from './controls';
 import { lastDay } from './days';
 import { openDialog } from './dialog';
+import { EmptyRows } from './empty-rows';
 import { emit, type OsTimelineEventMap } from './events';
 import { filterChoices } from './filter-choices';
 import { type FilterChoices, FilterPanel } from './filter-panel';
@@ -377,6 +378,8 @@ export class OsTimeline extends HTMLElement {
   /** Our controls in the toolbar, and the filter's panel (M5 spec §8.2, §9, §10). */
   readonly #controls: Controls;
   readonly #panel: FilterPanel;
+  /** What stands in the rows' place while there is none. */
+  readonly #emptyRows: EmptyRows;
   /** The view shown: the `view` attribute's until the user picks another. */
   #view: View = 'month';
   /** The filter and the grouping (M5 spec §8, §9). The element doesn't store them; a page that wants them does. */
@@ -479,6 +482,7 @@ export class OsTimeline extends HTMLElement {
       this.#words,
     );
     this.#panel = new FilterPanel((filter) => this.#userFilter(filter), this.#words);
+    this.#emptyRows = new EmptyRows(frame, () => this.#clearFilter(), this.#words);
     this.#messages = new ViewMessages(this, this.#root, () => this.#plugins.translator);
   }
 
@@ -676,6 +680,7 @@ export class OsTimeline extends HTMLElement {
     this.#axis = undefined;
     this.#scheduler?.destroy();
     this.#scheduler = undefined;
+    this.#sayEmpty();
     this.#loaded = undefined;
     this.#visible = undefined;
     this.#options = undefined;
@@ -812,6 +817,7 @@ export class OsTimeline extends HTMLElement {
     this.#toolbar.showControls(options.controls);
     if (!options.controls) this.#panel.close();
     this.#renderControls();
+    this.#sayEmpty(); // another workspace isn't read yet; the controls may be gone
     await this.#session.requestLoad(this.#loaded === undefined ? 'reload' : 'range');
   }
 
@@ -868,6 +874,7 @@ export class OsTimeline extends HTMLElement {
     this.#renderToolbar();
     this.#panel.close(); // its texts were the old language's
     this.#renderControls();
+    this.#sayEmpty();
     const scheduler = this.#scheduler;
     if (!scheduler) return;
     const column = (scheduler.columns as ColumnStore).first as unknown as { text: string } | undefined;
@@ -914,6 +921,7 @@ export class OsTimeline extends HTMLElement {
       appendTo: this.#container,
       rootElement: this.#root,
       height: '100%',
+      emptyText: '', // ours stands there (`#sayEmpty`)
       ...(rowHeight === undefined ? {} : { rowHeight }),
       // Bryntum's CSS check would load Font Awesome and its CSS from CDNs; everything is bundled instead.
       detectCSSCompatibilityIssues: false,
@@ -1799,6 +1807,31 @@ export class OsTimeline extends HTMLElement {
     else this.#openedFor = '';
     // A group's strip counts the members the filter shows: it changes without a read (§14).
     if (this.#utilizationAnswer) this.#repaintRanges();
+    this.#sayEmpty();
+  }
+
+  /**
+   * Says why there is no row, once a read has shown that: the reader's filter leaves none, or there are no resources,
+   * at least none of those the page shows.
+   */
+  #sayEmpty(): void {
+    const rows = this.#scheduler?.resourceStore;
+    const read = this.#controller?.timeline;
+    if (!rows || rows.count > 0 || !read || !this.#loaded) {
+      this.#emptyRows.show(null);
+      return;
+    }
+    const limit = new Set(this.#options?.resources);
+    const some = read.resources.some(({ id }) => limit.size === 0 || limit.has(id));
+    // Without our controls the page has its own for the filter.
+    this.#emptyRows.show(some && !isEmptyFilter(this.#filter) ? 'filtered' : 'empty', this.#options?.controls);
+  }
+
+  /** As the panel's Clear; the button that did it is gone then, so the rows take its focus. */
+  #clearFilter(): void {
+    this.#panel.sync({});
+    this.#userFilter({});
+    this.#scheduler?.focus();
   }
 
   /**

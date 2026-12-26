@@ -11,6 +11,7 @@ import { withWeekStart } from '../src/products/planning/schedule';
 import type { planningRegistry } from '../src/products/planning/words';
 import { page as onePage } from './admin';
 import { json, refused } from './fake-api';
+import { liveStream } from './leave';
 import { MUNICH } from './people';
 import {
   ACME,
@@ -26,6 +27,7 @@ import {
   PLAN_STATE,
   PLANNER,
   PLANNING_WORKSPACE,
+  type PlanningWorld,
   planningWorld,
   RESOURCES,
 } from './planning';
@@ -391,5 +393,107 @@ describe('the open roles', () => {
     act(() => seen.roles?.reload());
     await waitFor(() => expect(reads()).toBe(before + 1));
     expect(seen.reloads).toBe(1);
+  });
+});
+
+describe('with nobody in People yet', () => {
+  /** No one in People and no open role, unless `people` and `plan` say otherwise. */
+  const nobody = (options: PlanningWorld = {}, people = () => [] as typeof RESOURCES) =>
+    planningWorld({
+      own: [],
+      ...options,
+      plan: { roles: [], ...options.plan },
+      more: {
+        'GET /api/v1/resources': (request) => onePage(request.query.has('user_id') ? [] : people()),
+        'GET /api/v1/plugins/products/directory': () =>
+          json({ ready: true, can: options.held === PLANNER ? ['products.people_write'] : [] }),
+        ...options.more,
+      },
+    });
+  const main = () => within(screen.getByRole('main'));
+
+  it('says what will be here and how to add people, in place of the plan, over the open roles', async () => {
+    renderApp('/o/a/planning', nobody({ held: PLANNER }));
+    expect(await screen.findByText('No one is in People yet.')).toBeTruthy();
+    expect(main().getByText('Add the people who work here to see who works on what and when.')).toBeTruthy();
+    const add = await screen.findByRole('link', { name: 'Add a person' });
+    expect(add.getAttribute('href')).toBe('/o/a/people/new');
+    expect(main().getByRole('link', { name: 'Import CSV' }).getAttribute('href')).toBe('/o/a/people/import');
+    expect(screen.queryByTestId('timeline')).toBeNull();
+    expect(screen.queryByLabelText('Client')).toBeNull();
+    expect(screen.getByTestId('open-roles')).toBeTruthy();
+    expectPlanningWords(screen.getByRole('main'), 'en');
+  });
+
+  it.each([
+    [
+      'en',
+      'No one is in People yet.',
+      'Once a people manager has added the people who work here, this plan shows who works on what and when.',
+    ],
+    [
+      'de',
+      'Unter „Personen“ ist noch niemand eingetragen.',
+      'Sobald Personalverantwortliche die Personen hinzugefügt haben, die hier arbeiten, zeigt dieser Plan, wer wann woran arbeitet.',
+    ],
+  ] as const)('says in %s who adds them to someone who may not', async (language, title, text) => {
+    renderApp('/o/a/planning', nobody({ language }));
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(main().getByText(text)).toBeTruthy();
+    expect(main().queryAllByRole('link')).toEqual([]);
+    expect(main().queryAllByRole('button')).toEqual([]);
+    expectPlanningWords(screen.getByRole('main'), language);
+  });
+
+  it('shows no timeline before it knows, and the timeline as soon as someone is added elsewhere', async () => {
+    const stream = liveStream();
+    let people: typeof RESOURCES = [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api = nobody({
+      held: PLANNER,
+      more: {
+        'GET /api/v1/workspaces/{workspace_id}/stream': stream.handler,
+        'GET /api/v1/resources': async (request) => {
+          if (request.query.has('user_id')) return onePage([]);
+          await held;
+          return onePage(people);
+        },
+      },
+    });
+    renderApp('/o/a/planning', api);
+    const openRoles = await screen.findByTestId('open-roles');
+    expect(screen.queryByTestId('timeline')).toBeNull();
+    expect(screen.queryByText('No one is in People yet.')).toBeNull();
+    release();
+    await screen.findByText('No one is in People yet.');
+    await waitFor(() => expect(stream.followers()).toBe(1));
+    people = RESOURCES;
+    act(() => stream.change());
+    expect(await screen.findByTestId('timeline')).toBeTruthy();
+    expect(screen.queryByText('No one is in People yet.')).toBeNull();
+    // The same section all along: a role being typed there stays, and so does what it said.
+    expect(screen.getByTestId('open-roles')).toBe(openRoles);
+  });
+
+  it('shows the timeline once there is an open role, or when the people can’t be read', async () => {
+    const { unmount } = renderApp('/o/a/planning', nobody({ held: PLANNER, plan: { roles: PLAN_STATE.roles } }));
+    await screen.findByTestId('timeline');
+    expect(screen.queryByText('No one is in People yet.')).toBeNull();
+    unmount();
+    renderApp(
+      '/o/a/planning',
+      nobody({
+        held: PLANNER,
+        more: {
+          'GET /api/v1/resources': (request) =>
+            request.query.has('user_id') ? onePage([]) : refused(404, 'not_found'),
+        },
+      }),
+    );
+    await screen.findByTestId('timeline');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^The people couldn’t be read/);
   });
 });

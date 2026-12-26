@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { leaveRegistry } from '../src/products/leave/words';
 import { json } from './fake-api';
-import { expectLeaveWords, HR, isDryRun, type LeaveWorld, leave, leaveWorld } from './leave';
+import { expectLeaveWords, HR, isDryRun, type LeaveWorld, leave, leaveWorld, liveStream, NODES } from './leave';
 import { renderApp } from './render';
 
 const seen: { props: Record<string, unknown> } = { props: {} };
@@ -190,5 +190,65 @@ describe('the timeline', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(await screen.findByText(/You’re not in People yet/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Request leave' })).toBeNull();
+  });
+});
+
+describe('with nobody in People yet', () => {
+  /** Only a team's group is in the tree, unless `nodes` says otherwise; nobody is in People. */
+  const nobody = (options: LeaveWorld = {}, nodes = () => NODES.filter((node) => node.resource_id === null)) =>
+    world({
+      own: [],
+      people: [],
+      ...options,
+      more: { 'GET /api/v1/workspaces/{workspace_id}/nodes': () => json(nodes()), ...options.more },
+    });
+  const main = () => within(screen.getByRole('main'));
+
+  it('says what will be here and how to add people, in place of the timeline and of what is said about it', async () => {
+    renderApp('/o/a/leave/calendar', nobody({ held: HR, can: ['products.people_write'] }));
+    expect(await screen.findByText('No one is in People yet.')).toBeTruthy();
+    expect(main().getByText('Add the people who work here to see who is away and when.')).toBeTruthy();
+    const add = await screen.findByRole('link', { name: 'Add a person' });
+    expect(add.getAttribute('href')).toBe('/o/a/people/new');
+    expect(main().getByRole('link', { name: 'Import CSV' }).getAttribute('href')).toBe('/o/a/people/import');
+    expect(screen.queryByTestId('timeline')).toBeNull();
+    expect(main().queryByText('Off today')).toBeNull();
+    expect(main().queryByRole('button', { name: 'Record leave' })).toBeNull();
+    expect(main().queryByText(/You’re not in People yet/)).toBeNull();
+    expect(main().queryByRole('link', { name: 'Open People' })).toBeNull();
+    expectLeaveWords(screen.getByRole('main'));
+  });
+
+  it.each([
+    [
+      'en',
+      'No one is in People yet.',
+      'Once HR has added the people who work here, this calendar shows who is away and when.',
+    ],
+    [
+      'de',
+      'Unter „Personen“ ist noch niemand eingetragen.',
+      'Sobald die Personalabteilung die Personen hinzugefügt hat, die hier arbeiten, zeigt dieser Kalender, wer wann abwesend ist.',
+    ],
+  ] as const)('says in %s who adds them to someone who may not', async (language, title, text) => {
+    renderApp('/o/a/leave/calendar', nobody({ language }));
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(main().getByText(text)).toBeTruthy();
+    expect(main().queryAllByRole('link')).toEqual([]);
+    expect(main().queryAllByRole('button')).toEqual([]);
+    expectLeaveWords(screen.getByRole('main'));
+  });
+
+  it('shows the timeline as soon as someone is added elsewhere', async () => {
+    const stream = liveStream();
+    let nodes = [] as typeof NODES;
+    const api = nobody({ more: { 'GET /api/v1/workspaces/{workspace_id}/stream': stream.handler } }, () => nodes);
+    renderApp('/o/a/leave/calendar', api);
+    await screen.findByText('No one is in People yet.');
+    await waitFor(() => expect(stream.followers()).toBe(1));
+    nodes = NODES;
+    act(() => stream.change());
+    expect(await screen.findByTestId('timeline')).toBeTruthy();
+    expect(main().queryByText('No one is in People yet.')).toBeNull();
   });
 });

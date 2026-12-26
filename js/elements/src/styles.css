@@ -646,6 +646,37 @@
   );
 }
 
+/* What a timeline without a row says over its days (empty-rows.ts). The days under it take the pointer, its button
+   aside. */
+.os-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 16px;
+  color: var(--os-text);
+  text-align: center;
+  pointer-events: none;
+}
+
+.os-empty p {
+  margin: 0;
+  padding: 2px 8px;
+  /* the rows' own ground: the lines between the days end beside the text */
+  background: var(--os-ground, var(--b-grid-background));
+}
+
+.os-empty p:empty {
+  padding: 0;
+}
+
+.os-empty button {
+  pointer-events: auto;
+}
+
 /* While the stream of changes is down (M3 spec §6.6): small, out of the way, and above the timeline's header. */
 .os-offline {
   position: absolute;

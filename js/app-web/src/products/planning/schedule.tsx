@@ -8,7 +8,8 @@
  * Planners draw to allocate: the drawing is cancelled and Planning's own dialog asks (project, days, hours a day or
  * percent, tentative, note); moves and resizes go through the timeline. Drawn before the people are read, the page says
  * so and the dialog opens once they are; when they can't be read, it says why. A team member's drawing does nothing.
- * Below the timeline, for planners, the open roles. The scale and the day shown are in the address.
+ * Below the timeline, for planners, the open roles. The scale and the day shown are in the address. With nobody in
+ * People and no open role, the page says so in the timeline's place, with the way to add people.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -31,6 +32,7 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { API_BASE } from '../../pages/workspace';
 import { readWorkspaceUrl } from '../../pages/workspace-url';
+import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';
 import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
@@ -218,7 +220,21 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
         : t('app.planning.schedule.notPlannable')
     : note;
 
-  return (
+  // Rows for sure with someone or an open role in the plan; else the people say, once they are read.
+  const perhapsNobody = data.ownPerson === null && data.roles.length === 0 && !people.problem && !people.data?.length;
+  const plan = perhapsNobody ? (
+    <Box sx={{ mb: 3 }}>
+      <Loaded loading={!people.data} problem={null} reload={people.reload}>
+        <NobodyYet
+          organization={props.organization}
+          workspace={workspace}
+          text={t('app.planning.schedule.addPeople')}
+          otherwise={t('app.planning.schedule.managersAddPeople')}
+          reload={props.reload}
+        />
+      </Loaded>
+    </Box>
+  ) : (
     <>
       <Filters>
         <SelectField
@@ -294,6 +310,13 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
           onError={refused}
         />
       </Plan>
+    </>
+  );
+
+  // The open roles keep their place whatever is above them: what is typed there stays.
+  return (
+    <>
+      {plan}
       {(data.can.plan || data.can.roles) && <OpenRoles data={data} reload={readAgain} />}
       {drawn && row && (
         <AllocateDialog

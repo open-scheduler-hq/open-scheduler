@@ -27,6 +27,7 @@ import { useI18n } from '../../i18n/provider';
 import { BookIt, draftLine } from '../../pages/book-it';
 import { dateIn } from '../../pages/workspace-today';
 import { decideBooking, stale } from '../../reads/decide';
+import { useChanges } from '../../reads/live';
 import { readAll } from '../../reads/pages';
 import { StatusChip } from '../../reads/rows';
 import { useClients } from '../../session/session';
@@ -40,7 +41,6 @@ import { BalanceCard, BridgeCard, CardComing, Cards, howFar, NextCard } from './
 import { type LeaveData, type LeavePerson, useLeave } from './data';
 import { type Days, daysOf } from './dates';
 import { LeaveDays } from './days';
-import { useChanges } from './live';
 import { NotInPeople } from './not-in-people';
 import { OffTodayCard, useOffToday } from './off-today';
 import type { BuiltinPageProps } from './pages';

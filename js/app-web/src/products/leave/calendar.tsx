@@ -2,7 +2,8 @@
  * Leave's Team calendar (M10 spec §5.3): who is off today, and everyone's leave on the timeline, by month at first, in
  * the company's zone. A phone gets the timeline too, under the list. Drawing on it asks with Leave's own form, which
  * says the working days and records leave for the person drawn on, never for whoever draws. The toolbar's Subscribe is
- * the ICS plugin's; it has no Utilization, which is Planning's (§7.2).
+ * the ICS plugin's; it has no Utilization, which is Planning's (§7.2). While nobody is in People, the page says so
+ * instead, with the way to add people.
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
@@ -16,6 +17,7 @@ import { StatusLine } from '../../admin/status-line';
 import { useI18n } from '../../i18n/provider';
 import { API_BASE } from '../../pages/workspace';
 import { readWorkspaceUrl } from '../../pages/workspace-url';
+import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';
 import { useSettled } from '../../reads/use-settled';
 import { useClients } from '../../session/session';
@@ -42,7 +44,7 @@ export function CalendarPage(props: BuiltinPageProps) {
       wide
       title={props.title}
       actions={
-        data &&
+        data?.anyone &&
         mayAsk(data) && (
           <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setAsking({})}>
             {t(data.can.bookOthers ? 'app.leave.home.record' : 'app.leave.home.request')}
@@ -51,7 +53,16 @@ export function CalendarPage(props: BuiltinPageProps) {
       }
     >
       <Loaded loading={leave.loading && !data} problem={leave.problem} reload={leave.reload}>
-        {data && <Calendar {...props} data={data} asking={asking} onAsk={setAsking} />}
+        {data?.anyone && <Calendar {...props} data={data} asking={asking} onAsk={setAsking} />}
+        {data && !data.anyone && (
+          <NobodyYet
+            organization={props.organization}
+            workspace={props.workspace}
+            text={t('app.leave.calendar.addPeople')}
+            otherwise={t('app.leave.calendar.hrAddsPeople')}
+            reload={leave.reload}
+          />
+        )}
       </Loaded>
     </Page>
   );
