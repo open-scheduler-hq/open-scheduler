@@ -4,7 +4,7 @@
  * and where refusals land.
  */
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, keptBeyondThePage, sent, workspaceOut } from './admin';
 import { wayBack } from './back';
@@ -84,6 +84,7 @@ function cells(url: string): (string | null)[] {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -112,8 +113,9 @@ describe('the webhooks in the admin area', () => {
           items: [
             ALL,
             { ...ALL, id: 'h-2', url: 'https://failing.example/in' },
-            { ...ALL, id: 'h-3', url: 'https://new.example/in' },
+            { ...ALL, id: 'h-3', url: 'https://new.example/in', created_at: minutes(60) },
             { ...LIMITED, id: 'h-4' },
+            { ...ALL, id: 'h-5', url: 'https://quiet.example/in', created_at: '2026-01-01T09:00:00Z' },
           ],
           next_cursor: null,
         }),
@@ -121,6 +123,8 @@ describe('the webhooks in the admin area', () => {
         const last: Record<string, unknown[]> = {
           'h-1': [attempt({ attempted_at: minutes(5) })],
           'h-2': [attempt({ attempted_at: minutes(3), succeeded: false, status_code: 404 })],
+          // The server switches one off itself that has failed for a day: then why matters most.
+          'h-4': [attempt({ attempted_at: minutes(2), succeeded: false, status_code: 410 })],
         };
         return json({ items: last[request.params.webhook_id as string] ?? [], next_cursor: null });
       },
@@ -132,7 +136,9 @@ describe('the webhooks in the admin area', () => {
     await waitFor(() => expect(last(ALL.url)).toBe('Delivered 5 minutes ago'));
     await waitFor(() => expect(last('https://failing.example/in')).toBe('Failed 3 minutes ago404'));
     await waitFor(() => expect(last('https://new.example/in')).toBe('Nothing sent yet.'));
-    expect(last(LIMITED.url)).toBe('Switched off');
+    await waitFor(() => expect(last(LIMITED.url)).toBe('Switched offFailed 2 minutes ago410'));
+    // The server keeps the attempts for 30 days: an older webhook may have sent something before.
+    await waitFor(() => expect(last('https://quiet.example/in')).toBe('Nothing sent in the last 30 days.'));
     const reads = sent(fake.requests, 'GET', '/api/v1/webhooks/h-1/attempts');
     expect(reads.map((read) => read.query.get('limit'))).toEqual(['1']);
   });
@@ -264,7 +270,7 @@ describe('the webhooks in the admin area', () => {
       },
     });
     renderApp('/o/a/admin/webhooks/h-1', fake);
-    await screen.findByText('Nothing sent yet.');
+    await screen.findByText('Nothing sent in the last 30 days.');
     fireEvent.click(await screen.findByRole('button', { name: 'Send a ping' }));
     const row = (await screen.findByText('ping', { selector: 'td *, td' }, { timeout: 4000 })).closest('tr');
     await waitFor(() => expect(scrolled.mock.contexts).toContain(row));
@@ -272,6 +278,42 @@ describe('the webhooks in the admin area', () => {
     const after = reads;
     await new Promise((resolve) => setTimeout(resolve, 1300));
     expect(reads).toBe(after); // and no longer
+  });
+
+  it('waits for a receiver that never answers, whose failure comes after the server’s time limit', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let pinged = Number.POSITIVE_INFINITY;
+    let answers = true;
+    const fake = api({
+      'POST /api/v1/webhooks/{webhook_id}/ping': () => {
+        pinged = Date.now();
+        return json({ message_id: `m-${pinged}` }, 202);
+      },
+      'GET /api/v1/webhooks/{webhook_id}/attempts': () => {
+        const failed = attempt({
+          message_id: `m-${pinged}`,
+          succeeded: false,
+          status_code: null,
+          error: 'no answer within 60 seconds',
+        });
+        return json({ items: answers && Date.now() > pinged + 62_000 ? [failed] : [], next_cursor: null });
+      },
+    });
+    renderApp('/o/a/admin/webhooks/h-1', fake);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send a ping' }));
+    await screen.findByText('A ping is on its way; it shows below in a moment.');
+    await act(() => vi.advanceTimersByTimeAsync(70_000));
+    expect(await screen.findByText('The ping failed: no answer within 60 seconds')).toBeTruthy();
+    // And one of which nothing comes at all: the page stops looking, and says so.
+    answers = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Send a ping' }));
+    await screen.findByText('A ping is on its way; it shows below in a moment.');
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(screen.getByText('The ping is still on its way. “Reload” shows later how it went.')).toBeTruthy();
+    const looks = () => sent(fake.requests, 'GET', '/api/v1/webhooks/h-1/attempts').length;
+    const before = looks();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(looks()).toBe(before);
   });
 
   it('rotates the secret only once asked, and shows the new one', async () => {

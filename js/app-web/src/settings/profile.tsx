@@ -83,9 +83,9 @@ export function ProfilePage() {
       return;
     }
     await confirm(() => unwrap(app.PATCH('/v1/me', { body: changed })));
+    setNote(changed.email ? { code: 'app.profile.emailSent', email: changed.email } : { code: 'app.profile.saved' });
     state.reload();
     await reload();
-    setNote(changed.email ? { code: 'app.profile.emailSent', email: changed.email } : { code: 'app.profile.saved' });
   };
 
   const verify = async () => {

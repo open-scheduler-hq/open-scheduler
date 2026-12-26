@@ -109,6 +109,11 @@ differently there too: see the end of Changed, and Fixed.
 - **Locations name their public holidays** ("Public holidays: Germany, Bayern") instead of a region's code. A new
   location's time zone follows its country, where that has only one, until you choose it.
 - **An invitation left out for want of an email address** leads to the person's page, where you can add it.
+- **Accounts and People say how they belong together**: after "Unlink", a person's page says that the account can still
+  sign in, and leads an organization admin to Members; a group's page says that only people with an account can be in a
+  group, and leads to where you invite the others.
+- **Plugins, in the organization's administration, says which ways notices go out**, and that another one, such as a
+  chat, needs a plugin.
 - **The timeline and the calendar match the app's new look**, and are clearer in the dark, where bars were dim: more of
   a type's color in its bars, and an edge at their start. A short booking in a week is drawn in full color and easy to
   point at, a long one keeps its name in view as you scroll, and a month's weekends are whole days.

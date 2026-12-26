@@ -5,7 +5,7 @@
  * are sent as they are.
  */
 import { styled } from '@mui/material/styles';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
@@ -29,7 +29,7 @@ export function CountryRegionFields(props: {
   nameCountry: string;
   nameRegion: string;
   guess?: boolean;
-  /** A country was chosen ('' for none). */
+  /** Told of each country chosen ('' for none), also of the one guessed. */
   onCountry?(code: string): void;
 }) {
   const { t, tag } = useI18n();
@@ -39,6 +39,12 @@ export function CountryRegionFields(props: {
   const known = new Set((countries.data ?? []).map((country) => country.code));
   const [country, setCountry] = useState<string | null>(null);
   const chosen = country ?? props.country ?? (guessed && known.has(guessed) ? guessed : '');
+  const told = useRef(props.onCountry);
+  told.current = props.onCountry;
+  const start = !props.country && country === null ? chosen : '';
+  useEffect(() => {
+    if (start) told.current?.(start);
+  }, [start]);
   const read = useApi(
     async (signal) => {
       if (!chosen) return null;

@@ -252,7 +252,8 @@ test('Alice makes a webhook whose secret shows once, pings it, opens Plugins and
   expect(values).not.toContain(secret);
   await expect(page.locator('body')).not.toContainText(secret);
   await page.getByRole('button', { name: t('app.webhooks.ping'), exact: true }).click();
-  await expect(page.getByText(t('app.webhooks.pinged'))).toBeVisible();
+  // Nobody has that address: the page waits for the delivery and says that it failed.
+  await expect(page.getByText(t('app.webhooks.pingFailed', { result: '' }).trim())).toBeVisible({ timeout: 30_000 });
 
   // The plugins the server runs: CSV among them.
   await openSection(page, AREA, 'app.admin.plugins', t);

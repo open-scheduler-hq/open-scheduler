@@ -59,6 +59,18 @@ describe('locations', () => {
     expect(await within(rowOf('Munich')).findByText('Public holidays: Germany, Bayern')).toBeTruthy();
   });
 
+  it('sets the time zone also by the country a new location starts with', async () => {
+    const lists = { 'GET /api/v1/holidays/countries': () => json([{ code: 'DE' }, { code: 'JP' }]) };
+    const session = sessionOut({ user: { ...sessionOut().user, locale: 'ja-JP' } });
+    renderApp('/o/a/locations', world(WRITER, { ...lists, 'GET /api/app/v1/session': () => json(session) }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a location' }));
+    const form = within(screen.getByRole('form', { name: 'Add a location' }));
+    const country = await form.findByRole('combobox', { name: 'Country (public holidays)' });
+    expect((country as HTMLSelectElement).value).toBe('JP');
+    const zone = () => (form.getByRole('combobox', { name: 'Time zone' }) as HTMLSelectElement).value;
+    await waitFor(() => expect(zone()).toBe('Asia/Tokyo'));
+  });
+
   it('says that a location without a country has no public holidays', async () => {
     const more = {
       [`GET ${LOCATIONS_PATH}`]: () =>
