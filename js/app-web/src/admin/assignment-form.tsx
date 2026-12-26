@@ -1,10 +1,9 @@
 /**
- * Giving a role: the role, who (a member found by name, a group, or everyone) and where (the
+ * Giving a role, in a dialog over the page: the role, who (a member found by name, a group, or everyone) and where (the
  * whole organization or a workspace); either of the last two fixed by the page it's on. The line under the role says
  * what it allows there. A refusal, `forbidden` with the line on what an admin may give, shows in the form.
  */
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { unwrap } from '../api/problems';
@@ -13,9 +12,9 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { SelectField } from '../ui/field';
 import { FieldTexts, useFieldParts } from '../ui/field-shell';
-import { Form } from '../ui/form';
+import { useFormState } from '../ui/form';
+import { FormDialog } from '../ui/form-dialog';
 import { type AdminNames, memberName, type PrincipalOut, type RoleAssignmentOut, roleName } from './names';
-import { NewCard } from './new-card';
 import { roleAllows } from './permissions';
 import { PersonPicker } from './person-picker';
 import { adminNotes, formProblem } from './refusal';
@@ -29,9 +28,9 @@ export function AssignmentForm(props: {
   /** Fixed when given (a workspace's page). */
   workspace?: string | null;
   onAssigned(assignment: RoleAssignmentOut): void;
-  onCancel(): void;
-  /** The form's name (by default "Add an assignment"). */
-  label?: string;
+  onClose(): void;
+  /** Its title (by default "Add an assignment"). */
+  title?: string;
   /** Whether a group may be chosen (not for an admin of a workspace only, who can't read the groups); default true. */
   groups?: boolean;
 }) {
@@ -78,72 +77,71 @@ export function AssignmentForm(props: {
   };
 
   return (
-    <NewCard>
-      <Form
-        label={props.label ?? t('app.assignments.add')}
-        onSubmit={assign}
-        submit={t('app.assignments.submit')}
-        notes={adminNotes(t)}
-        codeFields={{ 'role_assignment.exists': 'role_id' }}
-        actions={<Button onClick={props.onCancel}>{t('app.cancel')}</Button>}
-      >
-        <SelectField
-          name="role_id"
-          label={t('app.assignments.role')}
-          hint={role && roleAllows(t, role, everywhere)}
-          value={roleId}
-          onChange={setRoleId}
-          options={[
-            { value: '', label: t('app.roles.choose') },
-            ...names.roles.map((item) => ({ value: item.id, label: roleName(t, item, names.roles) })),
-          ]}
-        />
-        {!props.principal && (
-          <>
-            <SelectField
-              name="kind"
-              label={t('app.assignments.who')}
-              value={kind}
-              onChange={(value) => {
-                setKind(value as Kind);
-                setPerson(null);
-              }}
-              options={[
-                ...(groups ? [{ value: 'group', label: t('app.assignments.kindGroup') }] : []),
-                { value: 'user', label: t('app.assignments.kindUser') },
-                { value: 'everyone', label: t('app.names.everyone') },
-              ]}
-            />
-            {kind === 'user' && <MemberField person={person} onPick={setPerson} />}
-            {kind === 'group' && (
-              <SelectField
-                name="group"
-                label={t('app.assignments.group')}
-                options={names.groups.map((group) => ({ value: group.id, label: group.name }))}
-              />
-            )}
-          </>
-        )}
-        {props.workspace === undefined && (
+    <FormDialog
+      title={props.title ?? t('app.assignments.add')}
+      submit={t('app.assignments.submit')}
+      notes={adminNotes(t)}
+      codeFields={{ 'role_assignment.exists': 'role_id' }}
+      onClose={props.onClose}
+      onSubmit={assign}
+    >
+      <SelectField
+        name="role_id"
+        label={t('app.assignments.role')}
+        hint={role && roleAllows(t, role, everywhere)}
+        value={roleId}
+        onChange={setRoleId}
+        options={[
+          { value: '', label: t('app.roles.choose') },
+          ...names.roles.map((item) => ({ value: item.id, label: roleName(t, item, names.roles) })),
+        ]}
+      />
+      {!props.principal && (
+        <>
           <SelectField
-            name="workspace_id"
-            label={t('app.assignments.where')}
-            value={where}
-            onChange={setWhere}
+            name="kind"
+            label={t('app.assignments.who')}
+            value={kind}
+            onChange={(value) => {
+              setKind(value as Kind);
+              setPerson(null);
+            }}
             options={[
-              { value: '', label: t('app.names.wholeOrganization') },
-              ...names.workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })),
+              ...(groups ? [{ value: 'group', label: t('app.assignments.kindGroup') }] : []),
+              { value: 'user', label: t('app.assignments.kindUser') },
+              { value: 'everyone', label: t('app.names.everyone') },
             ]}
           />
-        )}
-      </Form>
-    </NewCard>
+          {kind === 'user' && <MemberField person={person} onPick={setPerson} />}
+          {kind === 'group' && (
+            <SelectField
+              name="group"
+              label={t('app.assignments.group')}
+              options={names.groups.map((group) => ({ value: group.id, label: group.name }))}
+            />
+          )}
+        </>
+      )}
+      {props.workspace === undefined && (
+        <SelectField
+          name="workspace_id"
+          label={t('app.assignments.where')}
+          value={where}
+          onChange={setWhere}
+          options={[
+            { value: '', label: t('app.names.wholeOrganization') },
+            ...names.workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })),
+          ]}
+        />
+      )}
+    </FormDialog>
   );
 }
 
 /** The member picked, a field of the form (`person`), so "Pick a member." shows at it. */
 function MemberField(props: { person: PersonOut | null; onPick(person: PersonOut): void }) {
   const { t } = useI18n();
+  const { edited } = useFormState();
   const refused = useFieldParts('person', undefined);
   const parts = props.person ? { ...refused, error: undefined } : refused;
   return (
@@ -153,7 +151,13 @@ function MemberField(props: { person: PersonOut | null; onPick(person: PersonOut
       aria-invalid={parts.error ? true : undefined}
       sx={{ '&:focus': { outline: 'none' } }}
     >
-      <PersonPicker label={t('app.assignments.member')} onPick={props.onPick} />
+      <PersonPicker
+        label={t('app.assignments.member')}
+        onPick={(person) => {
+          edited();
+          props.onPick(person);
+        }}
+      />
       {props.person && (
         <Typography variant="body2" sx={{ mt: 0.75, overflowWrap: 'anywhere' }}>
           {t('app.assignments.picked')}{' '}

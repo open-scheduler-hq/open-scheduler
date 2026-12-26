@@ -1,7 +1,7 @@
 /**
  * The assignments (`/o/<id>/admin/assignments`): every role given, to whom and where, read
  * whole (the filter by `workspace_id` would need `workspace.admin` there) and filtered on the page by scope; "Add an
- * assignment" gives a role; removing asks first, and a refusal shows in its row.
+ * assignment" gives a role in a dialog; removing asks first, and a refusal shows in its row.
  */
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
 import { SelectField } from '../ui/field';
 import { Filters } from '../ui/filters';
+import { useFocusRow } from '../ui/focus-row';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
@@ -62,6 +63,7 @@ export function AssignmentsPage() {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
+  const focusRow = useFocusRow(added, statusLine);
 
   const server = list.data?.items ?? [];
   const items = [...server, ...added.filter((item) => !server.some((other) => other.id === item.id))].filter(
@@ -100,7 +102,7 @@ export function AssignmentsPage() {
   };
 
   const holds = useHolds(list.data && known ? items : undefined);
-  const start = !adding && (
+  const start = (
     <AddButton
       onClick={() => {
         setAdding(true);
@@ -123,19 +125,6 @@ export function AssignmentsPage() {
       >
         {known && (
           <>
-            {adding && (
-              <section aria-label={t('app.assignments.add')}>
-                <AssignmentForm
-                  names={known}
-                  onCancel={() => setAdding(false)}
-                  onAssigned={(assignment) => {
-                    setAdded((before) => [...before, assignment]);
-                    setAdding(false);
-                    setNote(t('app.assignments.added'));
-                  }}
-                />
-              </section>
-            )}
             {(list.data?.cut || known.cut) && <Notice kind="warning">{t('app.admin.namesCut')}</Notice>}
             {holds && (
               <Filters>
@@ -194,6 +183,17 @@ export function AssignmentsPage() {
           </>
         )}
       </Loaded>
+      {adding && known && (
+        <AssignmentForm
+          names={known}
+          onClose={() => setAdding(false)}
+          onAssigned={(assignment) => {
+            focusRow(assignment.id);
+            setAdded((before) => [...before, assignment]);
+            setNote(t('app.assignments.added'));
+          }}
+        />
+      )}
     </Page>
   );
 }

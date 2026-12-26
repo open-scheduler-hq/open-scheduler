@@ -63,7 +63,7 @@ async function table() {
 
 function rows(element: HTMLElement): string[][] {
   return within(element)
-    .getAllByRole('row')
+    .getAllByRole('row', { hidden: true })
     .slice(1)
     .map((row) => [...row.querySelectorAll('td')].slice(0, 3).map((cell) => cell.textContent ?? ''));
 }
@@ -132,13 +132,13 @@ describe('the assignments', () => {
     expect(rows(await table()).map((row) => row[1])).toEqual(['Crew']);
     await choose(filter, 'Everything');
     fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
-    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
     await choose(within(form).getByLabelText('Role'), 'Lab lead');
     await choose(within(form).getByLabelText('Who'), 'A group');
     await choose(within(form).getByLabelText('Group'), 'Crew');
     await choose(within(form).getByLabelText('Where'), 'Team');
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(screen.queryByRole('form', { name: 'Add an assignment' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an assignment' })).toBeNull());
     expect(sent(app.requests, 'POST', '/api/v1/role-assignments').map((request) => request.body)).toEqual([
       { role_id: 'r-lab', principal: { kind: 'group', id: 'g-crew' }, workspace_id: 'w-team' },
     ]);
@@ -162,7 +162,7 @@ describe('the assignments', () => {
     renderApp('/o/a/admin/assignments', app);
     await table();
     fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
-    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
     fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'r-lab' } });
     fireEvent.change(within(form).getByLabelText('Who'), { target: { value: kind } });
     if (kind === 'user') {
@@ -173,7 +173,7 @@ describe('the assignments', () => {
     if (kind === 'group') fireEvent.change(within(form).getByLabelText('Group'), { target: { value: 'g-crew' } });
     fireEvent.change(within(form).getByLabelText('Where'), { target: { value: 'w-lab' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(screen.queryByRole('form', { name: 'Add an assignment' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an assignment' })).toBeNull());
     const principal = {
       user: { kind: 'user', id: 'u-bob' },
       group: { kind: 'group', id: 'g-crew' },
@@ -183,6 +183,48 @@ describe('the assignments', () => {
       { role_id: 'r-lab', principal, workspace_id: 'w-lab' },
     ]);
     expect(rows(await table()).length).toBe(6);
+    // The page says so, and the focus goes to the new one's row.
+    expect(screen.getByText('The role was given.')).toBeTruthy();
+    const added = (await table()).querySelector('tr[data-row="a-new"]');
+    await waitFor(() => expect(added?.contains(document.activeElement)).toBe(true));
+  });
+
+  it('are added while the list shows another workspace: what says so takes the focus', async () => {
+    const app = api({
+      'POST /api/v1/role-assignments': () => json(assignment('a-new', 'r-lab', { kind: 'everyone', id: null }, null), 201),
+    });
+    renderApp('/o/a/admin/assignments', app);
+    await waitFor(async () => expect(rows(await table())).toHaveLength(5));
+    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'w-lab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
+    // The list stays as it was under the dialog.
+    expect(rows(screen.getByRole('table', { name: 'Assignments', hidden: true })).map((row) => row[1])).toEqual([
+      'Crew',
+    ]);
+    fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'r-lab' } });
+    fireEvent.change(within(form).getByLabelText('Who'), { target: { value: 'everyone' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('The role was given.'));
+    expect((screen.getByLabelText('Show') as HTMLSelectElement).value).toBe('w-lab');
+    expect(rows(await table()).map((row) => row[1])).toEqual(['Crew']);
+  });
+
+  it('ask before a member picked is given up, and go back to the button', async () => {
+    renderApp('/o/a/admin/assignments', api());
+    await table();
+    const button = screen.getByRole('button', { name: 'Add an assignment' });
+    button.focus();
+    fireEvent.click(button);
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
+    fireEvent.change(within(form).getByLabelText('Who'), { target: { value: 'user' } });
+    fireEvent.change(within(form).getByRole('combobox', { name: 'Member' }), { target: { value: 'bo' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Bob' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(await within(form).findByText('Discard your changes?')).toBeTruthy();
+    fireEvent.click(within(form).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(button);
   });
 
   describe('say under the role chosen what it allows', () => {
@@ -203,7 +245,7 @@ describe('the assignments', () => {
       renderApp('/o/a/admin/assignments', api({ 'GET /api/v1/roles': () => page([...ROLES, DESK, OWNER, NONE]) }));
       await table();
       fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
-      return screen.findByRole('form', { name: 'Add an assignment' });
+      return screen.findByRole('dialog', { name: 'Add an assignment' });
     }
     /** What a screen reader reads with the field: its hint. */
     const said = (form: HTMLElement) => {
@@ -266,7 +308,7 @@ describe('the assignments', () => {
     renderApp('/o/a/admin/assignments', app);
     await table();
     fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
-    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
     fireEvent.change(within(form).getByLabelText('Who'), { target: { value: 'user' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
     expect(await within(form).findByText('Pick a member.')).toBeTruthy();
@@ -279,7 +321,7 @@ describe('the assignments', () => {
     renderApp('/o/a/admin/assignments', app);
     await table();
     fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
-    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
     const role = within(form).getByLabelText('Role') as HTMLSelectElement;
     expect(role.value).toBe('');
     expect(role.selectedOptions[0]?.textContent).toBe('Choose a role');
@@ -294,12 +336,12 @@ describe('the assignments', () => {
     const list = await table();
     await waitFor(() => expect(rows(list)).toHaveLength(5));
     fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
-    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
     fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'r-lab' } });
     fireEvent.change(within(form).getByLabelText('Who'), { target: { value: 'everyone' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
     expect((await within(form).findByRole('alert')).textContent).toMatch(/only give or take away what you hold/);
-    expect(rows(await table())).toHaveLength(5);
+    expect(rows(screen.getByRole('table', { name: 'Assignments', hidden: true }))).toHaveLength(5);
   });
 
   it('are removed after asking', async () => {

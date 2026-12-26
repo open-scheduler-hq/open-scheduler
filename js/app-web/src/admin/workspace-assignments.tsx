@@ -8,7 +8,6 @@
  * organization's assignments for those who may open them. Without `admin` here the section says who can see it and
  * reads nothing.
  */
-import Box from '@mui/material/Box';
 import type { Problem } from '@open-scheduler/core';
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -18,6 +17,7 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { AddButton, useHolds } from '../ui/add-button';
 import { ConfirmButton } from '../ui/confirm-button';
+import { useFocusRow } from '../ui/focus-row';
 import { Hint } from '../ui/hint';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
@@ -77,6 +77,7 @@ function Assignments(props: { workspaceId: string }) {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const listArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
+  const focusRow = useFocusRow(added, statusLine);
 
   const server = list.data?.items ?? [];
   const items = [...server, ...added.filter((item) => !server.some((other) => other.id === item.id))].filter(
@@ -115,7 +116,7 @@ function Assignments(props: { workspaceId: string }) {
   };
 
   const holds = useHolds(list.data && known ? items : undefined);
-  const start = !adding && (
+  const start = (
     <AddButton
       onClick={() => {
         setAdding(true);
@@ -142,21 +143,6 @@ function Assignments(props: { workspaceId: string }) {
         {known && (
           <>
             {(list.data?.cut || known.cut) && <Notice kind="warning">{t('app.admin.namesCut')}</Notice>}
-            {adding && (
-              <Box component="section" aria-label={t('app.assignments.add')} sx={{ mb: 3 }}>
-                <AssignmentForm
-                  names={known}
-                  workspace={props.workspaceId}
-                  groups={tenant}
-                  onCancel={() => setAdding(false)}
-                  onAssigned={(assignment) => {
-                    setAdded((before) => [...before, assignment]);
-                    setAdding(false);
-                    setNote(t('app.assignments.added'));
-                  }}
-                />
-              </Box>
-            )}
             <div ref={listArea}>
               <AdminList<RoleAssignmentOut>
                 caption={t('app.workspaceAdmin.assignments')}
@@ -194,6 +180,19 @@ function Assignments(props: { workspaceId: string }) {
           </>
         )}
       </Loaded>
+      {adding && known && (
+        <AssignmentForm
+          names={known}
+          workspace={props.workspaceId}
+          groups={tenant}
+          onClose={() => setAdding(false)}
+          onAssigned={(assignment) => {
+            focusRow(assignment.id);
+            setAdded((before) => [...before, assignment]);
+            setNote(t('app.assignments.added'));
+          }}
+        />
+      )}
     </WorkspaceSection>
   );
 }

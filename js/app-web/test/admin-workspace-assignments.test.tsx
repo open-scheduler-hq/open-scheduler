@@ -88,7 +88,7 @@ describe('a workspace’s assignments for the organization’s admins', () => {
     renderApp(BASE, fake);
     await rows();
     fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
-    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
     expect(within(form).queryByLabelText('Where')).toBeNull();
     expect((within(form).getByLabelText('Who') as HTMLSelectElement).value).toBe('group');
     fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'r-lab' } });
@@ -100,6 +100,9 @@ describe('a workspace’s assignments for the organization’s admins', () => {
         { role_id: 'r-lab', principal: { kind: 'group', id: GROUP.id }, workspace_id: 'w-lab' },
       ]),
     );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('The role was given.')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.closest('tr[data-row]')?.textContent).toContain(GROUP.name));
   });
 
   it('removes one after asking, and shows a refusal in its row', async () => {
@@ -127,7 +130,7 @@ describe('a workspace’s assignments for the organization’s admins', () => {
     renderApp(BASE, api({}, { 'POST /api/v1/role-assignments': () => refused(403, 'forbidden') }));
     await rows();
     fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
-    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
     fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'r-lab' } });
     fireEvent.change(within(form).getByLabelText('Who'), { target: { value: 'everyone' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
@@ -152,7 +155,7 @@ describe('a workspace’s assignments for an admin of the workspace only', () =>
       ['Member', 'Everyone'],
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
-    const form = await screen.findByRole('form', { name: 'Add an assignment' });
+    const form = await screen.findByRole('dialog', { name: 'Add an assignment' });
     const who = within(form).getByLabelText('Who') as HTMLSelectElement;
     expect(who.value).toBe('user');
     expect([...who.options].map((option) => option.value)).toEqual(['user', 'everyone']);

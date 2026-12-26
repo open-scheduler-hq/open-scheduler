@@ -22,6 +22,7 @@ import { useHolds } from '../ui/add-button';
 import { BackLink } from '../ui/back-link';
 import { Empty } from '../ui/empty';
 import { Field, TextAreaField } from '../ui/field';
+import { useFocusRow } from '../ui/focus-row';
 import { Form } from '../ui/form';
 import { Hint } from '../ui/hint';
 import { Loaded, ShowMore } from '../ui/loaded';
@@ -320,26 +321,27 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
     [library, group.id],
     (assignment) => assignment.id,
   );
+  const [note, setNote] = useState<string | null>(null);
+  const statusLine = useRef<HTMLParagraphElement>(null);
+  const focusRow = useFocusRow(added, statusLine);
   const given = [
     ...(paged.items ?? []),
     ...added.filter((item) => !paged.items?.some((other) => other.id === item.id)),
   ];
   const holds = useHolds(paged.items && given);
-  const start = !giving && <Button onClick={() => setGiving(true)}>{t('app.groups.giveRole')}</Button>;
+  const start = (
+    <Button
+      onClick={() => {
+        setGiving(true);
+        setNote(null);
+      }}
+    >
+      {t('app.groups.giveRole')}
+    </Button>
+  );
   return (
     <Part title={t('app.groups.roles')} actions={holds && start}>
-      {giving && (
-        <AssignmentForm
-          label={t('app.groups.giveRole')}
-          names={names}
-          principal={{ kind: 'group', id: group.id }}
-          onCancel={() => setGiving(false)}
-          onAssigned={(assignment) => {
-            setAdded((before) => [...before, assignment]);
-            setGiving(false);
-          }}
-        />
-      )}
+      <StatusLine ref={statusLine}>{note}</StatusLine>
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         <AdminList<RoleAssignmentOut>
           caption={t('app.groups.rolesOf')}
@@ -368,6 +370,19 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
       <p>
         <Link to={`/o/${org}/admin/assignments`}>{t('app.roles.manage')}</Link>
       </p>
+      {giving && (
+        <AssignmentForm
+          title={t('app.groups.giveRole')}
+          names={names}
+          principal={{ kind: 'group', id: group.id }}
+          onClose={() => setGiving(false)}
+          onAssigned={(assignment) => {
+            focusRow(assignment.id);
+            setAdded((before) => [...before, assignment]);
+            setNote(t('app.assignments.added'));
+          }}
+        />
+      )}
     </Part>
   );
 }

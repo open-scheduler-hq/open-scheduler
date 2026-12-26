@@ -275,7 +275,7 @@ describe("a group's page", () => {
     await waitFor(() => expect(within(table).getByText('Lab lead')).toBeTruthy());
     expect(within(table).getByText('Lab')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Give a role' }));
-    const form = await screen.findByRole('form', { name: 'Give a role' });
+    const form = await screen.findByRole('dialog', { name: 'Give a role' });
     expect(within(form).queryByLabelText('Who')).toBeNull();
     fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'r-member' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
@@ -285,6 +285,9 @@ describe("a group's page", () => {
     expect(sent(app.requests, 'POST', '/api/v1/role-assignments').map((r) => r.body)).toEqual([
       { role_id: 'r-member', principal: { kind: 'group', id: 'g-crew' }, workspace_id: null },
     ]);
+    // A row of this list has nothing to press: the line over it says so and takes the focus.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('The role was given.'));
+    expect(screen.getByRole('region', { name: 'Roles' }).contains(document.activeElement)).toBe(true);
   });
 
   it('deletes the group after asking, or shows why it may not', async () => {
