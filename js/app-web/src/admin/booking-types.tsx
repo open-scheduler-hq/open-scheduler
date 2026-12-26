@@ -358,21 +358,12 @@ function TypeFields(props: {
           disabled={disabled}
         />
       </FormPart>
-      <FieldDefsEditor
-        name="field_defs"
-        legend={t('app.bookingTypes.fields')}
-        defaultValue={type?.field_defs ?? []}
-        types={fieldTypes.types}
-        disabled={disabled}
-      />
       <FormPart>
-        <RulesEditor
-          name="rules"
-          defaultValue={type?.rules ?? []}
-          self={type?.id ?? null}
-          types={props.types.filter((item) => item.id !== type?.id)}
-          ruleKinds={ruleKinds}
-          resourceFields={resourceFields}
+        <FieldDefsEditor
+          name="field_defs"
+          legend={t('app.bookingTypes.fields')}
+          defaultValue={type?.field_defs ?? []}
+          types={fieldTypes.types}
           disabled={disabled}
         />
         <ApprovalStagesEditor
@@ -383,6 +374,15 @@ function TypeFields(props: {
           disabled={disabled}
         />
       </FormPart>
+      <RulesEditor
+        name="rules"
+        defaultValue={type?.rules ?? []}
+        self={type?.id ?? null}
+        types={props.types.filter((item) => item.id !== type?.id)}
+        ruleKinds={ruleKinds}
+        resourceFields={resourceFields}
+        disabled={disabled}
+      />
     </FormColumns>
   );
 }
