@@ -217,6 +217,8 @@ function BookingView(props: {
               />
               <Described item={booking} names={data.names} organization={org} personless={personless} />
               <DecisionActions
+                // The answer's version is newer than what was read: the next stage may be the reader's too, or not.
+                waits={booking !== read}
                 canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
                 canCancel={
                   (booking.status === 'requested' || booking.status === 'confirmed') &&

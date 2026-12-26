@@ -161,6 +161,40 @@ describe("a booking's page", () => {
   });
 });
 
+describe('while the booking is read again after a decision', () => {
+  it.each(['Approve', 'Decline', 'Cancel booking'])(
+    '“%s” waits for that read: a stage is decided once',
+    async (name) => {
+      let next = () => {};
+      const waits = new Promise<void>((done) => {
+        next = done;
+      });
+      let version = 3;
+      const world = api({
+        'GET /api/v1/bookings/{booking_id}': async () => {
+          if (version > 3) await waits;
+          return json({ ...booking(), version });
+        },
+        'POST /api/v1/bookings/{booking_id}/approve': () => {
+          version = 4;
+          return json({ ...booking(), version });
+        },
+      });
+      renderApp('/o/a/bookings/b-1', world);
+      fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+      await waitFor(() => expect(version).toBe(4));
+      const button = () => screen.getByRole<HTMLButtonElement>('button', { name });
+      // What the reader may do now comes with it. A second press, as a double click's, decides nothing.
+      await new Promise((done) => setTimeout(done, 50));
+      expect(button().disabled).toBe(true);
+      fireEvent.click(button());
+      next();
+      await waitFor(() => expect(button().disabled).toBe(false));
+      expect(world.requests.filter((request) => request.path.endsWith('/approve'))).toHaveLength(1);
+    },
+  );
+});
+
 describe('approval in stages', () => {
   const STAGED = {
     ...VACATION,

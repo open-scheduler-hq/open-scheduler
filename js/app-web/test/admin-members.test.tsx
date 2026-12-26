@@ -303,7 +303,7 @@ describe('the administrators', () => {
     await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob', 'Dave']));
     await openRowMenu(rowOf(table(), 'Dave'));
     await pressInMenu('Take administration away');
-    expect(asked()).toMatch(/^Dave can then no longer change members, products, locations or roles/);
+    expect(asked()).toMatch(/^Dave then loses what this role allows, such as changing members, products, locations and roles/);
     await pressInMenu('Yes, take it away');
     expect(await screen.findByText('Dave doesn’t administer the organization any more.')).toBeTruthy();
     const gone = app.requests.filter((request) => request.method === 'DELETE').map((request) => request.path);
@@ -365,7 +365,7 @@ describe('the administrators', () => {
     await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob', 'Dave']));
     await openRowMenu(rowOf(table(), 'Alice'));
     await pressInMenu('Take administration away');
-    expect(asked()).toMatch(/^You can then no longer open the administration/);
+    expect(asked()).toMatch(/^You then lose what this role allows, such as opening the administration/);
     await pressInMenu('Yes, take it away');
     await waitFor(() => expect(screen.queryByRole('table', { name: 'Members' })).toBeNull());
   });

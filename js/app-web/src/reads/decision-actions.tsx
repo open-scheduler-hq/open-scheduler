@@ -18,6 +18,8 @@ import { type Decision, stale } from './decide';
 export function DecisionActions(props: {
   canDecide: boolean;
   canCancel: boolean;
+  /** While what the person may do is being read again: the buttons stay where they are, and do nothing. */
+  waits?: boolean;
   cancelLabel?: string;
   /** One more button, before the one that cancels. */
   change?: ReactNode;
@@ -27,10 +29,11 @@ export function DecisionActions(props: {
 }) {
   const { t, translator } = useI18n();
   const [comment, setComment] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const busy = sending || props.waits === true;
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const act = async (decision: Decision) => {
-    setBusy(true);
+    setSending(true);
     setRefusal(null);
     try {
       const result = await props.decide(decision, decision === 'cancel' ? '' : comment);
@@ -42,7 +45,7 @@ export function DecisionActions(props: {
       if (stale(found.problem)) props.onStale();
       else setRefusal(found.problem);
     } finally {
-      setBusy(false);
+      setSending(false);
     }
   };
   if (!props.canDecide && !props.canCancel && !props.change) return null;
