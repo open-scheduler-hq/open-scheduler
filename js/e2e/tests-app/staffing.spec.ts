@@ -103,6 +103,8 @@ test('a tentative allocation is hatched, counted apart and fed as tentative; an 
   const budget = await openBudget();
   await expect(budget.getByRole('button', { name: t('app.budget.remove'), exact: true })).toBeVisible();
   await expect(budget).toContainText(/100\s*h/);
+  await budget.getByRole('button', { name: t('app.cancel'), exact: true }).click();
+  await expect(budget).toHaveCount(0);
 
   // The planner, on their own device, pencils themselves in on Tuesday and Wednesday.
   const theirs = await browser.newContext({ baseURL, locale, viewport });
@@ -148,9 +150,11 @@ test('a tentative allocation is hatched, counted apart and fed as tentative; an 
   expect(await ics.text()).toContain('STATUS:TENTATIVE');
 
   // Alice archives the type.
-  await page.getByLabel(t('app.bookingTypes.archived'), { exact: true }).check();
-  await page.getByRole('button', { name: t('app.save'), exact: true }).click();
-  await expect(page.getByText(t('app.admin.saved'))).toBeVisible();
+  await madeType.click();
+  const archiving = await openedOver(page, t('app.editNamed', { name: typeName }));
+  await archiving.getByLabel(t('app.bookingTypes.archived'), { exact: true }).check();
+  await archiving.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await closedSaying(page, t('app.admin.saved'));
 
   // The planner's booking still shows; the filter panel doesn't offer the type; a new booking has none to take.
   await their.goto(`/o/${org}/w/${workspace.id}?view=timeline&scale=week&date=${tuesday}`);

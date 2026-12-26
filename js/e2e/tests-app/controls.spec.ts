@@ -1,9 +1,10 @@
 /**
  * The app's own lists, days and times in real browsers (M11): typed as each place writes them, in English, British
  * English and German; a day typed halfway or one that doesn't exist, which the form stops at and doesn't send; and in a
- * dialog, Escape, which closes only what is open in it, then the dialog, with the focus back at what opened it; and a
- * colour's field, as high as the others, with a small swatch whose edge is seen around any colour in both themes. The
- * desktops (Chromium, Firefox) have a mouse and MUI's pickers, the iPhone the system's own controls.
+ * dialog, Escape, which closes only what is open in it, then the dialog, with the focus back at what opened it, and the
+ * browser's Back, which asks before what was entered is lost; and a colour's field, as high as the others, with a small
+ * swatch whose edge is seen around any colour in both themes. The desktops (Chromium, Firefox) have a mouse and MUI's
+ * pickers, the iPhone the system's own controls.
  */
 import type { Locator, Page, Request } from '@playwright/test';
 import { closedSaying, openedOver } from './admin';
@@ -202,6 +203,39 @@ test('in a dialog, Escape closes what is open in it, then the dialog, and the fo
   await dialog.getByRole('button', { name: t('app.close'), exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(record).toBeFocused();
+});
+
+test('Back asks before it drops what was entered in a dialog, and closes one without changes', async ({
+  page,
+}, info) => {
+  const t = textsOf('en');
+  const { organization } = await withLeave(`${info.project.name}${info.retry}`);
+  await signIn(page, PEOPLE.alice, t);
+  const list = `/o/${organization}/admin/advanced/resource-types`;
+  await page.goto(list);
+  const add = page.getByRole('link', { name: t('app.resourceTypes.new'), exact: true });
+  await add.click();
+  const dialog = await openedOver(page, t('app.resourceTypes.new'));
+  await expect(page).toHaveURL(new RegExp(`${list}/new$`));
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`${list}$`));
+
+  await add.click();
+  const name = dialog.getByLabel(t('app.resourceTypes.name'), { exact: true });
+  await name.fill('Bench');
+  await page.goBack();
+  await expect(dialog.getByText(t('app.discard.question'))).toBeVisible();
+  await dialog.getByRole('button', { name: t('app.discard.no'), exact: true }).click();
+  await expect(name).toHaveValue('Bench');
+  await expect(name).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(`${list}/new$`));
+
+  await page.goBack();
+  await dialog.getByRole('button', { name: t('app.discard.yes'), exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`${list}$`));
+  await expect(add).toBeVisible();
 });
 
 /** What `part` paints along its middle: a pixel's red, green and blue after the other, from its left edge on. */

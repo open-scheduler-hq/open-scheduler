@@ -162,10 +162,15 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   };
   // Two at once, then a group, and one more in it.
   await addResources([deskA, miaDesk]);
-  await closedSaying(page, t('app.tree.addedCount', { count: 2 }));
+  await closedSaying(page, 'Added 2 resources.');
   await page.getByRole('button', { name: t('app.tree.addGroup'), exact: true }).click();
   const addGroup = await openedOver(page, t('app.tree.addGroup'));
   await addGroup.getByLabel(t('app.tree.groupName'), { exact: true }).fill(groupName);
+  // Back would leave the whole page here, as this dialog has no address: it asks first.
+  await page.goBack();
+  await expect(addGroup.getByText(t('app.discard.question'))).toBeVisible();
+  await addGroup.getByRole('button', { name: t('app.discard.no'), exact: true }).click();
+  await expect(addGroup.getByLabel(t('app.tree.groupName'), { exact: true })).toHaveValue(groupName);
   await addGroup.getByRole('button', { name: t('app.tree.addIt'), exact: true }).click();
   await closedSaying(page, t('app.admin.added', { name: groupName }));
   const added = await alice.library<Node[]>('GET', `/workspaces/${workspaceId}/nodes`, undefined, organization);
