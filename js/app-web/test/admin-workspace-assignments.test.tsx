@@ -92,6 +92,7 @@ describe('a workspace’s assignments for the organization’s admins', () => {
     expect(within(form).queryByLabelText('Where')).toBeNull();
     expect((within(form).getByLabelText('Who') as HTMLSelectElement).value).toBe('group');
     fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'r-lab' } });
+    expect(within(form).getByText('It allows: See workspaces · Approve bookings.')).toBeTruthy();
     fireEvent.change(within(form).getByLabelText('Group'), { target: { value: GROUP.id } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
     await waitFor(() =>

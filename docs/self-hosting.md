@@ -671,7 +671,11 @@ its roles stay, and it can be added again. **People**:
 - **Organization**: the settings above. Default groups offer only groups set here: a group a provider syncs is
   shown, but can't be chosen.
 - **Members**: searched and paged, with their groups, second factor and last sign-in (when and how). "Groups" changes
-  someone's groups (a group a provider syncs stays as the provider set it); "Remove" asks first. Below them are the
+  someone's groups (a group a provider syncs stays as the provider set it); "Remove" asks first. Whoever administers
+  the organization is marked "Administrator", with the group they have it from if it isn't their own. "Make an
+  administrator" gives someone the preset role with the permission "Administer the organization" (**Owner**; without
+  it, another role that has it) for the whole organization; "Take administration away" takes every such role of their
+  own back. Both ask first. The preset role **Admin** administers workspaces, not the organization. Below them are the
   invitations, pending and ended: "Invite someone" sends one with groups and roles (in the whole organization or one
   workspace); without email the link shows at once, to pass on yourself. It's shown once: "New link" makes another,
   and the old one stops.
@@ -685,7 +689,7 @@ its roles stay, and it can be added again. **People**:
   `<plugin>.permission.<rest>` (else by the permission's own name). It lists where the role is given, and deletes a
   role that isn't given anywhere any more.
 - **Assignments**: every role given, to whom and where, filtered by where on the page; "Add an assignment" gives a
-  role to a member, a group or everyone.
+  role to a member, a group or everyone. The line under the role says what it allows there.
 
 **Advanced**, the scheduling screens under the products (their addresses are `/o/<organization>/admin/advanced/…`):
 
@@ -872,7 +876,7 @@ needs nothing of its own (plain `POST`s, no streaming). An assistant's proposals
 Each member chooses, per organization, how they hear about each kind of notice: `GET`/`PUT
 /api/app/v1/me/notifications`, in the organization the request names. The channels are `inbox`, `email.email` while
 the installation sends email, and those of installed plugins; a `PUT` changes only the settings it gives (422 for a
-kind or a channel there's no such of).
+kind or a channel there's no such of). On the page each box is saved as soon as it's pressed.
 
 ## Signing in with OIDC
 

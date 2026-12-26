@@ -98,7 +98,7 @@ for (const viewport of [
         .getByRole('table', { name: t('app.admin.members') })
         .getByRole('row')
         .filter({ hasText: PEOPLE.bob.email });
-      await bob.getByRole('button', { name: t('app.members.groups'), exact: true }).click();
+      await (await rowMenuEntry(bob, t('app.members.groups'))).click();
       const dialog = page.getByRole('dialog', { name: t('app.members.groupsOf', { name: PEOPLE.bob.name }) });
       await expect(dialog).toBeVisible();
       await stillFits(page, 'the groups dialog', width);

@@ -2,8 +2,19 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MemberOut } from '../src/api/types';
-import { adminApi, invitationOut, keptBeyondThePage, memberOut, namesRoutes, sent } from './admin';
-import { choose, chosen, mouse } from './controls';
+import {
+  adminApi,
+  assignmentOut,
+  invitationOut,
+  keptBeyondThePage,
+  memberOut,
+  namesRoutes,
+  page,
+  ROLES,
+  roleOut,
+  sent,
+} from './admin';
+import { choose, chosen, menuEntry, mouse, openRowMenu, pressInMenu } from './controls';
 import { type FakeRequest, type Handler, json, problem, refused } from './fake-api';
 import { renderApp, sessionOut, statusOut } from './render';
 
@@ -65,16 +76,18 @@ function rowOf(table: HTMLElement, name: string): HTMLElement {
   return row;
 }
 
-async function openRowActions(row: HTMLElement) {
-  const fold = within(row).queryByRole('button', { name: /^Actions for/ });
-  if (fold) fireEvent.click(fold);
-}
-
 /** Opens a row's "Groups", which is off until the groups' names are read. */
 async function openGroups(row: HTMLElement) {
-  const groups = within(row).getByRole('button', { name: 'Groups' }) as HTMLButtonElement;
-  await waitFor(() => expect(groups.disabled).toBe(false));
-  fireEvent.click(groups);
+  await openRowMenu(row);
+  await waitFor(() => expect(menuEntry('Groups')?.getAttribute('aria-disabled')).toBeNull());
+  await pressInMenu('Groups');
+}
+
+/** Removes a member through the row's menu, which asks first. */
+async function removeMember(row: HTMLElement, name: string) {
+  await openRowMenu(row);
+  await pressInMenu('Remove');
+  await pressInMenu(`Yes, remove ${name}`);
 }
 
 afterEach(() => {
@@ -130,7 +143,6 @@ describe('the members', () => {
     });
     renderApp('/o/a/admin/members', app);
     const bob = rowOf(await membersTable(), 'Bob');
-    await openRowActions(bob);
     await openGroups(bob);
     const dialog = await screen.findByRole('dialog', { name: 'Groups of Bob' });
     const corp = within(dialog).getByRole('checkbox', { name: /Corp/ }) as HTMLInputElement;
@@ -156,7 +168,6 @@ describe('the members', () => {
       api({ 'PATCH /api/app/v1/organization/members/{user_id}': () => refused(status, code) }),
     );
     const bob = rowOf(await membersTable(), 'Bob');
-    await openRowActions(bob);
     await openGroups(bob);
     const dialog = await screen.findByRole('dialog', { name: 'Groups of Bob' });
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Crew' }));
@@ -172,9 +183,7 @@ describe('the members', () => {
     const app = api({ 'DELETE /api/app/v1/organization/members/{user_id}': () => new Response(null, { status: 204 }) });
     renderApp('/o/a/admin/members', app);
     const bob = rowOf(await membersTable(), 'Bob');
-    await openRowActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Remove' }));
-    fireEvent.click(within(bob).getByRole('button', { name: 'Yes, remove Bob' }));
+    await removeMember(bob, 'Bob');
     await waitFor(() =>
       expect(
         within(screen.getByRole('table', { name: 'Members' })).queryByText('Bob', { selector: 'strong' }),
@@ -186,23 +195,6 @@ describe('the members', () => {
     expect(screen.getByText('Bob was removed.')).toBeTruthy();
   });
 
-  it('move the focus past a button that is off, as "Groups" is while the names are read', async () => {
-    renderApp(
-      '/o/a/admin/members',
-      api({
-        'GET /api/app/v1/organization/groups': () => new Promise<Response>(() => undefined), // still being read
-        'DELETE /api/app/v1/organization/members/{user_id}': () => new Response(null, { status: 204 }),
-      }),
-    );
-    const bob = rowOf(await membersTable(), 'Bob');
-    fireEvent.click(within(bob).getByRole('button', { name: 'Remove' }));
-    fireEvent.click(within(bob).getByRole('button', { name: 'Yes, remove Bob' }));
-    expect(await screen.findByText('Bob was removed.')).toBeTruthy();
-    const carol = rowOf(screen.getByRole('table', { name: 'Members' }), 'Carol');
-    expect((within(carol).getByRole('button', { name: 'Groups' }) as HTMLButtonElement).disabled).toBe(true);
-    await waitFor(() => expect(document.activeElement).toBe(within(carol).getByRole('button', { name: 'Remove' })));
-  });
-
   it.each([
     ['member.last_admin', 409, /without an admin/],
     ['forbidden', 403, /You can only give or take away what you hold yourself/],
@@ -212,11 +204,182 @@ describe('the members', () => {
       api({ 'DELETE /api/app/v1/organization/members/{user_id}': () => refused(status, code) }),
     );
     const bob = rowOf(await membersTable(), 'Bob');
-    await openRowActions(bob);
-    fireEvent.click(within(bob).getByRole('button', { name: 'Remove' }));
-    fireEvent.click(within(bob).getByRole('button', { name: 'Yes, remove Bob' }));
+    await removeMember(bob, 'Bob');
     const row = rowOf(screen.getByRole('table', { name: 'Members' }), 'Bob');
     expect((await within(row).findByRole('alert')).textContent).toMatch(text);
+  });
+});
+
+describe('the administrators', () => {
+  const [, member] = ROLES;
+  const OWNER = roleOut({
+    id: 'r-owner',
+    name: 'Owner',
+    preset: 'owner',
+    permissions: ['tenant.admin', 'workspace.view', 'workspace.admin', 'booking.view_private'],
+  });
+  /** A role of the organization's own that administers it too, listed before the preset. */
+  const BOSS = roleOut({ id: 'r-boss', name: 'Boss', permissions: ['tenant.admin'] });
+  /** The preset "Admin" as the library makes it: it administers workspaces, not the organization. */
+  const ADMIN = roleOut({ id: 'r-admin', name: 'Admin', preset: 'admin', permissions: ['workspace.admin'] });
+  const GIVEN = [
+    assignmentOut('a-alice', OWNER, 'u-alice'),
+    assignmentOut('a-crew', OWNER, 'g-crew'), // Bob is in Crew
+    assignmentOut('a-carol', ADMIN, 'u-carol'),
+    ...(member ? [assignmentOut('a-dave', member, 'u-dave')] : []),
+  ];
+
+  const routes = (given = GIVEN, more: Record<string, Handler> = {}) =>
+    api({
+      'GET /api/v1/roles': () => page([ADMIN, BOSS, OWNER, ...ROLES.slice(1)]),
+      'GET /api/v1/role-assignments': () => page(given),
+      ...more,
+    });
+  const table = () => screen.getByRole('table', { name: 'Members' });
+  const marked = () =>
+    ['Alice', 'Bob', 'Carol', 'Dave'].filter((name) => within(rowOf(table(), name)).queryByText('Administrator'));
+  const asked = () => within(screen.getByRole('menu')).getByRole('presentation').textContent;
+
+  it('are marked, also those who are through a group, and it says so', async () => {
+    const app = routes();
+    renderApp('/o/a/admin/members', app);
+    await membersTable();
+    await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob']));
+    expect(await within(rowOf(table(), 'Bob')).findByText('Through the group Crew')).toBeTruthy();
+    expect(within(rowOf(table(), 'Alice')).queryByText(/Through/)).toBeNull();
+    // Only what is given for the whole organization is read.
+    const reads = sent(app.requests, 'GET', '/api/v1/role-assignments');
+    expect(reads.map((request) => request.query.get('tenant_wide'))).toEqual(['true']);
+    // Nothing of Bob's own to take away: he is one through his group.
+    await openRowMenu(rowOf(table(), 'Bob'));
+    expect(menuEntry('Groups')).toBeTruthy();
+    expect(menuEntry('Make an administrator')).toBeNull();
+    expect(menuEntry('Take administration away')).toBeNull();
+  });
+
+  it('are all of the members where everyone has the role', async () => {
+    renderApp('/o/a/admin/members', routes([assignmentOut('a-all', OWNER, null)]));
+    await membersTable();
+    await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob', 'Carol', 'Dave']));
+    expect(within(rowOf(table(), 'Dave')).getByText('As everyone here')).toBeTruthy();
+  });
+
+  it('get the preset role that administers the organization, after a question that says what it allows', async () => {
+    const app = routes(GIVEN, {
+      'POST /api/v1/role-assignments': () => json(assignmentOut('a-new', OWNER, 'u-dave'), 201),
+    });
+    renderApp('/o/a/admin/members', app);
+    await membersTable();
+    await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob']));
+    await openRowMenu(rowOf(table(), 'Dave'));
+    await waitFor(() => expect(menuEntry('Make an administrator')).toBeTruthy());
+    await pressInMenu('Make an administrator');
+    expect(asked()).toMatch(/^Dave gets the role “Owner” for the whole organization/);
+    expect(asked()).toMatch(/members, products, locations, roles and settings/);
+    expect(asked()).toMatch(/also see private details/);
+    expect(sent(app.requests, 'POST', '/api/v1/role-assignments')).toHaveLength(0);
+    await pressInMenu('Yes, make them an administrator');
+    expect(await screen.findByText('Dave administers the organization now.')).toBeTruthy();
+    expect(sent(app.requests, 'POST', '/api/v1/role-assignments').map((request) => request.body)).toEqual([
+      { role_id: 'r-owner', principal: { kind: 'user', id: 'u-dave' }, workspace_id: null },
+    ]);
+    expect(marked()).toEqual(['Alice', 'Bob', 'Dave']);
+    expect(rowOf(table(), 'Dave').contains(document.activeElement)).toBe(true);
+  });
+
+  it('lose every role of their own that administers the organization, and no other', async () => {
+    const given = [
+      ...GIVEN,
+      assignmentOut('a-dave-1', OWNER, 'u-dave'),
+      assignmentOut('a-dave-2', BOSS, 'u-dave'),
+      assignmentOut('a-dave-3', OWNER, 'u-dave', 'w-lab'),
+    ];
+    const app = routes(given, {
+      'DELETE /api/v1/role-assignments/{role_assignment_id}': () => new Response(null, { status: 204 }),
+    });
+    renderApp('/o/a/admin/members', app);
+    await membersTable();
+    await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob', 'Dave']));
+    await openRowMenu(rowOf(table(), 'Dave'));
+    await pressInMenu('Take administration away');
+    expect(asked()).toMatch(/^Dave can then no longer change members, products, locations or roles/);
+    await pressInMenu('Yes, take it away');
+    expect(await screen.findByText('Dave doesn’t administer the organization any more.')).toBeTruthy();
+    const gone = app.requests.filter((request) => request.method === 'DELETE').map((request) => request.path);
+    expect(gone).toEqual(['/api/v1/role-assignments/a-dave-1', '/api/v1/role-assignments/a-dave-2']);
+    expect(marked()).toEqual(['Alice', 'Bob']);
+  });
+
+  it('stay one through their group when only their own is taken away, and are told so before and after', async () => {
+    const app = routes([...GIVEN, assignmentOut('a-bob', OWNER, 'u-bob')], {
+      'DELETE /api/v1/role-assignments/{role_assignment_id}': () => new Response(null, { status: 204 }),
+    });
+    renderApp('/o/a/admin/members', app);
+    await membersTable();
+    await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob']));
+    await screen.findByText('Crew, Corp');
+    await openRowMenu(rowOf(table(), 'Bob'));
+    await pressInMenu('Take administration away');
+    expect(asked()).toBe('Bob keeps it through the group Crew, until they leave it.');
+    await pressInMenu('Yes, take it away');
+    expect(await screen.findByText('Bob still administers the organization, through the group Crew.')).toBeTruthy();
+    expect(marked()).toEqual(['Alice', 'Bob']);
+  });
+
+  it.each([
+    ['Dave', 'Make an administrator', 'Yes, make them an administrator', 'forbidden', 403, /only give or take away/],
+    ['Alice', 'Take administration away', 'Yes, take it away', 'role_assignment.last_admin', 409, /leave no one/],
+  ])('%s: a refusal shows in the row, which stays as it is', async (name, action, yes, code, status, text) => {
+    renderApp(
+      '/o/a/admin/members',
+      routes(GIVEN, {
+        'POST /api/v1/role-assignments': () => refused(status, code),
+        'DELETE /api/v1/role-assignments/{role_assignment_id}': () => refused(status, code),
+      }),
+    );
+    await membersTable();
+    await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob']));
+    await openRowMenu(rowOf(table(), name));
+    await waitFor(() => expect(menuEntry(action)).toBeTruthy());
+    await pressInMenu(action);
+    await pressInMenu(yes);
+    expect((await within(rowOf(table(), name)).findByRole('alert')).textContent).toMatch(text);
+    expect(marked()).toEqual(['Alice', 'Bob']);
+  });
+
+  it('who take their own away are told what they lose, and leave the page', async () => {
+    let admin = true;
+    renderApp(
+      '/o/a/admin/members',
+      routes([...GIVEN, assignmentOut('a-dave', OWNER, 'u-dave')], {
+        'GET /api/v1/me': () =>
+          json({ user: { id: 'u-alice', display_name: 'Alice', groups: [] }, tenant_admin: admin }),
+        'DELETE /api/v1/role-assignments/{role_assignment_id}': () => {
+          admin = false;
+          return new Response(null, { status: 204 });
+        },
+      }),
+    );
+    await membersTable();
+    await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob', 'Dave']));
+    await openRowMenu(rowOf(table(), 'Alice'));
+    await pressInMenu('Take administration away');
+    expect(asked()).toMatch(/^You can then no longer open the administration/);
+    await pressInMenu('Yes, take it away');
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Members' })).toBeNull());
+  });
+
+  it("stay unmarked, with the page as it was, while who administers can't be read", async () => {
+    renderApp(
+      '/o/a/admin/members',
+      routes(GIVEN, { 'GET /api/v1/role-assignments': () => refused(429, 'too_many_requests') }),
+    );
+    await membersTable();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Too many requests/);
+    expect(marked()).toEqual([]);
+    await openRowMenu(rowOf(table(), 'Dave'));
+    expect(menuEntry('Remove')).toBeTruthy();
+    expect(menuEntry('Make an administrator')).toBeNull();
   });
 });
 

@@ -2,7 +2,8 @@
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { adminApi, memberOut, namesRoutes, ROLES, sent } from './admin';
+import { CORE_PERMISSIONS } from '../src/admin/permissions';
+import { adminApi, memberOut, namesRoutes, page, ROLES, roleOut, sent } from './admin';
 import { choose, mouse } from './controls';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
@@ -182,6 +183,82 @@ describe('the assignments', () => {
       { role_id: 'r-lab', principal, workspace_id: 'w-lab' },
     ]);
     expect(rows(await table()).length).toBe(6);
+  });
+
+  describe('say under the role chosen what it allows', () => {
+    const DESK = roleOut({
+      id: 'r-hr',
+      name: 'HR',
+      permissions: [
+        'workspace.view',
+        'products.people_manage',
+        'products.location_manage',
+        'booking_type.manage:leave',
+      ],
+    });
+    const OWNER = roleOut({ id: 'r-owner', name: 'Owner', preset: 'owner', permissions: [...CORE_PERMISSIONS] });
+    const NONE = roleOut({ id: 'r-none', name: 'Empty', permissions: [] });
+
+    async function opened() {
+      renderApp('/o/a/admin/assignments', api({ 'GET /api/v1/roles': () => page([...ROLES, DESK, OWNER, NONE]) }));
+      await table();
+      fireEvent.click(screen.getByRole('button', { name: 'Add an assignment' }));
+      return screen.findByRole('form', { name: 'Add an assignment' });
+    }
+    /** What a screen reader reads with the field: its hint. */
+    const said = (form: HTMLElement) => {
+      const described = within(form).getByLabelText('Role').getAttribute('aria-describedby') ?? '';
+      return described
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '')
+        .join('');
+    };
+    const pick = (form: HTMLElement, label: string, value: string) =>
+      fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+
+    it('and, for the whole organization, what it doesn’t', async () => {
+      const form = await opened();
+      expect(said(form)).toBe('');
+      pick(form, 'Role', 'r-member');
+      expect(said(form)).toBe(
+        'It allows: See workspaces · Book for themselves. They can’t change members, products or locations.',
+      );
+      // In one workspace nobody expects it to.
+      pick(form, 'Where', 'w-lab');
+      expect(said(form)).toBe('It allows: See workspaces · Book for themselves.');
+    });
+
+    it('with what a product adds, by its own words', async () => {
+      const form = await opened();
+      pick(form, 'Role', 'r-hr');
+      expect(said(form)).toBe(
+        'It allows: See workspaces · Manage people · Manage locations · Set up some booking types. ' +
+          'They can’t change members or products.',
+      );
+      // What holds only for the whole organization isn't promised for one workspace.
+      pick(form, 'Where', 'w-lab');
+      expect(said(form)).toBe('It allows: See workspaces · Set up some booking types.');
+    });
+
+    it('in one sentence when it is everything', async () => {
+      const form = await opened();
+      pick(form, 'Role', 'r-owner');
+      expect(said(form)).toMatch(/^It allows everything: members, products, locations, roles and settings/);
+      expect(said(form)).not.toMatch(/can’t/);
+      pick(form, 'Where', 'w-lab');
+      expect(said(form)).toMatch(/^It allows: See workspaces · Administer workspaces/);
+      expect(said(form)).not.toMatch(/Administer the organization/);
+    });
+
+    it('for an administrator without private details, and for a role that allows nothing', async () => {
+      const form = await opened();
+      pick(form, 'Role', 'r-admin');
+      expect(said(form)).toBe('It allows: Administer the organization · Administer workspaces.');
+      pick(form, 'Role', 'r-none');
+      expect(said(form)).toBe('It allows nothing here. They can’t change members, products or locations.');
+      pick(form, 'Where', 'w-lab');
+      expect(said(form)).toBe('It allows nothing here.');
+    });
   });
 
   it('ask for a member before adding one for a member', async () => {

@@ -1,7 +1,8 @@
 /**
- * The members (`/o/<id>/admin/members`): searched and paged; each with their groups, second
- * factor, last sign-in and state; "Groups" changes a member's groups (a synced group stays as it is, as the server
- * takes the whole list), "Remove" takes them out of the organization after asking. The invitations follow.
+ * The members (`/o/<id>/admin/members`): searched and paged; each with their groups, second factor, last sign-in and
+ * state, and marked when they administer the organization, which their row's menu gives and takes away after asking.
+ * "Groups" changes a member's groups (a synced group stays as it is, as the server takes the whole list), "Remove"
+ * takes them out of the organization after asking. The invitations follow.
  */
 import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
@@ -11,21 +12,34 @@ import type { MemberOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
+import { useShell } from '../products/shell-data';
 import { useClients, useSignedIn } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Dialog } from '../ui/dialog';
 import { Form } from '../ui/form';
+import { Hint } from '../ui/hint';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { Tag } from '../ui/tag';
 import { timeAgo } from '../ui/when';
+import { type Administration, administrationOf, administratorRole } from './administrators';
 import { Checkboxes, checked } from './checkboxes';
 import { Email, Named } from './entry';
 import { groupProvider, groupSourceText } from './groups-text';
 import { Invitations } from './invitations';
-import { AdminList, focusAfterRow, RowActions, RowRefusal } from './list';
-import { type AdminNames, memberName, readAdminNames } from './names';
+import { useAdminAccess } from './layout';
+import { AdminList, focusAfterRow, Lead, RowActions, RowRefusal } from './list';
+import {
+  type AdminNames,
+  everyPage,
+  memberName,
+  PAGE,
+  type RoleAssignmentOut,
+  type RoleOut,
+  readAdminNames,
+  roleName,
+} from './names';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
 import { SearchBox } from './search';
 import { StatusLine } from './status-line';
@@ -54,8 +68,10 @@ export function signInHow(
 export function MembersPage() {
   const { t, translator, tag, zone } = useI18n();
   const clients = useClients();
-  const { app } = clients;
+  const { app, library } = clients;
   const { session, status } = useSignedIn();
+  const access = useAdminAccess();
+  const shell = useShell();
   const names = useApi(
     (signal) => readAdminNames(clients, signal, { members: true, groups: true, workspaces: true, roles: true }),
     [clients],
@@ -73,6 +89,24 @@ export function MembersPage() {
     (member) => member.id,
   );
   useRereadOnForbidden(paged.problem);
+  // The roles given for the whole organization, as read and as changed here since.
+  const read = useApi(
+    async (signal) =>
+      (
+        await everyPage<RoleAssignmentOut>((cursor) =>
+          unwrap(
+            library.GET('/v1/role-assignments', {
+              params: { query: { tenant_wide: true, limit: PAGE, ...(cursor ? { cursor } : {}) } },
+              signal,
+            }),
+          ),
+        )
+      ).items,
+    [library],
+  );
+  const [changed, setChanged] = useState<readonly RoleAssignmentOut[] | null>(null);
+  const given = changed ?? read.data;
+  const adminRole = names.data && administratorRole(names.data.roles);
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
   const [editing, setEditing] = useState<MemberOut | null>(null);
@@ -101,18 +135,111 @@ export function MembersPage() {
     }
   };
 
-  const groupNames = (member: MemberOut) =>
-    names.data
-      ? member.groups
-          .map((id) => names.data?.group(id)?.name)
-          .filter(Boolean)
-          .join(', ')
-      : '';
+  const act = async (member: MemberOut, run: () => Promise<void>) => {
+    setRefusal(null);
+    setNote(null);
+    try {
+      await run();
+    } catch (error) {
+      const found = problemOf(error);
+      if (!found.handled) setRefusal({ id: member.id, problem: found.problem });
+    }
+  };
+
+  const makeAdmin = (member: MemberOut, role: RoleOut) =>
+    act(member, async () => {
+      const made = await unwrap(
+        library.POST('/v1/role-assignments', {
+          body: { role_id: role.id, principal: { kind: 'user', id: member.id }, workspace_id: null },
+        }),
+      );
+      setChanged((before) => [...(before ?? read.data ?? []), made]);
+      setNote(t('app.members.madeAdmin', { name: memberName(member) }));
+    });
+
+  const takeAdmin = (member: MemberOut, how: Administration) =>
+    act(member, async () => {
+      for (const { id } of how.own) {
+        try {
+          await unwrap(
+            library.DELETE('/v1/role-assignments/{role_assignment_id}', {
+              params: { path: { role_assignment_id: id } },
+            }),
+          );
+        } catch (error) {
+          if (problemOf(error).problem.status !== 404) throw error; // taken away already
+        }
+        setChanged((before) => (before ?? read.data ?? []).filter((item) => item.id !== id));
+      }
+      const name = memberName(member);
+      const keeps = how.groups.length > 0 || how.everyone;
+      setNote(keeps ? t('app.members.stillAdmin', { name, ...through(how) }) : t('app.members.tookAdmin', { name }));
+      if (member.id !== session.user.id || keeps) return;
+      access.reread();
+      shell?.reload();
+    });
+
+  const groupNames = (ids: readonly string[]) =>
+    ids
+      .map((id) => names.data?.group(id)?.name)
+      .filter(Boolean)
+      .join(', ');
+  /** The groups that make someone an administrator, for a text; none where it is because everyone is. */
+  const through = (how: Administration) => ({
+    count: how.everyone ? 0 : how.groups.length,
+    groups: groupNames(how.groups),
+  });
+
+  const adminEntry = (member: MemberOut) => {
+    if (!given || !names.data) return null;
+    const name = memberName(member);
+    const how = administrationOf(member, given);
+    if (how && how.own.length === 0) return null; // the row says where they have it from
+    if (how) {
+      const keeps = how.groups.length > 0 || how.everyone;
+      const self = member.id === session.user.id;
+      return (
+        <ConfirmButton
+          key="take"
+          label={t('app.members.takeAdmin')}
+          question={
+            keeps
+              ? t('app.members.keepsAdmin', { name, ...through(how) })
+              : t(self ? 'app.members.takeAdminSelf' : 'app.members.takeAdminQuestion', { name })
+          }
+          confirm={t('app.members.takeAdminConfirm')}
+          onConfirm={() => void takeAdmin(member, how)}
+        />
+      );
+    }
+    if (!adminRole) return null;
+    const role = roleName(t, adminRole, names.data.roles);
+    const question = [
+      t('app.members.makeAdminQuestion', { name, role }),
+      ...(adminRole.permissions.includes('booking.view_private') ? [t('app.members.makeAdminPrivate')] : []),
+    ];
+    return (
+      <ConfirmButton
+        key="make"
+        label={t('app.members.makeAdmin')}
+        question={question.join(' ')}
+        confirm={t('app.members.makeAdminConfirm')}
+        onConfirm={() => void makeAdmin(member, adminRole)}
+      />
+    );
+  };
 
   return (
     <Page title={t('app.admin.members')}>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       <SearchBox label={t('app.members.search')} onSearch={setQuery} />
+      {read.problem && (
+        <Lead>
+          <Loaded loading={false} problem={read.problem} reload={read.reload}>
+            {null}
+          </Loaded>
+        </Lead>
+      )}
       <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
         <div ref={list}>
           <AdminList
@@ -124,16 +251,26 @@ export function MembersPage() {
               {
                 key: 'name',
                 label: t('app.members.name'),
-                cell: (member) => (
-                  <Named>
-                    <strong>{memberName(member)}</strong>
-                    {member.id === session.user.id && <Tag>{t('app.members.you')}</Tag>}
-                    {member.disabled && <Tag tone="warning">{t('app.members.disabled')}</Tag>}
-                  </Named>
-                ),
+                cell: (member) => {
+                  const how = given ? administrationOf(member, given) : null;
+                  const groups = how && groupNames(how.groups);
+                  return (
+                    <Named>
+                      <strong>{memberName(member)}</strong>
+                      {member.id === session.user.id && <Tag>{t('app.members.you')}</Tag>}
+                      {how && <Tag tone="primary">{t('app.members.administrator')}</Tag>}
+                      {member.disabled && <Tag tone="warning">{t('app.members.disabled')}</Tag>}
+                      {how && how.own.length === 0 && (how.everyone || groups) && (
+                        <Hint sx={{ flexBasis: '100%' }}>
+                          {how.everyone ? t('app.members.asEveryone') : t('app.members.throughGroups', through(how))}
+                        </Hint>
+                      )}
+                    </Named>
+                  );
+                },
               },
               { key: 'email', label: t('app.members.email'), cell: (member) => <Email>{member.email}</Email> },
-              { key: 'groups', label: t('app.members.groups'), cell: groupNames },
+              { key: 'groups', label: t('app.members.groups'), cell: (member) => groupNames(member.groups) },
               {
                 key: 'totp',
                 label: t('app.members.secondFactor'),
@@ -153,7 +290,8 @@ export function MembersPage() {
             ]}
             actions={(member) => (
               <>
-                <RowActions name={memberName(member)}>
+                <RowActions name={memberName(member)} menu>
+                  {adminEntry(member)}
                   <Button
                     disabled={!names.data}
                     onClick={() => {

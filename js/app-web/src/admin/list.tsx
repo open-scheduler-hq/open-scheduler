@@ -227,12 +227,12 @@ function entryOf(item: ReactNode, index: number, close: () => void): ReactNode {
 
 /**
  * A row's actions, each a button or a `ConfirmButton`: two side by side, more as the entries of a menu (`name`: the
- * row's, for the menu's button).
+ * row's, for the menu's button). `menu`: a menu also for two, where other rows of the list have more.
  */
-export function RowActions(props: { name?: string; children: ReactNode }) {
+export function RowActions(props: { name?: string; menu?: boolean; children: ReactNode }) {
   const { t } = useI18n();
   const items = Children.toArray(props.children);
-  if (items.length <= 2) {
+  if (items.length <= 2 && !props.menu) {
     return (
       <Stack
         component="span"

@@ -83,6 +83,7 @@ export function adminApi(
     'GET /api/app/v1/me/identities': () => json({ items: [] }),
     'POST /api/app/v1/auth/confirm': () => json({ until: '2026-12-08T12:05:00Z' }),
     'GET /api/app/v1/organization/groups': () => json({ items: GROUPS }),
+    'GET /api/v1/role-assignments': () => json({ items: [], next_cursor: null }),
     ...routes,
   });
 }
@@ -154,6 +155,18 @@ export const ROLES = [
   roleOut({ id: 'r-member', name: 'Member', preset: 'member', permissions: ['workspace.view', 'booking.book_own'] }),
   roleOut({ id: 'r-lab', name: 'Lab lead', permissions: ['workspace.view', 'booking.approve'] }),
 ];
+
+/** A role given, as the library gives it: to the member `u-…` or the group `g-…`, or to everyone (`null`). */
+export function assignmentOut(
+  id: string,
+  role: Schemas['RoleOut'],
+  to: string | null,
+  workspace: string | null = null,
+): Schemas['RoleAssignmentOut'] {
+  const kind = to === null ? 'everyone' : to.startsWith('g-') ? 'group' : 'user';
+  const stamps = { created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
+  return { id, role_id: role.id, role, principal: { kind, id: to }, workspace_id: workspace, ...stamps };
+}
 
 /** Acme's workspaces the admin can see. */
 export const WORKSPACES = [workspaceOut('w-team', 'Team'), workspaceOut('w-lab', 'Lab')];

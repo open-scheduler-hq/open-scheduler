@@ -7,6 +7,7 @@ import type { Schemas } from '@open-scheduler/core';
 import { useI18n } from '../i18n/provider';
 import { keyOrText } from '../plugins/load';
 import { FieldGroup } from '../ui/field';
+import { ADMINISTER } from './administrators';
 import { ChoiceLine, ChoiceList } from './choices';
 import { RowFrame } from './editor-row';
 
@@ -63,6 +64,45 @@ export function permissionText(
   const label = plugin ? keyOrText(t, key, permission.name) : permission.name;
   const hint = plugin ? keyOrText(t, `${key}.hint`, '') : '';
   return { label, hint: hint || null };
+}
+
+/** The permissions that hold only for the whole organization: a role given in one workspace doesn't give them. */
+const ORGANIZATION_ONLY: ReadonlySet<string> = new Set([
+  ADMINISTER,
+  'products.people_manage',
+  'products.people_invite',
+  'products.location_manage',
+  'products.directory_search',
+  'products.catalogue_manage',
+]);
+/** `booking_type.manage:<kind>`: the booking types of one kind, which the library doesn't list as a permission. */
+const KIND_SCOPE = 'booking_type.manage:';
+
+/**
+ * What `role` allows whoever gets it for the whole organization (`everywhere`) or in one workspace; for the whole
+ * organization also what it doesn't, as a role called "Admin" may not administer it.
+ */
+export function roleAllows(
+  t: (key: string, params?: Record<string, string>) => string,
+  role: { permissions: readonly string[] },
+  everywhere: boolean,
+): string {
+  const held = new Set(role.permissions);
+  if (everywhere && CORE_PERMISSIONS.every((name) => held.has(name))) return t('app.assignments.allowsEverything');
+  const labels = role.permissions
+    .filter((name) => everywhere || !ORGANIZATION_ONLY.has(name))
+    .map((name) => {
+      if (name.startsWith(KIND_SCOPE)) return t('app.permission.someTypes');
+      const plugin = CORE_PERMISSIONS.includes(name) ? null : (name.split('.')[0] ?? null);
+      return permissionText(t, { name, plugin }).label;
+    });
+  const allows =
+    labels.length > 0
+      ? t('app.assignments.allows', { list: [...new Set(labels)].join(' · ') })
+      : t('app.assignments.allowsNothing');
+  if (!everywhere || held.has(ADMINISTER)) return allows;
+  const locations = held.has('products.location_manage');
+  return `${allows} ${t(locations ? 'app.assignments.notMembers' : 'app.assignments.notOrganization')}`;
 }
 
 export function PermissionBoxes(props: { permissions: readonly PermissionOut[]; defaultValues: readonly string[] }) {

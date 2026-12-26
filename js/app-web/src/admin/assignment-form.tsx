@@ -1,7 +1,7 @@
 /**
  * Giving a role: the role, who (a member found by name, a group, or everyone) and where (the
- * whole organization or a workspace); either of the last two fixed by the page it's on. A refusal, `forbidden` with
- * the line on what an admin may give, shows in the form.
+ * whole organization or a workspace); either of the last two fixed by the page it's on. The line under the role says
+ * what it allows there. A refusal, `forbidden` with the line on what an admin may give, shows in the form.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -16,6 +16,7 @@ import { FieldTexts, useFieldParts } from '../ui/field-shell';
 import { Form } from '../ui/form';
 import { type AdminNames, memberName, type PrincipalOut, type RoleAssignmentOut, roleName } from './names';
 import { NewCard } from './new-card';
+import { roleAllows } from './permissions';
 import { PersonPicker } from './person-picker';
 import { adminNotes, formProblem } from './refusal';
 
@@ -40,6 +41,10 @@ export function AssignmentForm(props: {
   const groups = props.groups ?? true;
   const [kind, setKind] = useState<Kind>(props.principal?.kind ?? (groups ? 'group' : 'user'));
   const [person, setPerson] = useState<PersonOut | null>(null);
+  const [roleId, setRoleId] = useState('');
+  const [where, setWhere] = useState('');
+  const role = names.roles.find((item) => item.id === roleId);
+  const everywhere = (props.workspace !== undefined ? props.workspace : where || null) === null;
 
   const assign = async (data: FormData) => {
     const role = String(data.get('role_id') ?? '');
@@ -85,6 +90,9 @@ export function AssignmentForm(props: {
         <SelectField
           name="role_id"
           label={t('app.assignments.role')}
+          hint={role && roleAllows(t, role, everywhere)}
+          value={roleId}
+          onChange={setRoleId}
           options={[
             { value: '', label: t('app.roles.choose') },
             ...names.roles.map((item) => ({ value: item.id, label: roleName(t, item, names.roles) })),
@@ -120,6 +128,8 @@ export function AssignmentForm(props: {
           <SelectField
             name="workspace_id"
             label={t('app.assignments.where')}
+            value={where}
+            onChange={setWhere}
             options={[
               { value: '', label: t('app.names.wholeOrganization') },
               ...names.workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })),

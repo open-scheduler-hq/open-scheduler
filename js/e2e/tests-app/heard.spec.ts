@@ -78,7 +78,7 @@ test('a dialog that saves: the page behind it says so', async ({ page }, info) =
   const organization = await germanOrganization(await asPerson(page), `Said ${tagOf('en', info)}`, 'en', 'UTC');
   await page.goto(`/o/${organization}/admin/members`);
   const row = page.getByRole('row').filter({ hasText: PEOPLE.alice.email });
-  await row.getByRole('button', { name: t('app.members.groups'), exact: true }).click();
+  await (await rowMenuEntry(row, t('app.members.groups'))).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: t('app.save'), exact: true }).click();
   await expect(dialog).toBeHidden();
