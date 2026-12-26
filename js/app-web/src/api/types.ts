@@ -5,8 +5,6 @@ type Schemas = components['schemas'];
 
 export type StatusOut = Schemas['StatusOut'];
 export type SessionOut = Schemas['SessionOut'];
-export type UserOut = Schemas['UserOut'];
-export type OrganizationOut = Schemas['OrganizationOut'];
 export type PreferencesOut = Schemas['PreferencesOut'];
 
 // The admin screens' (part G).
@@ -25,35 +23,25 @@ export type InstanceUserOut = Schemas['InstanceUserOut'];
 // The AI settings' (M9 part A): the instance's from the app's document, the organization's from the plugin's.
 export type InstanceAiOut = Schemas['InstanceAiOut'];
 export type InstanceAiIn = Schemas['InstanceAiIn'];
-export type InstanceAiUseOut = Schemas['InstanceAiUseOut'];
-export type AiTestOut = Schemas['AiTestOut'];
 type Ai = import('./ai-schema').components['schemas'];
 export type AiSettingsOut = Ai['OrganizationSettings'];
 export type AiSettingsIn = Ai['OrganizationSettingsIn'];
-export type AiMonthUseOut = Ai['MonthUseOut'];
 export type AiProviderKind = NonNullable<AiSettingsOut['provider']>;
 // The AI workspace setup's (M9 part B).
-export type AiStatusOut = Ai['Status'];
 export type AiSetupOut = Ai['SetupOut'];
 
 // People and Locations (M10 spec §4), from the products plugin's document. `Person` is a person in People; the app's
 // `PersonOut` above is an account.
 type Products = import('./products-schema').components['schemas'];
 export type Person = Products['PersonOut'];
-export type PersonPage = Products['PersonPage'];
-export type PersonIn = Products['PersonIn'];
-export type PersonPatch = Products['PersonPatch'];
 export type LocationOut = Products['LocationOut'];
 export type LocationIn = Products['LocationIn'];
 export type LocationPatch = Products['LocationPatch'];
-export type DirectoryOut = Products['DirectoryOut'];
-export type PeopleCheckOut = Products['PeopleCheckOut'];
 export type PeopleImportOut = Products['ResourceImportOut'];
 export type PeopleInvitationOut = Schemas['PeopleInvitationOut'];
 export type PeopleInvitationsOut = Schemas['PeopleInvitationsOut'];
 // Equipment & rooms (M10 spec §6), from the products plugin's document.
 export type EquipmentOut = Products['EquipmentOut'];
-export type EquipmentCategoryOut = Products['CategoryOut'];
 
 // The library's types the admin screens for scheduling data use (part H1), from core's OpenAPI types.
 type Library = import('@open-scheduler/core').Schemas;
@@ -81,8 +69,6 @@ export type PreviewRuleOut = Library['PreviewRuleOut'];
 
 // A workspace's (part H2).
 export type NodeOut = Library['NodeOut'];
-export type NodeIn = Library['NodeIn'];
-export type NodePatch = Library['NodePatch'];
 export type BookingTypeOut = Library['BookingTypeOut'];
 export type BookingTypeIn = Library['BookingTypeIn'];
 export type BookingTypePatch = Library['BookingTypePatch'];

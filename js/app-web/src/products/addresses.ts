@@ -10,9 +10,6 @@ export const BUILTIN_BASES: Readonly<Record<string, string>> = {
   'products.planning': 'planning',
 };
 
-/** The organization's own pages' first segments, which no product's base may take (B adds People and Locations). */
-export const RESERVED_BASES: readonly string[] = ['people', 'locations'];
-
 /** The page a link to a day (`?date=`) in the product's workspace opens, when it isn't the home page. */
 export const DATED_PAGES: Readonly<Record<string, string>> = { 'products.leave': 'calendar' };
 

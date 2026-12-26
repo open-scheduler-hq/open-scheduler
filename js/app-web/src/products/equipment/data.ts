@@ -3,7 +3,6 @@
  * grid, its sites, its Maintenance and what the person may do there; and the day a link (`?date=`) opens.
  */
 import type { ApiClient } from '@open-scheduler/core';
-import { useLocation } from 'react-router';
 import type { ProductsClient } from '../../api/clients';
 import { unwrap } from '../../api/problems';
 import type { EquipmentOut } from '../../api/types';
@@ -129,9 +128,4 @@ export function linkedDay(search: string): string | null {
   if (!day || !DAY.test(day)) return null;
   const parsed = new Date(`${day}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day ? day : null;
-}
-
-/** The day the address's `?date=` names (Find & book opens on it); null without one. */
-export function useLinkedDay(): string | null {
-  return linkedDay(useLocation().search);
 }

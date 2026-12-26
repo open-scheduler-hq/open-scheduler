@@ -9,8 +9,6 @@ import { useClients } from '../session/session';
 
 export const PERSON_TYPE = 'products.person';
 export const BUILT_IN = ['email', 'team', 'job_role', 'skills', 'manager', 'location', 'joined', 'left'] as const;
-/** The fields a planner changes (`products.people_manage_planning`). */
-export const PLANNING = new Set(['team', 'job_role', 'skills']);
 
 export type FieldDef = ResourceTypeOut['field_defs'][number];
 

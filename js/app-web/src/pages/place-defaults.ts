@@ -2,10 +2,8 @@
  * Where a template's workspace is, from the browser: a template that declares
  * `time_zone` gets the browser's zone, and one that declares `country` the region of the UI's locale when the
  * holiday library knows it. Without either, the template's own defaults stand (Berlin, Germany). A zone the browser
- * can't name (`Etc/Unknown`) is none, and one the server doesn't know (`time.unknown_zone`, older tzdata) is dropped
- * for the template's default (`withoutUnknownZone`).
+ * can't name (`Etc/Unknown`) is none.
  */
-import type { Problem } from '@open-scheduler/core';
 
 /** What some browsers answer when they can't tell their zone. */
 const UNKNOWN_ZONE = 'Etc/Unknown';
@@ -42,16 +40,4 @@ export function placeValues(keys: readonly string[], place: Place): Record<strin
   if (keys.includes('time_zone') && place.zone) values.time_zone = place.zone;
   if (keys.includes('country') && place.region && place.countries.has(place.region)) values.country = place.region;
   return values;
-}
-
-/**
- * `values` without the browser's `time_zone` when `problem` says the server doesn't know it, so the template's default
- * stands; null when that's not the refusal (or no zone was sent): nothing to try again.
- */
-export function withoutUnknownZone(values: Record<string, string>, problem: Problem): Record<string, string> | null {
-  if (!('time_zone' in values)) return null;
-  const items = problem.errors ?? [];
-  if (problem.code !== 'time.unknown_zone' && !items.some((item) => item.code === 'time.unknown_zone')) return null;
-  const { time_zone: _, ...rest } = values;
-  return rest;
 }
