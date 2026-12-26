@@ -196,7 +196,8 @@ Each person chooses under Notification settings, in the menu behind their initia
 ## Data out
 
 - **"Subscribe"**, in the Schedule's toolbar, makes a private calendar address for a calendar app: "Only my
-  allocations" or everyone's, and whether to "Show details" (without them, each allocation shows as "Busy"). Copy the
+  allocations" or everyone's, and whether to "Show details" (without them, each allocation shows as "Busy"). A planner's
+  own feed has only what they are planned for, unless they tick "Also allocations I entered for others". Copy the
   address at once: it's shown only once. Account settings → "Calendar feeds" lists your feeds.
 - **"Export CSV"**, in the Schedule's toolbar, saves the allocations of the period shown. On a phone the toolbar, with
   both, is behind its "⋯" button.

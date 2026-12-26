@@ -230,8 +230,9 @@ zone; the server needs email set up ([Email (SMTP)](../self-hosting.md#email-smt
 
 - **"Subscribe"**, in the team calendar's toolbar, makes a private calendar address for Google Calendar, Outlook or
   another calendar app. Choose "Only my leave" or everyone's, and whether to "Show details": without them, each
-  absence shows as "Busy". Copy the address at once: it's shown only once. Account settings → "Calendar feeds" lists
-  your feeds, with "New address" and "Delete".
+  absence shows as "Busy". Whoever may enter leave for others can add that to their own with "Also leave I recorded for
+  others". Copy the address at once: it's shown only once. Account settings → "Calendar feeds" lists your feeds, with
+  "New address" and "Delete".
 - **"Export CSV"**, in the team calendar's toolbar, saves the leave of the period shown as a file. On a phone the
   toolbar, with both, is behind its "⋯" button.
 - **"Export CSV"** on Reports saves the report.

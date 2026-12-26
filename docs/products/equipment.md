@@ -153,16 +153,16 @@ The Catalogue holds what people book, in a tree: sites at the top, then groups s
 - **Items.** "Add an item" asks for its category, name, how many identical pieces it has, a description, the
   category's fields (Picture, Serial number, Location and Responsible; a meeting room has Seats instead of a serial
   number) and its place in the tree. An item of several pieces is one entry, booked a piece at a time: Find & book
-  says "3 of 5 free".
+  says "3 of 5 free". To rename an item or change its details later, press its name.
 - **Moving and grouping.** Each entry's actions, in its "Actions" menu, move it up, down, into the entry above or out of
   its group. A group can get groups and items inside it ("Add a group inside" in the menu, "Add an item inside" beside
   it). Only an empty group can be removed.
 - **Retiring.** An item with bookings can't be deleted: "No longer offer it after this day" takes it out of Find & book
   and Rooms from then on and keeps its history.
-- **Categories.** "Add a category" asks for a name and a kind: Instruments, Loan items or Meeting rooms. The kind
-  gives its first fields and rules. A category's page renames it and changes its fields; Picture and Responsible stay
-  on every category. A category is deleted only when it has no items or bookings left; its rules, opening hours,
-  qualifications and limit per person go with it.
+- **Categories.** "Add a category" asks for a name and a kind: Instruments, Loan items or Meeting rooms. The kind gives
+  its first fields and rules. Pressing its name opens its page, which renames it and changes its fields; Picture and
+  Responsible stay on every category. A category is deleted only when it has no items or bookings left; its rules,
+  opening hours, qualifications and limit per person go with it.
 - **CSV files.** "Download CSV" in a category's "Actions" menu saves its items (ID, Name, Place, How many, Description,
   and the category's text, number and choice fields). "Import CSV" there reads such a file back: rows are matched by ID,
   a row without one is a new item, and the check shows every row before anything is changed. All rows are imported, or
@@ -241,9 +241,10 @@ is wanted: Notification settings, in the menu behind their initials at the top r
   once. On a phone's timeline the button is behind "…". Account settings → "Calendar feeds" lists your feeds, with
   "New address" and "Delete", and says which rooms a feed has. A room added later isn't in a feed made before: make a
   new one.
-- **"Subscribe", on My bookings**, does the same for the bookings you made and those made for you, loans and rooms
-  alike. For the desk that includes what it entered for others, and for whoever takes an item out of service, that
-  time.
+- **"Subscribe", on My bookings**, does the same for the bookings that are yours, loans and rooms alike. What the desk
+  enters for others isn't in its feed, unless it ticks "Also bookings I entered for others", which only those who may
+  book for others see; then the time an item it took out of service is in the feed too. The same choice is on Rooms,
+  under "Only my bookings".
 
 ## Describe it
 

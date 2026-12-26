@@ -552,6 +552,7 @@ A feed belongs to the user who made it, its owner, and is shown as their calenda
 | `name` | the calendar's name in the subscriber's app |
 | `workspace_ids` | the workspaces it covers; empty means every workspace the owner may view, at each fetch |
 | `mine` | only bookings the owner is involved in (created, booked for, or on their row; M3 §2.3); default true |
+| `for_me` | only the owner's own bookings (M3 §2.3) and those on their row: not what they made for others or for nobody; the narrower of the two counts; default false, and so for the feeds made before it |
 | `resource_ids`, `booking_type_ids` | optional filters |
 | `statuses` | `confirmed`, `requested` or both; default both |
 | `details` | default false: every booking is "Busy" (busy/free only) |
@@ -590,7 +591,7 @@ A feed belongs to the user who made it, its owner, and is shown as their calenda
    tells a deleted user's feed from a wrong secret.
 3. Read each workspace's timeline as the owner may see it now, with the owner's current groups and roles (M1 §5.3,
    M3 §4.7), so private blocks come as the timeline shows them. The window runs from 30 days back to 365 days ahead,
-   within the timeline's 400 days. Then filter by `mine`, resources, types and statuses, and keep at most 5,000
+   within the timeline's 400 days. Then filter by `mine`, `for_me`, resources, types and statuses, and keep at most 5,000
    bookings: those whose start is nearest to now, written in order of start.
    `include_private` counts only while the owner still holds `workspace.view_private` in that workspace and the plugin
    allows it (§12.7).
@@ -641,7 +642,8 @@ RFC 5545, with RFC 7986's names:
 - `IcsPlugin(past_days=30, future_days=365, max_events=5_000, max_feeds_per_user=50, allow_private=False)`. The two
   windows add up to at most 400 days. With `allow_private=False`, `include_private` is refused (422) and ignored on
   stored feeds, so a host decides whether health data may leave it at all.
-- The built-in UI plugin adds "Subscribe" to the toolbar. Its dialog asks for a name, "only my bookings" and "show
+- The built-in UI plugin adds "Subscribe" to the toolbar. Its dialog asks for a name, "only my bookings" (`mine` with
+  `for_me`), for those who may book for others whether to add what they entered for others (`mine` alone), and "show
   details", creates the feed, and shows the URL with a copy button, a link for calendar apps (`webcals://` for an
   `https` URL, `webcal://` for `http`), and a note that the URL is shown once.
 - "Export CSV" downloads the visible range's bookings: the UI fetches the file with the page's credentials and saves

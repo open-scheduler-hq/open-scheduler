@@ -2545,8 +2545,9 @@ when the feed is made or rotated, and stored hashed; it reads that one feed and 
 API. Signed in:
 
 - `POST /v1/plugins/ics/feeds` makes one: `name`, `workspace_ids` (none means every workspace the owner may view),
-  `mine` (only the owner's own bookings; on by default), `resource_ids`, `booking_type_ids`, `statuses`, `details`,
-  `include_private` and `locale`
+  `mine` (only bookings the owner made, that are for them or on their row; on by default), `for_me` (only those that are
+  for them or on their row, not what they made for others; off by default), `resource_ids`, `booking_type_ids`,
+  `statuses`, `details`, `include_private` and `locale`
 - `GET /v1/plugins/ics/feeds` lists your feeds; with `?all=true`, a tenant admin's lists everyone's
 - `PATCH` and `DELETE /v1/plugins/ics/feeds/{id}` change and remove one, and `POST …/{id}/rotate` gives it a new
   address. The old address answers 404 at once. A tenant admin may delete anyone's feed, to revoke it.

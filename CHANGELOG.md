@@ -8,8 +8,9 @@ packages, the npm packages, the container images and the Helm chart share one ve
 ## [Unreleased]
 
 The app has a new look, in light and dark, on a desktop and on a phone. The pages do what they did, at the same
-addresses, and are easier to read and to use. The database and the settings stay as they are when you update from
-0.1.1. In a page of your own, the elements look as before, unless you set their new CSS properties. They work a little
+addresses, and are easier to read and to use. The settings stay as they are when you update from 0.1.1. The database
+gets one new column, which the app adds as it starts; 0.1.1 refuses the database afterwards, so back it up before you
+update. In a page of your own, the elements look as before, unless you set their new CSS properties. They work a little
 differently there too: see the end of Changed, and Fixed.
 
 ### Added
@@ -23,6 +24,11 @@ differently there too: see the end of Changed, and Fixed.
   is for, to those who may see that. The browser remembers which of the two you used last.
 - **Equipment & rooms has "Subscribe"**: on Rooms for a calendar feed of the room it shows or, on the timeline, of all
   its rooms; on My bookings for one of your own bookings and loans. The product's pages offered no feed.
+- **A calendar feed can be for you only.** "Only my bookings" now leaves out what you entered for others. If you may
+  book for others, "Also bookings I entered for others" brings those in too. Feeds made before stay as they are, and
+  your list of feeds says which of the two each one has. In the API it's `for_me` of `/v1/plugins/ics/feeds`, off
+  unless you send it; the `ics` plugin's migration 0002 adds its column. In a page of your own, update the server before
+  the npm packages: their "Subscribe" sends it, and 0.1.1's server refuses it.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
 - **The elements' look can follow your page's**: optional CSS properties on an element's tag set its corners, the
