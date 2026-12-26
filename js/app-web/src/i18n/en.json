@@ -748,6 +748,8 @@
   "app.plugins.otherPanels": "Other panels",
   "app.plugins.panels": "Settings",
   "app.plugins.version": "Version {version}",
+  "app.plugins.ways": "Notices go out by: {ways}. Another way, such as a chat, needs a plugin.",
+  "app.plugins.waysGuide": "How a plugin adds one",
   "app.profile.browsers": "The browser’s",
   "app.profile.email": "Email",
   "app.profile.emailHint": "A new address takes effect once you open the link sent to it.",

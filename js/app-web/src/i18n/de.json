@@ -748,6 +748,8 @@
   "app.plugins.otherPanels": "Weitere Bereiche",
   "app.plugins.panels": "Einstellungen",
   "app.plugins.version": "Version {version}",
+  "app.plugins.ways": "Benachrichtigungen gehen über: {ways}. Ein weiterer Weg, etwa ein Chat, braucht ein Plugin.",
+  "app.plugins.waysGuide": "So ergänzt ein Plugin einen",
   "app.profile.browsers": "Die des Browsers",
   "app.profile.email": "E-Mail",
   "app.profile.emailHint": "Eine neue Adresse gilt, sobald Sie den Link öffnen, der an sie geschickt wird.",

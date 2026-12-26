@@ -678,7 +678,8 @@ its roles stay, and it can be added again. **People**:
 - **Groups**: each group's members and where they come from ("Set here" or a provider's name). A group's page adds
   and removes members, gives it roles, renames and deletes it. A group a provider syncs shows its members and name,
   but only its description and roles change here. Disabled members leave the group with the next change to its
-  members, since only active members can be put in one: the page says so before.
+  members, since only active members can be put in one: the page says so before. Only people with an account can be in
+  a group; its page leads to where you invite the others.
 - **Roles**: "Add missing preset roles" creates the six presets the organization doesn't have yet and brings the
   others up to date. A role's page sets its permissions: core's, then each plugin's, named by the plugin's text
   `<plugin>.permission.<rest>` (else by the permission's own name). It lists where the role is given, and deletes a
@@ -744,7 +745,7 @@ its roles stay, and it can be added again. **People**:
   [AI](#ai)).
 - **Plugins**: each plugin the server runs, its version and what it adds (permissions, field types, rule kinds,
   templates, notification channels, API endpoints, a user interface), and their settings panels for the
-  organization.
+  organization. Over them it says which ways notices go out.
 - **Data**: CSV exports of a workspace's bookings over some days, the resources (every workspace's or one's) and a
   quota's balances on a day, in the screen's language. Without the `csv` plugin it reads "CSV exports are turned off
   on this server."

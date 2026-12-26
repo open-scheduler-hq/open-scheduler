@@ -12,7 +12,7 @@ import {
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { adminApi, pluginOut } from './admin';
-import { type Handler, json } from './fake-api';
+import { type Handler, json, refused } from './fake-api';
 import { renderApp } from './render';
 
 const DEMO_UI = '/v1/plugins/demo/ui.js?v=0123456789abcdef';
@@ -79,6 +79,26 @@ describe('the plugins in the admin area', () => {
     const csv = within(screen.getByRole('region', { name: 'csv' }));
     expect(csv.getByText('Built in')).toBeTruthy();
     expect(csv.getByText('Adds nothing to these lists.')).toBeTruthy();
+  });
+
+  it('says which ways notices go out, and that another one needs a plugin', async () => {
+    const { plugins } = host();
+    const ways = { 'GET /api/app/v1/me/notifications': () => json({ channels: ['inbox', 'email.email'], kinds: [] }) };
+    renderApp('/o/a/admin/plugins', api(ways), { plugins });
+    const said = await screen.findByText(
+      /^Notices go out by: Inbox, Email\. Another way, such as a chat, needs a plugin\./,
+    );
+    expect(within(said).getByRole('link').getAttribute('href')).toMatch(/getting-started\.md#20-notifications$/);
+  });
+
+  it('leaves the ways out when they can’t be read: the plugins are what the page is for', async () => {
+    const { plugins } = host();
+    renderApp('/o/a/admin/plugins', api({ 'GET /api/app/v1/me/notifications': () => refused(500, 'internal') }), {
+      plugins,
+    });
+    await screen.findByRole('region', { name: 'demo' });
+    expect(screen.queryByText(/Notices go out by/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('links the tenant panels under the plugin they need, the rest under “Other panels”, and no others', async () => {

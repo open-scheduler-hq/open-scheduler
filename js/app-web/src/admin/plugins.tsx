@@ -1,5 +1,5 @@
 /**
- * The server's plugins in the admin area (`/o/<id>/admin/plugins`): a card per
+ * The server's plugins in the admin area (`/o/<id>/admin/plugins`): the ways notices go out; a card per
  * plugin with its version, whether it's built in, and what it adds; the tenant settings panels of the UI plugins,
  * each under the server plugin it requires (the others under "Other panels"), each on its own page
  * (`plugins/panels/:panel`), mounted with core's `mountSettingsPanel` without a workspace, as part F's user panels.
@@ -101,6 +101,27 @@ function PluginCard(props: { plugin: PluginOut; panels: readonly { id: string; t
   );
 }
 
+/** The guide's section on notices, with how a plugin adds a way for them. */
+const NOTICES_GUIDE =
+  'https://github.com/open-scheduler-hq/open-scheduler/blob/main/docs/getting-started.md#20-notifications';
+
+/** The ways notices go out here, as in everyone's notification settings; nothing when they can't be read. */
+function NoticeWays() {
+  const { t, tag } = useI18n();
+  const { app } = useClients();
+  const read = useApi((signal) => unwrap(app.GET('/v1/me/notifications', { signal })), [app]);
+  if (!read.data) return null;
+  const ways = read.data.channels.map((channel) => nameOf(t, `app.notifications.channel.${channel}`, 'channel'));
+  return (
+    <p>
+      {t('app.plugins.ways', { ways: new Intl.ListFormat(tag, { type: 'unit' }).format(ways) })}{' '}
+      <a href={NOTICES_GUIDE} target="_blank" rel="noreferrer">
+        {t('app.plugins.waysGuide')}
+      </a>
+    </p>
+  );
+}
+
 export function AdminPluginsPage() {
   const { t, language } = useI18n();
   const { library } = useClients();
@@ -123,6 +144,7 @@ export function AdminPluginsPage() {
   return (
     <Page title={t('app.admin.plugins')}>
       <p>{t('app.plugins.intro')}</p>
+      <NoticeWays />
       <Loaded loading={list.loading && !list.data} problem={list.problem} reload={again}>
         {list.data?.length === 0 && <Empty title={t('app.plugins.none')} />}
         {(list.data ?? []).map((plugin) => (
