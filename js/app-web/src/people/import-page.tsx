@@ -2,9 +2,10 @@
  * Importing people from a CSV file (`/o/<id>/people/import`, M10 spec §4.1, §3.13), for people managers, in four steps
  * named in the address (`?step=`): the file, read and checked here before anything is sent; its columns, matched to
  * People's fields (guessed from their headers, Name and Email required); a dry run, whose rows show their outcome or
- * their errors, with the values Team, Job role and Skills lack added to the lists on request; and the import. The
- * file sent is rebuilt from the one chosen: only the columns matched, headed by what they're imported as, so a column
- * left out never leaves the browser. Going from step to step, the focus goes to the new step's heading.
+ * their errors, each named by its row in the file chosen (the header row 1, as a spreadsheet numbers it), with the
+ * values Team, Job role and Skills lack added to the lists on request; and the import. The file sent is rebuilt from the
+ * one chosen: only the columns matched, headed by what they're imported as, so a column left out never leaves the
+ * browser. Going from step to step, the focus goes to the new step's heading.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -34,21 +35,37 @@ import { type FieldDef, fieldLabel, PERSON_TYPE, usePersonType } from './person-
 
 /** The most rows the server imports at once (M10 spec §3.13). */
 export const MAX_ROWS = 5000;
+/** The largest file the server takes, in characters, and as a page says it. */
+export const MAX_CHARS = 5_000_000;
+export const MEGABYTES = 5;
 const LISTS = new Set(['team', 'job_role', 'skills']);
 const FORMULA_STARTS = /^[=+\-@\t\r]/;
 const STEPS = ['file', 'columns', 'check', 'done'] as const;
 type Step = (typeof STEPS)[number];
-/** Why a cell isn't its field's value, where the reason has a sentence of People's that names the cell. */
-const UNREAD = new Set(['option', 'number', 'boolean', 'resource']);
+/** Why a cell isn't its field's value, where the reason has a sentence that names the cell. */
+const UNREAD = new Map([
+  ['option', 'app.people.import.issue.option'],
+  ['number', 'app.people.import.issue.number'],
+  ['boolean', 'app.people.import.issue.boolean'],
+  ['resource', 'app.people.import.issue.resource'],
+  ['date', 'app.equipment.import.issue.date'],
+]);
 /** The check's rows drawn at a time: a file of 5,000 would hold up the page. */
 const ROWS_SHOWN = 500;
 
 type Issue = PeopleImportOut['rows'][number]['errors'][number];
 
+/** A file chosen, without its empty rows. */
+export interface ChosenFile extends CsvTable {
+  /** Each row's line in the file, its header line 1, as a spreadsheet numbers it: empty rows are counted. */
+  lines: number[];
+}
+
 interface Checked {
   /** What the columns are imported as, in the file's order. */
   header: string[];
   rows: string[][];
+  lines: number[];
   answer: PeopleImportOut | null;
 }
 
@@ -125,7 +142,7 @@ export function ImportPage() {
   const directory = useDirectory();
   const type = usePersonType();
   const [params, setParams] = useSearchParams();
-  const [table, setTable] = useState<CsvTable | null>(null);
+  const [table, setTable] = useState<ChosenFile | null>(null);
   const [columns, setColumns] = useState<Record<string, string>>({});
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [columnsProblem, setColumnsProblem] = useState<string | null>(null);
@@ -134,7 +151,7 @@ export function ImportPage() {
   const [imported, setImported] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [legacy, setLegacy] = useState(false);
-  const drawn = useRef<Step | null>(null);
+  const drawn = useRef<string | null>(null);
   const base = `/o/${encodeURIComponent(org)}`;
 
   const targets = useMemo<(ImportTarget & { label: string })[]>(() => {
@@ -186,13 +203,18 @@ export function ImportPage() {
     }
     const blank = (row: string[]) => row.every((cell) => cell.trim() === '');
     const uneven = read.rows.flatMap((row, index) =>
-      !blank(row) && row.length !== read.header.length ? [index + 1] : [],
+      !blank(row) && row.length !== read.header.length ? [index + 2] : [],
     );
     if (uneven.length > 0) {
       setFileProblem(t('app.people.import.uneven', { count: uneven.length, rows: uneven.slice(0, 20).join(', ') }));
       return;
     }
-    const rows = read.rows.filter((row) => !blank(row));
+    const lines: number[] = [];
+    const rows = read.rows.filter((row, index) => {
+      if (blank(row)) return false;
+      lines.push(index + 2);
+      return true;
+    });
     if (rows.length === 0) {
       setFileProblem(t('app.people.import.empty'));
       return;
@@ -207,7 +229,7 @@ export function ImportPage() {
       ...target,
       labels: [...target.labels, ...inEvery(`app.people.${target.key}`)],
     }));
-    setTable({ header: read.header, rows });
+    setTable({ header: read.header, rows, lines });
     setColumns(guessColumns(read.header, named));
     setColumnsProblem(null);
     go('columns');
@@ -236,13 +258,17 @@ export function ImportPage() {
     if (twice) return setColumnsProblem(t('app.people.import.chosenTwice', { field: labelOf(twice) }));
     if (!used.includes('name')) return setColumnsProblem(t('app.people.import.needsName'));
     if (!used.includes('field.email')) return setColumnsProblem(t('app.people.import.needsEmail'));
-    setColumnsProblem(null);
     const keep = chosen.flatMap((key, index) => (key ? [index] : []));
     const next: Checked = {
       header: keep.map((index) => chosen[index] ?? ''),
       rows: table.rows.map((row) => keep.map((index) => row[index] ?? '')),
+      lines: table.lines,
       answer: null,
     };
+    if (writeCsv(next.header, next.rows).length > MAX_CHARS) {
+      return setColumnsProblem(t('app.equipment.import.tooLarge', { megabytes: MEGABYTES }));
+    }
+    setColumnsProblem(null);
     setBusy(true);
     next.answer = await send(next, true);
     setBusy(false);
@@ -307,8 +333,9 @@ export function ImportPage() {
     // The library's own sentence for these says only that something isn't valid. A manager's Email nobody has comes
     // as a value that isn't a resource.
     const reason = String(issue.code === 'field.invalid_type' ? issue.params.expected : issue.params.reason);
-    if (issue.column && cell !== undefined && UNREAD.has(reason)) {
-      return `${labelOf(issue.column)}: ${t(`app.people.import.issue.${reason}`, { value: unguarded(cell) })}`;
+    const unread = UNREAD.get(reason);
+    if (issue.column && cell !== undefined && unread) {
+      return `${labelOf(issue.column)}: ${t(unread, { value: unguarded(cell) })}`;
     }
     // One this page has no words for shows its code: something to look for, or to ask about.
     const coded = (text: string) => `${text} (${issue.code})`;
@@ -335,7 +362,7 @@ export function ImportPage() {
           current={STEPS.indexOf(step)}
         />
         {step === 'file' && (
-          <StepPart key="file" step="file" drawn={drawn}>
+          <StepPart key="file" step="file" title={t('app.people.import.fileStep')} drawn={drawn}>
             <Hint>{t('app.people.import.fileHint', { max: MAX_ROWS })}</Hint>
             <FileField
               name="file"
@@ -348,7 +375,7 @@ export function ImportPage() {
           </StepPart>
         )}
         {step === 'columns' && table && (
-          <StepPart key="columns" step="columns" drawn={drawn}>
+          <StepPart key="columns" step="columns" title={t('app.people.import.columnsStep')} drawn={drawn}>
             <Hint>{t('app.people.import.columnsHint')}</Hint>
             <Hint>{t('app.people.import.managersHint')}</Hint>
             {legacy && (
@@ -389,7 +416,7 @@ export function ImportPage() {
           </StepPart>
         )}
         {step === 'check' && checked && (
-          <StepPart key="check" step="check" drawn={drawn}>
+          <StepPart key="check" step="check" title={t('app.people.import.checkStep')} drawn={drawn}>
             {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
             {missing.size > 0 && (
               <Notice kind="warning">
@@ -419,7 +446,7 @@ export function ImportPage() {
           </StepPart>
         )}
         {step === 'done' && imported !== null && (
-          <StepPart key="done" step="done" drawn={drawn}>
+          <StepPart key="done" step="done" title={t('app.people.import.doneStep')} drawn={drawn}>
             <Notice kind="success" role="status">
               {t('app.people.import.done', { count: imported })}
             </Notice>
@@ -434,8 +461,14 @@ export function ImportPage() {
 }
 
 /** One step: its title, which takes the focus when it follows another (`drawn`), and its parts under each other. */
-function StepPart(props: { step: Step; drawn: RefObject<Step | null>; children: ReactNode }) {
-  const { t } = useI18n();
+export function StepPart(props: {
+  step: string;
+  title: string;
+  /** The title's level: under the page's own heading, or under a view's in it. */
+  level?: 'h2' | 'h3';
+  drawn: RefObject<string | null>;
+  children: ReactNode;
+}) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const { step, drawn } = props;
@@ -450,8 +483,14 @@ function StepPart(props: { step: Step; drawn: RefObject<Step | null>; children: 
       aria-labelledby={id}
       sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', justifyItems: 'start', gap: 2 }}
     >
-      <Typography variant="h2" id={id} ref={heading} tabIndex={-1} sx={{ '&:focus': { outline: 'none' } }}>
-        {t(`app.people.import.${step}Step`)}
+      <Typography
+        variant={props.level ?? 'h2'}
+        id={id}
+        ref={heading}
+        tabIndex={-1}
+        sx={{ '&:focus': { outline: 'none' } }}
+      >
+        {props.title}
       </Typography>
       {props.children}
     </Box>
@@ -459,7 +498,7 @@ function StepPart(props: { step: Step; drawn: RefObject<Step | null>; children: 
 }
 
 /**
- * The file's rows, each with what the check says of it right after its number, so a long row never has its reason out
+ * The file's rows, each with what the check says of it right after its line, so a long row never has its reason out
  * of sight. Of a long file only so many are drawn at a time, every refused one before any other.
  */
 function CheckedRows(props: {
@@ -490,7 +529,7 @@ function CheckedRows(props: {
           const cells = checked.rows[number - 1] ?? [];
           return (
             <ListRow key={number}>
-              <ListCell label={row}>{number}</ListCell>
+              <ListCell label={row}>{checked.lines[number - 1] ?? number}</ListCell>
               <ListCell label={outcome}>
                 {result &&
                   (result.outcome === 'error' ? (

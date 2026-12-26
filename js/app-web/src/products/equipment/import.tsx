@@ -6,6 +6,7 @@
  * chosen (the header line 1, as a spreadsheet numbers it); and the import, all rows or none. Rows are matched by their
  * ID: a row without one gets a fresh ID in the file sent, so the dry run shows it as a new item and the import adds it
  * under the same ID. An item in no place of the tree whose row names none goes to the top level, and the row says so.
+ * Going from step to step, the focus goes to the new step's heading, at the end to what the import did.
  * The file sent holds only the matched columns, headed by the core import's keys: a column left out never leaves the
  * browser. The file lives in the page alone, so a reload starts again at the file.
  */
@@ -13,15 +14,23 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import type { ApiClient, Problem } from '@open-scheduler/core';
-import { type ReactNode, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { problemOf, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import { useApi } from '../../api/use-api';
 import { inEveryLanguage } from '../../i18n';
 import { useI18n } from '../../i18n/provider';
-import { type CsvTable, readCsv, writeCsv } from '../../people/csv';
-import { decoded, MAX_ROWS, withoutEmptyEnd } from '../../people/import-page';
+import { readCsv, writeCsv } from '../../people/csv';
+import {
+  type ChosenFile,
+  decoded,
+  MAX_CHARS,
+  MAX_ROWS,
+  MEGABYTES,
+  StepPart,
+  withoutEmptyEnd,
+} from '../../people/import-page';
 import type { FieldDef } from '../../people/person-type';
 import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
@@ -40,9 +49,6 @@ type ImportOut = components['schemas']['ResourceImportOut'];
 type ImportRow = ImportOut['rows'][number];
 type Issue = ImportRow['errors'][number];
 
-/** The largest file the server takes, in characters; a file is refused here at as many bytes. */
-const MAX_CHARS = 5_000_000;
-const MEGABYTES = 5;
 const STEPS = ['file', 'columns', 'check', 'done'] as const;
 type Step = (typeof STEPS)[number];
 /** The reasons a cell doesn't read as its field's value, each with a sentence of Equipment's naming the cell. */
@@ -55,11 +61,6 @@ const LINES_SAID = 20;
 const NAME_MAX = 200;
 /** The dry run's rows drawn at a time: a file of 5,000 would hold up the page. */
 const ROWS_SHOWN = 500;
-
-interface Chosen extends CsvTable {
-  /** Each row's line in the file chosen, its header line 1: blank lines are counted, though not sent. */
-  lines: number[];
-}
 
 interface Checked {
   /** The columns sent, by the core import's keys, in the file's order. */
@@ -142,28 +143,11 @@ export function ImportView(props: CatalogueViewProps) {
   );
 }
 
-/** One step: its title, and its parts under each other. */
-function StepPart(props: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <Box
-      component="section"
-      aria-labelledby={id}
-      sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', justifyItems: 'start', gap: 2 }}
-    >
-      <Typography variant="h3" id={id}>
-        {props.title}
-      </Typography>
-      {props.children}
-    </Box>
-  );
-}
-
 function ImportSteps(props: { workspace: string; category: EquipmentCategory; fields: readonly FieldDef[] }) {
   const { t, translator } = useI18n();
   const { products, library } = useClients();
   const [params, setParams] = useSearchParams();
-  const [table, setTable] = useState<Chosen | null>(null);
+  const [table, setTable] = useState<ChosenFile | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [legacy, setLegacy] = useState(false);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
@@ -172,6 +156,8 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const [done, setDone] = useState<{ added: number; changed: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const drawn = useRef<string | null>(null);
+  const result = useRef<HTMLDivElement>(null);
   const { category, fields } = props;
   const targets = useMemo(() => itemTargets(fields, t), [fields, t]);
   /** A column's name in the UI: a field's label, even of one no file holds (a picture). */
@@ -194,6 +180,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
   const choose = async (file: File | undefined) => {
     setFileProblem(null);
     if (!file) return;
+    // In bytes: before a file far too large is read at all.
     if (file.size > MAX_CHARS) {
       setFileProblem(t('app.equipment.import.tooLarge', { megabytes: MEGABYTES }));
       return;
@@ -298,6 +285,12 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
     }
   };
 
+  useEffect(() => {
+    if (step !== 'done') return;
+    drawn.current = step; // so that the check has the focus again on the way back
+    result.current?.focus();
+  }, [step]);
+
   /** A value the import doesn't take, as a sentence of Equipment's; `column` the column it names. */
   const invalidText = (issue: Issue, column: string | null, value: string | undefined) => {
     const reason = typeof issue.params.reason === 'string' ? issue.params.reason : '';
@@ -329,7 +322,9 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
     if (issue.code === 'value.invalid') {
       text = invalidText(issue, column, value);
     } else {
-      const said = t(issue.code, issue.params);
+      // The sentences about a field name it by `field` or `key`: here by its label, as the table's heading does.
+      const names = column && issue.code.startsWith('field.') ? { field: labelOf(column), key: labelOf(column) } : {};
+      const said = t(issue.code, { ...issue.params, ...names });
       text = said === t('unknown') ? t('app.equipment.import.issue.other') : said;
     }
     return column ? `${labelOf(column)}: ${text}` : text;
@@ -343,7 +338,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
   return (
     <>
       {step === 'file' && (
-        <StepPart title={t('app.equipment.import.fileStep')}>
+        <StepPart key="file" step="file" title={t('app.equipment.import.fileStep')} level="h3" drawn={drawn}>
           <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.fileHint', { rows: MAX_ROWS, megabytes: MEGABYTES })}</Hint>
           <FileField
             name="file"
@@ -356,7 +351,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
         </StepPart>
       )}
       {step === 'columns' && table && (
-        <StepPart title={t('app.equipment.import.columnsStep')}>
+        <StepPart key="columns" step="columns" title={t('app.equipment.import.columnsStep')} level="h3" drawn={drawn}>
           <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.columnsHint')}</Hint>
           {legacy && (
             <Notice kind="warning" role="status">
@@ -401,7 +396,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
         </StepPart>
       )}
       {step === 'check' && checked && (
-        <StepPart title={t('app.equipment.import.checkStep')}>
+        <StepPart key="check" step="check" title={t('app.equipment.import.checkStep')} level="h3" drawn={drawn}>
           {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
           {answer && (
             <Notice kind={problems > 0 ? 'error' : 'info'} role="status">
@@ -430,7 +425,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
         </StepPart>
       )}
       {step === 'done' && done && (
-        <Notice kind="success" role="status">
+        <Notice kind="success" role="status" ref={result} tabIndex={-1}>
           {t('app.equipment.import.done', done)}
         </Notice>
       )}

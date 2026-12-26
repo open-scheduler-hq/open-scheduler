@@ -501,6 +501,7 @@ describe('importing a category’s items', () => {
         ['F', 'Name: This is too long.'],
         ['G', 'The ID “eq-anna” is already used by something that isn’t an item of this category.'],
         ['H', '“Picture” is required.'],
+        ['I', 'Serial number: “Serial number” must be unique: another item of this category already has this value.'],
       ],
     ],
     [
@@ -515,6 +516,10 @@ describe('importing a category’s items', () => {
         ['F', 'Name: Das ist zu lang.'],
         ['G', 'Die ID „eq-anna“ ist schon für etwas vergeben, das kein Gegenstand dieser Kategorie ist.'],
         ['H', '„Picture“ ist ein Pflichtfeld.'],
+        [
+          'I',
+          'Serial number: „Serial number“ muss eindeutig sein: Ein anderer Gegenstand dieser Kategorie hat schon diesen Wert.',
+        ],
       ],
     ],
   ] as const)('says each problem of a row as a sentence naming its column (%s)', async (language, said) => {
@@ -533,6 +538,7 @@ describe('importing a category’s items', () => {
       F: [issue('value.invalid', 'name', { reason: 'string_too_long' })],
       G: [issue('csv.other_type', 'external_id', { key: 'eq-anna' })],
       H: [issue('field.required', 'field.image')],
+      I: [issue('field.not_unique', 'field.serial_number', { key: 'serial_number' })],
     };
     const api = world(
       language,
@@ -543,7 +549,7 @@ describe('importing a category’s items', () => {
       })),
     );
     renderApp(IMPORT_PAGE, api);
-    const lines = ['A,0,', 'B,-1,', 'C,1,', 'D,1,Lab / Shelf', 'E,1,Lab /  / Shelf', 'F,1,', 'G,1,', 'H,1,'];
+    const lines = ['A,0,', 'B,-1,', 'C,1,', 'D,1,Lab / Shelf', 'E,1,Lab /  / Shelf', 'F,1,', 'G,1,', 'H,1,', 'I,1,'];
     await choose(
       [`${words.name},${words.capacity},${words.place},Description,Serial number`, ...lines.map((line) => `${line},,`)]
         .join('\n')
@@ -576,6 +582,26 @@ describe('importing a category’s items', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Prüfen' }));
     expect((await screen.findByRole('alert')).textContent).not.toBe('');
     expect(forbiddenIn(pageText(document.body), 'de')).toEqual([]);
+  });
+
+  it('gives the focus to each step’s heading, and to what the import did', async () => {
+    const page = renderApp(IMPORT_PAGE, world());
+    const focused = (name: string) =>
+      waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 3, name })));
+    expect(await screen.findByRole('heading', { level: 3, name: '1. The file' })).toBeTruthy();
+    // The page's own heading keeps it when the page opens.
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    await choose('Name\nLaptop\n');
+    await focused('2. Its columns');
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await focused('3. Check and import');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the columns' }));
+    await focused('2. Its columns');
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('1 added, 0 changed.'));
+    page.go(`${IMPORT_PAGE}&step=check`); // as the browser’s Back does
+    await focused('3. Check and import');
   });
 
   it('starts again at the file after a reload', async () => {

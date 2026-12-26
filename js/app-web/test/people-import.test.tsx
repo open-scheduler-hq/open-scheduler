@@ -146,7 +146,10 @@ describe('importing people', () => {
     await choose('Name,Name\nAna,Ana\n');
     expect(await screen.findByText('The column Name appears twice.')).toBeTruthy();
     await choose('Name,E-Mail\nAna\nBo,bo@x.example,3\n');
-    expect(await screen.findByText('Rows 1, 2 don’t have as many cells as the header.')).toBeTruthy();
+    // As a spreadsheet numbers them: the header is row 1, and an empty line counts.
+    expect(await screen.findByText('Rows 2, 3 don’t have as many cells as the header.')).toBeTruthy();
+    await choose('Name,E-Mail\nAna,ana@x.example\n\nBo\n');
+    expect(await screen.findByText('Row 4 doesn’t have as many cells as the header.')).toBeTruthy();
     await choose('Name,E-Mail\n"Ana,ana@x.example\n');
     expect(await screen.findByText(/can’t be read as CSV/)).toBeTruthy();
     expect(sent(api)).toHaveLength(0);
@@ -171,6 +174,48 @@ describe('importing people', () => {
     expect(within(bo).getByText(/^Team: /).textContent).toBe('Team: “Ops” isn’t one of the choices.');
     expect(within(table).getByText('Unchanged')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Import' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('numbers the checked rows as the file’s are in a spreadsheet, the header and empty lines counted', async () => {
+    const taken = { code: 'field.not_unique', column: 'field.email', params: { key: 'email' } };
+    renderApp(
+      '/o/a/people/import',
+      world(() => json({ applied: false, rows: [row(1, 'create'), row(2, 'error', [taken])] })),
+    );
+    await toTheCheck('Name,E-Mail\nAna,ana@x.example\n\nBo,bo@x.example\n');
+    const table = await screen.findByRole('table', { name: 'The file’s rows' });
+    const rowOf = (name: string) => within(table).getByText(name).closest('tr') as HTMLElement;
+    expect(within(rowOf('Ana')).getAllByRole('cell')[0]?.textContent).toBe('2');
+    expect(within(rowOf('Bo')).getAllByRole('cell')[0]?.textContent).toBe('4');
+    expect(within(rowOf('Bo')).getByText(/^Email: /)).toBeTruthy();
+  });
+
+  it('says a date it can’t read as it stands in the file, with the two ways to write one', async () => {
+    const issue = { code: 'value.invalid', column: 'field.joined', params: { reason: 'date' } };
+    renderApp(
+      '/o/a/people/import',
+      world(() => json({ applied: false, rows: [row(1, 'error', [issue])] })),
+    );
+    await toTheCheck('Name,E-Mail,Joined\nAna,ana@x.example,12/31/2026\n');
+    const table = await screen.findByRole('table', { name: 'The file’s rows' });
+    expect(within(table).getByRole('listitem').textContent).toBe(
+      'Joined: “12/31/2026” isn’t a date such as 2027-01-31 or 31.01.2027.',
+    );
+  });
+
+  it('sends no more than the server takes, and says so at the columns', async () => {
+    const api = world(() => json({ applied: false, rows: [row(1, 'create')] }));
+    renderApp('/o/a/people/import', api);
+    // Too much only with the notes: a cell reads up to 131,072 characters.
+    const people = Array.from({ length: 40 }, (_, index) => `P${index},p${index}@x.example,${'x'.repeat(130_000)}`);
+    await choose(`Name,E-Mail,Notes\n${people.join('\n')}\n`);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Notes' }), { target: { value: 'field.job_role' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText(/^This file is larger than 5 MB\./)).toBeTruthy();
+    expect(sent(api)).toHaveLength(0);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Notes' }), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(1));
   });
 
   it('says why a value was refused in words, naming the field as the page does', async () => {
