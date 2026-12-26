@@ -1,7 +1,7 @@
 /**
- * Allocating on Resource planning (M10 spec §7.1, §7.2): one person or open role, drawn on the Schedule, on a project
- * for some days, in hours a day or in percent of their day (a switch; an allocation always stores hours a day),
- * tentative or confirmed, with a note. The amount starts at the chosen project's own default (a whole day without one)
+ * Allocating on Resource planning (M10 spec §7.1, §7.2): one person or open role, drawn on the Schedule or chosen in
+ * the form, on a project for some days, in hours a day or in percent of their day (a switch; an allocation always
+ * stores hours a day), tentative or confirmed, with a note. The amount starts at the chosen project's own default (a whole day without one)
  * and follows the project until the planner types one. As the form changes, the server's dry run says how many hours
  * the project's budget counts (working days of the person's calendar; leave isn't taken off) and what it warns of:
  * over 100%, away, over the budget. The server decides again when it is sent, so a refusal shows as a sentence and
@@ -18,14 +18,14 @@ import Typography from '@mui/material/Typography';
 import type { Booking, Translator } from '@open-scheduler/core';
 import { useState } from 'react';
 import { formProblem } from '../../admin/refusal';
-import { dayStart, nextDay } from '../../admin/zoned';
+import { dayStart, nextDay, todayIn } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
 import { DayField } from '../../ui/day-field';
 import { Dialog } from '../../ui/dialog';
-import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../../ui/field';
+import { CheckboxField, type Choice, Field, FieldGroup, SelectField, TextAreaField } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Pair } from '../../ui/pair';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
@@ -45,9 +45,13 @@ const HEARD = { position: 'absolute', width: '1px', height: '1px', m: '-1px', p:
 
 export interface AllocateProps {
   data: PlanningData;
-  /** Whom it's for: a person or an open role of the plan. */
-  person: PlanRow;
-  /** The first and the last day (`YYYY-MM-DD`, in the plan's zone), both included. */
+  /** The plan's people and open roles, for the form to choose from. */
+  people: readonly PlanRow[];
+  /** Whom it's for, when drawn on their row: the form doesn't ask then. */
+  person?: PlanRow | undefined;
+  /** The project chosen at first; the first one listed without it. */
+  project?: string;
+  /** The first and the last day (`YYYY-MM-DD`, in the plan's zone), both included; empty: not chosen yet. */
   start: string;
   end: string;
   onSaved(booking: Booking): void;
@@ -57,27 +61,40 @@ export interface AllocateProps {
 /** `value` to `digits` decimals, without a float's tail. */
 const rounded = (value: number, digits = 2) => Math.round(value * 10 ** digits) / 10 ** digits;
 
+/** Whether `project` takes new allocations: it is neither archived nor done. */
+export const takesAllocations = (project: PlanningProject) => !project.archived && project.status !== 'done';
+
 /**
- * The projects that take allocations, neither archived nor done, as the select lists them: by client, each client
+ * The projects that take allocations, as the select lists them: by client, each client
  * where its first project is in the plan's order, those of no client under their own heading.
  */
 export function openProjects(data: PlanningData, noClient: string): { project: PlanningProject; group: string }[] {
-  const listed = [...data.projects.values()]
-    .filter((project) => !project.archived && project.status !== 'done')
-    .map((project) => ({
-      project,
-      group: (project.clientId === null ? undefined : data.clients.get(project.clientId)?.name) ?? noClient,
-    }));
+  const listed = [...data.projects.values()].filter(takesAllocations).map((project) => ({
+    project,
+    group: (project.clientId === null ? undefined : data.clients.get(project.clientId)?.name) ?? noClient,
+  }));
   const groups = [...new Set(listed.map((item) => item.group))];
   return listed.sort((one, other) => groups.indexOf(one.group) - groups.indexOf(other.group));
+}
+
+/** Whom the form offers: the people by team, those without one first, then the open roles; nobody who has left. */
+function choices(people: readonly PlanRow[], today: string, openRoles: string): Choice[] {
+  const current = people.filter(
+    (row) => row.activeUntil === null || (row.kind === 'person' && row.activeUntil >= today),
+  );
+  const by = (kind: PlanRow['kind']) => current.filter((row) => row.kind === kind);
+  return [
+    ...by('person').map((row) => ({ value: row.id, label: row.name, ...(row.team ? { group: row.team } : {}) })),
+    ...by('role').map((row) => ({ value: row.id, label: row.name, group: openRoles })),
+  ];
 }
 
 /**
  * The hours a day an allocation on `project` starts at: the project's own default (the plan's is new projects'), at
  * most the person's day; their whole day without one.
  */
-function startingHours(data: PlanningData, project: PlanningProject | undefined, person: PlanRow): number {
-  const day = person.capacity > 0 ? person.capacity : null;
+function startingHours(data: PlanningData, project: PlanningProject | undefined, person: PlanRow | undefined): number {
+  const day = person && person.capacity > 0 ? person.capacity : null;
   const wanted = project?.defaultAmount ?? day ?? data.hoursPerDay;
   return day === null ? wanted : Math.min(wanted, day);
 }
@@ -105,18 +122,24 @@ export function AllocateDialog(props: AllocateProps) {
 function AllocateForm(props: AllocateProps) {
   const { t, translator } = useI18n();
   const { library } = useClients();
-  const { data, person } = props;
+  const { data, people } = props;
   const listed = openProjects(data, t('app.planning.shared.noClient'));
-  const capacity = person.capacity;
-  const [projectId, setProjectId] = useState(listed[0]?.project.id ?? '');
+  const [today] = useState(() => todayIn(data.zone));
+  const [personId, setPersonId] = useState(props.person?.id ?? '');
+  const personOf = (id: string) => (id === props.person?.id ? props.person : people.find((row) => row.id === id));
+  const person = personOf(personId);
+  // Until someone is chosen, percent are those of the plan's working day.
+  const capacity = person?.capacity ?? data.hoursPerDay;
+  const [projectId, setProjectId] = useState(props.project ?? listed[0]?.project.id ?? '');
   const projectOf = (id: string) => listed.find((item) => item.project.id === id)?.project;
   const project = projectOf(projectId);
   const [days, setDays] = useState({ first: props.start, last: props.end });
   const [unit, setUnit] = useState<Unit>('hours');
-  /** What `next`'s allocations start at, in `as`. */
-  const seed = (next: PlanningProject | undefined, as: Unit) => {
-    const hours = startingHours(data, next, person);
-    return String(as === 'percent' && capacity > 0 ? rounded((hours / capacity) * 100, 1) : hours);
+  /** What `next`'s allocations of `who` start at, in `as`. */
+  const seed = (next: PlanningProject | undefined, as: Unit, who = person) => {
+    const hours = startingHours(data, next, who);
+    const day = who?.capacity ?? data.hoursPerDay;
+    return String(as === 'percent' && day > 0 ? rounded((hours / day) * 100, 1) : hours);
   };
   const [given, setGiven] = useState(() => seed(project, 'hours'));
   // Until the planner types an amount, it follows the project chosen.
@@ -131,7 +154,7 @@ function AllocateForm(props: AllocateProps) {
   const isTentative = tentative ?? project?.status === 'tentative';
   const span = spanOf(days.first, days.last, data.zone);
   const body: BookingIn | null =
-    project && span && hours !== null
+    person && project && span && hours !== null
       ? {
           booking_type_id: project.id,
           start: span.start,
@@ -151,6 +174,10 @@ function AllocateForm(props: AllocateProps) {
     }
     setUnit(next);
   };
+  const choosePerson = (id: string) => {
+    setPersonId(id);
+    if (!amountTyped) setGiven(seed(project, unit, personOf(id)));
+  };
   const chooseProject = (id: string) => {
     setProjectId(id);
     if (!amountTyped) setGiven(seed(projectOf(id), unit));
@@ -161,6 +188,7 @@ function AllocateForm(props: AllocateProps) {
 
   async function submit() {
     const missing = [
+      ...(person ? [] : [{ path: ['person'], code: 'app.planning.allocate.choosePerson' }]),
       ...(project ? [] : [{ path: ['booking_type_id'], code: 'app.planning.allocate.chooseProject' }]),
       ...(span ? [] : [{ path: ['start'], code: 'app.planning.allocate.chooseDays' }]),
       ...(hours === null ? [{ path: ['resources'], code: 'app.planning.allocate.amountNeeded' }] : []),
@@ -171,7 +199,7 @@ function AllocateForm(props: AllocateProps) {
 
   const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   const other =
-    hours === null || capacity <= 0
+    hours === null || !person || capacity <= 0
       ? undefined
       : unit === 'hours'
         ? t('app.planning.allocate.asPercent', { ratio: hours / capacity, capacity })
@@ -185,12 +213,26 @@ function AllocateForm(props: AllocateProps) {
         </>
       ) : (
         <Form onSubmit={submit} submit={t('app.planning.allocate.submit')} actions={cancel}>
-          <Typography sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
-            {t(person.kind === 'role' ? 'app.planning.allocate.forRole' : 'app.planning.allocate.forPerson', {
-              name: person.name,
-              capacity,
-            })}
-          </Typography>
+          {props.person ? (
+            <Typography sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
+              {t(props.person.kind === 'role' ? 'app.planning.allocate.forRole' : 'app.planning.allocate.forPerson', {
+                name: props.person.name,
+                capacity,
+              })}
+            </Typography>
+          ) : (
+            <SelectField
+              name="person"
+              label={t('app.planning.shared.person')}
+              {...(person ? { hint: t('app.planning.shared.hoursPerDay', { hours: capacity }) } : {})}
+              value={personId}
+              onChange={choosePerson}
+              options={[
+                { value: '', label: t('app.planning.swap.choose') },
+                ...choices(people, today, t('app.planning.shared.openRoles')),
+              ]}
+            />
+          )}
           <Box sx={{ display: 'grid', gridTemplateColumns: { sm: '1fr 1fr' }, alignItems: 'start', gap: '18px 12px' }}>
             <SelectField
               name="booking_type_id"

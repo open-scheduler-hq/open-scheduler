@@ -7,6 +7,7 @@
 import type { Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page } from './admin';
 import { choose, chosen, dayOf, mouse, setDay } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import {
@@ -23,6 +24,7 @@ import {
   type ProjectOut,
   planningWorld,
   projectOut,
+  RESOURCES,
 } from './planning';
 import { renderApp } from './render';
 
@@ -404,6 +406,79 @@ describe('saving', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
     const group = (await dialog.findByText('10 h a day is more than the 8 available.')).closest('fieldset');
     expect(group?.getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('without a person drawn', () => {
+  async function fresh(api: ReturnType<typeof planningWorld>) {
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('timeline');
+    fireEvent.click(screen.getByRole('button', { name: 'New allocation' }));
+    return within(await screen.findByRole('dialog', { name: 'New allocation' }));
+  }
+
+  it('offers the people by team, then the open roles: nobody who has left', async () => {
+    const people = RESOURCES.map((one) => (one.id === 'p-ben' ? { ...one, active_until: '2020-01-31' } : one));
+    const closed = { id: 'r-old', name: 'Old role', capacity: 8, active_until: '2020-01-31', node_id: null };
+    const dialog = await fresh(
+      world({
+        plan: { roles: [...PLAN_STATE.roles, closed] },
+        more: {
+          'GET /api/v1/resources': (request) => {
+            const type = request.query.get('resource_type_id');
+            return page(people.filter((one) => (type ? one.resource_type_id === type : one.user_id === 'u-alice')));
+          },
+        },
+      }),
+    );
+    const person = dialog.getByLabelText('Person') as HTMLSelectElement;
+    expect(chosen(person)).toBe('Choose a person');
+    expect([...person.options].map((option) => option.textContent)).toEqual([
+      'Choose a person',
+      'Alice',
+      'Cleo',
+      'Dan',
+      'Senior designer',
+    ]);
+    expect([...person.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
+      'Engineering',
+      'Sales',
+      'Design',
+      'Open roles',
+    ]);
+  });
+
+  it('asks for the person and the days at their fields', async () => {
+    const api = world();
+    const dialog = await fresh(api);
+    fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
+    expect(await dialog.findByText('Choose who it’s for.')).toBeTruthy();
+    expect(dialog.getByText('Choose the first and the last day.')).toBeTruthy();
+    expect(dialog.getByLabelText('Person').getAttribute('aria-invalid')).toBe('true');
+    expect(sent(api)).toHaveLength(0);
+    expect(dryRuns(api)).toHaveLength(0);
+  });
+
+  it('keeps the hours within the chosen person’s day, and sends it for their account', async () => {
+    const [apollo, ...others] = PLAN_STATE.projects as [ProjectOut, ...ProjectOut[]];
+    const api = world({ plan: { projects: [{ ...apollo, default_amount: 6 }, ...others] } });
+    const dialog = await fresh(api);
+    expect(inputValue(dialog.getByLabelText('Hours a day'))).toBe('6');
+    fireEvent.change(dialog.getByLabelText('Person'), { target: { value: 'p-ben' } });
+    expect(dialog.getByText('4 h a day')).toBeTruthy();
+    expect(inputValue(dialog.getByLabelText('Hours a day'))).toBe('4');
+    fireEvent.change(dialog.getByLabelText('First day'), { target: { value: '2027-03-15' } });
+    // The last day follows the first.
+    expect(inputValue(dialog.getByLabelText('Last day'))).toBe('2027-03-15');
+    fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(1));
+    expect(sent(api)[0]?.body).toEqual({
+      booking_type_id: APOLLO.id,
+      start: midnight('2027-03-15'),
+      end: midnight('2027-03-16'),
+      resources: [{ resource_id: 'p-ben', amount: 4 }],
+      booked_for: 'u-ben',
+    });
   });
 });
 

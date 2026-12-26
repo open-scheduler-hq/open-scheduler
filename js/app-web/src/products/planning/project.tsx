@@ -4,7 +4,7 @@
  * planned on it by week (decision 9's planned hours, counted as the budget counts them: leave isn't taken off), only
  * the weeks with hours listed. Those show a range of at most 400 days, the reads' widest: the project's own days when
  * they fit, else the 400 days from twelve weeks before this week, kept within its days; the page says which. Planners
- * edit and archive it here.
+ * plan someone on it, edit and archive it here.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -20,15 +20,17 @@ import { formatDay } from '../../admin/numbers';
 import { StatusLine } from '../../admin/status-line';
 import { allDayOf, dayIn, dayStart, todayIn } from '../../admin/zoned';
 import { problemOf, unwrap } from '../../api/problems';
-import { useApi } from '../../api/use-api';
+import { type ApiState, useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
+import { AddButton } from '../../ui/add-button';
 import { Coloured } from '../../ui/coloured';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Tag } from '../../ui/tag';
+import { AllocateDialog, takesAllocations } from './allocate';
 import { type PlanningData, type PlanningProject, type PlanRow, usePlanPeople } from './data';
 import { Plain, ProjectState } from './parts';
 import { AllProjects, datesText, ProjectForm, type ProjectsViewProps, useSaid } from './project-form';
@@ -74,6 +76,8 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
   const statusLine = useRef<HTMLParagraphElement>(null);
   const focusLater = useFocusLater();
   const { data } = props;
+  const people = usePlanPeople(data);
+  const [allocating, setAllocating] = useState(false);
   const project = data.projects.get(props.id);
 
   if (!project) {
@@ -96,13 +100,24 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
     props.reload();
   };
   const client = project.clientId === null ? undefined : data.clients.get(project.clientId);
+  const allocate = data.can.plan && takesAllocations(project) ? () => setAllocating(true) : undefined;
+  const allocated = (booking: Booking) => {
+    const name = people.data?.find((row) => row.id === booking.resources[0]?.resource_id)?.name ?? '';
+    setAllocating(false);
+    changed(
+      t('app.planning.schedule.saved', { name, project: data.projects.get(booking.booking_type_id)?.name ?? '' }),
+    );
+  };
 
   return (
     <>
       <AllProjects organization={props.organization} />
-      <Typography variant="h5" component="h2" sx={{ mb: 1.5 }}>
-        <Coloured color={project.color}>{project.name}</Coloured>
-      </Typography>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
+        <Typography variant="h5" component="h2" sx={{ flex: '1 1 16rem', minWidth: 0 }}>
+          <Coloured color={project.color}>{project.name}</Coloured>
+        </Typography>
+        {allocate && <AddButton onClick={allocate}>{t('app.planning.allocate.title')}</AddButton>}
+      </Box>
       <StatusLine ref={statusLine}>{note === undefined ? said : note}</StatusLine>
       {project.archived && (
         <Box sx={{ mb: 1.5 }}>
@@ -138,8 +153,19 @@ export function ProjectView(props: ProjectsViewProps & { id: string; waiting: bo
         </Facts>
         {project.budget && <BudgetUse quota={project.budget.quotaId} hours={project.budget.hours} />}
       </Card>
-      <ProjectHours workspace={props.workspace} data={data} project={project} />
+      <ProjectHours workspace={props.workspace} data={data} project={project} people={people} allocate={allocate} />
       {data.can.plan && <EditProject data={data} project={project} onChanged={changed} onNote={told} />}
+      {allocating && people.data && (
+        <AllocateDialog
+          data={data}
+          people={people.data}
+          project={project.id}
+          start=""
+          end=""
+          onSaved={allocated}
+          onClose={() => setAllocating(false)}
+        />
+      )}
     </>
   );
 }
@@ -211,12 +237,18 @@ interface Hours {
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
 /** Who's on it, and its planned hours by week, over the range it shows. */
-function ProjectHours(props: { workspace: string; data: PlanningData; project: PlanningProject }) {
+function ProjectHours(props: {
+  workspace: string;
+  data: PlanningData;
+  project: PlanningProject;
+  people: ApiState<PlanRow[]>;
+  /** Plans someone on it; undefined where nobody can be. */
+  allocate?: (() => void) | undefined;
+}) {
   const { t, tag } = useI18n();
   const { library, products } = useClients();
-  const { data, project } = props;
+  const { data, project, people } = props;
   const range = projectRange(project, todayIn(data.zone), data.weekStart);
-  const people = usePlanPeople(data);
   const read = useApi(
     async (signal): Promise<Hours> => {
       const [planned, allocations] = await Promise.all([
@@ -288,7 +320,7 @@ function ProjectHours(props: { workspace: string; data: PlanningData; project: P
             <Typography variant="h2" sx={{ mb: 1.5 }}>
               {t('app.planning.project.people')}
             </Typography>
-            <People found={read.data} rows={people.data} zone={data.zone} />
+            <People found={read.data} rows={people.data} zone={data.zone} allocate={props.allocate} />
             <Typography variant="h2" sx={{ mt: 4, mb: 1.5 }}>
               {t('app.planning.project.weeks')}
             </Typography>
@@ -348,7 +380,7 @@ interface Person {
 }
 
 /** Who's on it: each person, then each open role, with their allocations to it and their hours in the range. */
-function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string }) {
+function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string; allocate?: (() => void) | undefined }) {
   const { t, tag } = useI18n();
   const { found, zone } = props;
   const rows = new Map(props.rows.map((row) => [row.id, row]));
@@ -402,6 +434,7 @@ function People(props: { found: Hours; rows: readonly PlanRow[]; zone: string })
       rowKey={(person) => person.id}
       caption={t('app.planning.project.people')}
       empty={t('app.planning.project.peopleEmpty')}
+      start={props.allocate && <Button onClick={props.allocate}>{t('app.planning.allocate.title')}</Button>}
       columns={[
         {
           key: 'name',

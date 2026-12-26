@@ -340,7 +340,7 @@ describe('drawing', () => {
     renderApp('/o/a/planning', api);
     await screen.findByTestId('timeline');
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/^The people couldn’t be loaded, so you can’t allocate by drawing yet\. ./);
+    expect(alert.textContent).toMatch(/^The people couldn’t be loaded, so you can’t plan anyone yet\. ./);
     draw('p-cleo', midnight('2027-03-15'), midnight('2027-03-18'));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -379,6 +379,88 @@ describe('drawing', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByText('Cleo is planned on Apollo.')).toBeTruthy();
     expect(seen.reloads).toBe(1);
+  });
+});
+
+describe('“New allocation” beside the title', () => {
+  const button = () => screen.queryByRole('button', { name: 'New allocation' });
+  const HINT = 'Draw days on a person’s row to plan them, or choose “New allocation”.';
+
+  it('opens Planning’s dialog for a planner, who chooses the person and the days', async () => {
+    const saved = allocation('p-cleo', APOLLO.id, '2027-03-15', '2027-03-18', 4, { id: 'a-new' });
+    const api = planningWorld({
+      held: PLANNER,
+      more: {
+        'POST /api/v1/bookings': (request) =>
+          json({ ...saved, warnings: [], usage: [] }, request.query.get('dry_run') === 'true' ? 200 : 201),
+      },
+    });
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('timeline');
+    expect(screen.getByText(HINT)).toBeTruthy();
+    fireEvent.click(button() as HTMLElement);
+    const dialog = within(await screen.findByRole('dialog', { name: 'New allocation' }));
+    expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('');
+    expect((dialog.getByLabelText('Last day') as HTMLInputElement).value).toBe('');
+    fireEvent.change(dialog.getByLabelText('Person'), { target: { value: 'p-cleo' } });
+    fireEvent.change(dialog.getByLabelText('First day'), { target: { value: '2027-03-15' } });
+    fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: '2027-03-17' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Cleo is planned on Apollo.')).toBeTruthy();
+    expect(seen.reloads).toBe(1);
+    expectPlanningWords(document.body, 'en');
+  });
+
+  it('isn’t there for a team member, nor its hint', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: MEMBER }));
+    await screen.findByTestId('timeline');
+    expect(button()).toBeNull();
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it('pressed before the people are read, opens once they are', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api = planningWorld({
+      held: PLANNER,
+      more: {
+        'GET /api/v1/resources': async (request) => {
+          const type = request.query.get('resource_type_id');
+          if (type) await held;
+          return onePage(RESOURCES.filter((resource) => resource.resource_type_id === type));
+        },
+      },
+    });
+    renderApp('/o/a/planning', api);
+    await screen.findByTestId('timeline');
+    fireEvent.click(button() as HTMLElement);
+    expect(await screen.findByText('Still reading the people…')).toBeTruthy();
+    release();
+    expect(await screen.findByRole('dialog', { name: 'New allocation' })).toBeTruthy();
+    expect(screen.queryByText('Still reading the people…')).toBeNull();
+  });
+
+  it('pressed where the people couldn’t be read, reads them again and opens', async () => {
+    let fail = true;
+    const api = planningWorld({
+      held: PLANNER,
+      more: {
+        'GET /api/v1/resources': (request) => {
+          const type = request.query.get('resource_type_id');
+          if (type && fail) return refused(404, 'not_found');
+          return onePage(RESOURCES.filter((resource) => resource.resource_type_id === type));
+        },
+      },
+    });
+    renderApp('/o/a/planning', api);
+    await screen.findByRole('alert');
+    fail = false;
+    fireEvent.click(button() as HTMLElement);
+    expect(await screen.findByRole('dialog', { name: 'New allocation' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
@@ -422,6 +504,8 @@ describe('with nobody in People yet', () => {
     expect(screen.queryByTestId('timeline')).toBeNull();
     expect(screen.queryByLabelText('Client')).toBeNull();
     expect(screen.getByTestId('open-roles')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New allocation' })).toBeNull();
+    expect(screen.queryByText(/^Draw days on a person’s row/)).toBeNull();
     expectPlanningWords(screen.getByRole('main'), 'en');
   });
 

@@ -6,8 +6,9 @@
  * roles have none of those fields, so a filter on people hides them, and the page says so.
  *
  * Planners draw to allocate: the drawing is cancelled and Planning's own dialog asks (project, days, hours a day or
- * percent, tentative, note); moves and resizes go through the timeline. Drawn before the people are read, the page says
- * so and the dialog opens once they are; when they can't be read, it says why. A team member's drawing does nothing.
+ * percent, tentative, note); moves and resizes go through the timeline. "New allocation" beside the title opens the same
+ * dialog, which then asks for the person and the days too. Drawn or pressed before the people are read, the page says so
+ * and the dialog opens once they are; when they can't be read, it says why. A team member's drawing does nothing.
  * Below the timeline, for planners, the open roles. The scale and the day shown are in the address. With nobody in
  * People and no open role, the page says so in the timeline's place, with the way to add people.
  */
@@ -24,7 +25,7 @@ import {
   toPicker,
 } from '@open-scheduler/core';
 import { Timeline, type TimelineProps } from '@open-scheduler/react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { StatusLine } from '../../admin/status-line';
 import { unwrap } from '../../api/problems';
@@ -35,6 +36,7 @@ import { readWorkspaceUrl } from '../../pages/workspace-url';
 import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';
 import { useClients } from '../../session/session';
+import { AddButton } from '../../ui/add-button';
 import { SelectField } from '../../ui/field';
 import { Filters } from '../../ui/filters';
 import { Loaded } from '../../ui/loaded';
@@ -86,7 +88,7 @@ export function withWeekStart(tag: string, weekStart: number): string {
  * scroll and not the page; the open roles stand under it.
  */
 const Plan = styled('div')(({ theme }) => ({
-  height: 'calc(100dvh - 14rem)',
+  height: 'calc(100dvh - 15.75rem)',
   minHeight: '24rem',
   marginBottom: 24,
   overflow: 'hidden',
@@ -95,12 +97,47 @@ const Plan = styled('div')(({ theme }) => ({
   '& > *': { display: 'block', height: '100%' },
 }));
 
+/** What a new allocation begins with: whose row was drawn on (null: to be chosen) and the days, empty until chosen. */
+interface Asked {
+  resource: string | null;
+  start: string;
+  end: string;
+}
+
+/** Whether the plan is without open roles and the reader is none of its people: only the people say who is in it. */
+const isBare = (data: PlanningData) => data.ownPerson === null && data.roles.length === 0;
+
 export function SchedulePage(props: BuiltinPageProps) {
+  const { t } = useI18n();
   const plan = usePlanning(props.organization, props.workspace);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  // While the plan has nobody to plan, adding people is the one thing to do. Null until the plan below says so.
+  const [nobody, setNobody] = useState<boolean | null>(null);
+  const plans = plan.data?.can.plan === true && !(nobody ?? isBare(plan.data));
   return (
-    <Page wide title={props.title}>
+    <Page
+      wide
+      title={props.title}
+      subtitle={plans && t('app.planning.schedule.hint')}
+      actions={
+        plans && (
+          <AddButton onClick={() => setAsked({ resource: null, start: '', end: '' })}>
+            {t('app.planning.allocate.title')}
+          </AddButton>
+        )
+      }
+    >
       <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
-        {plan.data && <Schedule {...props} data={plan.data} reload={plan.reload} />}
+        {plan.data && (
+          <Schedule
+            {...props}
+            data={plan.data}
+            reload={plan.reload}
+            asked={asked}
+            onAsked={setAsked}
+            onNobody={setNobody}
+          />
+        )}
       </Loaded>
     </Page>
   );
@@ -137,11 +174,21 @@ function clientOf(filter: Filter | null, data: PlanningData): string {
   return are(null) ? NO_CLIENT : CHOSEN;
 }
 
-function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void }) {
+function Schedule(
+  props: BuiltinPageProps & {
+    data: PlanningData;
+    reload(): void;
+    /** The allocation asked for; null when none is. */
+    asked: Asked | null;
+    onAsked(asked: Asked | null): void;
+    /** Whether the plan has nobody to plan. */
+    onNobody(nobody: boolean): void;
+  },
+) {
   const { t, tag, translator } = useI18n();
   const { connection, products } = useClients();
   const { registry } = usePlugins(props.organization);
-  const { data, workspace } = props;
+  const { data, workspace, asked, onAsked, onNobody } = props;
   const people = usePlanPeople(data);
   const locations = useApi(
     async (signal) => (await unwrap(products.GET('/v1/plugins/products/locations', { signal }))).items,
@@ -150,13 +197,12 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
   const [search, setSearch] = useSearchParams();
   const url = readWorkspaceUrl(search, false, 'timeline', ['timeline']);
   const [filter, setFilter] = useState<Filter | null>(null);
-  const [drawn, setDrawn] = useState<{ resource: string; start: string; end: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   /** Whether the people could not be read the last time that ended. */
   const [unread, setUnread] = useState(false);
   const timeline = useRef<TimelineElement>(null);
-  const row = drawn ? people.data?.find((item) => item.id === drawn.resource) : undefined;
+  const row = asked ? people.data?.find((item) => item.id === asked.resource) : undefined;
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
@@ -178,8 +224,7 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
     const first = toPicker(start, 'start', 'day', data.zone).date;
     // A double click names an instant: the day it's in. Else the end's day is never before the start's.
     const last = end > start ? toPicker(end, 'end', 'day', data.zone).date : first;
-    setNote(null);
-    setDrawn({ resource, start: first, end: last });
+    onAsked({ resource, start: first, end: last });
   };
   const viewChanged = (event: CustomEvent<{ view: string; date: string }>) => {
     const { view, date } = event.detail;
@@ -188,9 +233,10 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
   };
   const saved = (booking: Booking) => {
     const project = data.projects.get(booking.booking_type_id)?.name ?? '';
-    setDrawn(null);
+    const name = people.data?.find((item) => item.id === booking.resources[0]?.resource_id)?.name ?? '';
+    onAsked(null);
     setRefusal(null);
-    setNote(t('app.planning.schedule.saved', { name: row?.name ?? '', project }));
+    setNote(t('app.planning.schedule.saved', { name, project }));
     readTimeline();
   };
   const readAgain = () => {
@@ -212,8 +258,9 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
   const located = filter?.fields?.[LOCATION];
   const location = located?.length === 1 ? (located[0] ?? ALL) : ALL;
   const narrowsPeople = PEOPLE_FIELDS.some((key) => (filter?.fields?.[key]?.length ?? 0) > 0);
-  // Drawn before the people were read, the dialog opens once they are; drawn on another row, it can't.
-  const pending = drawn !== null && row === undefined;
+  // Asked before the people were read, the dialog opens once they are; drawn on another row, it can't.
+  const ready = asked !== null && (asked.resource === null ? people.data !== undefined : row !== undefined);
+  const pending = asked !== null && !ready;
   const status = pending
     ? people.loading
       ? t('app.planning.schedule.readingPeople')
@@ -226,7 +273,15 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
   // be, the timeline is there, and stays while they are read again.
   const failed = people.problem !== null;
   if (!people.loading && failed !== unread) setUnread(failed);
-  const perhapsNobody = data.ownPerson === null && data.roles.length === 0 && !unread && !people.data?.length;
+  const perhapsNobody = isBare(data) && !unread && !people.data?.length;
+  useEffect(() => onNobody(perhapsNobody), [onNobody, perhapsNobody]);
+  // What was said of the last allocation goes when the next one is asked for. The people, if refused, are read again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each time it is asked, not for each refusal.
+  useEffect(() => {
+    if (asked === null) return;
+    setNote(null);
+    if (people.problem) people.reload();
+  }, [asked]);
   const plan = perhapsNobody ? (
     <Box sx={{ mb: 3 }}>
       <Loaded loading={!people.data} problem={null} reload={people.reload}>
@@ -323,14 +378,15 @@ function Schedule(props: BuiltinPageProps & { data: PlanningData; reload(): void
     <>
       {plan}
       {(data.can.plan || data.can.roles) && <OpenRoles data={data} reload={readAgain} />}
-      {drawn && row && (
+      {ready && (
         <AllocateDialog
           data={data}
+          people={people.data ?? []}
           person={row}
-          start={drawn.start}
-          end={drawn.end}
+          start={asked.start}
+          end={asked.end}
           onSaved={saved}
-          onClose={() => setDrawn(null)}
+          onClose={() => onAsked(null)}
         />
       )}
     </>

@@ -120,10 +120,12 @@ to date. Every organization has a preset role named Planner too, so in English t
 
 1. **A planner adds a project.** On Projects, "New project": its name, client, status (tentative, active or done),
    first and last day, budget in hours and color. "Add the project".
-2. **They allocate people.** On the Schedule, they draw on a person's row over the days. The dialog asks for the
-   project, the first and last day, how much (hours a day, or percent of the person's day), whether it's tentative,
-   and a note. As it's filled in, it shows how many hours the project's budget counts and warns of anything wrong,
-   such as over 100% or the person being away. "Allocate". Bars move and stretch on the timeline.
+2. **They allocate people.** On the Schedule, they draw on a person's row over the days, or choose "New allocation"
+   beside the title and then the person and the days. The dialog asks for the project, the first and last day, how much
+   (hours a day, or percent of the person's day), whether it's tentative, and a note. As it's filled in, it shows how
+   many hours the project's budget counts and warns of anything wrong, such as over 100% or the person being away.
+   "Allocate". Bars move and stretch on the timeline. A project's page has "New allocation" too, with that project
+   chosen.
 3. **Open roles hold a place.** Below the Schedule, "Add an open role" makes a row such as "Senior developer", which
    is allocated like a person.
 4. **A person is swapped in.** "Swap in a person" on an open role moves its allocations to the person chosen: all of
@@ -139,7 +141,7 @@ A team member sees the plan and their own My schedule, and can't allocate.
 
 | Page | Who sees it | What it's for |
 |---|---|---|
-| Schedule | everyone | people and open roles by team, their allocations and utilization; planners draw to allocate |
+| Schedule | everyone | people and open roles by team, their allocations and utilization; planners draw to allocate, or choose "New allocation" |
 | My schedule | everyone | this week and next: each day's projects and hours |
 | Projects | everyone; planners change them | the projects with client, status, dates, budget and hours planned; "New project"; each project's page |
 | Reports | planners | utilization per person, team and job role, as a table and a heatmap; planned hours per project and client |
@@ -154,7 +156,7 @@ A team member sees the plan and their own My schedule, and can't allocate.
   in words, such as "10 h of 8 h: too much". Days off say "Day off"; a day away says "Away" and lists its projects
   without hours.
 - **A project's page** shows its client, status, days, budget used and left, "Who's on it" with their allocations,
-  and "Hours by week". Planners edit and archive it there. An archived project takes no new allocations and keeps its
+  and "Hours by week". Planners plan someone on it with "New allocation", and edit and archive it there. An archived project takes no new allocations and keeps its
   old ones. An allocation's own page shows its times in the plan's time zone, whoever reads it.
 - **Reports** count a period by week up to a quarter and by month beyond, at most 400 days. A team's or job role's
   utilization is its people's planned time over their working time. Open roles aren't anyone's time, so they aren't in

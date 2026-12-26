@@ -12,6 +12,7 @@ import { type FakeRequest, json, refused } from './fake-api';
 import {
   APOLLO,
   APOLLO_BUDGET,
+  allocation,
   COSMOS,
   expectPlanningWords,
   MEMBER,
@@ -361,6 +362,70 @@ describe('a project’s page', () => {
     await waitFor(() => expect(personRow('p-alice')).not.toBeNull());
     await loaded();
     expectPlanningWords(document.body, language);
+  });
+});
+
+describe('“New allocation” on a project’s page', () => {
+  const nobody = () =>
+    json({ step: 'week', time_zone: PLANNING_ZONE, week_start: 1, buckets: [], projects: [], people: [] });
+  const buttons = () => screen.queryAllByRole('button', { name: 'New allocation' });
+
+  it('plans a person on this project, and reads the page again', async () => {
+    const saved = allocation('p-cleo', COSMOS.id, '2027-03-15', '2027-03-18', 4, { id: 'a-new' });
+    const api = world({
+      held: PLANNER,
+      more: {
+        'POST /api/v1/bookings': (request) =>
+          json({ ...saved, warnings: [], usage: [] }, request.query.get('dry_run') === 'true' ? 200 : 201),
+      },
+    });
+    await open('bt-cosmos', api);
+    await waitFor(() => expect(buttons()).toHaveLength(1));
+    fireEvent.click(buttons()[0] as HTMLElement);
+    const dialog = within(await screen.findByRole('dialog', { name: 'New allocation' }));
+    expect((dialog.getByLabelText('Project') as HTMLSelectElement).value).toBe(COSMOS.id);
+    fireEvent.change(dialog.getByLabelText('Person'), { target: { value: 'p-cleo' } });
+    fireEvent.change(dialog.getByLabelText('First day'), { target: { value: '2027-03-15' } });
+    fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: '2027-03-17' } });
+    const before = api.planReads();
+    fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText('Cleo is planned on Cosmos.')).toBeTruthy();
+    await waitFor(() => expect(api.planReads()).toBe(before + 1));
+  });
+
+  it('is the next step too where no one is planned on it', async () => {
+    const api = world({
+      held: PLANNER,
+      more: {
+        [`GET ${HOURS_PATH}`]: nobody,
+        'GET /api/v1/bookings': () => json({ items: [], next_cursor: null, allowed: {}, users: [] }),
+      },
+    });
+    await open('bt-cosmos', api);
+    const none = await screen.findByText('No one is planned on it in this period.');
+    const next = within(none.parentElement as HTMLElement).getByRole('button', { name: 'New allocation' });
+    fireEvent.click(next);
+    const dialog = within(await screen.findByRole('dialog', { name: 'New allocation' }));
+    expect((dialog.getByLabelText('Project') as HTMLSelectElement).value).toBe(COSMOS.id);
+  });
+
+  it('isn’t there for a team member, nor on a project that is archived or done', async () => {
+    const empty = {
+      [`GET ${HOURS_PATH}`]: nobody,
+      'GET /api/v1/bookings': () => json({ items: [], next_cursor: null, allowed: {}, users: [] }),
+    };
+    const member = await open('bt-cosmos', world({ more: empty }));
+    await screen.findByText('No one is planned on it in this period.');
+    expect(buttons()).toEqual([]);
+    member.unmount();
+    for (const more of [{ archived: true }, { status: 'done' as const }]) {
+      const plan = { projects: [projectOut(COSMOS, null, null, more)] };
+      const view = await open('bt-cosmos', world({ held: PLANNER, plan, more: empty }));
+      await screen.findByText('No one is planned on it in this period.');
+      expect(buttons()).toEqual([]);
+      view.unmount();
+    }
   });
 });
 
