@@ -82,6 +82,15 @@ describe('approvals', () => {
     }
   });
 
+  it('lead to naming a stand-in, also when nothing waits', async () => {
+    renderApp(
+      '/o/a/approvals',
+      api({ 'GET /api/v1/series': () => json(page([])), 'GET /api/v1/bookings': () => json(page([])) }),
+    );
+    const link = await screen.findByRole('link', { name: 'Away soon? Name a stand-in who approves for you' });
+    expect(link.getAttribute('href')).toBe('/o/a/settings/substitutes');
+  });
+
   it('approves with the version and the comment, and the row leaves', async () => {
     let seen: FakeRequest | null = null;
     const fake = api({
@@ -272,6 +281,28 @@ describe('my bookings', () => {
     await waitFor(() => expect((cancelled as FakeRequest | null)?.params.booking_id).toBe('b-1'));
     expect((cancelled as FakeRequest | null)?.headers.get('If-Match')).toBe('"3"');
     expect(await within(first).findByText('Cancelled')).toBeTruthy();
+  });
+
+  it('show the days of a whole-day type as its workspace has them, whatever the person’s own zone', async () => {
+    const days = { start: '2027-01-24T23:00:00Z', end: '2027-01-27T23:00:00Z' };
+    const session = sessionOut();
+    const fake = apiFor({ ...session, user: { ...session.user, time_zone: 'America/New_York' } }, undefined, {
+      'GET /api/v1/workspaces': () => json(page([WORKSPACE])),
+      'GET /api/v1/notices/count': () => json({ unread: 0 }),
+      'GET /api/v1/booking-types': () =>
+        json(
+          page([
+            { ...VACATION, granularity: 'half_day' },
+            { ...VACATION, id: 't-2', granularity: 'any' },
+          ]),
+        ),
+      'GET /api/v1/resources': () => json(page([ROOM])),
+      'GET /api/v1/bookings': () =>
+        json(page([booking(days), booking({ ...days, id: 'b-2', booking_type_id: 't-2' })], null, { users: USERS })),
+    });
+    renderApp('/o/a/my', fake);
+    expect(await screen.findByText('Jan 25 – 27, 2027')).toBeTruthy();
+    expect(screen.getByText(/^Jan 24, 2027, 6:00\s?PM – Jan 27, 2027, 6:00\s?PM$/)).toBeTruthy();
   });
 
   it('are called what is booked, with its kind under it; the person’s own time by its kind alone', async () => {

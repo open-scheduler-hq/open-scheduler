@@ -42,9 +42,10 @@ export function windowFromToday(zone: string, days: number, now: Date = new Date
   return { from: from.toISOString(), to: new Date(from.getTime() + days * DAY_MS).toISOString() };
 }
 
-export function When(props: { start: string; end: string }) {
+/** `zone`: the zone to show it in, when it isn't the reader's (`Names.dayZone`). */
+export function When(props: { start: string; end: string; zone?: string | null }) {
   const { tag, zone } = useI18n();
-  return <time dateTime={props.start}>{formatWhen(props.start, props.end, tag, zone)}</time>;
+  return <time dateTime={props.start}>{formatWhen(props.start, props.end, tag, props.zone ?? zone)}</time>;
 }
 
 const UNITS: readonly [Intl.RelativeTimeFormatUnit, number, number][] = [

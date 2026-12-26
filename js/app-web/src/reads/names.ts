@@ -13,6 +13,11 @@ export interface Names {
   /** The account of the person a resource is; null for any other resource. */
   accountOf(id: string): string | null;
   user(id: string | null | undefined): string | null;
+  /**
+   * The zone a booking's days are in when its type books whole or half days: its workspace's, whatever the reader's
+   * own (January 25 to 27 in Berlin is that in New York too). Null for any other type: the reader's zone.
+   */
+  dayZone(item: { workspace_id: string; booking_type_id: string }): string | null;
 }
 
 export const NAMES_PAGE = 200;
@@ -55,6 +60,7 @@ export async function readNames(
     ),
   ]);
   const workspaceNames = new Map(workspaces.map((workspace) => [workspace.id, workspace.name]));
+  const zones = new Map(workspaces.map((workspace) => [workspace.id, workspace.time_zone]));
   const resourceNames = new Map(resources.map((resource) => [resource.id, resource.name]));
   const accounts = new Map(resources.map((resource) => [resource.id, resource.user_id ?? null]));
   const bookingTypes = new Map(types.flat().map((type) => [type.id, type]));
@@ -65,5 +71,9 @@ export async function readNames(
     resource: (id) => resourceNames.get(id) ?? null,
     accountOf: (id) => accounts.get(id) ?? null,
     user: (id) => (id ? (users.get(id) ?? null) : null),
+    dayZone: (item) => {
+      const grid = bookingTypes.get(item.booking_type_id)?.granularity;
+      return grid === 'day' || grid === 'half_day' ? (zones.get(item.workspace_id) ?? null) : null;
+    },
   };
 }

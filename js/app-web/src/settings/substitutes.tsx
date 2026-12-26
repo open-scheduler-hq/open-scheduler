@@ -1,9 +1,9 @@
 /**
  * The substitutes of an organization (`/o/<id>/settings/substitutes`, M8 spec §3.3): who approves for whom while
  * they're away, in one workspace or all, from a day to a day (both included, in each workspace's zone). A member sees
- * the rows naming them, either side, and adds their own by a colleague's exact email (the app's member lookup: the
- * address goes in a request's body, never a URL). An admin also chooses whose rows they see and add, and picks people
- * by name. Rows have no edit: delete one (after a question) and add another. Rows that ended before today (in the
+ * the rows naming them, either side, and adds their own: a colleague with an account, by name, among the people they can
+ * see; anyone else by their exact email (the app's member lookup: the address goes in a request's body, never a URL). An
+ * admin also chooses whose rows they see and add, and picks from everyone. Rows have no edit: delete one (after a question) and add another. Rows that ended before today (in the
  * person's zone) hide behind "Show ended". The note says who reads it: both people and the administrators who may
  * manage the row.
  */
@@ -15,7 +15,7 @@ import Typography from '@mui/material/Typography';
 import type { ApiClient, Problem } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useParams } from 'react-router';
-import { PersonPicker } from '../admin/person-picker';
+import { type PeopleFound, PersonPicker, PICKER_PAGE } from '../admin/person-picker';
 import { formProblem } from '../admin/refusal';
 import { useTenantAdmin } from '../admin/use-me';
 import { problemOf, unwrap } from '../api/problems';
@@ -23,6 +23,7 @@ import type { PersonOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { dateIn } from '../pages/workspace-today';
+import { RESOURCES_PAGE } from '../reads/names';
 import { readAll } from '../reads/pages';
 import { Rows } from '../reads/rows';
 import { useClients, useSignedIn } from '../session/session';
@@ -56,6 +57,26 @@ async function readWorkspaces(library: ApiClient, signal: AbortSignal) {
   );
 }
 
+/** The colleagues a member can see who have an account, by name. None when they can't be read: then by email. */
+async function readColleagues(library: ApiClient, me: string, signal: AbortSignal): Promise<PersonOut[]> {
+  const names = new Map<string, string>();
+  try {
+    for (const { user_id, name } of await readAll((cursor) =>
+      unwrap(
+        library.GET('/v1/resources', {
+          params: { query: { limit: RESOURCES_PAGE, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+    )) {
+      if (user_id && user_id !== me) names.set(user_id, name);
+    }
+  } catch {
+    return [];
+  }
+  return [...names].map(([id, display_name]) => ({ id, display_name }));
+}
+
 export function SubstitutesPage() {
   const { t, translator, tag } = useI18n();
   const { org = '' } = useParams();
@@ -63,7 +84,7 @@ export function SubstitutesPage() {
   const { session } = useSignedIn();
   const { admin, problem: unknown } = useTenantAdmin(org);
   const [whose, setWhose] = useState<PersonOut | null>(null);
-  // How the open form names the substitute: an admin finds them by name, anyone else knows their email.
+  // How the open form names the stand-in: by name where the person can see colleagues, else by email.
   const [adding, setAdding] = useState<'email' | 'name' | null>(null);
   const [substitute, setSubstitute] = useState<PersonOut | null>(null);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
@@ -71,6 +92,14 @@ export function SubstitutesPage() {
   const [showEnded, setShowEnded] = useState(false);
   const rows = useApi((signal) => readRows(library, whose?.id ?? null, signal), [library, whose?.id]);
   const workspaces = useApi((signal) => readWorkspaces(library, signal), [library]);
+  const colleagues = useApi((signal) => readColleagues(library, session.user.id, signal), [library, session.user.id]);
+  const known = colleagues.data ?? [];
+  const byName = admin === true || known.length > 0;
+  const among = async (query: string): Promise<PeopleFound> => {
+    const wanted = query.toLocaleLowerCase(tag);
+    const found = known.filter((person) => person.display_name.toLocaleLowerCase(tag).includes(wanted));
+    return { people: found.slice(0, PICKER_PAGE), more: found.length > PICKER_PAGE };
+  };
   const days = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeZone: 'UTC' });
   const day = (date: string) => days.format(new Date(`${date}T00:00:00Z`));
   const names = rows.data?.users ?? {};
@@ -129,15 +158,20 @@ export function SubstitutesPage() {
     }
   };
 
+  const ask = (by: 'email' | 'name') => {
+    setSubstitute(null);
+    setAdding(by);
+  };
+
   const today = dateIn(translator.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const all = (rows.data?.items ?? []).filter((item) => !gone.has(item.id));
   const ended = all.filter((item) => item.end < today).length;
   const items = showEnded ? all : all.filter((item) => item.end >= today);
   const holds = useHolds(rows.data && items);
   const none = !rows.loading && rows.problem === null && items.length === 0;
-  // Not before it's known what the person may do, which the form asks by; an email does when that can't be read.
-  const start = !adding && (admin !== null || unknown !== null) && (
-    <AddButton onClick={() => setAdding(admin ? 'name' : 'email')}>{t('app.substitutes.add')}</AddButton>
+  // Not before it's known how the form can ask: by name, or, when neither can be read, by email.
+  const start = !adding && (admin !== null || unknown !== null) && !colleagues.loading && (
+    <AddButton onClick={() => ask(byName ? 'name' : 'email')}>{t('app.substitutes.add')}</AddButton>
   );
   return (
     <Page title={t('app.settings.substitutes')} subtitle={t('app.substitutes.intro')} actions={holds && start}>
@@ -168,7 +202,11 @@ export function SubstitutesPage() {
             >
               {adding === 'name' ? (
                 <div data-field="substitute">
-                  <PersonPicker label={t('app.substitutes.substitute')} onPick={(person) => setSubstitute(person)} />
+                  <PersonPicker
+                    label={t('app.substitutes.substitute')}
+                    onPick={(person) => setSubstitute(person)}
+                    {...(admin ? {} : { search: among })}
+                  />
                   {substitute && (
                     <Typography variant="body2" sx={{ mt: 0.75, color: 'text.secondary' }}>
                       {t('app.substitutes.chosen', { name: substitute.display_name })}
@@ -184,6 +222,13 @@ export function SubstitutesPage() {
                   autoComplete="off"
                   maxLength={320}
                 />
+              )}
+              {byName && (
+                <div>
+                  <Button variant="text" size="small" onClick={() => ask(adding === 'name' ? 'email' : 'name')}>
+                    {t(adding === 'name' ? 'app.substitutes.byEmail' : 'app.substitutes.byName')}
+                  </Button>
+                </div>
               )}
               <SelectField
                 name="workspace"

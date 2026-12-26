@@ -66,7 +66,7 @@ describe('the substitutes', () => {
     expect(await within(mine).findByText('Team')).toBeTruthy(); // the workspaces are read beside the rows
     const theirs = rows.find((item) => item.textContent?.includes('Carol'));
     expect(theirs?.textContent).toContain('Alice approves for Carol');
-    expect(theirs?.textContent).toContain('All workspaces');
+    expect(theirs?.textContent).toContain('Everywhere');
   });
 
   it('adds one by a colleague’s exact email, in a workspace, from a day to a day', async () => {
@@ -85,10 +85,10 @@ describe('the substitutes', () => {
         },
       }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a stand-in' }));
     fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'dana@x.example' } });
-    await within(screen.getByLabelText('Workspace')).findByRole('option', { name: 'Team' }); // read beside the form
-    fireEvent.change(screen.getByLabelText('Workspace'), { target: { value: 'w-1' } });
+    await within(screen.getByLabelText('For requests in')).findByRole('option', { name: 'Team' }); // read beside the form
+    fireEvent.change(screen.getByLabelText('For requests in'), { target: { value: 'w-1' } });
     fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
     fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2027-01-03' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -104,6 +104,51 @@ describe('the substitutes', () => {
     expect(seen[0]?.headers.get('X-Open-Scheduler-Organization')).toBe('a');
   });
 
+  it('finds a colleague with an account by name among the people a member can see; anyone else by email', async () => {
+    const seen: FakeRequest[] = [];
+    const person = (id: string, name: string, user_id: string | null) => ({
+      id,
+      name,
+      user_id,
+      resource_type_id: 'rt',
+    });
+    renderApp(
+      PAGE,
+      api({
+        'GET /api/v1/resources': () =>
+          json({
+            items: [
+              person('r-1', 'Alice Archer', 'u-alice'),
+              person('r-2', 'Grace Lee', 'u-grace'),
+              person('r-3', 'Graham No-Account', null),
+            ],
+            next_cursor: null,
+          }),
+        'POST /api/v1/approval-substitutes': (request) => {
+          seen.push(request);
+          return json(row({ id: 'as-3', substitute_id: 'u-grace' }), 201);
+        },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a stand-in' }));
+    expect(screen.queryByLabelText('Colleague’s email')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Stand-in'), { target: { value: 'gra' } });
+    expect(await screen.findAllByRole('option', { name: /Gra/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('option', { name: 'Grace Lee' }));
+    expect(await screen.findByText('Chosen: Grace Lee')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2027-01-03' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toMatchObject({ substitute_id: 'u-grace', workspace_id: null });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a stand-in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Not on the list? Use their email' }));
+    expect(screen.getByLabelText('Colleague’s email')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose from the list' }));
+    expect(screen.getByLabelText('Stand-in')).toBeTruthy();
+  });
+
   it('offers a new one once the list is read, so the button never moves away from under a press', async () => {
     let answer = () => {};
     const held = new Promise<void>((resolve) => {
@@ -115,10 +160,10 @@ describe('the substitutes', () => {
     };
     renderApp(PAGE, api({ 'GET /api/v1/approval-substitutes': read }));
     await screen.findByRole('heading', { level: 1, name: 'Stand-ins while I’m away' });
-    expect(screen.queryByRole('button', { name: 'Add a substitute' })).toBeNull(); // its place isn't known yet
+    expect(screen.queryByRole('button', { name: 'Add a stand-in' })).toBeNull(); // its place isn't known yet
     answer();
-    await screen.findByText('No substitutes.');
-    expect(screen.getAllByRole('button', { name: 'Add a substitute' })).toHaveLength(1);
+    await screen.findByText('No stand-ins.');
+    expect(screen.getAllByRole('button', { name: 'Add a stand-in' })).toHaveLength(1);
   });
 
   it('adds one with a mouse: the workspace from its list, the days typed key by key', async () => {
@@ -136,9 +181,9 @@ describe('the substitutes', () => {
     );
     const mine = (await screen.findByText('Holidays')).closest('li') as HTMLElement;
     await within(mine).findByText('Team'); // the workspaces are read, so the list has them
-    fireEvent.click(screen.getByRole('button', { name: 'Add a substitute' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a stand-in' }));
     fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'dana@x.example' } });
-    await choose(screen.getByLabelText('Workspace'), 'Team');
+    await choose(screen.getByLabelText('For requests in'), 'Team');
     await setDay(screen.getByRole('group', { name: 'First day' }), '2026-12-21');
     await setDay(screen.getByRole('group', { name: 'Last day' }), '2027-01-03');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -166,7 +211,7 @@ describe('the substitutes', () => {
         },
       }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a stand-in' }));
     fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'nobody@x.example' } });
     fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
     fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-12-22' } });
@@ -198,12 +243,12 @@ describe('the substitutes', () => {
           ),
       }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a stand-in' }));
     fireEvent.change(screen.getByLabelText('Colleague’s email'), { target: { value: 'alice@x.example' } });
     fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
     fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-12-22' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/can’t be your own substitute|yourself/i)).toBeTruthy();
+    expect(await screen.findByText(/can’t be your own stand-in|yourself/i)).toBeTruthy();
   });
 
   it('deletes one', async () => {
@@ -267,10 +312,10 @@ describe('the substitutes', () => {
 
   it('says who can read a note', async () => {
     renderApp(PAGE, api());
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a stand-in' }));
     const note = screen.getByLabelText('Note');
     const hint = document.getElementById(note.getAttribute('aria-describedby')?.split(' ')[0] ?? '');
-    expect(hint?.textContent).toMatch(/administrators of the workspace and of the organization can read this note/);
+    expect(hint?.textContent).toMatch(/administrators can read this note/);
   });
 
   it('lets an admin choose whose rows they see and add, picking people by name', async () => {
@@ -300,13 +345,13 @@ describe('the substitutes', () => {
         true,
       ),
     );
-    const whose = await screen.findByRole('combobox', { name: 'Whose substitutes' });
+    const whose = await screen.findByRole('combobox', { name: 'Whose stand-ins' });
     fireEvent.change(whose, { target: { value: 'Car' } });
     fireEvent.click(await screen.findByRole('option', { name: 'Carol' }));
     await waitFor(() => expect(lists.at(-1)?.query.get('user')).toBe('u-carol'));
-    fireEvent.click(screen.getByRole('button', { name: 'Add a substitute' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a stand-in' }));
     expect(screen.queryByLabelText('Colleague’s email')).toBeNull();
-    const substitute = screen.getByRole('combobox', { name: 'Substitute' });
+    const substitute = screen.getByRole('combobox', { name: 'Stand-in' });
     fireEvent.change(substitute, { target: { value: 'Da' } });
     fireEvent.click(await screen.findByRole('option', { name: 'Dana' }));
     fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-21' } });
@@ -323,16 +368,16 @@ describe('the substitutes', () => {
     });
     renderApp(PAGE, api({ 'GET /api/v1/me': async () => (await me).clone() })); // the shell asks too
     await screen.findByText('Holidays');
-    expect(screen.queryByRole('button', { name: 'Add a substitute' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a stand-in' })).toBeNull();
     answer(json({ id: 'u-alice', groups: [], tenant_admin: true }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
-    expect(screen.getByRole('combobox', { name: 'Substitute' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a stand-in' }));
+    expect(screen.getByRole('combobox', { name: 'Stand-in' })).toBeTruthy();
     expect(screen.queryByLabelText('Colleague’s email')).toBeNull();
   });
 
   it('asks for the email when what the person may do can’t be read', async () => {
     renderApp(PAGE, api({ 'GET /api/v1/me': () => json({}, 500) }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a substitute' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a stand-in' }));
     expect(screen.getByLabelText('Colleague’s email')).toBeTruthy();
   });
 
@@ -353,7 +398,7 @@ describe('the substitutes', () => {
     const mine = (await screen.findByText('Holidays')).closest('li') as HTMLElement;
     const elsewhere = screen.getByText('Elsewhere').closest('li') as HTMLElement;
     expect(screen.queryByText('Unknown')).toBeNull();
-    expect(within(mine).queryByText('All workspaces')).toBeNull();
+    expect(within(mine).queryByText('Everywhere')).toBeNull();
     answer(json({ items: [TEAM], next_cursor: null, actions: { 'w-1': ['book'] } }));
     expect(await within(mine).findByText('Team')).toBeTruthy();
     expect(within(elsewhere).getByText('Unknown')).toBeTruthy(); // one the person may not see

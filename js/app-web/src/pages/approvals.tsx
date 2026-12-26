@@ -8,6 +8,7 @@
  */
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
+import MuiLink from '@mui/material/Link';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import {
@@ -19,7 +20,7 @@ import {
   waitingFor,
 } from '@open-scheduler/core';
 import { type ReactNode, useRef, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { useFocusLater } from '../admin/list';
 import { StatusLine } from '../admin/status-line';
 import type { ProductsClient } from '../api/clients';
@@ -266,6 +267,11 @@ export function WaitingList(props: {
               ))}
           </Requests>
         )}
+        <Typography variant="body2" sx={{ mt: 2 }}>
+          <MuiLink component={Link} to={`/o/${encodeURIComponent(org)}/settings/substitutes`}>
+            {t('app.approvals.away')}
+          </MuiLink>
+        </Typography>
       </Loaded>
     </>
   );
@@ -321,7 +327,7 @@ function DecisionRow(props: {
           <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
             {props.dates.map((date) => (
               <li key={date.id}>
-                <When start={date.start} end={date.end} />
+                <When start={date.start} end={date.end} zone={names.dayZone(date)} />
               </li>
             ))}
           </Box>
