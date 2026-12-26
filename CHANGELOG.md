@@ -34,12 +34,12 @@ differently there too: see the end of Changed, and Fixed.
 - **Leave can be changed**: "Change" on My leave and on the leave's page opens the request form with the leave in it,
   and so does a click on it in the Team calendar, also once it has started. The form says when a change sends it back
   for approval. Approved leave that isn't yours to change says whom to ask.
-- **A booking of an item or a room can be changed**: "Change" on My bookings and on the booking's page, or a click or
-  tap on your own booking on Rooms, opens Equipment's own form with its day, times, note and how many. Of a loan that
-  is out, only when it's due back can change.
+- **A booking of an item or a room can be changed**: "Change" on My bookings, also of a loan that is out, and on the
+  booking's page, or a click or tap on your own booking on Rooms, opens Equipment's own form with its day, times, note
+  and how many. Of a loan that is out, only when it's due back can change.
 - **A room or an item can be booked every day, weekday, week, two weeks or month.** The form says how many times that is
-  and which of them aren't free, and books the others. On My bookings such a booking says "Repeats", and "Cancel
-  booking" asks whether to cancel only this one or all that are still to come.
+  and which of them aren't free, books the others and says which were left out. On My bookings such a booking says
+  "Repeats", and "Cancel booking" asks whether to cancel only this one or all that are still to come.
 - **Members shows who administers the organization**, with "Make an administrator" and "Take administration away".
   Giving someone a role says what it allows, and what it doesn't.
 - **"Report sick" on My leave** opens the form with sick leave for today.
