@@ -316,5 +316,5 @@
 
 /* The agenda of a narrow element: room for "10:00 AM – 12:30 PM", so that every name starts at the same place. */
 .b-agenda-view {
-  --b-agenda-view-time-width-small: 9.25em;
+  --b-agenda-view-time-width-small: 10em;
 }

@@ -190,7 +190,7 @@ test('a plugin product added from Admin → Products through its wizard: its gen
   // north desk's. A phone shows the calendar instead, as the workspace page does for a timeline (workspace-url.ts).
   await page.reload();
   if ((page.viewportSize()?.width ?? 1400) < 600) {
-    await expect(page.locator('os-calendar').getByRole('button', { name: /^Hot desk\b/ })).toBeVisible();
+    await expect(page.locator('os-calendar').getByRole('button', { name: /^Desk North: Hot desk\b/ })).toBeVisible();
   } else {
     await expect(treeRows(page)).toHaveText(names);
     await expect(page.locator(`os-timeline .b-sch-event-wrap[data-resource-id="${north}"]`)).toHaveCount(1);
