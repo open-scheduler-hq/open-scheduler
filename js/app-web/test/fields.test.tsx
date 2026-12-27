@@ -129,7 +129,7 @@ describe('Field', () => {
     form.save();
     await waitFor(() => expect(described(field)).toContain(REFUSED));
     expect(document.activeElement).toBe(field);
-    expect(shown.mock.calls).toEqual([[{ block: 'nearest' }]]);
+    await waitFor(() => expect(shown.mock.calls).toEqual([[{ block: 'nearest' }]]));
   });
 
   it('keeps its name red while a refusal has put the focus into it', async () => {
