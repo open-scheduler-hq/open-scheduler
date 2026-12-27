@@ -1531,6 +1531,8 @@
   "app.resource.busy": "Busy",
   "app.resource.book": "Book",
   "app.resource.bookIn": "Book in {workspace}",
+  "app.resource.booked": "Booked.",
+  "app.resource.requested": "Requested.",
   "app.resource.free": "Nothing booked in the next {days} days.",
   "app.resource.nowhere": "No workspace you can see has this resource.",
   "app.resource.loansFailed": "Whether it's lent out couldn't be read. Reload the page to try again.",

@@ -89,8 +89,11 @@ differently there too: see the end of Changed, and Fixed.
   shows what was changed. Links in emails still open the booking's own page. A repeating booking offers "Approve" and
   "Decline" only while one of its dates still waits, and the lines of a note stay apart.
 - **The name of an item, a room or a person opens its details in a dialog too**: in a booking's details, on Approvals,
-  in the first column of every timeline, and in Equipment & rooms on Find & book, at the desk and in Reports. An item
-  can be booked right there. Its QR code still opens a page.
+  in the first column of every timeline, and in Equipment & rooms on Find & book, at the desk and in Reports. Its QR
+  code still opens a page.
+- **"Book" in those details opens a form over them**, not another page: an item's or a room's own, a person's
+  "Record leave" or "Request leave" for Leave and "New allocation" for Resource planning, and for any other resource
+  its workspace's. For a person of Resource planning, that page had said there was nothing to book.
 - **What you entered in a dialog isn't lost by accident**: closing it asks first, and so does the browser's Back. That
   holds for the forms that request leave, plan someone and book a room or an item too. The buttons stay in view while a
   long form scrolls.

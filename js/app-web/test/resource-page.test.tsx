@@ -292,13 +292,13 @@ describe("a resource's page", () => {
     expect(query?.get('include')).toBe('users');
   });
 
-  it("shows each workspace's next 14 days, with busy blocks, and Book opens its form for the resource", async () => {
+  it("shows each workspace's next 14 days, with busy blocks, and Book", async () => {
     const app = api();
     renderApp('/o/a/r/r-1', app);
     expect(await screen.findByRole('heading', { level: 2, name: 'Lab A' })).toBeTruthy();
     expect(await screen.findByText('Loan')).toBeTruthy();
     expect(screen.getByText('Busy')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Book in Lab A' }).getAttribute('href')).toBe('/o/a/w/w-1?book=r-1');
+    expect(screen.getByRole('button', { name: 'Book in Lab A' })).toBeTruthy();
     const workspaces = app.requests.filter((request) => request.path === '/api/v1/workspaces');
     const own = workspaces.find((request) => request.query.get('resource_id') === 'r-1');
     expect(own?.query.get('include')).toBe('actions'); // else no `actions`, and no "Book" (the e2e found it)
@@ -323,7 +323,7 @@ describe("a resource's page", () => {
       "This workspace's bookings couldn't be read. Reload the page to try again.",
     ]);
     expect(screen.queryByText('Nothing booked in the next 14 days.')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Book in Lab A' })).toBeTruthy(); // the list's actions still say so
+    expect(screen.getByRole('button', { name: 'Book in Lab A' })).toBeTruthy(); // the list's actions still say so
   });
 
   it('offers no Book where the person may not book', async () => {
@@ -333,7 +333,7 @@ describe("a resource's page", () => {
     );
     await screen.findByRole('heading', { level: 2, name: 'Lab A' });
     await waitFor(() => expect(screen.queryByText('Loan')).toBeTruthy());
-    expect(screen.queryByRole('link', { name: 'Book in Lab A' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Book in Lab A' })).toBeNull();
   });
 
   it('says so when no workspace the person sees has it', async () => {

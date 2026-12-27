@@ -4,7 +4,8 @@
  */
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BookingDialogBody, OwnBalances } from '../src/pages/workspace';
+import { BookingDialogBody } from '../src/pages/new-booking';
+import { OwnBalances } from '../src/pages/workspace';
 import { addSheet, removeSheets } from './css';
 import { renderPart } from './part';
 

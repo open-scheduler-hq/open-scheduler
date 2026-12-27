@@ -37,7 +37,7 @@ import { StatusLine } from '../../admin/status-line';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
-import { API_BASE } from '../../pages/workspace';
+import { API_BASE } from '../../pages/new-booking';
 import { readWorkspaceUrl } from '../../pages/workspace-url';
 import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';

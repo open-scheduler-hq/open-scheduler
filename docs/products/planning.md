@@ -126,7 +126,8 @@ to date. Every organization has a preset role named Planner too, so in English t
    beside the title and then the person and the days. The dialog asks for the project, the first and last day, how much
    (hours a day, or percent of the person's day), whether it's tentative, and a note. As it's filled in, it shows how
    many hours the project's budget counts and warns of anything wrong, such as over 100% or the person being away.
-   "Allocate". A project's page has "New allocation" too, with that project chosen.
+   "Allocate". A project's page has "New allocation" too, with that project chosen, and so do the details that a
+   person's name on the Schedule opens, with that person.
 
    One click on a bar, or a tap on a phone, opens the allocation to change it: the person, the project, the days, the
    hours, whether it's tentative, and the note. "Save changes"; "Remove allocation" asks first. Bars also move and

@@ -3,7 +3,8 @@
  * dialog over the page it was pressed in (`?resource=<id>`, `ResourceInDialog`): its name and type, its
  * picture, description and fields, its handover state ("Out with Bob since …, due …", or "Overdue since …"), and for
  * each workspace that has it and the person may view, its next 14 days as a short agenda, busy blocks for what the
- * person may not see, and "Book", which opens that workspace's new-booking dialog with the resource picked (`?book=`).
+ * person may not see, and "Book", which opens that workspace's booking form over them with the resource picked, or
+ * Leave's or Planning's own.
  *
  * The reads: the resource and its type; the workspaces whose tree has it; each one's timeline for the 14 days, keeping
  * this resource's rows and its place in the tree; the loans out now and the overdue ones (`GET /v1/bookings?resource_id=…`,
@@ -14,9 +15,7 @@
  * organization has Equipment and its workspace is among those read here. Until it is known whose page it is, only its
  * name shows; while Equipment is asked about it, what the item is, which stays when the rest comes.
  */
-import EventAvailableOutlined from '@mui/icons-material/EventAvailableOutlined';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import MuiLink from '@mui/material/Link';
 import { styled } from '@mui/material/styles';
@@ -33,12 +32,14 @@ import {
 } from '@open-scheduler/core';
 import { Fragment, type ReactNode, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { StatusLine } from '../admin/status-line';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useImages } from '../api/use-images';
 import { useI18n } from '../i18n/provider';
 import { equipmentWorkspaceOf, ItemPage, placeIn, useItem } from '../products/equipment/item-section';
 import { useShell } from '../products/shell-data';
+import { productBookButton } from '../products/words';
 import { bookingChanged, useBookingChanged } from '../reads/booking-changed';
 import { Facts } from '../reads/describe';
 import { readFieldNames } from '../reads/field-names';
@@ -46,13 +47,14 @@ import { daysOfType } from '../reads/names';
 import { Rows } from '../reads/rows';
 import { useBookingDialog } from '../routing/dialog-address';
 import type { OwnAddress } from '../routing/hold-back';
-import { useClients } from '../session/session';
+import { useClients, useSession } from '../session/session';
 import { DetailsDialog, useSectionHeading } from '../ui/details-dialog';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { type DaysOf, whenOf, windowFromToday } from '../ui/when';
+import { BookIn } from './new-booking';
 import { NotFound } from './not-found';
 
 export const AGENDA_DAYS = 14;
@@ -76,6 +78,8 @@ interface Entry {
 interface Agenda {
   id: string;
   name: string;
+  /** Its time zone. */
+  zone: string;
   canBook: boolean;
   /** Where its tree has the resource: the groups above it, the top one first. */
   path: string[];
@@ -156,7 +160,8 @@ async function agendaOf(
       })),
   ];
   entries.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
-  return { id: workspace.id, name: workspace.name, canBook, path: placeIn(read.nodes, resource), entries };
+  const { name, time_zone: zone } = workspace;
+  return { id: workspace.id, name, zone, canBook, path: placeIn(read.nodes, resource), entries };
 }
 
 /** The first loan of the list that's out (checked out, not returned), with who has it. */
@@ -210,6 +215,7 @@ async function readResource(library: ApiClient, id: string, zone: string, signal
           ({
             id: workspace.id,
             name: workspace.name,
+            zone: workspace.time_zone,
             canBook: actions[workspace.id]?.includes('book') ?? false,
             path: [],
             entries: [],
@@ -331,28 +337,29 @@ function Handover(props: { out: Loan | null; overdue: Loan | null; failed: boole
 }
 
 /** `title`: what it is called where a product shows it, which books the resource itself; else the workspace's name. */
-function AgendaSection(props: { organization: string; resource: string; agenda: Agenda; title?: string }) {
+function AgendaSection(props: { organization: string; resource: Resource; agenda: Agenda; title?: string }) {
   const { t, tag, zone } = useI18n();
-  const { agenda, organization, resource } = props;
+  const { agenda } = props;
   const details = useBookingDialog();
-  const base = `/o/${encodeURIComponent(organization)}`;
+  const [said, setSaid] = useState<string | null>(null);
   return (
     <AgendaPart className="resource-agenda">
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
         <Typography variant={useSectionHeading()}>{props.title ?? agenda.name}</Typography>
         {agenda.canBook && props.title === undefined && (
-          <Button
-            component={Link}
-            to={`${base}/w/${encodeURIComponent(agenda.id)}?${new URLSearchParams({ book: resource })}`}
-            aria-label={t('app.resource.bookIn', { workspace: agenda.name })}
-            variant="contained"
-            color="primary"
-            startIcon={<EventAvailableOutlined />}
-          >
-            {t('app.resource.book')}
-          </Button>
+          <Book
+            organization={props.organization}
+            resource={props.resource}
+            agenda={agenda}
+            onBooked={(now) => {
+              setSaid(now);
+              // What it has next is read again, here and on the page under a dialog.
+              if (now !== null) bookingChanged(null);
+            }}
+          />
         )}
       </Box>
+      <StatusLine>{said}</StatusLine>
       {agenda.failed ? (
         <Notice kind="error">{t('app.resource.agendaFailed')}</Notice>
       ) : agenda.entries.length === 0 ? (
@@ -379,6 +386,28 @@ function AgendaSection(props: { organization: string; resource: string; agenda: 
       )}
     </AgendaPart>
   );
+}
+
+/** "Book" in one of its workspaces, over these details: in the form of the product it holds, else in its own. */
+function Book(props: {
+  organization: string;
+  resource: Resource;
+  agenda: Agenda;
+  onBooked(said: string | null): void;
+}) {
+  const { organization, resource, agenda, onBooked } = props;
+  const shown = useShell()?.shown.find((item) => item.workspace === agenda.id);
+  const me = useSession().session?.user.id ?? '';
+  const own = productBookButton(shown?.product.id ?? null, me, {
+    organization,
+    workspace: agenda.id,
+    resource,
+    zone: agenda.zone,
+    bookOthers: shown?.bookOthers ?? false,
+    onBooked,
+  });
+  if (own !== undefined) return own;
+  return <BookIn workspace={agenda.id} name={agenda.name} resource={resource.id} onBooked={onBooked} />;
 }
 
 const AgendaPart = styled('section')({ display: 'grid', gap: 12, marginBlock: 28 });
@@ -475,9 +504,11 @@ export function ResourceDetails(props: { organization: string; id: string; frame
   const details = data ? detailsOf(data, names, tag) : null;
   const picture = data ? pictureOf(data.resource, data.type) : null;
   const handover = data && <Handover out={data.out} overdue={data.overdue} failed={data.loansFailed} />;
-  const agendas = others.map((agenda) => (
-    <AgendaSection key={agenda.id} organization={organization} resource={id} agenda={agenda} />
-  ));
+  const agendas =
+    data &&
+    others.map((agenda) => (
+      <AgendaSection key={agenda.id} organization={organization} resource={data.resource} agenda={agenda} />
+    ));
   return props.frame({
     title: data?.resource.name ?? t('app.resource.title'),
     kind: !asking && item.is === 'not' ? data?.type?.name : undefined,
@@ -496,7 +527,7 @@ export function ResourceDetails(props: { organization: string; id: string; frame
             )}
             <Line>{handover}</Line>
             <Line>{item.failed && <Notice kind="error">{t('app.equipment.item.failed')}</Notice>}</Line>
-            {agendas.length > 0 ? agendas : <Empty title={t('app.resource.nowhere')} />}
+            {others.length > 0 ? agendas : <Empty title={t('app.resource.nowhere')} />}
           </>
         )}
         {data && own && item.is !== 'not' && (
@@ -514,7 +545,7 @@ export function ResourceDetails(props: { organization: string; id: string; frame
               agenda={(hidden) => (
                 <AgendaSection
                   organization={organization}
-                  resource={id}
+                  resource={data.resource}
                   agenda={hidden ? without(own, hidden) : own}
                   title={t('app.equipment.item.agenda', { days: AGENDA_DAYS })}
                 />

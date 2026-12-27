@@ -4,9 +4,8 @@
  * filter is kept across the views, and what is beside the view follows its stream. The elements' refused requests go
  * through the app's connection, which ends the session or moves the page where it should; what it leaves shows in a
  * line under the view. When the workspace has quotas, the person's own balances show above the view, and the
- * new-booking dialog shows the balances of the one resource the form books beside it. `?book=<resource>` (a
- * resource's page's "Book") opens the new-booking dialog with that resource picked, and closing it drops `book` from
- * the address. Without a view in the address the page starts at the person's last view of this workspace, else at the
+ * new-booking dialog (new-booking.tsx) shows the balances of the one resource the form books beside it.
+ * `?book=<resource>` opens it with that resource picked, and closing it drops `book` from the address. Without a view in the address the page starts at the person's last view of this workspace, else at the
  * workspace's `views.default`; without a scale the elements start at its `views.range` themselves. With
  * `views.host.today` the switch has "Today": the list of today's bookings in the workspace's zone, by type and then
  * resource, where a phone starts.
@@ -22,7 +21,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import type { Filter, Problem } from '@open-scheduler/core';
-import { Balances, BookingForm, BookingList, Timeline } from '@open-scheduler/react';
+import { Balances, BookingList, Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -35,11 +34,11 @@ import { useSettled } from '../reads/use-settled';
 import { usePageQuery, useResourceDialog } from '../routing/dialog-address';
 import { useClients, useSession } from '../session/session';
 import { useNarrow } from '../shell/narrow';
-import { Dialog } from '../ui/dialog';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { BookIt, draftLine } from './book-it';
+import { API_BASE, NewBookingDialog } from './new-booking';
 import { NotFound } from './not-found';
 import { CancelProposal, useDiscard, useProposal } from './proposal';
 import { browserStorage, readRememberedView, rememberView } from './remembered-view';
@@ -54,27 +53,8 @@ import {
   writeWorkspaceUrl,
 } from './workspace-url';
 
-export const API_BASE = '/api';
-
 type Refused = CustomEvent<{ problem: Problem; message: string }>;
 type ViewChanged = CustomEvent<{ view: string; date: string }>;
-
-/**
- * The booking form, with the balances of the one resource it books beside it: under it on a phone, and gone, with its
- * place, where there is nothing the reader may see (an `<os-balances>` hides itself then).
- */
-export const BookingDialogBody = styled('div')(({ theme }) => ({
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1fr)',
-  gap: 16,
-  '& > .booking-balances[hidden]': { display: 'none' },
-  [theme.breakpoints.up('sm')]: {
-    '&:has(> .booking-balances:not([hidden]))': {
-      gridTemplateColumns: 'minmax(0, 2fr) minmax(14rem, 1fr)',
-      alignItems: 'start',
-    },
-  },
-}));
 
 /** The person's own balances above the view, their place gone with them where there is nothing to see. */
 export const OwnBalances = styled('div')({
@@ -104,7 +84,6 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const [message, setMessage] = useState<string | null>(null);
   const bookFor = search.get('book');
   const [creating, setCreating] = useState(bookFor !== null);
-  const [picked, setPicked] = useState<readonly string[]>([]);
   const [proposal, setProposal] = useState<Pick<AiProposeOut, 'draft' | 'labels'> | null>(null);
   // An assistant's proposal the address names, and the one the open form came from.
   const proposalId = search.get('proposal');
@@ -121,7 +100,6 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const changedElsewhere = useSettled(() => {
     own.current?.reload?.().catch(() => undefined);
   });
-  const booked = balances.quotas && picked.length === 1 ? (picked[0] ?? null) : null;
   const state = useApi(
     (signal) =>
       unwrap(library.GET('/v1/workspaces/{workspace_id}', { params: { path: { workspace_id: id } }, signal })),
@@ -173,7 +151,6 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     setCreating(false);
     setProposal(null);
     setFromAssistant(null);
-    setPicked([]);
     dropParameters();
   };
 
@@ -324,11 +301,15 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
           <StatusLine>{message}</StatusLine>
         </Box>
         {creating && (
-          <Dialog
-            title={t('app.workspace.newBooking')}
-            onClose={() => closeForm(false)}
-            maxWidth={booked ? 'md' : 'sm'}
-            narrowWith=".booking-balances[hidden]"
+          <NewBookingDialog
+            workspace={id}
+            zone={zone}
+            quotas={balances.quotas}
+            {...(bookFor && !proposal ? { resources: [bookFor] } : {})}
+            draft={proposal?.draft ?? undefined}
+            onDismiss={() => closeForm(false)}
+            onDone={() => closeForm(true)}
+            onRefused={refused}
           >
             {fromAssistant && (
               <Box sx={{ mb: 1.5 }}>
@@ -340,36 +321,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
                 {draftLine(proposal, t, tag, workspace.time_zone, zone ?? workspace.time_zone)}
               </Typography>
             )}
-            <BookingDialogBody>
-              <BookingForm
-                workspace={id}
-                apiBase={API_BASE}
-                locale={tag}
-                timeZone={zone}
-                theme="auto"
-                getHeaders={getHeaders}
-                {...(bookFor && !proposal ? { resources: [bookFor] } : {})}
-                {...(proposal?.draft ? { draft: proposal.draft } : {})}
-                onClose={() => closeForm(true)}
-                onBookingSaved={() => closeForm(true)}
-                onSeriesSaved={() => closeForm(true)}
-                onDraftChange={(event) => setPicked(event.detail.resources)}
-                onError={refused}
-              />
-              {booked && (
-                <Balances
-                  key={booked}
-                  workspace={id}
-                  resource={booked}
-                  apiBase={API_BASE}
-                  locale={tag}
-                  theme="auto"
-                  getHeaders={getHeaders}
-                  className="booking-balances"
-                />
-              )}
-            </BookingDialogBody>
-          </Dialog>
+          </NewBookingDialog>
         )}
         {cancelling && (
           <CancelProposal

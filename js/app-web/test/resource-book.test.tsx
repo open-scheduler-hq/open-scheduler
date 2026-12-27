@@ -1,0 +1,201 @@
+/**
+ * "Book" in the details of a resource, a person's above all: it opens the form of where it books over the details, and
+ * no other page. Leave's own for Leave, Planning's own for Planning, the booking form for any other workspace.
+ */
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type FakeRequest, type Handler, json } from './fake-api';
+import { HR, isDryRun, leave, leaveWorld, RESOURCES } from './leave';
+import { OPEN_ROLE, PERSON_RESOURCES, PLAN_STATE, PLANNER, planningWorld } from './planning';
+import { apiFor, renderApp, sessionOut } from './render';
+
+const seen = vi.hoisted(() => ({ form: {} as Record<string, unknown> }));
+
+vi.mock('@open-scheduler/react', () => {
+  const view = (name: string) => () => <div data-testid={name} />;
+  const BookingForm = (props: Record<string, unknown>) => {
+    seen.form = props;
+    return <div data-testid="form" />;
+  };
+  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm, Balances: view('balances') };
+});
+vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
+
+beforeEach(() => {
+  seen.form = {};
+  window.localStorage.clear();
+});
+
+const one =
+  (resources: readonly { id: string }[]): Handler =>
+  ({ params }) =>
+    json(resources.find((resource) => resource.id === params.resource_id));
+
+/** The part of the details that is about the workspace called `name`. */
+async function sectionOf(name: string): Promise<HTMLElement> {
+  await screen.findByText('Nothing booked in the next 14 days.');
+  const main = within(screen.getByRole('main'));
+  return main.getByRole('heading', { level: 2, name }).closest('section') as HTMLElement;
+}
+
+const buttons = (part: HTMLElement) =>
+  within(part)
+    .queryAllByRole('button')
+    .map((button) => button.textContent);
+
+describe('Leave, in a person’s details', () => {
+  const world = (held: string[], more: Record<string, Handler> = {}, people = RESOURCES) =>
+    leaveWorld({ held, people, more: { 'GET /api/v1/resources/{resource_id}': one(people), ...more } });
+  const section = () => sectionOf('Leave');
+
+  it('records leave for them with Leave’s own form, over the page they were opened on', async () => {
+    let sent: FakeRequest | null = null;
+    const api = world(HR, {
+      'POST /api/v1/bookings': async (request) => {
+        const made = leave('p-ben', '2027-02-08', '2027-02-08');
+        if (!isDryRun(request)) sent = request;
+        return json({ ...made, warnings: [] }, 201);
+      },
+    });
+    const app = renderApp('/o/a/leave/calendar?resource=p-ben', api);
+    const details = await screen.findByRole('dialog', { name: 'Ben' });
+    fireEvent.click(await within(details).findByRole('button', { name: 'Record leave' }));
+    const form = await screen.findByRole('dialog', { name: 'Record leave' });
+    expect(app.location()).toBe('/o/a/leave/calendar?resource=p-ben');
+    await waitFor(() => expect(within(form).getByRole('combobox', { name: 'For' }).textContent).toContain('Ben'));
+    const read = api.requests.filter((request) => request.path.endsWith('/timeline')).length;
+    fireEvent.change(within(form).getByLabelText('First day'), { target: { value: '2027-02-08' } });
+    fireEvent.click(await within(form).findByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record leave' })).toBeNull());
+    expect((sent as FakeRequest | null)?.body).toMatchObject({ resources: [{ resource_id: 'p-ben' }] });
+    // Said there, and what they have next is read again.
+    expect(within(details).getByText('Recorded for Ben.')).toBeTruthy();
+    await waitFor(() =>
+      expect(api.requests.filter((request) => request.path.endsWith('/timeline')).length).toBeGreaterThan(read),
+    );
+    expect(screen.getByRole('dialog', { name: 'Ben' })).toBe(details);
+  });
+
+  it('asks for one’s own leave, and offers nothing in a colleague’s details', async () => {
+    const own = renderApp('/o/a/r/p-alice', world(['workspace.view', 'booking.book_own']));
+    fireEvent.click(await screen.findByRole('button', { name: 'Request leave' }));
+    expect(await screen.findByRole('dialog', { name: 'Request leave' })).toBeTruthy();
+    own.unmount();
+    renderApp('/o/a/r/p-ben', world(['workspace.view', 'booking.book_own']));
+    const part = await section();
+    expect(buttons(part)).toEqual([]);
+    expect(within(part).queryByRole('link')).toBeNull();
+  });
+
+  it('offers nothing for who has left, but does until their last day', async () => {
+    const until = (day: string) =>
+      RESOURCES.map((person) => (person.id === 'p-ben' ? { ...person, active_until: day } : person));
+    const gone = renderApp('/o/a/r/p-ben', world(HR, {}, until('2026-11-30')));
+    expect(buttons(await section())).toEqual([]);
+    gone.unmount();
+    renderApp('/o/a/r/p-ben', world(HR, {}, until('2099-03-31')));
+    expect(buttons(await section())).toEqual(['Record leave']);
+  });
+});
+
+describe('Planning, in a person’s details', () => {
+  const ALL = [...PERSON_RESOURCES, OPEN_ROLE];
+  const world = (held: string[] | undefined, more: Record<string, Handler> = {}, plan = {}) =>
+    planningWorld({
+      ...(held ? { held } : {}),
+      plan,
+      bookings: [],
+      more: { 'GET /api/v1/resources/{resource_id}': one(ALL), ...more },
+    });
+  const ben = PERSON_RESOURCES[1] as (typeof PERSON_RESOURCES)[number];
+
+  it('plans them with Planning’s own form, over the page they were opened on', async () => {
+    const app = renderApp(`/o/a/planning?resource=${ben.id}`, world(PLANNER));
+    const details = await screen.findByRole('dialog', { name: ben.name });
+    fireEvent.click(await within(details).findByRole('button', { name: 'New allocation' }));
+    const form = await screen.findByRole('dialog', { name: 'New allocation' });
+    expect(form.textContent).toContain(ben.name);
+    expect(within(form).queryByRole('combobox', { name: 'Person' })).toBeNull(); // it is theirs
+    expect(app.location()).toBe(`/o/a/planning?resource=${ben.id}`);
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New allocation' })).toBeNull());
+    expect(screen.getByRole('dialog', { name: ben.name })).toBe(details);
+  });
+
+  it('plans an open role too, and says so where no project takes anyone', async () => {
+    renderApp(`/o/a/r/${OPEN_ROLE.id}`, world(PLANNER, {}, { projects: [] }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New allocation' }));
+    const form = await screen.findByRole('dialog', { name: 'New allocation' });
+    expect(within(form).queryByRole('button', { name: 'Allocate' })).toBeNull();
+  });
+
+  it('offers nothing to who may not plan', async () => {
+    renderApp(
+      `/o/a/r/${ben.id}`,
+      world(['workspace.view', 'booking.book_own'], {}, { can: { ...PLAN_STATE.can, plan: false } }),
+    );
+    const part = await sectionOf('Planning');
+    expect(buttons(part)).toEqual([]);
+    expect(within(part).queryByRole('link')).toBeNull();
+  });
+});
+
+describe('any other workspace, in a resource’s details', () => {
+  const LAB = {
+    id: 'w-1',
+    name: 'Lab A',
+    time_zone: 'Europe/Berlin',
+    description: '',
+    metadata: {},
+    external_id: null,
+  };
+  const THING = { id: 'r-1', name: 'Microscope 1', resource_type_id: 'rt-1', capacity: 1, fields: {} };
+  const world = () =>
+    apiFor(sessionOut(), undefined, {
+      'GET /api/v1/notices/count': () => json({ unread: 0 }),
+      'GET /api/v1/resources/{resource_id}': () => json(THING),
+      'GET /api/v1/resource-types/{resource_type_id}': () => json({ id: 'rt-1', name: 'Device', field_defs: [] }),
+      'GET /api/v1/workspaces': () => json({ items: [LAB], next_cursor: null, actions: { 'w-1': ['book'] } }),
+      'GET /api/v1/workspaces/{workspace_id}': () => json(LAB),
+      'GET /api/v1/workspaces/{workspace_id}/timeline': () =>
+        json({
+          ...{ workspace: LAB, nodes: [], resources: [THING], resource_types: [], booking_types: [], bookings: [] },
+          ...{ private_bookings: [], others: [], other_booking_types: [], other_workspaces: [], busy: [] },
+          ...{ non_working: [], blocked_periods: [] },
+        }),
+      'GET /api/v1/bookings': () => json({ items: [], next_cursor: null, users: [] }),
+      'GET /api/v1/quotas': () => json({ items: [], next_cursor: null }),
+    });
+  const tell = (prop: string, detail: object) =>
+    act(() => (seen.form[prop] as (event: Event) => void)(new CustomEvent(prop, { detail })));
+
+  it('opens its booking form with the resource picked, and says so when it is booked', async () => {
+    const api = world();
+    const app = renderApp('/o/a/r/r-1', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Book in Lab A' }));
+    await screen.findByRole('dialog', { name: 'New booking' });
+    expect(app.location()).toBe('/o/a/r/r-1');
+    expect(seen.form).toMatchObject({ workspace: 'w-1', apiBase: '/api', resources: ['r-1'] });
+    const read = api.requests.filter((request) => request.path.endsWith('/timeline')).length;
+    tell('onBookingSaved', { booking: { status: 'requested' }, warnings: [], created: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Requested.')).toBeTruthy();
+    await waitFor(() =>
+      expect(api.requests.filter((request) => request.path.endsWith('/timeline')).length).toBeGreaterThan(read),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Book in Lab A' }));
+    await screen.findByRole('dialog', { name: 'New booking' });
+    expect(screen.queryByText('Requested.')).toBeNull();
+    tell('onBookingSaved', { booking: { status: 'confirmed' }, warnings: [], created: true });
+    expect(await screen.findByText('Booked.')).toBeTruthy();
+  });
+
+  it('closes without booking', async () => {
+    renderApp('/o/a/r/r-1', world());
+    fireEvent.click(await screen.findByRole('button', { name: 'Book in Lab A' }));
+    await screen.findByRole('dialog', { name: 'New booking' });
+    tell('onClose', {});
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('Booked.')).toBeNull();
+  });
+});

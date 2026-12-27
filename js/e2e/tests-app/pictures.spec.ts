@@ -138,7 +138,9 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   const shown = page.getByRole('img', { name: microscope, exact: true });
   await expect(shown).toHaveAttribute('src', /^blob:/);
   expect(await shown.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
-  await page.getByRole('link', { name: t('app.resource.bookIn', { workspace: `Imaging ${project} ${run}` }) }).click();
+  await page
+    .getByRole('button', { name: t('app.resource.bookIn', { workspace: `Imaging ${project} ${run}` }) })
+    .click();
   await expect(page.getByRole('dialog', { name: t('app.workspace.newBooking') })).toBeVisible();
 
   // The QR page has a code per resource of the tree, each with its name.

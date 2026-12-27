@@ -1531,6 +1531,8 @@
   "app.resource.busy": "Belegt",
   "app.resource.book": "Buchen",
   "app.resource.bookIn": "In {workspace} buchen",
+  "app.resource.booked": "Gebucht.",
+  "app.resource.requested": "Angefragt.",
   "app.resource.free": "In den nächsten {days} Tagen ist nichts gebucht.",
   "app.resource.nowhere": "Kein Arbeitsbereich, den Sie sehen können, enthält diese Ressource.",
   "app.resource.loansFailed": "Ob die Ressource verliehen ist, konnte nicht gelesen werden. Laden Sie die Seite neu, um es noch einmal zu versuchen.",

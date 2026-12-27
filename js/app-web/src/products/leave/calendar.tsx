@@ -15,7 +15,7 @@ import { Timeline } from '@open-scheduler/react';
 import { useCallback, useState } from 'react';
 import { StatusLine } from '../../admin/status-line';
 import { useI18n } from '../../i18n/provider';
-import { API_BASE } from '../../pages/workspace';
+import { API_BASE } from '../../pages/new-booking';
 import { readWorkspaceUrl } from '../../pages/workspace-url';
 import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';

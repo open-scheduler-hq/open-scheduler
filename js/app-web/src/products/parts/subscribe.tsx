@@ -14,7 +14,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { unwrap } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
-import { API_BASE } from '../../pages/workspace';
+import { API_BASE } from '../../pages/new-booking';
 import { usePlugins } from '../../plugins/load';
 import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';

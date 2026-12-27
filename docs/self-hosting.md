@@ -498,7 +498,8 @@ client_max_body_size 6m;
 ```
 
 **A resource's page** is `/o/<organization>/r/<resource>`: its picture and fields, who has it if it's lent out (or
-since when it's overdue), the next two weeks in each workspace that has it, and "Book". **"Print QR codes"**, in a
+since when it's overdue), the next two weeks in each workspace that has it, and "Book", which opens that workspace's form
+over the page (for a person, Leave's or Resource planning's own). **"Print QR codes"**, in a
 workspace's admin, prints a code per resource of its tree, or of a group of it, on A4 or Letter. Each code holds the
 resource page's address from `OPEN_SCHEDULER_PUBLIC_URL`, so a sticker keeps working when the resource moves to
 another workspace; scanning it signed out asks to sign in first, then opens the page. Set the public URL before

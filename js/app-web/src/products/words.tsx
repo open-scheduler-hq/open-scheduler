@@ -9,14 +9,18 @@
  *   viewer's zone: a page that shows a product's times (a booking's page) gives its zone to `WordsProvider` with
  *   `productWords` instead (§6.3).
  * - `productChangeButton`: a product's own "Change", on the page its bookings share with every other.
+ * - `productBookButton`: a product's own "Book", in the details its resources share with every other.
  */
-import type { Booking, BookingAction, Messages, Registry } from '@open-scheduler/core';
+import type { Booking, BookingAction, Messages, Registry, Resource } from '@open-scheduler/core';
 import type { ComponentType, ReactNode } from 'react';
+import { stillThere } from '../admin/zoned';
 import { useI18n, WordsProvider } from '../i18n/provider';
 import { type Language, textsIn } from '../i18n/texts';
 import { changeable, EquipmentChangeButton } from './equipment/change';
+import { LeaveBookButton } from './leave/book';
 import { LeaveChangeButton } from './leave/change';
 import { fitsForm } from './leave/request';
+import { PlanningBookButton } from './planning/book';
 import { useShell } from './shell-data';
 
 const LANGUAGES = ['en', 'de'] as const;
@@ -146,4 +150,48 @@ export function productChangeButton(
   const change = product === null ? null : changeOf(product);
   if (!change || !allowed?.includes('update') || !change.fits(props.booking, zone)) return null;
   return <change.Button {...props} />;
+}
+
+/** What a product's book button is given in a resource's details. */
+export interface BookButtonProps {
+  organization: string;
+  workspace: string;
+  resource: Resource;
+  /** The workspace's zone. */
+  zone: string;
+  /** Whether the reader may book there for others. */
+  bookOthers: boolean;
+  /** It is booked, and what the details say of it; null: they say nothing any more, as another is asked for. */
+  onBooked(said: string | null): void;
+}
+
+/** A product's button that books in the product's own form, where the workspace's own would say nothing of its rules. */
+interface ProductBook {
+  /** Whether the reader books it for others only: Planning's planners do. Else also for themself. */
+  othersOnly: boolean;
+  Button: ComponentType<BookButtonProps>;
+}
+
+/** Each product's, by product id, as `changeOf`. */
+function bookOf(product: string): ProductBook | null {
+  switch (product) {
+    case 'products.leave':
+      return { othersOnly: false, Button: LeaveBookButton };
+    case 'products.planning':
+      return { othersOnly: true, Button: PlanningBookButton };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The book button of `product` for the reader `me`: null where it isn't for them or the person has left (a hint, the
+ * server decides), undefined for a product that has none of its own.
+ */
+export function productBookButton(product: string | null, me: string, props: BookButtonProps): ReactNode | undefined {
+  const book = product === null ? null : bookOf(product);
+  if (!book) return undefined;
+  const { resource, zone, bookOthers } = props;
+  const theirs = bookOthers || (!book.othersOnly && resource.user_id === me);
+  return theirs && stillThere(resource.active_until, zone) ? <book.Button {...props} /> : null;
 }

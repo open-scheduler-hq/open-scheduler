@@ -316,7 +316,7 @@ describe('what the item is', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(api.requests.some((request) => request.path.endsWith('/timeline'))).toBe(true);
     expect(document.querySelector('.resource-agenda')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Book in Equipment & rooms' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Book in Equipment & rooms' })).toBeNull();
     answer(json([EQUIPMENT]));
     expect(await screen.findByRole('button', { name: 'Book' })).toBeTruthy();
   });
@@ -425,7 +425,7 @@ describe("Equipment's section on an item's page", () => {
     expect(await agenda.findByText('Loan items')).toBeTruthy();
     expect(agenda.queryByText('Maintenance')).toBeNull();
     // Equipment's own "Book", not the workspace's dialog.
-    expect(screen.queryByRole('link', { name: 'Book in Equipment & rooms' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Book in Equipment & rooms' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Book' })).toBeTruthy();
     expect(screen.getByRole('main').textContent).not.toMatch(ENGINE_WORDS);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -729,7 +729,7 @@ describe("Equipment's section on an item's page", () => {
     expect(await screen.findByText('No longer offered since Mar 11, 2027.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Book' })).toBeNull();
     expect(screen.queryByLabelText('Start day')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Book in Equipment & rooms' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Book in Equipment & rooms' })).toBeNull();
   });
 
   it('still offers "Book" on an item’s last day', async () => {
@@ -817,7 +817,7 @@ describe('every time of the page in Equipment’s zone', () => {
     process.env.TZ = 'America/Los_Angeles';
     const api = world({ bookings: [OUT], page: () => refused(404, 'products.not_an_item') });
     renderApp('/o/a/r/r-tripods', api);
-    expect(await screen.findByRole('link', { name: 'Book in Equipment & rooms' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Book in Equipment & rooms' })).toBeTruthy();
     const line = await screen.findByText(/^Out with Bob since /);
     expect(line.textContent).toMatch(/^Out with Bob since Mar 14, 2027, 1:00\sAM, due Mar 16, 2027, 2:00\sAM$/);
     expect(screen.queryByText(/^Times here are in /)).toBeNull();
@@ -838,7 +838,7 @@ describe('without Equipment, or without access to it (review focus 5)', () => {
     const api = world({ more: { ...labRoutes, 'GET /api/app/v1/products': () => json([]) } });
     renderApp('/o/a/r/r-tripods', api);
     await heading('Tripod');
-    expect(await screen.findByRole('link', { name: 'Book in Lab A' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Book in Lab A' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(equipmentAsked(api)).toEqual([]);
   });
@@ -849,7 +849,7 @@ describe('without Equipment, or without access to it (review focus 5)', () => {
     });
     renderApp('/o/a/r/r-tripods', api);
     await heading('Tripod');
-    expect(await screen.findByRole('link', { name: 'Book in Lab A' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Book in Lab A' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(equipmentAsked(api)).toEqual([]);
   });
@@ -859,7 +859,7 @@ describe('without Equipment, or without access to it (review focus 5)', () => {
     const api = world({ page: gone, more: { 'GET /api/v1/plugins/products/equipment': gone } });
     renderApp('/o/a/r/r-tripods', api);
     await heading('Tripod');
-    expect(await screen.findByRole('link', { name: 'Book in Equipment & rooms' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Book in Equipment & rooms' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -867,7 +867,7 @@ describe('without Equipment, or without access to it (review focus 5)', () => {
     const api = world({ page: () => refused(404, 'products.not_an_item') });
     renderApp('/o/a/r/r-tripods', api);
     await heading('Tripod');
-    expect(await screen.findByRole('link', { name: 'Book in Equipment & rooms' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Book in Equipment & rooms' })).toBeTruthy();
     const main = within(screen.getByRole('main'));
     expect(main.getByRole('heading', { level: 2, name: 'Equipment & rooms' })).toBeTruthy();
     expect(main.getByText('Loan items')).toBeTruthy(); // its type, under its name
@@ -878,7 +878,7 @@ describe('without Equipment, or without access to it (review focus 5)', () => {
   it('says so when Equipment’s part can’t be read, and shows the page of any resource', async () => {
     renderApp('/o/a/r/r-tripods', world({ page: () => refused(503, 'unavailable') }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/^Whether this item is out of service, /);
-    expect(screen.getByRole('link', { name: 'Book in Equipment & rooms' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Book in Equipment & rooms' })).toBeTruthy();
     expect(document.querySelector('.item-head')).toBeNull();
   });
 });
