@@ -61,6 +61,7 @@ export function QualificationsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   const status = useStatus();
   const [giving, setGiving] = useState(false);
+  const [ready, setReady] = useState(false);
   const give = () => {
     status.say(null);
     setGiving(true);
@@ -69,7 +70,7 @@ export function QualificationsPage(props: BuiltinPageProps) {
     <Page
       wide
       title={props.title}
-      actions={equipment.data && <AddButton onClick={give}>{t('app.equipment.qualifications.give')}</AddButton>}
+      actions={ready && <AddButton onClick={give}>{t('app.equipment.qualifications.give')}</AddButton>}
     >
       <Readable>
         <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
@@ -81,6 +82,7 @@ export function QualificationsPage(props: BuiltinPageProps) {
                 status={status}
                 giving={giving}
                 onGiveClose={() => setGiving(false)}
+                onReady={setReady}
               />
             </InEquipmentZone>
           )}
@@ -95,6 +97,8 @@ interface Giving {
   status: SectionStatus;
   giving: boolean;
   onGiveClose(): void;
+  /** Whether the lists show: the button waits for the items its dialog offers. */
+  onReady(ready: boolean): void;
 }
 
 /** The items by id, for naming them and finding one. */
@@ -180,7 +184,11 @@ function usePeopleNames(ids: readonly string[]) {
 function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string, EquipmentItem> } & Giving) {
   const { t } = useI18n();
   const { products } = useClients();
-  const { data, items, status } = props;
+  const { data, items, status, onReady } = props;
+  useEffect(() => {
+    onReady(true);
+    return () => onReady(false);
+  }, [onReady]);
   const [filters, setFilters] = useFilters();
   const today = useWorkspaceToday(data.zone);
   const [editing, setEditing] = useState<Qualification | null>(null);

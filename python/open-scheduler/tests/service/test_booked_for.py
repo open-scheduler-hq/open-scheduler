@@ -82,6 +82,8 @@ def test_a_booking_on_a_person_without_an_account_is_for_nobody(
     assert two.booked_for is None
     both = book(s, office.training, local(2027, 1, 7), local(2027, 1, 8), dana, office.bob)
     assert both.booked_for == "bob"  # the only one who is a user, as before
+    three = book(s, office.training, local(2027, 1, 11), local(2027, 1, 12), dana, office.bob, office.chris)
+    assert three.booked_for == "alice"  # several users: its creator, as before
     sent = days_off(s, office, dana, JAN_8, booked_for="alice")
     assert sent.booked_for == "alice"
     weekly = repeat(s, office.training, local(2027, 2, 1, 9), local(2027, 2, 1, 11), dana, rule=THREE_WEEKS)

@@ -75,6 +75,14 @@ describe('dayRangesHtml', () => {
 });
 
 describe('wholeDay', () => {
+  it('names a day’s holiday and blocked period once each', () => {
+    const twice = [range(at(14), at(15), 'holiday', 'Founding day'), range(at(12), at(16), 'blocked', 'Founding day')];
+    expect(wholeDay([...twice, range(at(14), at(15), 'blocked', 'Repair')], at(14)).names).toEqual([
+      'Founding day',
+      'Repair',
+    ]);
+  });
+
   // Monday to Friday, eight to six; the 12th is a Saturday.
   const week = [range(at(11, 18), at(14, 8)), range(at(14, 18), at(15, 8)), range(at(15, 18), at(16, 8))];
 

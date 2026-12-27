@@ -748,9 +748,12 @@ export class OsCalendar extends HTMLElement {
   /** The resources of an entry, as the resources' order has them; '' when the one resource picked says it. */
   #whose(record: EventModel): string {
     if (this.#picked.length === 1 || record.isCreating) return '';
-    const places = new Map((this.#controller?.timeline?.resources ?? []).map(({ id }, index) => [id, index]));
-    const place = (resource: Model) => places.get(String(resource.id)) ?? places.size;
-    const resources = [...(record.resources as unknown as ResourceModel[])].sort((a, b) => place(a) - place(b));
+    const resources = [...(record.resources as unknown as ResourceModel[])];
+    if (resources.length > 1) {
+      const places = new Map((this.#controller?.timeline?.resources ?? []).map(({ id }, index) => [id, index]));
+      const place = (resource: Model) => places.get(String(resource.id)) ?? places.size;
+      resources.sort((a, b) => place(a) - place(b));
+    }
     return resources.map(({ name }) => name).join(', ');
   }
 

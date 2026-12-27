@@ -23,6 +23,7 @@ const NOW = new Date('2027-03-31T22:30:00Z');
 const TODAY = '2027-04-01';
 const ZONE = process.env.TZ;
 const PATH = '/api/v1/plugins/products/equipment/qualifications';
+const RESOURCES = 'GET /api/v1/resources';
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -295,6 +296,13 @@ it('has its button beside the title, as every page has', async () => {
   await open();
   const head = screen.getByRole('heading', { level: 1, name: 'Qualifications' }).parentElement?.parentElement;
   expect(within(head as HTMLElement).getByRole('button', { name: 'Give a qualification' })).toBeTruthy();
+});
+
+it('has no button while it can’t read the items, which its dialog offers', async () => {
+  const refuse: Handler = () => refused(503, 'unavailable');
+  renderApp('/o/a/equipment/qualifications', world({ more: { [RESOURCES]: refuse } }));
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Give a qualification' })).toBeNull();
 });
 
 async function giveDialog() {

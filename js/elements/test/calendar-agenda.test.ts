@@ -25,7 +25,13 @@ describe('agendaTime', () => {
   it('says the times within a day, in the reader’s clock', () => {
     expect(said(at(24, 15), at(24, 16, 30), [24])).toEqual([range(at(24, 15), at(24, 16, 30))]);
     expect(said(at(24, 15), at(24, 16, 30), [24], { locale: 'de' })).toEqual([range(at(24, 15), at(24, 16, 30), 'de')]);
-    expect(said(at(24, 22), at(25), [24])).toEqual([range(at(24, 22), at(25))]); // to midnight: still one day
+    expect(said(at(24, 15), at(24, 16, 30), [24])[0]?.replace(/\s/g, ' ')).toBe('3:00 – 4:30 PM');
+  });
+
+  it('says a midnight end as a time alone, without the two dates', () => {
+    const plain = (locale: string) => said(at(24, 22), at(25), [24], { locale })[0]?.replace(/\s/g, ' ');
+    expect(plain('en')).toBe('10:00 PM – 12:00 AM');
+    expect(plain('de')).toBe('22:00 – 00:00');
   });
 
   it('says when it starts on the first day, when it ends on the last, and the last day between', () => {

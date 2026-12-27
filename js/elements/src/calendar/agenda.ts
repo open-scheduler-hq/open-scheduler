@@ -30,7 +30,10 @@ export function agendaTime({ start, end, halves }: AgendaEntry, day: Date, { t, 
   const [fromMidnight, toMidnight] = [!first || atMidnight(start), !final || atMidnight(end)];
   if (halves && !toMidnight) return t('ui.form.morning');
   if (halves && !fromMidnight) return t('ui.form.afternoon');
-  if (first && final) return time.formatRange(start, end);
+  // An end at midnight is another date, which `formatRange` would write out with both times.
+  if (first && final) {
+    return sameDay(start, end) ? time.formatRange(start, end) : `${time.format(start)} – ${time.format(end)}`;
+  }
   if (!fromMidnight) return t('ui.agenda.from', { when: time.format(start) });
   return toMidnight ? untilLast() : t('ui.agenda.until', { when: time.format(end) });
 }
