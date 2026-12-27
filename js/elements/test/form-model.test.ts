@@ -2,6 +2,7 @@
  * The booking form's model (M5 spec §4): what it loads, the draft as the user edits it, and what it saves. Headless:
  * Bryntum's widgets can't be built under happy-dom, so the element's widgets are tested end to end.
  */
+import type { Timeline } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
 import { FormModel } from '../src/form/model';
 import {
@@ -491,8 +492,8 @@ function changedFields(model: FormModel): unknown {
 }
 
 describe('whom it’s for', () => {
-  async function fresh(actions: string[], init = {}) {
-    const read = formRead({ actions: actions as never });
+  async function fresh(actions: string[], init = {}, change = (read: Timeline) => read) {
+    const read = change(formRead({ actions: actions as never }));
     const model = new FormModel({ controller: serving(read).controller, timeline: read, init, now: NOW });
     await model.load();
     return model;
@@ -526,6 +527,21 @@ describe('whom it’s for', () => {
     expect([model.bookedFor, model.draft.bookedFor]).toEqual(['ben', 'ben']);
     model.setBookedFor(null);
     expect(model.bookedFor).toBeNull();
+  });
+
+  it('is nobody’s on a person without an account, as the server decides it', async () => {
+    const model = await fresh(['book', 'book_others'], { bookingTypeId: LEAVE }, (read) => ({
+      ...read,
+      resources: read.resources.map((one) =>
+        one.id === BEN ? { ...one, resource_type_id: 'staff', user_id: null } : one,
+      ),
+      resource_types: [{ id: 'staff', name: 'Staff', people: true } as Timeline['resource_types'][number]],
+    }));
+    model.setResources([BEN]);
+    expect(model.bookedFor).toBeNull();
+    expect(model.draft.bookedFor).toBeUndefined();
+    model.setResources([SCOPE]);
+    expect(model.bookedFor).toBe('alice');
   });
 
   it('keeps a stored value that isn’t among the choices, by the name the read has for them', async () => {

@@ -222,6 +222,19 @@ describe('whom it’s for', () => {
       ),
     ).toBe('alice');
   });
+
+  it('is nobody for a person without an account, unless another resource is a user', () => {
+    const R3 = 'dana, without an account';
+    const without = (id: string) => id === R3;
+    const on = (...ids: string[]) =>
+      defaultBookedFor(
+        ids.map((resourceId) => ({ resourceId, amount: null })),
+        (id) => (id === R1 ? 'bob' : null),
+        'alice',
+        without,
+      );
+    expect([on(R3), on(R2, R3), on(R1, R3), on(R2), on()]).toEqual([null, null, 'bob', 'alice', 'alice']);
+  });
 });
 
 describe('the save button and the fallback editor', () => {

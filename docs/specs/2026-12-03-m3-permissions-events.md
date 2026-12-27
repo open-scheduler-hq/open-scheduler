@@ -112,7 +112,8 @@ null for nobody.
 
 - **Default.** When a create doesn't send `booked_for`, it's the user of the booking's only resource that is a user;
   without such a resource, or with several, it's the creator. Alice entering a vacation on Bob's row books it for
-  Bob; a microscope booking is for its creator.
+  Bob; a microscope booking is for its creator. Without a resource that is a user, a booking on a person who has no
+  account (a type that holds `people`, §2.3) is for nobody: that person isn't its creator (changed 2026-12-27).
 - **Null** means for nobody: a maintenance block, a placeholder. It's nobody's own, and `per: user` quotas don't
   count it.
 - **It follows the row.** An update that changes the resources and doesn't send `booked_for` keeps the stored one,
@@ -786,8 +787,9 @@ Settled after the independent review (2026-12-03). The owner can overturn any of
 - **Approving depends on involvement, not ownership** (§3.3): `booking.approve` covers bookings the user isn't
   involved in, and `booking.self_approve` the rest, so nobody approves their own request by booking it for someone
   else.
-- **`booked_for` defaults to the user of the booking's only person row**, else the creator, and follows the row on
-  moves; null means for nobody; changing it re-checks quotas and approval, not time (§2.2).
+- **`booked_for` defaults to the user of the booking's only person row**, else the creator, but nobody for a person
+  without an account, and follows the row on moves; null means for nobody; changing it re-checks quotas and approval,
+  not time (§2.2).
 - **Managing roles can't raise anyone's rights:** `role.write` and `role.assign` need every permission of the role
   (§3.3). A command creates the first owner, and the last tenant admin can't be removed (§3.4).
 - **No preset short of `owner` sees private data;** `approver` and `admin` don't (§3.2).

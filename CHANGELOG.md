@@ -216,6 +216,10 @@ differently there too: see the end of Changed, and Fixed.
   resource and whose rules accept the person. In Equipment & rooms it started with "Maintenance", which only the desk
   plans, and a refusal. A type that the page names stays; without one, the form asks the server which types fit before
   it shows. The app's dialog no longer says "New booking" twice.
+- **Leave entered for a person without an account is no longer "for" whoever entered it.** Approvals said "Vacation for
+  Alice Example", who had only typed it in for Felix Wagner, the list named Alice under "For", and a quota for each user
+  counted it as hers. In the API, a booking or a series without `booked_for` on such a person (a resource of a type that
+  says `people`, without a `user_id`) is now for nobody (`null`). Bookings made before stay as they are.
 - **The calendar says whose a booking is**: "Anna Schmidt: Vacation", in its tooltip too, unless only one person or item
   is picked. It said "Vacation" for everyone. Its text for screen readers now starts with what the entry says.
 - Another workspace's booking of whole days reads as days in a tooltip: "Dec 1 – 28", not from midnight to midnight.

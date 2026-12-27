@@ -671,8 +671,14 @@ export class FormModel {
     if (draft.bookedFor !== undefined) return draft.bookedFor;
     if (this.storedSeries) return this.storedSeries.booked_for;
     if (this.stored) return this.stored.booked_for;
-    const users = new Map(this.timeline.resources.map((resource) => [resource.id, resource.user_id]));
-    return defaultBookedFor(draft.resources, (id) => users.get(id), this.timeline.user.id);
+    const { resources, resource_types, user } = this.timeline;
+    const rows = new Map(resources.map((resource) => [resource.id, resource]));
+    const people = new Set(resource_types.filter((type) => type.people).map((type) => type.id));
+    const isUnlinked = (id: string) => {
+      const row = rows.get(id);
+      return row !== undefined && !row.user_id && people.has(row.resource_type_id);
+    };
+    return defaultBookedFor(draft.resources, (id) => rows.get(id)?.user_id, user.id, isUnlinked);
   }
 
   /**

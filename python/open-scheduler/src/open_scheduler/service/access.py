@@ -67,10 +67,14 @@ def users_in(resource_ids: Iterable[uuid.UUID], users: Mapping[uuid.UUID, str]) 
     return list(dict.fromkeys(users[id] for id in resource_ids if id in users))
 
 
-def default_booked_for(users: Sequence[str], creator: str | None) -> str | None:
-    """A new booking is for the user of its only resource that is a user; without one, or with several, for its
-    creator."""
-    return users[0] if len(users) == 1 else creator
+def default_booked_for(s: OSSession, resource_ids: Iterable[uuid.UUID], creator: str | None) -> str | None:
+    """Whom a new booking on these resources is for (M3 spec §2.2): the user of the only one that is a user; nobody when
+    none is and one is a person without a user, who isn't its creator; else, or with several users, its creator."""
+    ids = list(resource_ids)
+    users = users_in(ids, users_of(s, ids))
+    if len(users) == 1:
+        return users[0]
+    return None if not users and unlinked_people(s, ids) else creator
 
 
 def followed_booked_for(

@@ -147,8 +147,7 @@ class Bookings:
             if "booked_for" in data.model_fields_set:
                 booked_for = data.booked_for
             else:
-                ids = [r for r, _ in allocations]
-                booked_for = access.default_booked_for(access.users_in(ids, access.users_of(s, ids)), self._ctx.user.id)
+                booked_for = access.default_booked_for(s, [r for r, _ in allocations], self._ctx.user.id)
             defs = field_defs(booking_type.field_defs)
             types = self._ctx.plugins.field_types
             fields, field_issues = kept_values(defs, types, {}, data.fields)  # M4 spec §7

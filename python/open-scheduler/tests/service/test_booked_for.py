@@ -12,6 +12,7 @@ from open_scheduler.schemas import (
     BookingTypePatch,
     ResourceOut,
     ResourcePatch,
+    ResourceTypeIn,
     SeriesPatch,
     WorkingTimeRuleIn,
 )
@@ -42,6 +43,15 @@ def printer(s: SchedulerSession, office: Office) -> ResourceOut:
     return item
 
 
+def person(s: SchedulerSession, office: Office, name: str) -> ResourceOut:
+    """A colleague without an account: a row of a type that holds people, linked to no user."""
+    found = [t for t in s.resource_types.list().items if t.name == "Staff"]
+    staff = found[0] if found else s.resource_types.create(ResourceTypeIn(name="Staff", people=True))
+    row = resource(s, name, type_=staff, calendar_id=office.germany.id)
+    place(s, office.ws, row)
+    return row
+
+
 # --- the default ------------------------------------------------------------------------------------------------------
 
 
@@ -56,6 +66,26 @@ def test_a_booking_is_for_the_user_of_its_only_person_row(
     assert both.booked_for == "alice"  # two people: its creator
     mixed = book(s, office.training, local(2027, 1, 8), local(2027, 1, 9), printer, office.chris)
     assert mixed.booked_for == "chris"  # a device and a person: the person
+
+
+def test_a_booking_on_a_person_without_an_account_is_for_nobody(
+    s: SchedulerSession, office: Office, printer: ResourceOut
+) -> None:
+    """It's that person's, whom no user is: not the leave of whoever enters it, nor counted in their quota."""
+    dana, emil = person(s, office, "Dana"), person(s, office, "Emil")
+    quota = annual_leave(s, office, per="user")
+    assert days_off(s, office, dana, JAN_4).booked_for is None
+    assert balance_of(s, quota, "alice").used == 0
+    trained = book(s, office.training, local(2027, 1, 5), local(2027, 1, 6), dana, printer)
+    assert trained.booked_for is None  # with a device
+    two = book(s, office.training, local(2027, 1, 6), local(2027, 1, 7), dana, emil)
+    assert two.booked_for is None
+    both = book(s, office.training, local(2027, 1, 7), local(2027, 1, 8), dana, office.bob)
+    assert both.booked_for == "bob"  # the only one who is a user, as before
+    sent = days_off(s, office, dana, JAN_8, booked_for="alice")
+    assert sent.booked_for == "alice"
+    weekly = repeat(s, office.training, local(2027, 2, 1, 9), local(2027, 2, 1, 11), dana, rule=THREE_WEEKS)
+    assert [weekly.booked_for, *(b.booked_for for b in weekly.bookings)] == [None] * 4
 
 
 def test_a_sent_booked_for_wins_and_null_is_nobody(s: SchedulerSession, office: Office) -> None:

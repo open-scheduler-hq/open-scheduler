@@ -243,15 +243,18 @@ export function isComplete(draft: Draft, type: BookingType | undefined, hidden: 
 
 /**
  * Whom a new booking is for when the user hasn't chosen, as the server decides it (M3 spec §2.2): the user of its only
- * resource that is a user, else the creator, `me`.
+ * resource that is a user; nobody (null) when none is and one is a person without a user (`isUnlinked`); else the
+ * creator, `me`.
  */
 export function defaultBookedFor(
   resources: readonly DraftAllocation[],
   userOf: (resourceId: string) => string | null | undefined,
   me: string,
-): string {
+  isUnlinked: (resourceId: string) => boolean = () => false,
+): string | null {
   const users = resources.map((r) => userOf(r.resourceId)).filter((user): user is string => !!user);
-  return users.length === 1 ? (users[0] as string) : me;
+  if (users.length === 1) return users[0] as string;
+  return users.length === 0 && resources.some((r) => isUnlinked(r.resourceId)) ? null : me;
 }
 
 /** The save button's label: "Send request" when the dry run says the booking would wait for approval. */
