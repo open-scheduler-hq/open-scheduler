@@ -59,24 +59,25 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   await page.goto(`/o/${org}/admin/organization`);
   await openSection(page, AREA, 'app.admin.resourceTypes', t);
   await page.getByRole('link', { name: t('app.resourceTypes.new'), exact: true }).click();
-  await expect(heading(page)).toHaveText(t('app.resourceTypes.new')); // not the list's fields, before it goes
-  await page.getByLabel(t('app.resourceTypes.name'), { exact: true }).fill(typeName);
-  await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
-  const field = page.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) });
+  const newType = page.getByRole('dialog', { name: t('app.resourceTypes.new') });
+  await newType.getByLabel(t('app.resourceTypes.name'), { exact: true }).fill(typeName);
+  await newType.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+  const field = newType.getByRole('group', { name: t('app.fieldDefs.row', { n: 1 }) });
   await field.getByLabel(t('app.fieldDefs.label'), { exact: true }).fill('Photo');
   await choose(field.getByLabel(t('app.fieldDefs.type'), { exact: true }), { value: 'image' });
-  await page.getByRole('button', { name: t('app.resourceTypes.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(typeName);
+  await newType.getByRole('button', { name: t('app.resourceTypes.create'), exact: true }).click();
+  await expect(newType).toHaveCount(0);
+  await expect(page.getByRole('link', { name: typeName, exact: true })).toBeFocused();
 
   // A microscope of that type: three files refused, each with its message; a PNG taken and shown.
   await openSection(page, AREA, 'app.admin.resources', t);
   await page.getByRole('link', { name: t('app.resources.new'), exact: true }).click();
-  await expect(heading(page)).toHaveText(t('app.resources.new')); // the list has a "Type" filter of its own
-  await choose(page.getByLabel(t('app.resources.type'), { exact: true }), typeName);
-  await page.getByLabel(t('app.resources.name'), { exact: true }).fill(microscope);
-  const picker = page.locator('.custom-fields .os-image-field');
+  const adding = page.getByRole('dialog', { name: t('app.resources.new') });
+  await choose(adding.getByLabel(t('app.resources.type'), { exact: true }), typeName);
+  await adding.getByLabel(t('app.resources.name'), { exact: true }).fill(microscope);
+  const picker = adding.locator('.custom-fields .os-image-field');
   const chooseButton = picker.getByLabel(t('ui.form.image_choose'), { exact: true });
-  const error = page.locator('.custom-fields .os-image-error');
+  const error = adding.locator('.custom-fields .os-image-error');
   const refusals: [{ name: string; mimeType: string; buffer: Buffer }, string][] = [
     [
       { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
@@ -99,8 +100,9 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   await chooseButton.setInputFiles({ name: 'scope.png', mimeType: 'image/png', buffer: PNG });
   await expect(error).toBeHidden();
   await expect(picker.locator('img')).toHaveAttribute('src', /^blob:/);
-  await page.getByRole('button', { name: t('app.resources.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(microscope);
+  await adding.getByRole('button', { name: t('app.resources.create'), exact: true }).click();
+  await expect(adding).toHaveCount(0);
+  await expect(page.getByRole('link', { name: microscope, exact: true })).toBeFocused();
   const resources = await every<{
     id: string;
     name: string;
