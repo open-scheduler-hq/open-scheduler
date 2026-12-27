@@ -548,5 +548,16 @@ export async function structure(page: Page): Promise<string[]> {
     return buttons.slice(0, -1).find((one) => one.matches('.MuiButton-contained'))?.textContent ?? null;
   });
   if (early !== null) found.push(`the main button "${early}" is not the last beside the page's name`);
+  // A row's name leads to it, in every list alike: in the look's own link, which is underlined under the pointer only.
+  // A link among words needs its line: that's what tells it from them.
+  const underlined = await page.evaluate(() =>
+    [...document.querySelectorAll('table :is(td, th) a')]
+      .filter((link) => getComputedStyle(link).textDecorationLine.includes('underline'))
+      .filter((link) =>
+        [...(link.parentNode?.childNodes ?? [])].every((part) => !(part instanceof Text) || !part.data.trim()),
+      )
+      .map((link) => link.textContent),
+  );
+  if (underlined.length > 0) found.push(`underlined in its table: "${underlined[0]}"`);
   return found;
 }

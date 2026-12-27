@@ -5,6 +5,8 @@
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import MuiLink from '@mui/material/Link';
+import { styled } from '@mui/material/styles';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -37,6 +39,49 @@ describe('a list on the shared table', () => {
     expect([header.overflowWrap, header.hyphens]).toEqual(['normal', 'auto']);
     const cell = screen.getByText('someone@x.example').closest('td, th') as Element;
     expect(getComputedStyle(cell).overflowWrap).toBe('anywhere');
+  });
+});
+
+describe('a row’s name that leads to it', () => {
+  const Mono = styled(Link)({ fontFamily: 'monospace' }); // a list's own link, as the webhooks' address is
+  const names: Record<string, ReactNode> = {
+    plain: <Link to="/roles/1">Planner</Link>,
+    'with a style of its own': <Mono to="/roles/1">Planner</Mono>,
+    'the look’s': (
+      <MuiLink component={Link} to="/roles/1">
+        Planner
+      </MuiLink>
+    ),
+    'in a sentence': (
+      <>
+        See{' '}
+        <MuiLink component={Link} to="/roles/1" underline="always">
+          Planner
+        </MuiLink>{' '}
+        for more.
+      </>
+    ),
+  };
+  const line = (name: string) => {
+    addSheet();
+    renderPart(
+      <AdminList
+        caption="Roles"
+        empty="None."
+        columns={[{ key: 'name', label: 'Name', cell: (row: string) => names[row] }]}
+        rows={[name]}
+        rowKey={(row) => row}
+      />,
+    );
+    return getComputedStyle(screen.getByRole('link', { name: 'Planner' })).textDecoration;
+  };
+
+  it.each(['plain', 'with a style of its own', 'the look’s'])('has no line under it: %s', (name) => {
+    expect(line(name)).toBe('none');
+  });
+
+  it('keeps the line under a link in a sentence, which asks for it', () => {
+    expect(line('in a sentence')).toMatch(/^underline/);
   });
 });
 

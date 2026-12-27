@@ -365,6 +365,7 @@ test('the measures see what they are for', async ({ page, browserName }) => {
     </style>
     <header></header>
     <h1>Title</h1><h3>Skipped</h3>
+    <table><tbody><tr><td>See <a href="#end" style="color: #00c">the guide</a>.</td><td><a href="#end" style="color: #00c">A row</a></td></tr></tbody></table>
     <div data-page-actions><button class="MuiButton-contained">Main</button><a href="#end">After it</a></div>
     <p style="color: #888">Too faint</p>
     <p style="color: #888; font-size: 24px">Large enough</p>
@@ -398,6 +399,7 @@ test('the measures see what they are for', async ({ page, browserName }) => {
     'a button without a name, after - textbox "Pale edge"',
     'heading "Skipped" is of level 3 after 1',
     'the main button "Main" is not the last beside the page\'s name',
+    'underlined in its table: "A row"',
   ]);
   const tab = tabOf(browserName);
   expect(await tabbed(page, tab)).toEqual([

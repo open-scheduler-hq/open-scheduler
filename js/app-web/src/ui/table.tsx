@@ -39,6 +39,9 @@ const Frame = styled('div')(({ theme }) => ({
   borderRadius: 10,
   overflowX: 'auto',
   '& tbody tr:last-of-type > :is(td, th)': { borderBottom: 0 },
+  // A row's name looks like the look's own link (theme.ts, `MuiLink`): a line under the pointer only. A link in a
+  // sentence is MUI's with `underline="always"`: its color alone doesn't tell it from the words around it.
+  '& tbody a:not([class*="Mui"], :hover)': { textDecoration: 'none' },
   [CARDS]: {
     '& table, & tbody': { display: 'block' },
     '& thead': UNSEEN,
