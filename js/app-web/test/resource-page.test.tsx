@@ -253,8 +253,11 @@ describe("a resource's page", () => {
       return fromWallClock(day, LAB.time_zone).toISOString();
     };
     const read = timeline([loan({ start: noon(2), end: noon(4), checked_out_at: null })]);
+    const session = sessionOut();
+    // Times show in the person's zone, and the test must not depend on the computer's.
     const typed = (granularity: string) =>
-      api({
+      apiFor({ ...session, user: { ...session.user, time_zone: LAB.time_zone } }, undefined, {
+        ...routesOf(),
         'GET /api/v1/bookings': () => json({ items: [], next_cursor: null, users: [] }),
         'GET /api/v1/workspaces/{workspace_id}/timeline': () =>
           json({ ...read, booking_types: [{ ...read.booking_types[0], granularity }] }),
