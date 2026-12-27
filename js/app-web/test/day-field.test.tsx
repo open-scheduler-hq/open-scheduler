@@ -5,7 +5,7 @@
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DayField, DayTimeField, TimeField } from '../src/ui/day-field';
 import { dayFormat, fieldLocale, timeFormat } from '../src/ui/day-format';
@@ -41,6 +41,36 @@ function FallsBack(props: { told(value: string): void }) {
       }}
     />
   );
+}
+
+interface Redraws {
+  again(): void;
+  /** Once it is drawn, and its effects are still to run. */
+  drawn(): void;
+}
+
+/** That page, drawn again when the test says so, as when an answer of the server's comes in. */
+function Redrawn(props: { page: Redraws; told(value: string): void }) {
+  const { page, told } = props;
+  const [round, setRound] = useState(0);
+  page.again = () => setRound(round + 1);
+  useLayoutEffect(() => {
+    if (round > 0) queueMicrotask(page.drawn);
+  }, [page, round]);
+  return <FallsBack told={told} />;
+}
+
+/** What a browser tells a section of, no more than MUI listens to for it. */
+function digit(section: HTMLElement) {
+  section.textContent = '2';
+  section.dispatchEvent(new InputEvent('input', { data: '2', inputType: 'insertText', bubbles: true }));
+}
+function remove(section: HTMLElement) {
+  section.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+}
+function paste(section: HTMLElement) {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  section.dispatchEvent(Object.assign(event, { clipboardData: { getData: () => '2' } }));
 }
 
 /** Types into a picker's sections as they come, as a person does: each goes on to the next when it's full. */
@@ -395,6 +425,36 @@ describe('typing with a mouse’s browser', () => {
     }
     expect(dayOf(field)).toBe('2028-03-04');
     expect(told.mock.calls).toEqual([['2028-03-04']]);
+  });
+
+  // Each by itself: MUI takes a digit on `input`, Delete on `keydown`, and a paste has neither.
+  it.each([
+    { what: 'a digit', act: digit, left: ['04', '03', '0002'] },
+    { what: 'Delete', act: remove, left: ['04', '03', 'YYYY'] },
+    { what: 'a paste', act: paste, left: ['04', '03', '2'] },
+  ])('keeps the rest of the day when the page was drawn again just before $what', async ({ act: press, left }) => {
+    mouse();
+    const told = vi.fn();
+    const page: Redraws = { again: () => undefined, drawn: () => undefined };
+    renderForm(<Redrawn page={page} told={told} />, { tag: 'en-GB' });
+    const field = screen.getByLabelText('First day');
+    const year = within(field).getAllByRole('spinbutton')[2] as HTMLElement;
+    await userEvent.setup().click(year);
+    const react = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    react.IS_REACT_ACT_ENVIRONMENT = false; // `act` would run the effects at once
+    try {
+      await new Promise<void>((resolve) => {
+        page.drawn = () => {
+          press(year);
+          setTimeout(resolve, 50);
+        };
+        page.again();
+      });
+    } finally {
+      react.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    expect(shown(field)).toEqual(left);
+    expect(told).not.toHaveBeenCalled();
   });
 
   it('tells the page once the field is emptied, also after a day on its way', async () => {

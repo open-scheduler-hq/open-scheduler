@@ -15,7 +15,8 @@ import { usePickerTranslations } from '@mui/x-date-pickers/hooks';
 import { PickerDay, type PickerDayProps } from '@mui/x-date-pickers/PickerDay';
 import dayjs, { type Dayjs } from 'dayjs';
 import utc from 'dayjs/plugin/utc';
-import { type FocusEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import { type FocusEvent, type KeyboardEvent, type RefObject, useEffect, useReducer, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { todayIn } from '../admin/zoned';
 import { useI18n } from '../i18n/provider';
 import { dayFormat, fieldLocale, timeFormat } from './day-format';
@@ -257,6 +258,12 @@ function Picker(props: ControlProps & { onLeft(event: FocusEvent<HTMLDivElement>
     setShown(value, next);
     props.onIso(next);
   };
+  // MUI notes the part being typed until its next effects, to keep it while the day isn't one ("2" of 2027). The
+  // effects of a drawing just before (an answer came in) would wipe that note between the key and the picker's drawing:
+  // the whole field went blank, which is "emptied" to the page. Drawn now, before MUI hears of the key or the paste,
+  // they are over.
+  const [, draw] = useReducer((round: number) => round + 1, 0);
+  const settle = () => flushSync(draw);
   const keys = (event: KeyboardEvent) => {
     props.onKey();
     if (event.key !== 'Escape' || !open) return;
@@ -307,6 +314,9 @@ function Picker(props: ControlProps & { onLeft(event: FocusEvent<HTMLDivElement>
       disabled={disabled}
       className={props.className}
       onLabel={() => shell.current && firstControl(shell.current)?.focus()}
+      onKeyDownCapture={settle}
+      onInputCapture={settle}
+      onPasteCapture={settle}
       onKeyDown={keys}
       onKeyUp={props.onKey}
       // While it's open the focus is in the calendar, which stands elsewhere in the page.

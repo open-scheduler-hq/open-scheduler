@@ -5,7 +5,15 @@
 import FormControl, { type FormControlProps } from '@mui/material/FormControl';
 import FormHelperText from '@mui/material/FormHelperText';
 import InputLabel from '@mui/material/InputLabel';
-import { type FocusEventHandler, type KeyboardEventHandler, type ReactNode, type Ref, useId } from 'react';
+import {
+  type ClipboardEventHandler,
+  type FocusEventHandler,
+  type FormEventHandler,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type Ref,
+  useId,
+} from 'react';
 import { TOUCH } from '../theme/theme';
 import { useFormState } from './form';
 
@@ -72,6 +80,9 @@ export function FieldShell(props: {
   className?: string | undefined;
   /** For a control that isn't one of the browser's: a click on the label goes to it. */
   onLabel?: (() => void) | undefined;
+  onKeyDownCapture?: KeyboardEventHandler<HTMLDivElement> | undefined;
+  onInputCapture?: FormEventHandler<HTMLDivElement> | undefined;
+  onPasteCapture?: ClipboardEventHandler<HTMLDivElement> | undefined;
   onKeyDown?: KeyboardEventHandler<HTMLDivElement> | undefined;
   onKeyUp?: KeyboardEventHandler<HTMLDivElement> | undefined;
   onBlur?: FocusEventHandler<HTMLDivElement> | undefined;
@@ -89,6 +100,9 @@ export function FieldShell(props: {
       error={Boolean(parts.error)}
       disabled={props.disabled ?? false}
       required={props.required ?? false}
+      onKeyDownCapture={props.onKeyDownCapture}
+      onInputCapture={props.onInputCapture}
+      onPasteCapture={props.onPasteCapture}
       onKeyDown={props.onKeyDown}
       onKeyUp={props.onKeyUp}
       onBlur={props.onBlur}
