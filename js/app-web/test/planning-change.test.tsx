@@ -268,9 +268,35 @@ describe('removing it', () => {
     expect(api.requests.some((request) => request.method === 'DELETE')).toBe(false);
     fireEvent.click(dialog.getByRole('button', { name: 'Yes, remove it' }));
     const said = await dialog.findByRole('alert');
-    expect(screen.getByRole('dialog')).toBeTruthy();
+    expectInFoot(screen.getByRole('dialog'), 'Save changes', 'Cancel', 'Remove allocation');
     // It stands over the fields, which may have been scrolled away from.
     await waitFor(() => expect(document.activeElement).toBe(said));
+  });
+
+  it.each([
+    {
+      language: 'en',
+      question: 'Alice is then no longer planned on Apollo on these days.',
+      foot: ['Save changes', 'Cancel', 'Remove allocation'],
+      answers: ['Yes, remove it', 'Keep it'],
+    },
+    {
+      language: 'de',
+      question: 'Alice ist an diesen Tagen dann nicht mehr für Apollo eingeplant.',
+      foot: ['Änderungen speichern', 'Abbrechen', 'Zuteilung entfernen'],
+      answers: ['Ja, entfernen', 'Behalten'],
+    },
+  ] as const)('asks in the place of the other buttons ($language)', async ({ language, question, foot, answers }) => {
+    const { element, dialog } = await change(ALICES, { language });
+    const [, , remove] = foot;
+    fireEvent.click(dialog.getByRole('button', { name: remove }));
+    const asked = within(dialog.getByRole('group', { name: question }));
+    expect(asked.getAllByRole('button').map((button) => button.textContent)).toEqual(answers);
+    expectInFoot(element, ...answers);
+    for (const name of foot) expect(dialog.queryByRole('button', { name }), name).toBeNull();
+    fireEvent.click(asked.getByRole('button', { name: answers[1] }));
+    for (const name of foot) expect(dialog.getByRole('button', { name }), name).toBeTruthy();
+    expect(document.activeElement).toBe(dialog.getByRole('button', { name: remove }));
   });
 
   it('stays at hand under the fields, at the other end from saving, and the two never run at once', async () => {

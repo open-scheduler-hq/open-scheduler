@@ -79,8 +79,9 @@ const focusRow = useFocusRow(webhooks.data, statusLine);
 - **What the form must read first** goes into `reading`, so the dialog is there at once and can be closed.
 - **Width:** `sm` as it is; `maxWidth="md"` for a long form, with `FormColumns` and `FormPart` for its two columns.
 - **A second way to act** ("Remove", a link to the page of what it edits) goes into `more`: it stands in the foot too, at
-  the other end from the saving button. A link asks before it leads away with something entered; a button that puts
-  something else in the dialog's place does so through `useDialogLeave()`.
+  the other end from the saving button. A `ConfirmButton` there asks in the place of all the buttons, as "Discard your
+  changes?" does. A link asks before it leads away with something entered; a button that puts something else in the
+  dialog's place does so through `useDialogLeave()`.
 - **Where there can be no form yet** (nobody to choose, no project), `instead` says why, with its own buttons.
 - **An editor whose value isn't sent with the form** (a list held in a state) calls `useFormState().edited()`, or a
   change in it goes without the question. `CustomFields` does.

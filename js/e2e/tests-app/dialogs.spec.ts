@@ -3,11 +3,11 @@
  * Equipment's Catalogue: each has its own order in which a page's parts hear of Back, which a unit test can't show.
  * Back closes the dialog, but asks first when something was entered; of two dialogs it closes the one on top; and an
  * address opened by itself closes to its list. Then the forms without an address, on Leave and on Rooms: Back asks the
- * same, and so does the link at such a form's foot.
+ * same, and so does the link at such a form's foot. "Remove allocation" in Planning asks in the place of the buttons.
  */
-import { addDays, asPerson, PEOPLE } from './api';
+import { addDays, asPerson, mondayIn, PEOPLE } from './api';
 import { expect, test } from './fixtures';
-import { germanOrganization, leaveOrganization, tagOf, todayIn } from './products';
+import { filled, germanOrganization, leaveOrganization, said, startOfDay, tagOf, todayIn } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
 import { barOf } from './timeline';
@@ -178,4 +178,64 @@ test('the link at a form’s foot is in view with the buttons, and asks before i
   await button('app.discard.yes').click();
   await expect(page).toHaveURL(`/o/${organization}/bookings/${made.id}`);
   await expect(dialog).toHaveCount(0);
+});
+
+test('a button at a form’s foot asks in the place of all of them', async ({ page }, info) => {
+  const zone = 'Europe/Berlin';
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `Remove ${tagOf('en', info)}`, 'en', zone);
+  await alice.app('POST', '/products/products.planning', { answers: {} }, organization);
+  const library = <R>(method: string, path: string, body?: unknown) =>
+    alice.library<R>(method, path, body, organization);
+  const names = { name: 'Clara', project: 'Website' };
+  const clara = await library<{ id: string }>('POST', '/plugins/products/people', {
+    name: names.name,
+    fields: { joined: '2020-01-01' },
+  });
+  const project = await library<{ booking_type_id: string }>('POST', '/plugins/products/planning/projects', {
+    name: names.project,
+    status: 'active',
+  });
+  const monday = mondayIn(1);
+  const made = await library<{ id: string }>('POST', '/bookings', {
+    booking_type_id: project.booking_type_id,
+    start: startOfDay(monday, zone),
+    end: startOfDay(addDays(monday, 5), zone),
+    resources: [{ resource_id: clara.id, amount: 6 }],
+    booked_for: null,
+  });
+  await page.goto(`/o/${organization}/planning?date=${monday}`);
+  const dialog = page.getByRole('dialog', { name: t('app.planning.change.title') });
+  // The timeline may still be reading, and moves what is pressed.
+  await expect(async () => {
+    const bar = barOf(page, made.id).first();
+    await bar.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'center' }));
+    await bar.click({ position: { x: 8, y: 8 }, timeout: 1_000 });
+    await expect(dialog).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  const button = (key: string) => dialog.getByRole('button', { name: t(key), exact: true });
+  const [save, cancel, remove] = [
+    button('app.planning.change.submit'),
+    button('app.cancel'),
+    button('app.planning.change.remove'),
+  ];
+  const [yes, no] = [button('app.planning.change.removeConfirm'), button('app.keep')];
+  for (const back of [() => no.click(), () => page.keyboard.press('Escape')]) {
+    await remove.click();
+    await expect(
+      dialog.getByRole('group', { name: filled(t('app.planning.change.removeQuestion'), names) }),
+    ).toBeVisible();
+    await expect(no).toBeFocused();
+    for (const answer of [yes, no]) await expect(answer).toBeInViewport({ ratio: 1 });
+    for (const away of [save, cancel, remove]) await expect(away).toBeHidden();
+    await back();
+    await expect(yes).toHaveCount(0);
+    await expect(remove).toBeFocused();
+    for (const again of [save, cancel, remove]) await expect(again).toBeInViewport({ ratio: 1 });
+  }
+  await remove.click();
+  await yes.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(said(page, filled(t('app.planning.change.removed'), names))).toBeVisible();
 });

@@ -9,6 +9,7 @@ import { BrowserRouter, Link, Route, Routes, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider';
 import { AppTheme } from '../src/theme/provider';
+import { ConfirmButton } from '../src/ui/confirm-button';
 import { DayField } from '../src/ui/day-field';
 import { CheckboxField, Field, SelectField } from '../src/ui/field';
 import { useFormState } from '../src/ui/form';
@@ -386,6 +387,114 @@ describe('a second way to act in a FormDialog’s foot', () => {
     press('Delete it');
     await waitFor(() => expect(isOpen()).toBe(false));
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a second way to act that asks first', () => {
+  const ASKED = 'Nobody finds it any more.';
+  const remove = (onConfirm: () => void, props: { question?: string; no?: string } = { question: ASKED }) => (
+    <ConfirmButton label="Remove it" confirm="Yes, remove it" onConfirm={onConfirm} {...props} />
+  );
+  const names = () =>
+    within(screen.getByRole('dialog'))
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+  const FOOT = ['Save', 'Cancel', 'Remove it', 'Close'];
+  const asks = (name = ASKED) => screen.queryByRole('group', { name });
+
+  it('asks in the place of the buttons, and “Keep it” brings them back with the focus on it', async () => {
+    const removed = vi.fn();
+    const { dialog } = await opened({ more: remove(removed) });
+    expect(names()).toEqual(FOOT);
+    press('Remove it');
+    // The one that does it stands outermost, first for the keyboard, and the focus is on the other.
+    expect(names()).toEqual(['Yes, remove it', 'Keep it', 'Close']);
+    const asked = asks() as HTMLElement;
+    expect(within(asked).getByText(ASKED)).toBeTruthy();
+    expect((dialog.querySelector('.dialog-body') as HTMLElement).contains(asked)).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep it' }));
+    press('Keep it');
+    expect(asks()).toBeNull();
+    expect(names()).toEqual(FOOT);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove it' }));
+    expect(removed).not.toHaveBeenCalled();
+  });
+
+  it('does it once told to, and the buttons are back', async () => {
+    const removed = vi.fn();
+    await opened({ more: remove(removed) });
+    write('half a sentence');
+    press('Remove it');
+    press('Yes, remove it');
+    expect(removed).toHaveBeenCalledTimes(1);
+    expect(names()).toEqual(FOOT);
+    expect(question()).toBeNull();
+    expect(note()).toBe('half a sentence');
+  });
+
+  it('says what the button does where there is no sentence for it, and its own “no”', async () => {
+    await opened({ more: remove(() => undefined, { no: 'Leave it' }) });
+    press('Remove it');
+    expect(asks('Remove it')).toBeTruthy();
+    expect(names()).toEqual(['Yes, remove it', 'Leave it', 'Close']);
+  });
+
+  it('takes Escape as “Keep it”, and so a return to the fields', async () => {
+    const { closed } = await opened({ more: remove(() => undefined) });
+    press('Remove it');
+    pressEscape();
+    expect(names()).toEqual(FOOT);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove it' }));
+    press('Remove it');
+    act(() => screen.getByLabelText('Note').focus());
+    expect(names()).toEqual(FOOT);
+    expect(document.activeElement).toBe(screen.getByLabelText('Note'));
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('closes by the close button when nothing was entered', async () => {
+    const { closed } = await opened({ more: remove(() => undefined) });
+    press('Remove it');
+    press('Close');
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives way to the question about what was entered', async () => {
+    const removed = vi.fn();
+    const { closed } = await opened({ more: remove(removed) });
+    write('half a sentence');
+    press('Remove it');
+    press('Close');
+    expect(asks()).toBeNull();
+    expect(question()).toBeTruthy();
+    expect(names()).toEqual(['Discard', 'Keep editing', 'Close']);
+    press('Keep editing');
+    // One question at a time: the first one doesn't come back.
+    expect(names()).toEqual(FOOT);
+    expect(document.activeElement).toBe(screen.getByLabelText('Note'));
+    expect([closed.mock.calls.length, removed.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it('acts on what is there when it is answered, and asks no longer once its button is gone', async () => {
+    const [first, second] = [vi.fn(), vi.fn()];
+    const { again } = renderPart(<Opens more={remove(first)} />);
+    press('Open');
+    await screen.findByRole('dialog');
+    press('Remove it');
+    again(<Opens more={remove(second)} />);
+    press('Yes, remove it');
+    expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
+    press('Remove it');
+    again(<Opens />);
+    expect(asks()).toBeNull();
+    expect(names()).toEqual(['Save', 'Cancel', 'Close']);
+  });
+
+  it('asks where it stands when that is among the fields', async () => {
+    await opened({ children: remove(() => undefined) });
+    press('Remove it');
+    expect(names()).toEqual(['Yes, remove it', 'Keep it', 'Save', 'Cancel', 'Close']);
   });
 });
 
