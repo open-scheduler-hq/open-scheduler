@@ -523,10 +523,14 @@ for (const run of RUNS) {
         // starts at 9 on the day shown, for an hour.
         await ben.getByRole('button', { name: t('app.equipment.rooms.forward'), exact: true }).click();
         await expect(ben).toHaveURL(new RegExp(`date=${roomDay}`));
+        // The week may still scroll to its first open hour while it is drawn on: then what was drawn is another time.
         await expect(async () => {
+          if (await dialog.isVisible()) await ben.keyboard.press('Escape');
+          await expect(dialog).toHaveCount(0, { timeout: 1_000 });
           await draw(ben, roomDay, 8.3, 8.7);
           await expect(dialog).toBeVisible({ timeout: 1_000 });
-        }).toPass({ timeout: 15_000 });
+          await expect(dialog).toContainText('8:15 – 8:45', { timeout: 1_000 });
+        }).toPass({ timeout: 30_000 });
         await book();
         wanted.push(`${roomDay} 08:15–08:45`);
         await bookButton.click();
