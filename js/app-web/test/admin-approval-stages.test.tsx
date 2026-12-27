@@ -165,6 +165,30 @@ describe('the approval stages', () => {
     expect(await saveWith(fake, 1)).toEqual({ name: 'Travel' });
   });
 
+  it('knows a field that names a person, as Leave’s "Manager" does, by its label', async () => {
+    const person = resourceTypeOut({
+      id: 'rt-person',
+      name: 'Person',
+      field_defs: [
+        { key: 'team', label: 'Team', type: 'select', required: false, private: false, options: [] },
+        { key: 'manager', label: 'Manager', type: 'resource', required: false, private: true },
+        { key: 'deputies', label: 'Deputies', type: 'principals', required: false, private: false },
+      ],
+    } as Partial<Schemas['ResourceTypeOut']> & { id: string; name: string });
+    const fake = api({ 'GET /api/v1/resource-types': () => page([person]) });
+    renderApp(`${BASE}/bt-leave`, fake);
+    await waitFor(() => expect(stage(1).getByRole('option', { name: 'Deputies' })).toBeTruthy());
+    const field = stage(1).getByLabelText<HTMLSelectElement>('Field');
+    expect([...field.options].map((option) => option.textContent)).toEqual(['Manager', 'Deputies']);
+    expect(selected(field)).toBe('manager');
+    // Another stage may name it too.
+    fireEvent.change(stage(2).getByLabelText('Approved by'), { target: { value: 'field' } });
+    fireEvent.change(stage(2).getByLabelText('Field'), { target: { value: 'manager' } });
+    expect(await saveWith(fake, 1)).toEqual({
+      approval_stages: [LEAD, { key: 'hr', label: 'HR', approvers: { field: 'manager' } }],
+    });
+  });
+
   it('sends the stages of a new type only when it has some', async () => {
     const fake = api();
     renderApp(`${BASE}/new`, fake);

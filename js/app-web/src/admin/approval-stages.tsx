@@ -1,8 +1,9 @@
 /**
- * A booking type's approval stages (M8 spec §3.1): at most five, in
- * order, each with a name and who approves it, a permission of the role model or a `principals` field of the
- * organization's resource types. A stored stage keeps its key (bookings and the history name it); a new one gets a key
- * made from its name. A stored permission or field the editor doesn't know shows "As saved" and is sent back as it was.
+ * A booking type's approval stages (M8 spec §3.1): at most five, in order, each with a name and who approves it: a
+ * permission of the role model or a field of the organization's resource types that names users and groups
+ * (`principals`) or a resource, such as a person's manager. A stored stage keeps its key (bookings and the history
+ * name it); a new one gets a key made from its name. A stored permission or field the editor doesn't know shows "As
+ * saved" and is sent back as it was.
  *
  * The form holds them as `approval_stages.<i>.origin|label|by|permission|field`; `stagesOf` reads them back.
  */
@@ -27,6 +28,8 @@ type By = 'permission' | 'field';
 export const MAX_STAGES = 5;
 const DEFAULT_PERMISSION = 'booking.approve';
 const KEY = /^[a-z][a-z0-9_]{0,63}$/;
+/** The types of field the server lets a stage name. */
+const NAMING: readonly string[] = ['principals', 'resource'];
 
 interface Row {
   /** React's key. */
@@ -97,7 +100,7 @@ function usePermissions() {
 export function ApprovalStagesEditor(props: {
   name: string;
   defaultValue: readonly Stage[];
-  /** The organization's resource types' fields; their `principals` ones are offered. */
+  /** The organization's resource types' fields; those that name someone are offered. */
   resourceFields: readonly ResourceFieldChoice[];
   /** Whether the type is private (decision 25's warning). */
   privateType: boolean;
@@ -111,7 +114,7 @@ export function ApprovalStagesEditor(props: {
   );
   const fields = [
     ...new Map(
-      props.resourceFields.filter((field) => field.type === 'principals').map((field) => [field.key, field]),
+      props.resourceFields.filter((field) => NAMING.includes(field.type)).map((field) => [field.key, field]),
     ).values(),
   ];
   const move = (index: number, by: number) =>

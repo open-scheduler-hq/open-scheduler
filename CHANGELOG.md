@@ -266,6 +266,8 @@ differently there too: see the end of Changed, and Fixed.
   goes with the focus; it stayed until the pointer crossed the timeline.
 - **Equipment & rooms: moving a booking's start keeps the end's time of day where the clocks change in between.** From
   10:00 to 11:00 the next day, moved to the night of March 28, ended at 12:00.
+- **A booking type's approval stages know Leave's "Manager" field.** The stage read "As saved (manager)", and a new stage
+  couldn't use the field. Every field that names a resource can be chosen now, as the API always allowed.
 - Changing the language no longer raises an error in the browser's console.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server
   error with a traceback, but as a line at debug level. This is for the scheduling API, with its picture uploads, and
