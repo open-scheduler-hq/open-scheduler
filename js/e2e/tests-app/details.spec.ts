@@ -149,8 +149,10 @@ test('a loan’s buttons stand in a row, under the comment', async ({ page }, in
   expect(comment.y + comment.height).toBeLessThanOrEqual(main.y);
   expect(change.y).toBeCloseTo(main.y, 0);
   expect(change.x).toBeLessThan(main.x);
-  // A phone has no room for the third, which goes under them.
+  // The third beside them where it has the room; under them on a narrow phone.
   const cancel = await boxOf('app.booking.cancel');
-  if ((page.viewportSize()?.width ?? 0) < 500) expect(cancel.y).toBeGreaterThan(main.y);
-  else expect(cancel.y).toBeCloseTo(main.y, 0);
+  if (cancel.width + 8 <= change.x - 24) {
+    expect(cancel.y).toBeCloseTo(main.y, 0);
+    expect(cancel.x).toBeLessThan(change.x);
+  } else expect(cancel.y).toBeGreaterThanOrEqual(main.y + main.height);
 });
