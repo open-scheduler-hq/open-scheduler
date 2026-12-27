@@ -241,7 +241,7 @@ describe('a workspace from an installed template', () => {
     await screen.findByLabelText('Team name');
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
     const summary = await screen.findByRole('alert');
-    expect(summary.textContent).toBe('booking_types.0.name: “name” is required.');
+    expect(summary.textContent).toBe('“name” is required. (booking_types.0.name)');
     const team = screen.getByLabelText('Team name');
     expect(team.getAttribute('aria-invalid')).toBe('true');
     expect(document.getElementById(team.getAttribute('aria-describedby')?.split(' ').at(-1) ?? '')?.textContent).toBe(
@@ -335,7 +335,7 @@ describe('a workspace from a template file', () => {
     await fromFile(fake);
     pick(JSON.stringify(DOCUMENT));
     await waitFor(() => expect(fileField().getAttribute('aria-invalid')).toBe('true'));
-    expect(screen.getByText('workspace.name: “name” is required.')).toBeTruthy();
+    expect(screen.getByText('“name” is required. (workspace.name)')).toBeTruthy();
   });
 
   it('refuses a file that isn’t JSON, or isn’t an object, before asking the server', async () => {

@@ -32,7 +32,7 @@
   "app.admin.workspaces": "Arbeitsbereiche",
   "app.admin.products": "Produkte",
   "app.adminWorkspaces.all": "Zurück zu den Arbeitsbereichen",
-  "app.adminWorkspaces.atPath": "{where}: {text}",
+  "app.adminWorkspaces.atPath": "{text} ({where})",
   "app.adminWorkspaces.cantView": "Ihre Rollen lassen Sie diesen Arbeitsbereich nicht ansehen: Geben Sie sich unter {assignments} eine Rolle darin.",
   "app.adminWorkspaces.check": "Prüfen",
   "app.adminWorkspaces.chooseFile": "Wählen Sie eine Vorlagendatei.",

@@ -32,7 +32,7 @@
   "app.admin.workspaces": "Workspaces",
   "app.admin.products": "Products",
   "app.adminWorkspaces.all": "Back to Workspaces",
-  "app.adminWorkspaces.atPath": "{where}: {text}",
+  "app.adminWorkspaces.atPath": "{text} ({where})",
   "app.adminWorkspaces.cantView": "Your roles don’t let you view this workspace: give yourself a role in it under {assignments}.",
   "app.adminWorkspaces.check": "Check",
   "app.adminWorkspaces.chooseFile": "Choose a template file.",
