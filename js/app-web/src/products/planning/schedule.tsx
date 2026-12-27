@@ -42,6 +42,7 @@ import { API_BASE } from '../../pages/workspace';
 import { readWorkspaceUrl } from '../../pages/workspace-url';
 import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';
+import { useResourceDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { AddButton } from '../../ui/add-button';
 import { SelectField } from '../../ui/field';
@@ -225,6 +226,7 @@ function Schedule(
     [products],
   );
   const [search, setSearch] = useSearchParams();
+  const resourceDetails = useResourceDialog();
   const url = readWorkspaceUrl(search, false, 'timeline', ['timeline']);
   const [filter, setFilter] = useState<Filter | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -420,6 +422,8 @@ function Schedule(
           onNewBooking={draw}
           onOpenBooking={opened}
           onBookingClick={clicked}
+          openResources
+          onOpenResource={(event) => resourceDetails.open(event.detail.resource)}
           onBookingSaved={(event: Saved) => changed(event.detail.warnings)}
           onBookingDeleted={() => changed(NONE)}
           onBookingRejected={refused}

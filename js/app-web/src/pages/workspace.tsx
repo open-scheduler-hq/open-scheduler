@@ -32,6 +32,7 @@ import type { AiProposeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useSettled } from '../reads/use-settled';
+import { useResourceDialog } from '../routing/dialog-address';
 import { useClients, useSession } from '../session/session';
 import { useNarrow } from '../shell/narrow';
 import { Dialog } from '../ui/dialog';
@@ -97,6 +98,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const user = session?.user.id ?? '';
   const narrow = useNarrow();
   const [search, setSearch] = useSearchParams();
+  const resourceDetails = useResourceDialog();
   const [filter, setFilter] = useState<Filter | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const bookFor = search.get('book');
@@ -289,7 +291,13 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
           }}
         >
           {url.view === 'timeline' && (
-            <Timeline {...common} {...scaleAndDate(url, TIMELINE_SCALES)} onViewChange={viewChanged} />
+            <Timeline
+              {...common}
+              {...scaleAndDate(url, TIMELINE_SCALES)}
+              onViewChange={viewChanged}
+              openResources
+              onOpenResource={(event) => resourceDetails.open(event.detail.resource)}
+            />
           )}
           {url.view === 'calendar' && (
             <Calendar {...common} {...scaleAndDate(url, CALENDAR_SCALES)} onViewChange={viewChanged} />

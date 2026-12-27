@@ -53,7 +53,7 @@ import { API_BASE } from '../../pages/workspace';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
 import { useBookingChanged } from '../../reads/booking-changed';
-import { useBookingDialog, usePageQuery } from '../../routing/dialog-address';
+import { useBookingDialog, usePageQuery, useResourceDialog } from '../../routing/dialog-address';
 import { useClients, useSession } from '../../session/session';
 import { useNarrow } from '../../shell/narrow';
 import { Empty } from '../../ui/empty';
@@ -329,6 +329,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   };
   useBookingChanged(reload);
   const details = useBookingDialog();
+  const resourceDetails = useResourceDialog();
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
@@ -541,7 +542,14 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
         >
           {show === 'timeline' ? (
             // Naming no resource would show them all, the instruments too: the page has no timeline without a room.
-            <Timeline ref={shown} {...common} utilization="none" resources={rooms.map((item) => item.id)} />
+            <Timeline
+              ref={shown}
+              {...common}
+              utilization="none"
+              resources={rooms.map((item) => item.id)}
+              openResources
+              onOpenResource={(event) => resourceDetails.open(event.detail.resource)}
+            />
           ) : (
             <Calendar ref={shown} {...common} resources={room.id} />
           )}

@@ -191,6 +191,24 @@ test('the link at a form’s foot is in view with the buttons, and asks before i
       return inside?.closest('[data-event-id]')?.getAttribute('data-event-id') ?? null;
     });
   await expect.poll(focused).toContain(made.id);
+
+  // A room's name opens the room, with a click or Enter; closed, the focus is on the name again.
+  const name = page.locator('os-timeline .os-open-resource').getByText('Ada', { exact: true });
+  const about = page.getByRole('dialog', { name: 'Ada', exact: true });
+  const onItsName = () =>
+    page.evaluate(() => {
+      const inside = document.activeElement?.shadowRoot?.activeElement;
+      return inside?.closest('.b-tree-cell')?.textContent?.trim() ?? null;
+    });
+  for (const how of ['click', 'Enter'] as const) {
+    if (how === 'click') await name.click();
+    else await page.keyboard.press(how);
+    await expect(about.getByText('The next 14 days', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/equipment/calendar\\?.*resource=${room.id}$`));
+    await about.getByRole('button', { name: t('app.close'), exact: true }).click();
+    await expect(about).toHaveCount(0);
+    await expect.poll(onItsName).toBe('Ada');
+  }
 });
 
 test('a button at a form’s foot asks in the place of all of them', async ({ page }, info) => {

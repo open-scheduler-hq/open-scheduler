@@ -309,6 +309,9 @@ interface SpanTip {
   tooltipTemplate: (data: SpanTipData) => string;
 }
 
+/** A part of a name in its cell: text, or an element as Bryntum's `DomConfig` has it. */
+type NamePart = string | { tag: string; class: string; children?: NamePart[] };
+
 /** How Bryntum's tips write an end; not in the typings (docs/bryntum.md). */
 interface SaysEnds {
   getFormattedEndDate: (end: Date, start: Date) => string;
@@ -855,6 +858,7 @@ export class OsTimeline extends HTMLElement {
     }
     if (options.viewGiven) this.#picked.view = true;
     if (before && before.resources.join(',') !== options.resources.join(',')) this.#applyFilter();
+    if (before && before.openResources !== options.openResources) this.#repaintBars(); // the names with them
     this.#setParts();
     this.#toolbar.showControls(options.controls);
     if (!options.controls) this.#panel.close();
@@ -997,7 +1001,8 @@ export class OsTimeline extends HTMLElement {
           // Bryntum's tree column holds at least 150 px, more than a narrow element gives it (M5 spec §16.1).
           minWidth: NARROW_NAME_COLUMN_WIDTH,
           editable: false,
-          renderer: ({ value }: { value: unknown }) => this.#nameCell(String(value ?? '')),
+          renderer: ({ value, record }: { value: unknown; record: Model }) =>
+            this.#nameCell(String(value ?? ''), record),
         },
       ],
       eventRenderer: (bar: BarRender) => {
@@ -1071,6 +1076,8 @@ export class OsTimeline extends HTMLElement {
       presetChange: this.#snapToFinest,
     });
     scheduler.on('afterEventDrop', this.#snapToFinest);
+    scheduler.element.addEventListener('click', this.#openResource);
+    scheduler.element.addEventListener('keydown', this.#openResource);
     (scheduler.timeAxisColumn as unknown as AxisColumn).updateHeaderAriaLabel = this.#nameAxis;
     // A year's days share its width. Bryntum gives them at least a pixel for each step of what a drag snaps to: 1440 px
     // for a day while a bar booked by the minute is held, as soon as the element gets another width, and from then on.
@@ -1684,11 +1691,30 @@ export class OsTimeline extends HTMLElement {
    * A name in its cell. Narrow, a long word may break at its syllables, at marks without a text of their own: what is
    * read, searched and copied is the name. Bryntum takes a string as text, and a list as what stands in the cell.
    */
-  #nameCell(name: string): string | (string | { tag: string; class: string })[] {
+  #nameCell(name: string, record: Model): string | NamePart[] {
     const pieces = this.#narrow?.narrow ? syllables(name) : [name];
-    if (pieces.length === 1) return name;
-    return pieces.flatMap((piece, index) => (index === 0 ? [piece] : [{ tag: 'span', class: 'os-break' }, piece]));
+    const parts = pieces.flatMap((piece, index): NamePart[] =>
+      index === 0 ? [piece] : [{ tag: 'span', class: 'os-break' }, piece],
+    );
+    if (this.#options?.openResources && record.get('resourceId')) {
+      return [{ tag: 'span', class: 'os-open-resource', children: parts }];
+    }
+    return pieces.length === 1 ? name : parts;
   }
+
+  /** A resource's name was pressed, or Enter on its cell: the page is told, the element itself does nothing. */
+  #openResource = (event: Event): void => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (event.type === 'keydown') {
+      if ((event as KeyboardEvent).key !== 'Enter' || !target?.matches('.b-tree-cell:has(.os-open-resource)')) return;
+      event.preventDefault();
+    } else if (!target?.closest('.os-open-resource')) {
+      return;
+    }
+    const record = target && (this.#scheduler?.getRecordFromElement(target as HTMLElement) as Model | undefined);
+    const resource = record?.get('resourceId') as string | null | undefined;
+    if (resource) emit(this, 'os-open-resource', { resource });
+  };
 
   #nameWidth(): number {
     return this.#narrow?.narrow ? NARROW_NAME_COLUMN_WIDTH : NAME_COLUMN_WIDTH;

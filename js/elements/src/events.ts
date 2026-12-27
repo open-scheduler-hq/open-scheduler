@@ -76,6 +76,11 @@ export interface OsTimelineEventMap {
    * opens its own form, or the element's with `openBooking(id)`.
    */
   'os-booking-click': { booking: Booking; allowed: readonly BookingAction[] };
+  /**
+   * With `open-resources`, the user pressed a resource's name (a click, a tap, or Enter on its cell): the page shows
+   * what it is, such as its details in a dialog. The element itself opens nothing. `resource` is its id.
+   */
+  'os-open-resource': { resource: string };
 }
 
 export type OsTimelineEventName = keyof OsTimelineEventMap;
@@ -203,6 +208,7 @@ declare global {
     'os-new-booking': CustomEvent<OsTimelineEventMap['os-new-booking']>;
     'os-open-booking': CustomEvent<OsTimelineEventMap['os-open-booking']>;
     'os-booking-click': CustomEvent<OsTimelineEventMap['os-booking-click']>;
+    'os-open-resource': CustomEvent<OsTimelineEventMap['os-open-resource']>;
     'os-close': CustomEvent<OsBookingFormEventMap['os-close']>;
     'os-draft-change': CustomEvent<OsBookingFormEventMap['os-draft-change']>;
   }

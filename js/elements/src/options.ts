@@ -40,6 +40,8 @@ export interface TimelineOptions {
   viewGiven: boolean;
   /** The resources whose rows show, in the attribute's order without repeats; none: all of the workspace's. */
   resources: string[];
+  /** Whether a resource's name is one to press, which tells the page (`os-open-resource`): off unless present. */
+  openResources: boolean;
 }
 
 /** The `utilization` attribute's value as a mode (`none`: off); null when it's absent. */
@@ -70,6 +72,7 @@ export const ATTRIBUTES = [
   'controls',
   'utilization',
   'resources',
+  'open-resources',
 ] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
@@ -119,6 +122,8 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       utilizationToggle: text('utilization').toLowerCase() !== 'none',
       viewGiven: VIEWS.some((view) => view === text('view').toLowerCase()),
       resources: parseIds(read('resources')),
+      openResources:
+        read('open-resources') !== null && !['false', 'off'].includes(text('open-resources').toLowerCase()),
     },
   };
 }

@@ -21,7 +21,7 @@ import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';
 import { useBookingChanged } from '../../reads/booking-changed';
 import { useSettled } from '../../reads/use-settled';
-import { useBookingDialog, usePageQuery } from '../../routing/dialog-address';
+import { useBookingDialog, usePageQuery, useResourceDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
@@ -160,6 +160,7 @@ function Calendar(
   };
   useBookingChanged(changed);
   const details = useBookingDialog();
+  const resourceDetails = useResourceDialog();
   const saved = (booking: Booking, person: LeavePerson) => {
     onAsk(null);
     setNote(savedText(t, booking, person, data.own));
@@ -209,6 +210,8 @@ function Calendar(
           onNewBooking={drawn}
           onOpenBooking={opened}
           onBookingClick={clicked}
+          openResources
+          onOpenResource={(event) => resourceDetails.open(event.detail.resource)}
           onBookingSaved={changed}
           onBookingDeleted={changed}
           onLiveChange={changedElsewhere}

@@ -1262,6 +1262,7 @@ Calendar. The standalone bundle holds all four, with one copy of Bryntum.
 | `controls` | the toolbar's navigation, grouping and filter (section 16); `false` or `off` hides them, for a page with its own | on |
 | `utilization` | a strip at the bottom of each row with the share of its capacity that's booked (section 16); present turns it on, unless it's `false` or `off`; `left` writes the units left ("3 of 5"); `none` keeps it off and leaves the toolbar's "Utilization" out, for a page where capacity means nothing, such as a leave calendar | the workspace's `views.utilization`, else off |
 | `resources` | the ids of the resources whose rows show, comma-separated, under the groups that hold them; the reader's own filter works among them. An empty value names none and shows them all: a page with no resource to show leaves the element out | all of the workspace's |
+| `open-resources` | a resource's name in the first column can be pressed, which tells the page (`os-open-resource`); present turns it on, unless it's `false` or `off` | off |
 
 The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
 in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.
@@ -1290,6 +1291,7 @@ It dispatches DOM events that bubble out of its shadow root:
 | `os-new-booking` | `{ resources, start, end }` (`Date`s; the same twice for a double click): the user drew a new booking and the form is about to open. A page with a form of its own calls `event.preventDefault()`: the element then opens nothing and takes the drawn bar off. `<os-calendar>` sends it too |
 | `os-open-booking` | `{ booking, allowed }`: the user opened a booking (a double click, a tap, Enter, or "Edit" in its menu) and the form is about to open; `allowed` is what they may do with it, such as `update`. A page with a form of its own calls `event.preventDefault()`: the element then opens nothing. `<os-list>` and `<os-calendar>` send it too |
 | `os-booking-click` | `{ booking, allowed }`: one click of a mouse on a booking, which opens nothing by itself. A page that opens bookings with one click opens its own form, or the element's with `openBooking(id)`, which sends no `os-open-booking`. `<os-calendar>` sends it and has `openBooking(id)` too |
+| `os-open-resource` | `{ resource }`, its id: with `open-resources`, the user pressed a resource's name (a click, a tap, or Enter on it). The element opens nothing itself: your page shows what the resource is. A group's name isn't one |
 | `os-live-change` | `{}`: a change arrived on the element's stream (the user's own come back on it too), or the element caught up after the stream was down. For what your page shows beside it, so that it needs no stream of its own; several may follow each other quickly. `<os-list>` and `<os-calendar>` send it too |
 
 ```js

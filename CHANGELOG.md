@@ -68,6 +68,8 @@ differently there too: see the end of Changed, and Fixed.
   opens the element's own form.
 - **`<os-timeline>` can show some of a workspace's resources**: its `resources` attribute, and `<Timeline>`'s prop, name
   the rows to show. The reader's own filter works among them, offers only what they have, and doesn't count it.
+- **`open-resources` and `os-open-resource`**: `<os-timeline>` can tell your page that a resource's name was pressed, so
+  the page shows what it is. `<Timeline>` has `openResources` and `onOpenResource`.
 
 ### Changed
 
@@ -86,9 +88,9 @@ differently there too: see the end of Changed, and Fixed.
   and its buttons: change, cancel, approve, check out. Closing it, or Back, leaves the page where it was, and the page
   shows what was changed. Links in emails still open the booking's own page. A repeating booking offers "Approve" and
   "Decline" only while one of its dates still waits, and the lines of a note stay apart.
-- **The name of an item, a room or a person opens its details in a dialog too**, in a booking's details, on Approvals
-  and in Equipment & rooms on Find & book, at the desk and in Reports. An item can be booked right there. Its QR code
-  still opens a page.
+- **The name of an item, a room or a person opens its details in a dialog too**: in a booking's details, on Approvals,
+  in the first column of every timeline, and in Equipment & rooms on Find & book, at the desk and in Reports. An item
+  can be booked right there. Its QR code still opens a page.
 - **What you entered in a dialog isn't lost by accident**: closing it asks first, and so does the browser's Back. That
   holds for the forms that request leave, plan someone and book a room or an item too. The buttons stay in view while a
   long form scrolls.

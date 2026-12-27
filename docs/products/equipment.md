@@ -120,9 +120,9 @@ categories and items.
 
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
 the times. "Book" starts with the next time the room is open, as an item's details do for their item. "Timeline" beside
-"Calendar" shows all rooms under each other, so you see which is free: draw a time on a room's row to book it. It
-opens in a day. In a week, a short booking's bar has no room for a name: point at it to see what it is. The browser
-remembers which of the two you used last.
+"Calendar" shows all rooms under each other, so you see which is free: draw a time on a room's row to book it, or
+press a room's name to see what it is and its next days. It opens in a day. In a week, a short booking's bar has no room
+for a name: point at it to see what it is. The browser remembers which of the two you used last.
 
 **Booking every week.** In the booking form, choose under "Repeat" how often: every day, every weekday, every week,
 every two weeks or every month, and under "Until" the last day. The form says how many times that is and which of them

@@ -186,6 +186,15 @@
   content: "\00ad" / "";
 }
 
+/* A resource's name that opens it (`open-resources`). */
+.os-open-resource {
+  cursor: pointer;
+}
+
+.os-open-resource:hover {
+  text-decoration: underline;
+}
+
 /* On touch screens too, where Bryntum draws the arrows larger than their room. */
 .os-toolbar-narrow ~ .os-root :is(.b-icon-tree-expand, .b-icon-tree-collapse)::before {
   font-size: 0.9em;

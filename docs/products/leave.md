@@ -177,7 +177,7 @@ no account then is HR's to change: My leave says "Ask HR to change this" there.
   The week starts as in the country of your first location. Private leave shows as "Away" to everyone but the person and
   HR. Drawing on the timeline opens the request form: an employee draws on their own row, HR on anyone's. A click on
   one's own leave, for HR on anyone's, opens it to change; "All about this leave" there opens its details, where it
-  can be cancelled or decided.
+  can be cancelled or decided. A click on a person's name opens the person's details.
 - **Approvals** in Leave lists Leave's requests. "Also away then" lists who else in the person's team is away, the
   whole team, sub-teams included. "Approvals" in the header, beside the bell, shows how many wait and lists those of
   every product; on a narrow screen, such as a phone, it's an icon with the count.

@@ -72,6 +72,8 @@ export type TimelineProps = CommonProps &
     utilization?: Flag | 'percent' | 'left' | 'none';
     /** The resources whose rows show: an array of ids, or comma-separated; none means all. */
     resources?: string | readonly string[];
+    /** Whether a resource's name can be pressed, which calls `onOpenResource`. */
+    openResources?: Flag;
     groupBy?: GroupBy;
   };
 

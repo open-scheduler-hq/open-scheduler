@@ -25,6 +25,7 @@ describe('readOptions', () => {
         utilizationToggle: true,
         viewGiven: false,
         resources: [],
+        openResources: false,
       },
     });
   });
@@ -35,6 +36,19 @@ describe('readOptions', () => {
       const read = readOptions(reader({ 'api-base': '/s', workspace: 'w1', resources }), TODAY);
       expect('options' in read && read.options.resources, resources).toEqual([]);
     }
+  });
+
+  it.each([
+    [undefined, false],
+    ['', true],
+    ['true', true],
+    ['false', false],
+    ['Off', false],
+  ])('reads open-resources %s as %s', (value, on) => {
+    expect(ATTRIBUTES).toContain('open-resources');
+    const base = { 'api-base': '/s', workspace: 'w1' };
+    const read = readOptions(reader(value === undefined ? base : { ...base, 'open-resources': value }), TODAY);
+    expect('options' in read && read.options.openResources).toBe(on);
   });
 
   it('names the required attributes that are missing or blank', () => {
@@ -56,6 +70,7 @@ describe('readOptions', () => {
       controls: 'off',
       utilization: '',
       resources: ' r1, r2 ,,r1 ',
+      'open-resources': 'on',
     };
     expect(readOptions(reader(attributes), TODAY)).toEqual({
       options: {
@@ -73,6 +88,7 @@ describe('readOptions', () => {
         utilizationToggle: true,
         viewGiven: true,
         resources: ['r1', 'r2'],
+        openResources: true,
       },
     });
   });
