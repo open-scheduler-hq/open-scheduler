@@ -112,6 +112,21 @@ describe('an open role’s allocation', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change allocation' })).toBeNull());
   });
 
+  it('asks before that drops what was entered', async () => {
+    await schedule();
+    const dialog = await click(of(OPEN_ROLE.id));
+    const note = dialog.getByLabelText('Note') as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: 'Until Cleo is back' } });
+    const swap = () => fireEvent.click(dialog.getByRole('button', { name: 'Swap in a person' }));
+    swap();
+    expect(dialog.getByText('Discard your changes?')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Keep editing' }));
+    expect(note.value).toBe('Until Cleo is back');
+    swap();
+    fireEvent.click(dialog.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByRole('dialog', { name: 'Swap a person into Senior designer' })).toBeTruthy();
+  });
+
   it('a closed role’s doesn’t: a person is swapped into an open one only', async () => {
     const roles = PLAN_STATE.roles.map((role) => ({ ...role, active_until: '2027-01-31' }));
     await schedule({ plan: { roles } });

@@ -27,6 +27,7 @@ import {
   planningWorld,
 } from './planning';
 import { renderTree } from './render';
+import { ALL_WAYS, expectAsks, expectCloses, expectInFoot } from './ways-out';
 
 type SwapOut = components['schemas']['SwapOut'];
 
@@ -430,6 +431,23 @@ describe('the swap dialog', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Swap' }));
     expect(await dialog.findByText('This isn’t a person in People.')).toBeTruthy();
     expect(dialog.getByLabelText('Person').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it.each(ALL_WAYS)('closes by %s at once while nobody is chosen', async (way) => {
+    renderTree('/o/a/planning', swapWorld(), <Roles />);
+    const dialog = await openSwap();
+    await within(await dialog.findByLabelText('Person')).findByRole('option', { name: 'Ben' });
+    await expectCloses(screen.getByRole('dialog'), way);
+  });
+
+  it('asks before it drops whom was chosen or a period, with its buttons in view', async () => {
+    renderTree('/o/a/planning', swapWorld(), <Roles />);
+    const dialog = await openSwap();
+    const element = screen.getByRole('dialog');
+    expectInFoot(element, 'Swap', 'Cancel');
+    await choosePerson(dialog, 'Ben');
+    await expectAsks(element);
+    expect(chosen(dialog.getByLabelText('Person'))).toBe('Ben');
   });
 
   it('closes on Cancel without a swap', async () => {

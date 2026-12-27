@@ -20,7 +20,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import type { Booking, BookingPatch, Problem, Translator, Warning } from '@open-scheduler/core';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { allDayOf, dayIn, dayStart, nextDay, todayIn } from '../../admin/zoned';
 import { problemOf, unwrap } from '../../api/problems';
@@ -29,9 +29,8 @@ import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { DayField } from '../../ui/day-field';
-import { Dialog } from '../../ui/dialog';
 import { CheckboxField, type Choice, Field, FieldGroup, SelectField, TextAreaField } from '../../ui/field';
-import { Form } from '../../ui/form';
+import { FormDialog, useDialogLeave } from '../../ui/form-dialog';
 import { Notice } from '../../ui/notice';
 import { Pair } from '../../ui/pair';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
@@ -201,7 +200,12 @@ function AllocateForm(props: AllocateProps) {
   const [note, setNote] = useState(booking?.description ?? '');
   /** Why it couldn't be removed. */
   const [refusal, setRefusal] = useState<Problem | null>(null);
+  const refused = useRef<HTMLDivElement>(null);
   const [removing, setRemoving] = useState(false);
+  // It stands over the fields, which may be scrolled away from there.
+  useEffect(() => {
+    if (refusal) refused.current?.focus();
+  }, [refusal]);
 
   const typed = given.trim() === '' ? Number.NaN : Number(given);
   const asHours = unit === 'hours' ? typed : rounded((capacity * typed) / 100);
@@ -316,19 +320,6 @@ function AllocateForm(props: AllocateProps) {
     }
   }
 
-  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
-  const removal = booking && props.change?.removable && (
-    // At the other end of the row, away from what is pressed most.
-    <Box sx={{ marginInlineEnd: 'auto' }}>
-      <ConfirmButton
-        label={t('app.planning.change.remove')}
-        confirm={t('app.planning.change.removeConfirm')}
-        question={t('app.planning.change.removeQuestion', kept)}
-        disabled={removing}
-        onConfirm={() => void remove(booking)}
-      />
-    </Box>
-  );
   const other =
     hours === null || !person || capacity <= 0
       ? undefined
@@ -336,146 +327,162 @@ function AllocateForm(props: AllocateProps) {
         ? t('app.planning.allocate.asPercent', { ratio: hours / capacity, capacity })
         : t('app.planning.allocate.asHours', { hours });
   return (
-    <Dialog title={t(booking ? 'app.planning.change.title' : 'app.planning.allocate.title')} onClose={props.onClose}>
-      {listed.length === 0 ? (
-        <>
-          <Typography sx={{ mb: 2 }}>{t('app.planning.allocate.noProjects')}</Typography>
-          <Actions>{cancel}</Actions>
-        </>
-      ) : (
-        <Form
-          onSubmit={submit}
-          submit={t(booking ? 'app.planning.change.submit' : 'app.planning.allocate.submit')}
-          actions={
-            <>
-              {cancel}
-              {removal}
-            </>
-          }
-        >
-          {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
-          {props.person ? (
-            <Typography sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
-              {t(props.person.kind === 'role' ? 'app.planning.allocate.forRole' : 'app.planning.allocate.forPerson', {
-                name: props.person.name,
-                capacity,
-              })}
-            </Typography>
-          ) : (
-            <SelectField
-              name="person"
-              label={t('app.planning.shared.person')}
-              {...(person ? { hint: t('app.planning.shared.hoursPerDay', { hours: capacity }) } : {})}
-              value={personId}
-              onChange={choosePerson}
-              options={[
-                ...(booking ? [] : [{ value: '', label: t('app.planning.swap.choose') }]),
-                ...choices(people, today, t('app.planning.shared.openRoles'), held?.resource_id),
-              ]}
-            />
-          )}
-          {swap && holder && (
-            <Button size="small" sx={{ justifySelf: 'start' }} onClick={() => swap(holder.id)}>
-              {t('app.planning.roles.swap')}
-            </Button>
-          )}
-          <Box sx={{ display: 'grid', gridTemplateColumns: { sm: '1fr 1fr' }, alignItems: 'start', gap: '18px 12px' }}>
-            <SelectField
-              name="booking_type_id"
-              label={t('app.planning.shared.project')}
-              value={projectId}
-              onChange={chooseProject}
-              options={listed.map((item) => ({ value: item.project.id, label: item.project.name, group: item.group }))}
-            />
-            {/* The amount's own label says it to who sees it beside its unit. */}
-            <FieldGroup name="resources" legend={t('app.planning.allocate.amount')} sx={{ '& > legend': HEARD }}>
-              <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-                {/* Its texts are longer than a number: they go on above and below the unit's buttons. */}
-                <Box
-                  sx={{
-                    flex: '1 1 0',
-                    minWidth: 0,
-                    '& label, & p': { maxWidth: 'none', overflow: 'visible', whiteSpace: 'nowrap' },
-                  }}
-                >
-                  <Field
-                    name="amount"
-                    label={t(`app.planning.allocate.unit.${unit}`)}
-                    {...(other ? { hint: other } : {})}
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    step="any"
-                    value={given}
-                    onChange={(event) => {
-                      setGiven(event.target.value);
-                      setAmountTyped(true);
-                    }}
-                  />
-                </Box>
-                {capacity > 0 && (
-                  <ToggleButtonGroup
-                    exclusive
-                    value={unit}
-                    // Pressing the unit it is in leaves it there.
-                    onChange={(_, next: Unit | null) => switchTo(next ?? unit)}
-                    // Beside the field itself, under the line its label takes.
-                    sx={{ flex: 'none', mt: 'calc(0.8125rem * 1.45 + 6px)' }}
-                  >
-                    {UNITS.map((item) => (
-                      <ToggleButton key={item} value={item}>
-                        {t(`app.planning.allocate.in.${item}`)}
-                      </ToggleButton>
-                    ))}
-                  </ToggleButtonGroup>
-                )}
-              </Box>
-            </FieldGroup>
-          </Box>
-          <div>
-            <Pair>
-              <DayField
-                name="start"
-                label={t('app.planning.allocate.first')}
-                value={days.first}
-                onChange={changeFirst}
-              />
-              <DayField
-                name="end"
-                label={t('app.planning.allocate.last')}
-                value={days.last}
-                min={days.first || undefined}
-                onChange={(value) => setDays({ ...days, last: value })}
-              />
-            </Pair>
-            <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
-              {t('app.planning.shared.zone', { zone: data.zone })}
-            </Typography>
-          </div>
-          <CheckboxField
-            name="tentative"
-            label={t('app.planning.allocate.tentative')}
-            hint={t('app.planning.allocate.tentativeHint')}
-            checked={isTentative}
-            onChange={setTentative}
+    <FormDialog
+      title={t(booking ? 'app.planning.change.title' : 'app.planning.allocate.title')}
+      submit={t(booking ? 'app.planning.change.submit' : 'app.planning.allocate.submit')}
+      disabled={removing}
+      onClose={props.onClose}
+      onSubmit={submit}
+      instead={
+        listed.length === 0 && (
+          <>
+            <Typography sx={{ mb: 2 }}>{t('app.planning.allocate.noProjects')}</Typography>
+            <Actions>
+              <Button onClick={props.onClose}>{t('app.cancel')}</Button>
+            </Actions>
+          </>
+        )
+      }
+      more={
+        booking &&
+        props.change?.removable && (
+          <ConfirmButton
+            label={t('app.planning.change.remove')}
+            confirm={t('app.planning.change.removeConfirm')}
+            question={t('app.planning.change.removeQuestion', kept)}
+            disabled={removing}
+            onConfirm={() => void remove(booking)}
           />
-          <TextAreaField
-            name="description"
-            label={t('app.planning.allocate.note')}
-            hint={t('app.planning.allocate.noteHint')}
-            rows={2}
-            maxLength={MAX_NOTE}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
-          <CheckLines
-            check={check}
-            waiting={t('app.planning.allocate.checking')}
-            lines={linesOf(check, project, away, translator, tag)}
-          />
-        </Form>
+        )
+      }
+    >
+      {refusal && (
+        <Notice ref={refused} kind="error" tabIndex={-1}>
+          {translator.formatProblem(refusal)}
+        </Notice>
       )}
-    </Dialog>
+      {props.person ? (
+        <Typography sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
+          {t(props.person.kind === 'role' ? 'app.planning.allocate.forRole' : 'app.planning.allocate.forPerson', {
+            name: props.person.name,
+            capacity,
+          })}
+        </Typography>
+      ) : (
+        <SelectField
+          name="person"
+          label={t('app.planning.shared.person')}
+          {...(person ? { hint: t('app.planning.shared.hoursPerDay', { hours: capacity }) } : {})}
+          value={personId}
+          onChange={choosePerson}
+          options={[
+            ...(booking ? [] : [{ value: '', label: t('app.planning.swap.choose') }]),
+            ...choices(people, today, t('app.planning.shared.openRoles'), held?.resource_id),
+          ]}
+        />
+      )}
+      {swap && holder && <SwapIn onSwap={() => swap(holder.id)} />}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { sm: '1fr 1fr' }, alignItems: 'start', gap: '18px 12px' }}>
+        <SelectField
+          name="booking_type_id"
+          label={t('app.planning.shared.project')}
+          value={projectId}
+          onChange={chooseProject}
+          options={listed.map((item) => ({ value: item.project.id, label: item.project.name, group: item.group }))}
+        />
+        {/* The amount's own label says it to who sees it beside its unit. */}
+        <FieldGroup name="resources" legend={t('app.planning.allocate.amount')} sx={{ '& > legend': HEARD }}>
+          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+            {/* Its texts are longer than a number: they go on above and below the unit's buttons. */}
+            <Box
+              sx={{
+                flex: '1 1 0',
+                minWidth: 0,
+                '& label, & p': { maxWidth: 'none', overflow: 'visible', whiteSpace: 'nowrap' },
+              }}
+            >
+              <Field
+                name="amount"
+                label={t(`app.planning.allocate.unit.${unit}`)}
+                {...(other ? { hint: other } : {})}
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={given}
+                onChange={(event) => {
+                  setGiven(event.target.value);
+                  setAmountTyped(true);
+                }}
+              />
+            </Box>
+            {capacity > 0 && (
+              <ToggleButtonGroup
+                exclusive
+                value={unit}
+                // Pressing the unit it is in leaves it there.
+                onChange={(_, next: Unit | null) => switchTo(next ?? unit)}
+                // Beside the field itself, under the line its label takes.
+                sx={{ flex: 'none', mt: 'calc(0.8125rem * 1.45 + 6px)' }}
+              >
+                {UNITS.map((item) => (
+                  <ToggleButton key={item} value={item}>
+                    {t(`app.planning.allocate.in.${item}`)}
+                  </ToggleButton>
+                ))}
+              </ToggleButtonGroup>
+            )}
+          </Box>
+        </FieldGroup>
+      </Box>
+      <div>
+        <Pair>
+          <DayField name="start" label={t('app.planning.allocate.first')} value={days.first} onChange={changeFirst} />
+          <DayField
+            name="end"
+            label={t('app.planning.allocate.last')}
+            value={days.last}
+            min={days.first || undefined}
+            onChange={(value) => setDays({ ...days, last: value })}
+          />
+        </Pair>
+        <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
+          {t('app.planning.shared.zone', { zone: data.zone })}
+        </Typography>
+      </div>
+      <CheckboxField
+        name="tentative"
+        label={t('app.planning.allocate.tentative')}
+        hint={t('app.planning.allocate.tentativeHint')}
+        checked={isTentative}
+        onChange={setTentative}
+      />
+      <TextAreaField
+        name="description"
+        label={t('app.planning.allocate.note')}
+        hint={t('app.planning.allocate.noteHint')}
+        rows={2}
+        maxLength={MAX_NOTE}
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+      />
+      <CheckLines
+        check={check}
+        waiting={t('app.planning.allocate.checking')}
+        lines={linesOf(check, project, away, translator, tag)}
+      />
+    </FormDialog>
+  );
+}
+
+/** From an open role's allocation to swapping a person into the role, which takes this dialog's place. */
+function SwapIn(props: { onSwap(): void }) {
+  const { t } = useI18n();
+  const leave = useDialogLeave();
+  return (
+    <Button size="small" sx={{ justifySelf: 'start' }} onClick={() => leave(props.onSwap)}>
+      {t('app.planning.roles.swap')}
+    </Button>
   );
 }
 

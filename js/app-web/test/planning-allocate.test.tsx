@@ -28,6 +28,7 @@ import {
   RESOURCES,
 } from './planning';
 import { renderApp } from './render';
+import { ALL_WAYS, expectAsks, expectCloses, expectInFoot } from './ways-out';
 
 type BookingWrite = Schemas['BookingWrite'];
 type BookingIn = Schemas['BookingIn'];
@@ -479,6 +480,47 @@ describe('saving', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
     const group = (await dialog.findByText('10 h a day is more than the 8 available.')).closest('fieldset');
     expect(group?.getAttribute('aria-invalid')).toBe('true');
+  });
+});
+
+describe('what was entered', () => {
+  const drawn = () => allocate(world(), 'p-alice', '2027-03-15', '2027-03-18');
+
+  it.each(ALL_WAYS)('is nothing yet for the row and the days drawn: %s closes it', async (way) => {
+    const { element, dialog } = await drawn();
+    await waitFor(() => expect(dialog.queryByText('Checking…')).toBeNull());
+    await expectCloses(element, way);
+  });
+
+  it.each([
+    ['a day', 'Last day', '2027-03-19'],
+    ['the project', 'Project', BOREALIS.id],
+    ['the hours', 'Hours a day', '3'],
+    ['the note', 'Note', 'Kick-off'],
+  ])('isn’t dropped without a question: %s', async (_, label, value) => {
+    const { element, dialog } = await drawn();
+    fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+    await expectAsks(element);
+    expect(inputValue(dialog.getByLabelText(label))).toBe(value);
+  });
+
+  it('stays after a refusal, and is still asked about', async () => {
+    const { element, dialog } = await allocate(
+      world({ save: () => refused(409, 'booking.overlap') }),
+      'p-alice',
+      '2027-03-15',
+      '2027-03-18',
+    );
+    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'Kick-off' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Allocate' }));
+    expect(await dialog.findByRole('alert')).toBeTruthy();
+    expect(inputValue(dialog.getByLabelText('Note'))).toBe('Kick-off');
+    await expectAsks(element);
+  });
+
+  it('scrolls under the title while the buttons stay', async () => {
+    const { element } = await drawn();
+    expectInFoot(element, 'Allocate', 'Cancel');
   });
 });
 

@@ -7,7 +7,6 @@
  * and its last day goes out as the day after it (`to` isn't included). The checks' times are shown in the plan's
  * zone, never the browser's.
  */
-import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import type { Problem, Translator, Warning } from '@open-scheduler/core';
 import { useEffect, useState } from 'react';
@@ -18,9 +17,8 @@ import type { components } from '../../api/products-schema';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { DayField } from '../../ui/day-field';
-import { Dialog } from '../../ui/dialog';
 import { SelectField } from '../../ui/field';
-import { Form } from '../../ui/form';
+import { FormDialog } from '../../ui/form-dialog';
 import { Notice } from '../../ui/notice';
 import { Pair } from '../../ui/pair';
 import { type Away, useAway, warningLines } from './away';
@@ -183,48 +181,47 @@ function SwapForm(props: SwapProps) {
   }
 
   return (
-    <Dialog title={t('app.planning.swap.title', { name: role.name })} onClose={props.onClose}>
-      <Form
-        onSubmit={submit}
-        submit={t('app.planning.swap.submit')}
-        actions={<Button onClick={props.onClose}>{t('app.cancel')}</Button>}
-      >
-        <Typography sx={{ color: 'text.secondary' }}>{t('app.planning.swap.intro', { name: role.name })}</Typography>
-        {people.problem && <Notice kind="error">{translator.formatProblem(people.problem)}</Notice>}
-        <SelectField
-          name="person_id"
-          label={t('app.planning.shared.person')}
-          value={person ? personId : ''}
-          onChange={setPersonId}
-          options={[
-            { value: '', label: t('app.planning.swap.choose') },
-            ...current.map((row) => ({ value: row.id, label: row.name, ...(row.team ? { group: row.team } : {}) })),
-          ]}
-        />
-        <div>
-          <Pair>
-            <DayField
-              name="from"
-              label={t('app.planning.swap.from')}
-              hint={t('app.planning.swap.fromHint')}
-              value={from}
-              onChange={setFrom}
-            />
-            <DayField
-              name="to"
-              label={t('app.planning.swap.last')}
-              hint={t('app.planning.swap.lastHint')}
-              value={last}
-              min={from || undefined}
-              onChange={setLast}
-            />
-          </Pair>
-          <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
-            {t('app.planning.shared.zone', { zone: data.zone })}
-          </Typography>
-        </div>
-        <CheckLines check={check} waiting={t('app.planning.swap.checking')} lines={lines} />
-      </Form>
-    </Dialog>
+    <FormDialog
+      title={t('app.planning.swap.title', { name: role.name })}
+      submit={t('app.planning.swap.submit')}
+      onClose={props.onClose}
+      onSubmit={submit}
+    >
+      <Typography sx={{ color: 'text.secondary' }}>{t('app.planning.swap.intro', { name: role.name })}</Typography>
+      {people.problem && <Notice kind="error">{translator.formatProblem(people.problem)}</Notice>}
+      <SelectField
+        name="person_id"
+        label={t('app.planning.shared.person')}
+        value={person ? personId : ''}
+        onChange={setPersonId}
+        options={[
+          { value: '', label: t('app.planning.swap.choose') },
+          ...current.map((row) => ({ value: row.id, label: row.name, ...(row.team ? { group: row.team } : {}) })),
+        ]}
+      />
+      <div>
+        <Pair>
+          <DayField
+            name="from"
+            label={t('app.planning.swap.from')}
+            hint={t('app.planning.swap.fromHint')}
+            value={from}
+            onChange={setFrom}
+          />
+          <DayField
+            name="to"
+            label={t('app.planning.swap.last')}
+            hint={t('app.planning.swap.lastHint')}
+            value={last}
+            min={from || undefined}
+            onChange={setLast}
+          />
+        </Pair>
+        <Typography variant="body2" sx={{ mt: 0.5, color: 'text.secondary' }}>
+          {t('app.planning.shared.zone', { zone: data.zone })}
+        </Typography>
+      </div>
+      <CheckLines check={check} waiting={t('app.planning.swap.checking')} lines={lines} />
+    </FormDialog>
   );
 }

@@ -25,6 +25,7 @@ import {
   RESOURCES,
 } from './planning';
 import { renderApp } from './render';
+import { ALL_WAYS, expectAsks, expectCloses, expectInFoot } from './ways-out';
 
 const seen: { props: Record<string, unknown> } = { props: {} };
 vi.mock('@open-scheduler/react', () => {
@@ -236,6 +237,20 @@ describe('saving a change', () => {
   });
 });
 
+describe('what was changed', () => {
+  it.each(ALL_WAYS)('is nothing yet in the form as it opens: %s closes it', async (way) => {
+    const { element } = await change(ALICES);
+    await expectCloses(element, way);
+  });
+
+  it('isn’t dropped without a question', async () => {
+    const { element, dialog } = await change(ALICES);
+    fireEvent.change(dialog.getByLabelText('Person'), { target: { value: 'p-ben' } });
+    await expectAsks(element);
+    expect(value(dialog.getByLabelText('Person'))).toBe('p-ben');
+  });
+});
+
 describe('removing it', () => {
   it('is offered to who may', async () => {
     const { dialog } = await change(allocation('p-cleo', COSMOS.id, '2027-03-08', '2027-03-13', 2), {
@@ -252,7 +267,35 @@ describe('removing it', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Remove allocation' }));
     expect(api.requests.some((request) => request.method === 'DELETE')).toBe(false);
     fireEvent.click(dialog.getByRole('button', { name: 'Yes, remove it' }));
-    expect(await dialog.findByRole('alert')).toBeTruthy();
+    const said = await dialog.findByRole('alert');
     expect(screen.getByRole('dialog')).toBeTruthy();
+    // It stands over the fields, which may have been scrolled away from.
+    await waitFor(() => expect(document.activeElement).toBe(said));
+  });
+
+  it('stays at hand under the fields, at the other end from saving, and the two never run at once', async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const waits = () => new Promise<Response>((answer) => answers.push(answer));
+    const { element, dialog } = await change(ALICES, { more: { 'DELETE /api/v1/bookings/{booking_id}': waits } });
+    expectInFoot(element, 'Save changes', 'Cancel', 'Remove allocation');
+    const off = (name: string) => (dialog.getByRole('button', { name }) as HTMLButtonElement).disabled;
+    expect(off('Save changes')).toBe(false);
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove allocation' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Yes, remove it' }));
+    expect([off('Save changes'), off('Remove allocation')]).toEqual([true, true]);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]?.(refused(403, 'forbidden')));
+    await waitFor(() => expect([off('Save changes'), off('Remove allocation')]).toEqual([false, false]));
+  });
+
+  it('asks nothing about what was entered: it goes with the allocation', async () => {
+    const { dialog } = await change(ALICES, {
+      more: { 'DELETE /api/v1/bookings/{booking_id}': () => new Response(null, { status: 204 }) },
+    });
+    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'Moved' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove allocation' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Yes, remove it' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText(/^Removed|removed/)).toBeTruthy();
   });
 });
