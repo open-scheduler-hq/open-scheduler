@@ -4,7 +4,8 @@
  * picture, description and fields, its handover state ("Out with Bob since …, due …", or "Overdue since …"), and for
  * each workspace that has it and the person may view, its next 14 days as a short agenda, busy blocks for what the
  * person may not see, and "Book", which opens that workspace's booking form over them with the resource picked, or
- * Leave's or Planning's own.
+ * Leave's or Planning's own. A booking stands once, in its own workspace's agenda; one of a workspace without an agenda
+ * here stands in each.
  *
  * The reads: the resource and its type; the workspaces whose tree has it; each one's timeline for the 14 days, keeping
  * this resource's rows and its place in the tree; the loans out now and the overdue ones (`GET /v1/bookings?resource_id=…`,
@@ -74,6 +75,8 @@ interface Entry {
   /** The booking type's id, or null for a busy block or a private booking. */
   type: string | null;
   booking: string | null;
+  /** The other workspace it is a booking of, where that's known. */
+  elsewhere: string | null;
 }
 
 interface Agenda {
@@ -108,13 +111,6 @@ function touches(item: { resources: readonly { resource_id: string }[] }, resour
   return item.resources.some((allocation) => allocation.resource_id === resource);
 }
 
-/** A workspace's agenda, and whose days its own booking types have, by the type's id. */
-interface AgendaRead {
-  agenda: Agenda;
-  days: [string, DaysOf | null][];
-}
-
-/** `days` of an entry stays null here: another workspace's types come without what says it (`withDays`). */
 async function agendaOf(
   library: ApiClient,
   workspace: { id: string; name: string; time_zone: string },
@@ -122,7 +118,7 @@ async function agendaOf(
   resource: string,
   window: { from: string; to: string },
   signal: AbortSignal,
-): Promise<AgendaRead> {
+): Promise<Agenda> {
   const read = await unwrap(
     library.GET('/v1/workspaces/{workspace_id}/timeline', {
       params: { path: { workspace_id: workspace.id }, query: window },
@@ -130,6 +126,9 @@ async function agendaOf(
     }),
   );
   const types = new Map([...read.booking_types, ...read.other_booking_types].map((type) => [type.id, type.name]));
+  const { name, time_zone: zone } = workspace;
+  // Another workspace's types come without what says whose days they have: their bookings show times.
+  const days = new Map(read.booking_types.map((type) => [type.id, daysOfType(type.granularity, zone)]));
   const entries: Entry[] = [
     ...[...read.bookings, ...read.others]
       .filter((booking) => touches(booking, resource))
@@ -137,10 +136,11 @@ async function agendaOf(
         key: `b:${booking.id}`,
         start: booking.start,
         end: booking.end,
-        days: null,
+        days: days.get(booking.booking_type_id) ?? null,
         what: types.get(booking.booking_type_id) ?? null,
         type: booking.booking_type_id,
         booking: booking.workspace_id === workspace.id ? booking.id : null,
+        elsewhere: booking.workspace_id === workspace.id ? null : booking.workspace_id,
       })),
     ...read.private_bookings
       .filter((booking) => touches(booking, resource))
@@ -152,6 +152,7 @@ async function agendaOf(
         what: null,
         type: null,
         booking: null,
+        elsewhere: null,
       })),
     ...read.busy
       .filter((block) => block.resource_id === resource)
@@ -163,25 +164,19 @@ async function agendaOf(
         what: null,
         type: null,
         booking: null,
+        elsewhere: null,
       })),
   ];
   entries.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
-  const { name, time_zone: zone } = workspace;
-  return {
-    agenda: { id: workspace.id, name, zone, canBook, path: placeIn(read.nodes, resource), entries },
-    days: read.booking_types.map((type) => [type.id, daysOfType(type.granularity, zone)]),
-  };
+  return { id: workspace.id, name, zone, canBook, path: placeIn(read.nodes, resource), entries };
 }
 
-/**
- * The agendas with whose days each booking has: as its own workspace says, also where another one shows it. A booking
- * of a workspace that isn't among them shows in the reader's zone.
- */
-function withDays(reads: readonly AgendaRead[]): Agenda[] {
-  const days = new Map(reads.flatMap((read) => read.days));
-  return reads.map(({ agenda }) => ({
+/** The agendas with each booking only in its own workspace's, unless that one isn't here or couldn't be read. */
+function listedOnce(agendas: readonly Agenda[]): Agenda[] {
+  const read = new Set(agendas.filter((agenda) => !agenda.failed).map((agenda) => agenda.id));
+  return agendas.map((agenda) => ({
     ...agenda,
-    entries: agenda.entries.map((entry) => ({ ...entry, days: days.get(entry.type ?? '') ?? null })),
+    entries: agenda.entries.filter((entry) => entry.elsewhere === null || !read.has(entry.elsewhere)),
   }));
 }
 
@@ -229,31 +224,28 @@ async function readResource(library: ApiClient, id: string, zone: string, signal
     ).catch(() => null),
   ]);
   const actions = (workspaces as { actions?: Record<string, readonly string[]> }).actions ?? {};
-  const reads = await Promise.all(
-    workspaces.items.map((workspace) =>
-      agendaOf(library, workspace, actions[workspace.id]?.includes('book') ?? false, id, window, signal).catch(
-        () =>
-          ({
-            agenda: {
-              id: workspace.id,
-              name: workspace.name,
-              zone: workspace.time_zone,
-              canBook: actions[workspace.id]?.includes('book') ?? false,
-              path: [],
-              entries: [],
-              failed: true,
-            },
-            days: [],
-          }) satisfies AgendaRead,
-      ),
-    ),
+  const agendas = await Promise.all(
+    workspaces.items.map((workspace) => {
+      const canBook = actions[workspace.id]?.includes('book') ?? false;
+      return agendaOf(library, workspace, canBook, id, window, signal).catch(
+        (): Agenda => ({
+          id: workspace.id,
+          name: workspace.name,
+          zone: workspace.time_zone,
+          canBook,
+          path: [],
+          entries: [],
+          failed: true,
+        }),
+      );
+    }),
   );
   const overdue = late ? loanOut(late) : null;
   const out = current ? loanOut(current) : null;
   return {
     resource,
     type,
-    agendas: withDays(reads),
+    agendas: listedOnce(agendas),
     out: overdue ? null : out,
     overdue,
     loansFailed: !current || !late,

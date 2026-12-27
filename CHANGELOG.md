@@ -249,6 +249,8 @@ differently there too: see the end of Changed, and Fixed.
   of `GET /v1/templates`. A template that finds a resource here as another resource type names it now, and what
   refused one template is gone when you choose another. Each thing wrong with a template's file has
   a line of its own.
+- **The details of a person or an item** list each booking once, under its own workspace. Under "Leave" stood a person's
+  projects too, and a leave stood again under "Planning".
 - **"New booking" asks before it drops what was entered** (its "Close", Escape, the browser's Back), as every other form
   does, and Back over a resource's details closes the form alone. While a booking is being saved, its form stays open.
   `<os-booking-form>` tells a page of your own the same: its properties `edited` and `saving`. The form that the

@@ -51,7 +51,7 @@ const one =
 
 /** The part of the details that is about the workspace called `name`. */
 async function sectionOf(name: string): Promise<HTMLElement> {
-  await screen.findByText('Nothing booked in the next 14 days.');
+  await screen.findByText('Nothing booked here in the next 14 days.');
   const main = within(screen.getByRole('main'));
   return main.getByRole('heading', { level: 2, name }).closest('section') as HTMLElement;
 }

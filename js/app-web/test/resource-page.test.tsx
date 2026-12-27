@@ -271,36 +271,73 @@ describe("a resource's page", () => {
     expect(await screen.findByText(/12:00\sPM – .*12:00\sPM$/)).toBeTruthy();
   });
 
-  it('says another workspace’s days as that one does, which comes without its types’ steps', async () => {
-    const PLAN = { ...LAB, id: 'w-2', name: 'Plan', time_zone: 'America/New_York' };
-    const wall = wallClock(new Date(), LAB.time_zone);
-    const hour = (days: number, hours: number) =>
-      fromWallClock(
-        new Date(wall.getFullYear(), wall.getMonth(), wall.getDate() + days, hours),
-        LAB.time_zone,
-      ).toISOString();
-    const morning = loan({ start: hour(2, 0), end: hour(2, 12), checked_out_at: null });
-    const own = timeline([morning]);
-    const there = { ...timeline([]), workspace: PLAN, booking_types: [], others: [morning] };
-    renderApp(
-      '/o/a/r/r-1',
+  describe('in two workspaces, of which each reads the other’s bookings of it too', () => {
+    const PLAN = { ...LAB, id: 'w-2', name: 'Plan' };
+    const training = loan({
+      id: 'b-2',
+      workspace_id: 'w-2',
+      booking_type_id: 't-2',
+      start: at(5),
+      end: at(6),
+      checked_out_at: null,
+    });
+    const elsewhere = loan({
+      id: 'b-3',
+      workspace_id: 'w-3',
+      booking_type_id: 't-3',
+      start: at(8),
+      end: at(9),
+      checked_out_at: null,
+    });
+    const LOAN = { id: 't-1', name: 'Loan', workspace_id: 'w-1' };
+    const TRAINING = { id: 't-2', name: 'Training', workspace_id: 'w-2' };
+    const FAIR = { id: 't-3', name: 'Trade fair', workspace_id: 'w-3' };
+    const reads: Record<string, unknown> = {
+      'w-1': { ...timeline([loan()]), others: [training, elsewhere], other_booking_types: [TRAINING, FAIR] },
+      'w-2': {
+        ...timeline([training]),
+        workspace: PLAN,
+        booking_types: [TRAINING],
+        others: [loan(), elsewhere],
+        other_booking_types: [LOAN, FAIR],
+      },
+    };
+    const both = (answer: (id: string) => Response = (id) => json(reads[id])) =>
       api({
-        'GET /api/v1/bookings': () => json({ items: [], next_cursor: null, users: [] }),
-        'GET /api/v1/workspaces': () => json({ items: [PLAN, LAB], next_cursor: null, actions: {} }),
-        'GET /api/v1/workspaces/{workspace_id}/timeline': (request) =>
-          json(
-            request.params.workspace_id === 'w-2'
-              ? { ...there, other_booking_types: [{ id: 't-1', name: 'Loan', workspace_id: 'w-1' }] }
-              : { ...own, booking_types: [{ ...own.booking_types[0], granularity: 'half_day' }] },
-          ),
-      }),
-    );
-    const plan = (await screen.findByRole('heading', { level: 2, name: 'Plan' })).closest('section') as HTMLElement;
-    const lab = screen.getByRole('heading', { level: 2, name: 'Lab A' }).closest('section') as HTMLElement;
-    const day = new Intl.DateTimeFormat('en-US', { timeZone: LAB.time_zone, dateStyle: 'medium' });
-    const said = `${day.format(new Date(hour(2, 0)))}, the morning`;
-    expect(within(lab).getByText(said)).toBeTruthy();
-    expect(within(plan).getByText(said)).toBeTruthy();
+        'GET /api/v1/workspaces': () => json({ items: [LAB, PLAN], next_cursor: null, actions: {} }),
+        'GET /api/v1/workspaces/{workspace_id}/timeline': (request) => answer(request.params.workspace_id ?? ''),
+      });
+    const listed = async (name: string) => {
+      const section = (await screen.findByRole('heading', { level: 2, name })).closest('section') as HTMLElement;
+      return within(section)
+        .queryAllByRole('listitem')
+        .map((row) => row.lastElementChild?.textContent);
+    };
+
+    it('lists each booking once, under its own, and one of a workspace not shown here under both', async () => {
+      renderApp('/o/a/r/r-1', both());
+      expect(await listed('Lab A')).toEqual(['Loan', 'Trade fair']);
+      expect(await listed('Plan')).toEqual(['Training', 'Trade fair']);
+    });
+
+    it('lists one under the other where its own couldn’t be read, so it never looks free', async () => {
+      renderApp(
+        '/o/a/r/r-1',
+        both((id) => (id === 'w-1' ? json(reads[id]) : refused(500, 'internal_error'))),
+      );
+      expect(await listed('Lab A')).toEqual(['Loan', 'Training', 'Trade fair']);
+      expect(screen.getByText(/^This workspace's bookings couldn't be read/)).toBeTruthy();
+    });
+
+    it('says of one with only the other’s bookings that nothing is booked there', async () => {
+      const only = { ...(reads['w-2'] as object), bookings: [], others: [loan()] };
+      renderApp(
+        '/o/a/r/r-1',
+        both((id) => json(id === 'w-2' ? only : reads[id])),
+      );
+      expect(await screen.findByText('Nothing booked here in the next 14 days.')).toBeTruthy();
+      expect(await listed('Plan')).toEqual([]);
+    });
   });
 
   it('says since when a loan is overdue, finding one that ended before the agenda', async () => {
@@ -357,7 +394,7 @@ describe("a resource's page", () => {
       "Whether it's lent out couldn't be read. Reload the page to try again.",
       "This workspace's bookings couldn't be read. Reload the page to try again.",
     ]);
-    expect(screen.queryByText('Nothing booked in the next 14 days.')).toBeNull();
+    expect(screen.queryByText('Nothing booked here in the next 14 days.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Book in Lab A' })).toBeTruthy(); // the list's actions still say so
   });
 

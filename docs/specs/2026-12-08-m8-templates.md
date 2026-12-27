@@ -802,7 +802,7 @@ resource list and the resource page. The admin resource form uploads it.
 - its picture and fields;
 - its handover state;
 - the next two weeks of its bookings in each workspace that has it and that the reader may view (busy blocks for what
-  the reader may not see);
+  the reader may not see), each booking once, under its own workspace;
 - "Book", which opens the booking form for it in the workspace picked.
 
 **QR codes.**
