@@ -345,9 +345,12 @@ export async function unread(api: Api, organization: string): Promise<number> {
   return (await api.library<{ unread: number }>('GET', '/notices/count', undefined, organization)).unread;
 }
 
-/** A Monday `weeks` weeks after this week's, as `YYYY-MM-DD` (UTC). */
+/**
+ * A Monday `weeks` weeks after this week's, as `YYYY-MM-DD`. The week is the one in Berlin, the tests' organizations'
+ * zone: there Monday begins while it's Sunday in UTC, and that week's next Monday would be today.
+ */
 export function mondayIn(weeks: number, now = new Date()): string {
-  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const day = new Date(now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' })); // 2026-12-28
   const monday = new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 86_400_000 + weeks * 7 * 86_400_000);
   return monday.toISOString().slice(0, 10);
 }
