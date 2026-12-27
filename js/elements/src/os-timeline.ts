@@ -300,7 +300,7 @@ interface ScheduleTip {
 
 /** A date with its little calendar or clock, as Bryntum's tips show it. */
 interface ClockTemplate {
-  template: (data: { date: Date; text: string }) => string;
+  template: (data: { date: Date; text: string; cls?: string }) => string;
 }
 
 /** What drags, resizes or draws a bar: its tip shows a start and an end (docs/bryntum.md). */
@@ -309,7 +309,13 @@ interface SpanTip {
   tooltipTemplate: (data: SpanTipData) => string;
 }
 
+/** How Bryntum's tips write an end; not in the typings (docs/bryntum.md). */
+interface SaysEnds {
+  getFormattedEndDate: (end: Date, start: Date) => string;
+}
+
 interface SpanTipData {
+  eventRecord?: EventModel;
   startDate: Date;
   endDate: Date;
   startClockHtml: string;
@@ -1142,12 +1148,24 @@ export class OsTimeline extends HTMLElement {
     for (const feature of [eventDrag, eventResize, eventDragCreate] as unknown as SpanTip[]) {
       const own = feature.tooltipTemplate;
       feature.tooltipTemplate = (data) => {
-        if (!snapsToDays()) return own(data);
+        if (!snapsToDays())
+          return own(feature === (eventDrag as unknown) ? this.#sayDraggedEnd(scheduler, data) : data);
         const { startDate: date, endDate } = data;
         const text = daysText(date, endDate, locale());
         return own({ ...data, startClockHtml: feature.clockTemplate.template({ date, text }), endClockHtml: '' });
       };
     }
+  }
+
+  /** A dragged bar's tip says the end its drop will send (`draggedEnd`), where the clocks change on the way. */
+  #sayDraggedEnd(scheduler: Scheduler, data: SpanTipData): SpanTipData {
+    const { eventRecord, startDate, endDate } = data;
+    const end = eventRecord && this.#controller?.draggedEnd(String(eventRecord.id), startDate);
+    if (!end || end.getTime() === endDate.getTime()) return data;
+    const { clockTemplate } = scheduler.features.eventDrag as unknown as SpanTip;
+    const text = (scheduler as unknown as SaysEnds).getFormattedEndDate(end, startDate);
+    const endClockHtml = clockTemplate.template({ date: end, text, cls: 'b-sch-tooltip-end-date' });
+    return { ...data, endDate: end, endClockHtml };
   }
 
   /**
@@ -2019,7 +2037,7 @@ export class OsTimeline extends HTMLElement {
       (controller) =>
         controller.move(String(record.id), {
           start: context.startDate,
-          end: context.endDate,
+          end: controller.draggedEnd(String(record.id), context.startDate) ?? context.endDate,
           ...(swap ? { fromResourceId: String(from), toResourceId: String(to) } : {}),
         }),
       (ok) => context.finalize(ok),

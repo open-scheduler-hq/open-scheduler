@@ -458,6 +458,47 @@ describe('TimelineController in a display zone', () => {
   });
 });
 
+describe('TimelineController’s end of a dragged booking', () => {
+  async function dragged(start: string, end: string, timeZone = 'Europe/Berlin') {
+    const data = timeline();
+    data.workspace.time_zone = 'Europe/Berlin';
+    data.bookings = [booking({ start, end })];
+    const server = fakeFetch(async () => jsonResponse(data));
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone });
+    await controller.load(new Date(2027, 2, 22), new Date(2027, 2, 29));
+    return controller;
+  }
+
+  it('keeps its time of day where the clocks change in between, forward and back', async () => {
+    // Berlin, 2027: forward on March 28, back on October 31. From 10:00 to 11:00 the next day.
+    const spring = await dragged('2027-03-22T09:00:00Z', '2027-03-23T10:00:00Z');
+    expect(spring.draggedEnd(B1, new Date(2027, 2, 27, 10))).toEqual(new Date(2027, 2, 28, 11));
+    const autumn = await dragged('2027-10-25T08:00:00Z', '2027-10-26T09:00:00Z');
+    expect(autumn.draggedEnd(B1, new Date(2027, 9, 30, 10))).toEqual(new Date(2027, 9, 31, 11));
+  });
+
+  it('goes by the clock of the zone shown', async () => {
+    // New York changed on March 14; Berlin's change of March 28 is none there.
+    const controller = await dragged('2027-03-22T09:00:00Z', '2027-03-23T10:00:00Z', 'America/New_York');
+    expect(controller.draggedEnd(B1, new Date(2027, 2, 27, 5))).toEqual(new Date(2027, 2, 28, 6));
+  });
+
+  it('keeps the length where the clock would end it no later than it starts', async () => {
+    // From 02:30 to 03:00, dragged into the hour March 28 skips: a browser elsewhere can show it there.
+    const controller = await dragged('2027-03-22T01:30:00Z', '2027-03-22T02:00:00Z', 'Europe/Berlin');
+    const start = new Date(2027, 2, 28, 2, 30);
+    const end = controller.draggedEnd(B1, start) as Date;
+    expect(controller.fromDisplay(end).getTime() - controller.fromDisplay(start).getTime()).toBe(30 * 60_000);
+  });
+
+  it('is where it was when the start is, and unknown for a booking that isn’t loaded', async () => {
+    const controller = await dragged('2027-03-22T09:00:00Z', '2027-03-23T10:00:00Z');
+    expect(controller.draggedEnd(B1, new Date(2027, 2, 22, 10))).toEqual(new Date(2027, 2, 23, 11));
+    expect(controller.draggedEnd('b-elsewhere', new Date(2027, 2, 22, 10))).toBeUndefined();
+  });
+});
+
 describe('TimelineController times to send', () => {
   async function berlin() {
     const data = timeline();

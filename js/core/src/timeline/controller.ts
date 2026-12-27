@@ -33,7 +33,7 @@ import type {
   Workspace,
 } from '../api/types';
 import { alignEdit, gridOf } from '../time/grid';
-import { displayZone, fromWallClock, isZone, wallClock } from '../time/zone';
+import { displayZone, fromWallClock, isZone, movedByClock, wallClock } from '../time/zone';
 import { type GroupBy, groupRows } from './grouping';
 import {
   type BookingRows,
@@ -695,6 +695,23 @@ export class TimelineController {
       }));
     }
     return this.update(id, patch);
+  }
+
+  /**
+   * Where booking `id` ends when the whole of it is dragged to `start` (both display wall clock): moved as far as its
+   * start by the clock, so 11:00 stays 11:00 over a clock change too. Bryntum itself moves a bar by the milliseconds of
+   * the browser's own zone. Where that isn't after the start, the booking keeps its length. Undefined for a booking
+   * that isn't loaded.
+   */
+  draggedEnd(id: string, start: Date): Date | undefined {
+    const known = this.#bookings.get(id);
+    const zone = this.zone;
+    if (!known || zone === undefined) return undefined;
+    const from = Date.parse(known.start);
+    const end = Date.parse(known.end);
+    const to = this.#utc(start, known.start).getTime();
+    const moved = movedByClock(end, from, to, zone);
+    return this.toDisplay(new Date(moved > to ? moved : to + end - from));
   }
 
   #movedTimes(known: Booking | undefined, change: MoveChange): { start?: Date; end?: Date } {

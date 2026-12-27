@@ -589,7 +589,7 @@ export class OsCalendar extends HTMLElement {
     calendar.on({
       beforeDragMove: this.#onDragStart,
       beforeDragResize: this.#onDragStart,
-      beforeDragMoveEnd: this.#onDragEnd,
+      beforeDragMoveEnd: this.#onMoveEnd,
       beforeDragResizeEnd: this.#onDragEnd,
       beforeDragCreateEnd: this.#onDrawn,
       beforeAutoCreate: this.#onAutoCreate,
@@ -1139,6 +1139,18 @@ export class OsCalendar extends HTMLElement {
     });
     this.#releaseDrag(); // the edit holds the booking now
     return answer;
+  };
+
+  /**
+   * A drop: an entry that kept its length ends where its clock says (`draggedEnd`). Calendar itself adds the milliseconds
+   * of the browser's zone, and gives an all-day entry dropped on an hour another length, which stays.
+   */
+  #onMoveEnd = (info: DragInfo): Promise<boolean> => {
+    const { eventRecord, newStartDate, newEndDate } = info;
+    const length = (eventRecord.endDate as Date).getTime() - (eventRecord.startDate as Date).getTime();
+    const kept = newEndDate.getTime() - newStartDate.getTime() === length;
+    const end = kept ? this.#controller?.draggedEnd(String(eventRecord.id), newStartDate) : undefined;
+    return this.#onDragEnd({ ...info, newEndDate: end ?? newEndDate });
   };
 
   /** The type a drawn booking starts with: the workspace's first one open to new bookings (M8 spec §7.3), as the form. */

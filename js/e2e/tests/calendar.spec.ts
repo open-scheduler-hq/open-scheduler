@@ -530,3 +530,30 @@ test('a day view that cannot scroll down to 7 AM stays put while the user holds 
   expect((await scrolling(page, '2027-04-20')).top).toBe(before.top);
   await page.mouse.up();
 });
+
+test.describe('in a browser in Berlin', () => {
+  test.use({ timezoneId: 'Europe/Berlin' });
+
+  test('an entry dragged out of the clock change’s night keeps its times of day', async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 1400 }); // the whole day shows, as above
+    await openPage(page, CALENDAR, 'locale=en&view=week&date=2027-10-31', 'Alice', 'os-calendar');
+    const night = await create(page, {
+      workspace: 'Lab equipment',
+      type: 'Maintenance', // at any hour
+      resource: 'Microscope 1',
+      start: '2027-10-30T23:00:00Z', // Sunday 1:00 to 5:00 in Berlin, where the clocks go back at 3:00
+      end: '2027-10-31T04:00:00Z',
+      description: 'Calendar: over the clock change',
+    });
+    await page.reload();
+    const mine = entry(page, night.id);
+    await expect(mine).toHaveAttribute('aria-label', /1 AM to 5 AM/);
+    const tuesday = await column(page, '2027-11-02');
+    const shown = await box(mine);
+    const from = { x: shown.x + shown.width / 2, y: shown.y + tuesday.height / 48 }; // half past one, before the change
+    const saved = nextWrite(page, 'PATCH');
+    await drag(page, from, { x: tuesday.x + tuesday.width / 2, y: from.y });
+    const times = (await (await saved).json()) as Booking;
+    expect([times.start, times.end]).toEqual(['2027-11-02T00:00:00Z', '2027-11-02T04:00:00Z']); // Tuesday 1:00 to 5:00
+  });
+});

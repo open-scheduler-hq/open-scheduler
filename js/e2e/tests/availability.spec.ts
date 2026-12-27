@@ -1,7 +1,7 @@
 /**
  * Availability in <os-timeline> (M2 spec §10, §12): shading and holiday names, the current time, snapping to each
  * type's grid, rule refusals and warnings, and display zones, on the sample data (helpers.ts) with the page's clock
- * fixed. The workspaces keep Berlin time; the browser runs in UTC, and in New York for the last test.
+ * fixed. The workspaces keep Berlin time; the browser runs in UTC, and in New York and in Berlin for the last tests.
  *
  * Playwright runs this file before timeline.spec.ts, on the same server. It changes only Chris's vacation and the
  * bookings it makes itself, none of which that file uses.
@@ -219,5 +219,37 @@ test.describe('in a browser in New York', () => {
     await drag(page, from, { x: from.x + DAY + 1.5 * HOUR, y: from.y });
     times = (await (await moved).json()) as { start: string; end: string };
     expect([times.start, times.end]).toEqual(['2026-10-27T09:30:00Z', '2026-10-27T12:30:00Z']); // Tuesday 10:30
+  });
+});
+
+test.describe('in a browser in Berlin', () => {
+  test.use({ timezoneId: 'Europe/Berlin' });
+
+  test('a bar dragged out of the clock change’s night keeps its times of day, and its tip says them', async ({
+    page,
+  }) => {
+    await open(page, 'locale=en&view=week&date=2026-10-25');
+    const night = await create(page, {
+      workspace: 'Lab equipment',
+      type: 'Maintenance', // at any hour
+      resource: 'Laptops',
+      start: '2026-10-24T23:00:00Z', // Sunday 1:00 to 5:00 in Berlin: 5 hours pass
+      end: '2026-10-25T04:00:00Z',
+      description: 'Laptops over the clock change',
+    });
+    await page.reload();
+    await expect(treeRows(page).first()).toBeVisible();
+
+    const from = await center(await bar(page, night, 'Laptops'));
+    const moved = nextWrite(page, 'PATCH');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 2 * DAY, from.y, { steps: 12 });
+    const tip = page.locator('.b-sch-tip-valid');
+    await expect(tip.locator('.b-sch-tooltip-start-date')).toHaveText(/Oct 27.* 1:00 AM|Oct 27.* 1 AM/);
+    await expect(tip.locator('.b-sch-tooltip-end-date')).toHaveText(/ 5:00 AM| 5 AM/);
+    await page.mouse.up();
+    const times = (await (await moved).json()) as { start: string; end: string };
+    expect([times.start, times.end]).toEqual(['2026-10-27T00:00:00Z', '2026-10-27T04:00:00Z']); // Tuesday 1:00 to 5:00
   });
 });

@@ -69,6 +69,14 @@ export function instantOf(naive: number, zone: string): number {
   return fits.length > 0 ? Math.min(...fits) : naive - before;
 }
 
+/**
+ * The instant `at` (milliseconds) moved as far as `from` is from `to` by the clock in `zone`: 11:00 stays 11:00 days
+ * later, also where the clocks change in between.
+ */
+export function movedByClock(at: number, from: number, to: number, zone: string): number {
+  return from === to ? at : instantOf(naiveMs(at, zone) + naiveMs(to, zone) - naiveMs(from, zone), zone);
+}
+
 /** A Date whose local fields show the wall clock of `utc` in `zone`, for Bryntum. */
 export function wallClock(utc: Date, zone: string): Date {
   const naive = new Date(naiveMs(utc.getTime(), zone));
