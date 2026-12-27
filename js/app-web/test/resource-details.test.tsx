@@ -347,6 +347,31 @@ describe('what desk staff type in an item’s details', () => {
     expect(where()).not.toMatch(/resource=/);
   });
 
+  it('is asked about where another item of the same booking takes the first one’s place', async () => {
+    const two = { ...out, resources: [...out.resources, { resource_id: 'r-laptop', amount: 1 }] };
+    const api = world(
+      {
+        'GET /api/v1/bookings': () => json(page([two], null, { allowed: { 'b-2': ['return'] }, users: [] })),
+        'GET /api/v1/bookings/{booking_id}': () => json(two),
+        'GET /api/v1/resources/{resource_id}': (request) =>
+          json(ITEMS.find((item) => item.id === request.params.resource_id)),
+      },
+      DESK,
+    );
+    show('/o/a/equipment/bookings?resource=r-microscope', api);
+    const item = await named('Microscope');
+    const problem = await remark(item);
+    fireEvent.click(loan(item));
+    await waitFor(() => expect(dialogs()).toHaveLength(2));
+    const booking = dialogs()[1] as HTMLElement;
+    fireEvent.click(await within(booking).findByRole('link', { name: 'Laptop' }));
+    expect(question(booking)).toBeTruthy();
+    expect(problem.value).toBe('Muddy');
+    fireEvent.click(within(booking).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(where()).toMatch(/[?&]resource=r-laptop$/));
+    expect(problem.isConnected).toBe(false);
+  });
+
   it('isn’t asked about where it stays: the item’s name in its booking’s details, Back and Forward', async () => {
     const { item, booking, problem } = await under();
     fireEvent.click(within(booking).getByRole('link', { name: 'Microscope' }));

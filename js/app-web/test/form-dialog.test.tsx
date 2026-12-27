@@ -299,6 +299,16 @@ describe('FormDialog', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('leads back to the first field when the focus was outside the fields', async () => {
+    await opened();
+    write('half a sentence');
+    const close = screen.getByRole('button', { name: 'Close' });
+    close.focus();
+    fireEvent.click(close);
+    press('Keep editing');
+    expect(document.activeElement).toBe(screen.getByLabelText('Note'));
+  });
+
   it('takes a second Escape as “Keep editing”, and so a return to the fields', async () => {
     await opened();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Note')));
