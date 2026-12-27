@@ -36,6 +36,18 @@ test('a row’s name tells the page which resource to open; a group’s doesn’
   await expect(named(page, 'Microscope 1')).toHaveCSS('text-decoration-line', 'underline');
   await expect(named(page, 'Microscope 1')).toHaveCSS('cursor', 'pointer');
 
+  // A long name ends in "…" at the column's edge, as one does that is only a text.
+  const cut = await named(page, 'Laptops').evaluate((name) => {
+    name.textContent = 'Laptops for the whole of the laboratory and its guests';
+    const value = name.closest('.b-tree-cell-value') as HTMLElement;
+    const edge = value.closest('.b-tree-cell')?.getBoundingClientRect().right ?? 0;
+    const { overflowX, textOverflow } = getComputedStyle(value);
+    const within = value.getBoundingClientRect().right <= edge;
+    name.textContent = 'Laptops';
+    return { overflowX, textOverflow, within };
+  });
+  expect(cut).toEqual({ overflowX: 'hidden', textOverflow: 'ellipsis', within: true });
+
   // The keyboard: from the name's cell down to the next row, and Enter.
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');

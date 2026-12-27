@@ -191,7 +191,7 @@ differently there too: see the end of Changed, and Fixed.
 - The app no longer shows internal names (`products.leave.page.home`) for a moment while a page loads, nor when the
   plugins' texts can't be read: it says so then, with "Try again", and so does a page that comes with a plugin.
 - A person's details, and the timeline's tooltip over a name, show the name of a manager, not an id; the details name the
-  location too. What has no name to show is left out.
+  location too, and a workspace's list what a booking's field refers to. What has no name to show is left out.
 - **The timeline's week and month show today** where they're wider than the screen. A month always opened on its 1st, so
   late in a month today was off screen, and Today didn't bring it back; on a phone that was so for most of a week too.
   They now open far enough on for today, or the day in the address, to be on screen, and keep it there as the

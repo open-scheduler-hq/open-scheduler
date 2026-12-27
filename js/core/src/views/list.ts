@@ -379,8 +379,18 @@ function fieldTexts(
   for (const known of read.booking_types)
     for (const def of known.field_defs) if (!defs.has(def.key)) defs.set(def.key, def);
   const texts: Record<string, string> = {};
-  for (const [key, value] of Object.entries(values)) texts[key] = fieldValueText(defs.get(key), value, locale);
+  for (const [key, value] of Object.entries(values)) {
+    const def = defs.get(key);
+    const names = def?.type === 'resource' ? resourceNames(read, [value].flat()) : undefined;
+    texts[key] = fieldValueText(def, value, locale, names);
+  }
   return texts;
+}
+
+/** The read's names of the resources with these ids, as `fieldValueText` takes them. */
+function resourceNames(read: Timeline, ids: readonly unknown[]): Map<string, string> {
+  const known = read.resources.filter((resource) => ids.includes(resource.id));
+  return new Map(known.map((resource) => [`resource:${resource.id}`, resource.name]));
 }
 
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

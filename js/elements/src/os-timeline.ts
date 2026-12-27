@@ -1706,7 +1706,8 @@ export class OsTimeline extends HTMLElement {
   #openResource = (event: Event): void => {
     const target = event.target instanceof Element ? event.target : null;
     if (event.type === 'keydown') {
-      if ((event as KeyboardEvent).key !== 'Enter' || !target?.matches('.b-tree-cell:has(.os-open-resource)')) return;
+      const named = target?.matches('.b-tree-cell') && target.querySelector('.os-open-resource');
+      if ((event as KeyboardEvent).key !== 'Enter' || !named) return;
       event.preventDefault();
     } else if (!target?.closest('.os-open-resource')) {
       return;

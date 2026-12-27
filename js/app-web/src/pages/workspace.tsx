@@ -32,7 +32,7 @@ import type { AiProposeOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useSettled } from '../reads/use-settled';
-import { useResourceDialog } from '../routing/dialog-address';
+import { usePageQuery, useResourceDialog } from '../routing/dialog-address';
 import { useClients, useSession } from '../session/session';
 import { useNarrow } from '../shell/narrow';
 import { Dialog } from '../ui/dialog';
@@ -97,7 +97,8 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const { session } = useSession();
   const user = session?.user.id ?? '';
   const narrow = useNarrow();
-  const [search, setSearch] = useSearchParams();
+  const [search, setSearch] = usePageQuery();
+  const [, goTo] = useSearchParams();
   const resourceDetails = useResourceDialog();
   const [filter, setFilter] = useState<Filter | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -156,7 +157,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
       const value = search.get(name);
       if (value !== null) next.set(name, value);
     }
-    setSearch(next, { replace: true });
+    setSearch(next);
   };
   /** Drops `book` and `proposal` from the address, those it has. */
   const dropParameters = () => {
@@ -164,7 +165,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     const next = new URLSearchParams(search);
     next.delete('book');
     next.delete('proposal');
-    setSearch(next, { replace: true });
+    setSearch(next);
   };
   /** Closes the form; `done` also ends the assistant's proposal it came from (saved, or closed with its Close). */
   const closeForm = (done: boolean) => {
@@ -197,13 +198,13 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     setMessage(t('app.proposal.gone'));
     const next = new URLSearchParams(search);
     next.delete('proposal');
-    setSearch(next, { replace: true });
+    setSearch(next);
   }, [gone, t, search, setSearch]);
   const unreadProposal = proposalId !== null && asked.problem && asked.problem.status !== 404 ? asked.problem : null;
   const cancelling = found?.kind === 'cancel' && found.workspace_id === id && proposalId === found.id ? found : null;
   const show = (view: WorkspaceView) => {
     setMessage(null);
-    setSearch(writeWorkspaceUrl({ ...url, view }), { replace: false });
+    goTo(writeWorkspaceUrl({ ...url, view }), { replace: false });
   };
 
   if (state.problem?.status === 404) return <NotFound />;

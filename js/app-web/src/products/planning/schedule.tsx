@@ -33,7 +33,6 @@ import {
 } from '@open-scheduler/core';
 import { Timeline, type TimelineProps } from '@open-scheduler/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
 import { StatusLine } from '../../admin/status-line';
 import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
@@ -42,7 +41,7 @@ import { API_BASE } from '../../pages/workspace';
 import { readWorkspaceUrl } from '../../pages/workspace-url';
 import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';
-import { useResourceDialog } from '../../routing/dialog-address';
+import { usePageQuery, useResourceDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { AddButton } from '../../ui/add-button';
 import { SelectField } from '../../ui/field';
@@ -225,7 +224,7 @@ function Schedule(
     async (signal) => (await unwrap(products.GET('/v1/plugins/products/locations', { signal }))).items,
     [products],
   );
-  const [search, setSearch] = useSearchParams();
+  const [search, setSearch] = usePageQuery();
   const resourceDetails = useResourceDialog();
   const url = readWorkspaceUrl(search, false, 'timeline', ['timeline']);
   const [filter, setFilter] = useState<Filter | null>(null);
@@ -269,7 +268,7 @@ function Schedule(
   const viewChanged = (event: CustomEvent<{ view: string; date: string }>) => {
     const { view, date } = event.detail;
     if (view === url.scale && date === url.date) return;
-    setSearch({ scale: view, date }, { replace: true });
+    setSearch(new URLSearchParams({ scale: view, date }));
   };
   /** Whether Planning's form takes the allocation the reader opened. */
   const takes = (event: Opened): boolean => {

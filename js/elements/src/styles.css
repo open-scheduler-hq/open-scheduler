@@ -157,6 +157,19 @@
   visibility: hidden;
 }
 
+/* A name that opens its resource (`open-resources`) isn't a text to Bryntum (`b-text-value`): what ends a long one in
+   "…" stands here. */
+.b-tree-cell-inner:has(.os-open-resource) {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.b-tree-cell-value:has(> .os-open-resource) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Narrow, a name takes two lines before its ellipsis: on one line the 120 px cut it after a few letters. It breaks
    between words; a word longer than the line is hyphenated by the browser in the page's language, or, where it can't,
    at the element's own marks ("Entwick-lung"). Only a word without either is broken anywhere rather than run out of

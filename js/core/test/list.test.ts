@@ -170,6 +170,16 @@ describe('listRows', () => {
     expect(away.fields.reason).toBe('Rest');
   });
 
+  it('names the resources a field refers to, and leaves out one the read doesn’t have', () => {
+    const base = read();
+    const [instrument] = base.booking_types as [BookingType];
+    const defs = [field('spare', 'resource'), field('with', 'resource')];
+    const named = { ...base, booking_types: [{ ...instrument, field_defs: defs }] };
+    const nameOf = (id: string) => base.resources.find((resource) => resource.id === id)?.name;
+    const row = bookingRow(named, booking({ fields: { spare: R2, with: [R3, B2] } }), OPTIONS);
+    expect(row.fields).toEqual({ spare: nameOf(R2), with: nameOf(R3) });
+  });
+
   it('carries what the user may do, the status and the series', () => {
     const row = bookingRow(read(), booking({ status: 'requested', series_id: 'S' }), OPTIONS);
     expect([row.kind, row.status, row.allowed, row.seriesId, row.version]).toEqual([

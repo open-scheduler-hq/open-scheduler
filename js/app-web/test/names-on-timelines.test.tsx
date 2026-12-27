@@ -64,3 +64,25 @@ it.each(PAGES)('opens it on %s', async (_, at, api) => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(view.location()).toBe(at);
 });
+
+it.each(PAGES)(
+  'keeps it open on %s as the timeline says that it moved, which it does a moment later',
+  async (_, at, api) => {
+    const view = renderApp(at, api());
+    await screen.findByTestId('timeline');
+    const tell = (prop: string, type: string, detail: object) =>
+      act(() => (seen.props[prop] as (event: Event) => void)(new CustomEvent(type, { detail })));
+    tell('onOpenResource', 'os-open-resource', { resource: 'x-1' });
+    const dialog = await screen.findByRole('dialog', { name: 'What was pressed' });
+    const day = new Date('2027-06-07T00:00:00');
+    const span = { start: day, end: day, visibleStart: day, visibleEnd: day };
+    tell('onViewChange', 'os-view-change', { view: 'week', date: '2027-06-07', ...span });
+    await waitFor(() => expect(view.location()).toContain('date=2027-06-07'));
+    expect(view.location()).toContain('resource=x-1');
+    expect(screen.getByRole('dialog', { name: 'What was pressed' })).toBe(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(view.location()).toContain('date=2027-06-07'));
+    expect(view.location()).not.toContain('resource');
+  },
+);

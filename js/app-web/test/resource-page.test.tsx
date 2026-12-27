@@ -154,6 +154,28 @@ describe("a resource's page", () => {
     await waitFor(() => expect(facts()).toEqual(['Manager', 'Bob']));
   });
 
+  it('doesn’t wait for those names: they come when they are read', async () => {
+    const SITE = '0193a0a0-0000-7000-8000-000000000003';
+    let answer: (response: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const defs = [...DEVICE.field_defs, { key: 'location', label: 'Location', type: 'products.location' }];
+    renderApp(
+      '/o/a/r/r-1',
+      api({
+        'GET /api/v1/resources/{resource_id}': () =>
+          json({ ...MICROSCOPE, fields: { ...MICROSCOPE.fields, location: SITE } }),
+        'GET /api/v1/resource-types/{resource_type_id}': () => json({ ...DEVICE, field_defs: defs }),
+        'GET /api/v1/plugins/products/locations': () => late,
+      }),
+    );
+    expect(await screen.findByText('MS-1001')).toBeTruthy();
+    expect(screen.queryByText('Location')).toBeNull();
+    answer(json({ items: [{ id: SITE, name: 'Munich' }] }));
+    expect(await screen.findByText('Munich')).toBeTruthy();
+  });
+
   it('shows its description before its fields, and in a box of its own where it has nothing else', async () => {
     const description = 'Stands by the window.\nThe lamp takes a minute to warm up.';
     const described = { ...MICROSCOPE, description };
