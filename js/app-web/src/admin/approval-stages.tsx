@@ -20,7 +20,7 @@ import { Field, FieldGroup, SelectField } from '../ui/field';
 import { Notice } from '../ui/notice';
 import { Extra, RowFrame } from './editor-row';
 import { permissionText } from './permissions';
-import type { ResourceFieldChoice } from './rules-editor';
+import { type ResourceFieldChoice, unique } from './rules-editor';
 
 type Stage = Schemas['ApprovalStageIn'];
 type By = 'permission' | 'field';
@@ -112,11 +112,7 @@ export function ApprovalStagesEditor(props: {
   const [rows, setRows] = useState<Row[]>(() =>
     props.defaultValue.map((stage, index) => ({ id: index, origin: index, by: byOf(stage) })),
   );
-  const fields = [
-    ...new Map(
-      props.resourceFields.filter((field) => NAMING.includes(field.type)).map((field) => [field.key, field]),
-    ).values(),
-  ];
+  const fields = unique(props.resourceFields.filter((field) => NAMING.includes(field.type)));
   const move = (index: number, by: number) =>
     setRows((before) => {
       const after = [...before];

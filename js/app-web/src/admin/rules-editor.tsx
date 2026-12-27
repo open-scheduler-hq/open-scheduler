@@ -631,7 +631,7 @@ function typeIds(data: FormData, at: string, self: string | null, known: Readonl
 }
 
 /** Each key once, the first label kept: two resource types may define the same field. */
-function unique(fields: readonly ResourceFieldChoice[]): ResourceFieldChoice[] {
+export function unique(fields: readonly ResourceFieldChoice[]): ResourceFieldChoice[] {
   const seen = new Set<string>();
   return fields.filter((field) => !seen.has(field.key) && seen.add(field.key) !== undefined);
 }

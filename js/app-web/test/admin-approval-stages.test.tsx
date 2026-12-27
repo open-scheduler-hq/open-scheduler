@@ -1,7 +1,7 @@
 /**
  * The approval stages in the booking type editor: stages added,
- * reordered and removed, at most five; approved by a permission of the role model or a `principals` field of the
- * resource types; a stored field the editor doesn't know kept "As saved" with a value that stays put while the fields
+ * reordered and removed, at most five; approved by a permission of the role model or a field of the resource types that
+ * names someone; a stored field the editor doesn't know kept "As saved" with a value that stays put while the fields
  * load; `approval_stages` sent only when they changed; a warning about a field stage on a private type.
  */
 import type { Schemas } from '@open-scheduler/core';
@@ -87,7 +87,7 @@ describe('the approval stages', () => {
     expect(selected(stage(1).getByLabelText('Approved by'))).toBe('field');
     await waitFor(() => expect(stage(1).getByRole('option', { name: 'Manager' })).toBeTruthy());
     expect(selected(stage(1).getByLabelText('Field'))).toBe('manager');
-    // Only principals fields
+    // Only fields that name someone
     expect(stage(1).queryByRole('option', { name: 'Notes' })).toBeNull();
     expect(selected(stage(2).getByLabelText('Approved by'))).toBe('permission');
     await waitFor(() => expect(stage(2).getByRole('option', { name: 'Approve bookings' })).toBeTruthy());
@@ -187,6 +187,20 @@ describe('the approval stages', () => {
     expect(await saveWith(fake, 1)).toEqual({
       approval_stages: [LEAD, { key: 'hr', label: 'HR', approvers: { field: 'manager' } }],
     });
+  });
+
+  it('calls a field two resource types have as the first of them does', async () => {
+    const owned = (id: string, type: string, label: string) =>
+      resourceTypeOut({
+        id,
+        name: id,
+        field_defs: [{ key: 'owner', label, type, required: false, private: false }],
+      } as Partial<Schemas['ResourceTypeOut']> & { id: string; name: string });
+    const types = [owned('rt-note', 'text', 'Note'), owned('rt-person', 'principals', 'Owners')];
+    const fake = api({ 'GET /api/v1/resource-types': () => page([...types, owned('rt-device', 'resource', 'Owner')]) });
+    renderApp(`${BASE}/bt-leave`, fake);
+    await waitFor(() => expect(stage(1).getByRole('option', { name: 'Owners' })).toBeTruthy());
+    expect(stage(1).queryByRole('option', { name: 'Owner' })).toBeNull();
   });
 
   it('sends the stages of a new type only when it has some', async () => {
