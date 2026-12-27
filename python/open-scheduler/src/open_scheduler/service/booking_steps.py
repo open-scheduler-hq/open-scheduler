@@ -643,7 +643,7 @@ def _warning_params(
     finding: Finding, split: SplitIds | None, resources: Mapping[uuid.UUID, Resource]
 ) -> dict[str, Any]:
     if finding.code in _CAPACITY_CODES:
-        return to_json_value({k: finding.params[k] for k in _CAPACITY_KEYS if k in finding.params})
+        return _with_name({k: finding.params[k] for k in _CAPACITY_KEYS if k in finding.params}, resources)
     return _with_name(_listed(finding.params, split), resources)
 
 

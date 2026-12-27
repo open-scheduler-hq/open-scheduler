@@ -59,7 +59,7 @@ export interface Translator {
   readonly timeZone: string | undefined;
   /** The message for `code`; `path` (of a validation item) fills `{path}`, `{field}` and `{hasPath}`. */
   t(code: string, params?: Params, path?: Path): string;
-  /** One line per validation item, the message for the code, or the server's English `detail` for unknown codes. */
+  /** A line for each thing the validation items say, the message for the code, or the server's English `detail` for unknown codes. */
   formatProblem(problem: Problem): string;
 }
 
@@ -135,25 +135,37 @@ function spanText(start: Date, end: Date, context: Context): string {
   return format.formatRange(start, end);
 }
 
+const before = (time: Date) => new Date(time.getTime() - 1);
+const dayIn = (time: Date, zone: string) => dateFormat('en', { dateStyle: 'short', timeZone: zone }).format(time);
+/** Not "at 0:00": where the clocks change at midnight, a day may begin at one. */
+const dayBegins = (time: Date, zone: string) => dayIn(time, zone) !== dayIn(before(time), zone);
+const midday = (time: Date, zone: string) => {
+  const wall = wallClock(time, zone);
+  return wall.getHours() === 12 && wall.getMinutes() + wall.getSeconds() + wall.getMilliseconds() === 0;
+};
+
 /** `start` to `end` as days of `zone`, with `halves` halves of them in words; undefined when it isn't such days. */
 function daysText(start: Date, end: Date, { zone, halves }: DaysOf, context: Context): string | undefined {
   if (end <= start) return undefined;
-  const day = dateFormat('en', { dateStyle: 'short', timeZone: zone });
-  const before = (time: Date) => new Date(time.getTime() - 1);
-  // Not "at 0:00": where the clocks change at midnight, a day may begin at one.
-  const begins = (time: Date) => day.format(time) !== day.format(before(time));
-  const midday = (time: Date) => {
-    const wall = wallClock(time, zone);
-    return halves && wall.getHours() === 12 && wall.getMinutes() + wall.getSeconds() + wall.getMilliseconds() === 0;
-  };
-  const [late, early] = [midday(start), midday(end)];
-  if (!(late || begins(start)) || !(early || begins(end))) return undefined;
+  const [late, early] = [halves && midday(start, zone), halves && midday(end, zone)];
+  if (!(late || dayBegins(start, zone)) || !(early || dayBegins(end, zone))) return undefined;
   const last = before(end);
   const range = dateFormat(context.locale, { dateStyle: 'medium', timeZone: zone }).formatRange(start, last);
   if (!late && !early) return range;
   if (late && early) return context.half('ui.when.midday_to_midday', range);
-  if (day.format(start) === day.format(last)) return context.half(late ? 'ui.when.pm' : 'ui.when.am', range);
+  if (dayIn(start, zone) === dayIn(last, zone)) return context.half(late ? 'ui.when.pm' : 'ui.when.am', range);
   return context.half(late ? 'ui.when.from_midday' : 'ui.when.to_midday', range);
+}
+
+/** The time from which something is so, as `spanText` says a start: "Jan 18, 2027", or with a time. */
+function fromText(at: Date, context: Context): string {
+  const { locale, timeZone, days } = context;
+  const zone = timeZone ?? browserZone();
+  const on = (day: string) => dateFormat(locale, { dateStyle: 'medium', timeZone: day }).format(at);
+  if (days && dayBegins(at, days.zone)) return on(days.zone);
+  if (days?.halves && midday(at, days.zone)) return context.half('ui.when.midday_on', on(days.zone));
+  if (dayBegins(at, zone)) return on(zone);
+  return dateFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(at);
 }
 
 interface Context {
@@ -228,6 +240,8 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
   // What runs from `start` to `end` as one span, the way it's said; a message may still name the two on their own.
   const [start, end] = [instant(params.start), instant(params.end)];
   if (start && end) values.when = spanText(start, end, context);
+  const at = instant(params.at);
+  if (at) values.from = fromText(at, context);
   // A message that selects its sentence by a param takes the generic sentence without it: `value.invalid` by the
   // item's reason, a handover refusal by the booking's state or why it's refused (M8 spec §5.1).
   for (const key of SELECTED_BY.get(code) ?? []) values[key] = '';
@@ -372,7 +386,8 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
 
   function formatProblem(problem: Problem): string {
     if (problem.errors?.length) {
-      return problem.errors.map((item) => t(item.code, item.params ?? {}, item.path)).join('\n');
+      // Once what two of them say alike, such as a limit that two of the resources break.
+      return [...new Set(problem.errors.map((item) => t(item.code, item.params ?? {}, item.path)))].join('\n');
     }
     if (catalog.has(problem.code)) return t(problem.code, problem.params ?? {});
     return problem.detail || t('unknown');

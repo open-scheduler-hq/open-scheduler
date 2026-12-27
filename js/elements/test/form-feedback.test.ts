@@ -127,6 +127,21 @@ describe('feedbackLines', () => {
     ]);
   });
 
+  it('says once what two of the resources have to be told alike', () => {
+    const limit = (at: string) => ({ code: 'booking.concurrent_limit', params: { max: 2, at, scope: 'Team A' } });
+    const [first, then] = ['2027-01-18T08:00:00Z', '2027-01-18T09:00:00Z'];
+    const warnings = [limit(first), limit(first), limit(then)].map((warning) => ({ ...warning, overridden: false }));
+    const saved = feedbackLines({ ok: true, booking: storedBooking(), warnings }, context);
+    expect(saved.map((line) => line.text)).toEqual(
+      [first, then].map((at) => translator.t('booking.concurrent_limit', limit(at).params)),
+    );
+    const errors = [0, 1].map((index) => ({ ...limit(first), path: ['resources', index], overridable: true }));
+    const problem = { status: 422, title: 'x', code: 'validation_failed', detail: 'x', params: {}, errors } as Problem;
+    expect(feedbackLines({ ok: false, problem, reload: false }, context)).toEqual([
+      { tone: 'error', text: translator.t('booking.concurrent_limit', limit(first).params) },
+    ]);
+  });
+
   it('shows nothing before a check answers', () => {
     expect(feedbackLines(undefined, context)).toEqual([]);
   });

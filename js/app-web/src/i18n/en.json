@@ -2045,7 +2045,7 @@
   "app.leave.words.booking.blocked": "“{name}”: no leave ({when}).",
   "app.leave.words.booking.conflict": "{resource_name} already has something ({when}).",
   "app.leave.words.booking.over_capacity": "Already planned ({when}): {load, number} planned, {capacity, number} available.",
-  "app.leave.words.booking.concurrent_limit": "More than {max, number} away at once{hasScope, select, yes { in {scope}} other {}}, from {at, date, medium} {at, time, short}.",
+  "app.leave.words.booking.concurrent_limit": "More than {max, number} away at once{hasScope, select, yes { in {scope}} other {}}, from {from}.",
   "app.leave.words.booking.outside_working_time": "{scope, select, endpoints {Leave of {resource_name} must start and end within the working hours.} some {{resource_name} doesn’t work on these days, for example because of a weekend or a holiday.} other {{resource_name} doesn’t work ({when}).}}",
   "app.leave.words.booking.too_soon": "This leave starts too soon: ask at least {min} ahead.",
   "app.leave.words.booking.too_far_ahead": "This leave starts too far ahead: ask at most {max} ahead.",

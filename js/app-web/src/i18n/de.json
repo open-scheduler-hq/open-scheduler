@@ -2045,7 +2045,7 @@
   "app.leave.words.booking.blocked": "„{name}“: keine Abwesenheit ({when}).",
   "app.leave.words.booking.conflict": "{resource_name} ist bereits verplant ({when}).",
   "app.leave.words.booking.over_capacity": "Bereits verplant ({when}): {load, number} verplant, {capacity, number} verfügbar.",
-  "app.leave.words.booking.concurrent_limit": "Mehr als {max, number} gleichzeitig abwesend{hasScope, select, yes { in {scope}} other {}}, ab {at, date, medium} {at, time, short}.",
+  "app.leave.words.booking.concurrent_limit": "Mehr als {max, number} gleichzeitig abwesend{hasScope, select, yes { in {scope}} other {}}, ab {from}.",
   "app.leave.words.booking.outside_working_time": "{scope, select, endpoints {Die Abwesenheit von {resource_name} muss innerhalb der Arbeitszeit beginnen und enden.} some {{resource_name} arbeitet an diesen Tagen nicht, etwa wegen eines Wochenendes oder Feiertags.} other {{resource_name} arbeitet nicht ({when}).}}",
   "app.leave.words.booking.too_soon": "Diese Abwesenheit beginnt zu früh: Beantragen Sie sie mindestens {min} im Voraus.",
   "app.leave.words.booking.too_far_ahead": "Diese Abwesenheit liegt zu weit in der Zukunft: Beantragen Sie sie höchstens {max} im Voraus.",

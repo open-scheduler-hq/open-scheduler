@@ -187,7 +187,7 @@ test('a booking over capacity of a warn type is saved, with a warning', async ({
   const saved = nextWrite(page, 'PATCH');
   await drag(page, before, { x: before.x + DAY, y: before.y });
   expect((await saved).status()).toBe(200);
-  await expect(warning(page)).toHaveText('Over capacity (Dec 17 – 19, 2026): 120 booked, 100 available.');
+  await expect(warning(page)).toHaveText('Alice is over capacity (Dec 17 – 19, 2026): 120 booked, 100 available.');
   await expect.poll(async () => Math.round((await center(target)).x - before.x)).toBe(DAY);
   await expect(page.locator('#events li').first()).toContainText('os-booking-saved');
   // Back where the sample has it: later tests read Alice's week (her utilization among them).

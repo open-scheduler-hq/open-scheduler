@@ -53,15 +53,23 @@ export function allOverridable(problem: Problem | undefined): boolean {
   return lifted(problem?.errors);
 }
 
+/** Each line once: two resources that break the same rule have the same said of them. */
+function once(lines: readonly FeedbackLine[]): FeedbackLine[] {
+  const said = new Set<string>();
+  return lines.filter(({ field, text }) => {
+    const line = `${field ?? ''}\n${text}`;
+    return !said.has(line) && said.add(line);
+  });
+}
+
 /** The lines for an answer; none before one comes. */
 export function feedbackLines(result: EditResult | undefined, context: FeedbackContext): FeedbackLine[] {
   if (!result) return [];
   if (!result.ok) return problemLines(result.problem, context);
   const { translator } = context;
-  const lines: FeedbackLine[] = result.warnings.map((warning) => ({
-    tone: 'warning',
-    text: translator.t(warning.code, warning.params ?? {}),
-  }));
+  const lines = once(
+    result.warnings.map((warning) => ({ tone: 'warning', text: translator.t(warning.code, warning.params ?? {}) })),
+  );
   for (const usage of result.booking.usage ?? []) {
     const line = usageLine(usage, context);
     if (line) lines.push(line);
@@ -145,12 +153,13 @@ function reason(occurrence: RejectedOccurrence, translator: Translator): string 
 function problemLines(problem: Problem, context: FeedbackContext): FeedbackLine[] {
   const { translator } = context;
   if (problem.errors?.length) {
-    return problem.errors.map((item) => {
+    const lines = problem.errors.map((item): FeedbackLine => {
       const path = item.path ?? [];
       const text = translator.t(item.code, item.params ?? {}, path);
       const field = path.length === 2 && path[0] === 'fields' ? String(path[1]) : undefined;
       return field === undefined ? { tone: 'error', text } : { tone: 'error', field, text };
     });
+    return once(lines);
   }
   const lines: FeedbackLine[] = [{ tone: 'error', text: translator.formatProblem(problem) }];
   if (!CAPACITY_CODES.has(problem.code)) return lines;

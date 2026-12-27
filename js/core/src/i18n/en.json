@@ -75,7 +75,7 @@
   "node.parent_other_workspace": "The parent entry belongs to another workspace.",
   "node.invalid_kind": "A tree entry is either a resource or a group with a name.",
   "node.too_deep": "A tree can be at most {max, number} levels deep.",
-  "booking.over_capacity": "Over capacity ({when}): {load, number} booked, {capacity, number} available.",
+  "booking.over_capacity": "{hasResource, select, yes {{resource_name} is over capacity} other {Over capacity}} ({when}): {load, number} booked, {capacity, number} available.",
   "time.unknown_zone": "“{zone}” isn’t a time zone this server knows. Use an IANA name such as Europe/Berlin.",
   "calendar.duplicate_week": "Two week patterns start on the same date.",
   "calendar.hours_overlap": "The working hours of a day must be in order and must not overlap.",
@@ -93,7 +93,7 @@
   "booking.too_far_ahead": "This booking starts too far ahead: book at most {max} ahead.",
   "booking.outside_working_time": "{scope, select, endpoints {Bookings of {resource_name} must start and end within its working hours.} some {{resource_name} has no working time during this booking, for example because of a weekend or a holiday.} other {{resource_name} isn’t available ({when}).}}",
   "booking.overlap": "{resource_name} already has a booking of this kind ({when}).",
-  "booking.concurrent_limit": "At most {max, number} at once{hasScope, select, yes { in {scope}} other {}}: that’s exceeded from {at, date, medium} {at, time, short}.",
+  "booking.concurrent_limit": "At most {max, number} at once{hasScope, select, yes { in {scope}} other {}}: that’s exceeded from {from}.",
   "booking.not_allowed_user": "{hasResource, select, yes {Only the people {resource_name} names may book it.} other {Only the people a resource names may book it.}}",
   "booking.refused": "{hasResource, select, yes {You can’t book {resource_name}.} other {You can’t book this.}}",
   "booking.blocked": "“{name}” blocks bookings ({when}).",
@@ -392,6 +392,7 @@
   "ui.when.pm": "{days}, the afternoon",
   "ui.when.from_midday": "{days}, from midday",
   "ui.when.to_midday": "{days}, to midday",
+  "ui.when.midday_on": "midday on {days}",
   "ui.when.midday_to_midday": "{days}, from midday to midday",
   "plugin.only": "Only a plugin can do this."
 }

@@ -249,6 +249,9 @@ differently there too: see the end of Changed, and Fixed.
   of `GET /v1/templates`. A template that finds a resource here as another resource type names it now, and what
   refused one template is gone when you choose another. Each thing wrong with a template's file has
   a line of its own.
+- **The booking form's notes** say who is over capacity, name days without a time ("from Jan 7, 2027", not "from Jan 7,
+  2027 12:00 AM") and say once what holds for two people alike, as do the timeline's. The API's warning
+  `booking.over_capacity` has `resource_name`, as the refusal has.
 - **The details of a person or an item** list each booking once, under its own workspace. Under "Leave" stood a person's
   projects too, and a leave stood again under "Planning".
 - **"New booking" asks before it drops what was entered** (its "Close", Escape, the browser's Back), as every other form

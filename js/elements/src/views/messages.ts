@@ -42,11 +42,11 @@ export class ViewMessages {
     this.toast(this.#t('unknown'), 'error');
   };
 
-  /** The server accepted a booking of `type`, with warnings: one toast for them all. */
+  /** The server accepted a booking of `type`, with warnings: one toast for them all, each text once. */
   warned(warnings: readonly Warning[], type?: string): void {
     if (warnings.length === 0) return;
     const { t } = this.#translator(type);
-    const text = warnings.map((warning) => t(warning.code, warning.params)).join('\n');
+    const text = [...new Set(warnings.map((warning) => t(warning.code, warning.params)))].join('\n');
     this.#toasts.show(text, { kind: 'warning', closeLabel: this.#t('ui.close') });
   }
 

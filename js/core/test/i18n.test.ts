@@ -276,6 +276,7 @@ const UI = [
   'ui.when.pm',
   'ui.when.from_midday',
   'ui.when.to_midday',
+  'ui.when.midday_on',
   'ui.when.midday_to_midday',
   'ui.form.first_day',
   'ui.form.last_day',
@@ -575,11 +576,33 @@ describe('messages', () => {
     const { t } = createTranslator('en', { timeZone: 'UTC' });
     const at = '2026-12-14T00:00:00Z';
     expect(t('booking.concurrent_limit', { max: 2, at, scope: 'Team A' })).toBe(
-      'At most 2 at once in Team A: that’s exceeded from Dec 14, 2026 12:00 AM.',
+      'At most 2 at once in Team A: that’s exceeded from Dec 14, 2026.',
     );
     expect(t('booking.concurrent_limit', { max: 2, at, scope: null })).toBe(
-      'At most 2 at once: that’s exceeded from Dec 14, 2026 12:00 AM.',
+      'At most 2 at once: that’s exceeded from Dec 14, 2026.',
     );
+  });
+
+  it('says from when as what is booked says its days, else with the time', () => {
+    const from = (at: string, locale: string, halves?: boolean) => {
+      const days = halves === undefined ? {} : { days: { zone: 'Europe/Berlin', halves } };
+      const { t } = createTranslator(locale, { timeZone: 'America/New_York', ...days });
+      return t('booking.concurrent_limit', { max: 2, at, scope: null }).replace(/\s/g, ' ');
+    };
+    const [midnight, noon] = ['2027-01-06T23:00:00Z', '2027-01-07T11:00:00Z']; // both on Jan 7 in Berlin
+    expect(from(midnight, 'en', false)).toMatch(/ from Jan 7, 2027\.$/);
+    expect(from(noon, 'en', true)).toMatch(/ from midday on Jan 7, 2027\.$/);
+    expect(from(noon, 'de', true)).toMatch(/ ab dem Mittag des 07\.01\.2027 überschritten\.$/);
+    expect(from(noon, 'en', false)).toMatch(/ from Jan 7, 2027, 6:00 AM\.$/); // no half days: a time
+    expect(from(midnight, 'en')).toMatch(/ from Jan 6, 2027, 6:00 PM\.$/);
+  });
+
+  it('says who is over capacity where it’s known', () => {
+    const { t } = createTranslator('en', { timeZone: 'UTC' });
+    const over = { start: '2027-01-07T00:00:00Z', end: '2027-01-10T00:00:00Z', load: 20, capacity: 8 };
+    const said = (params: object) => t('booking.over_capacity', { ...over, ...params }).replace(/\s/g, ' ');
+    expect(said({ resource_name: 'Ben' })).toBe('Ben is over capacity (Jan 7 – 9, 2027): 20 booked, 8 available.');
+    expect(said({})).toBe('Over capacity (Jan 7 – 9, 2027): 20 booked, 8 available.'); // an older server's
   });
 });
 
@@ -851,6 +874,18 @@ describe('a span of time in a message', () => {
 });
 
 describe('formatProblem', () => {
+  it('says once what two items have to say alike', () => {
+    const item = (index: number) => ({
+      code: 'booking.concurrent_limit',
+      path: ['resources', index],
+      params: { max: 2, at: '2026-12-14T00:00:00Z', scope: 'Team A' },
+    });
+    const twice = problem(422, 'validation_failed', { errors: [item(0), item(1)] });
+    expect(createTranslator('en', { timeZone: 'UTC' }).formatProblem(twice)).toBe(
+      'At most 2 at once in Team A: that’s exceeded from Dec 14, 2026.',
+    );
+  });
+
   const { resource_name, start, end } = SAMPLE_PARAMS;
 
   it('fills in the conflict params, with times in the browser time zone', () => {

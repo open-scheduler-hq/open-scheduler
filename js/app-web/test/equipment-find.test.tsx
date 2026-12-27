@@ -837,7 +837,7 @@ describe('booking from the list', () => {
 
   it.each([
     ['booking.conflict', /Microscope is already booked/],
-    ['booking.over_capacity', /Over capacity/],
+    ['booking.over_capacity', /is over capacity/],
     ['booking.overlap', /Microscope is already booked/],
     ['products.out_of_service_then', /Microscope is out of service then/],
   ])('reads the list again when the dialog’s check shows that someone else was quicker (%s)', async (code, said) => {

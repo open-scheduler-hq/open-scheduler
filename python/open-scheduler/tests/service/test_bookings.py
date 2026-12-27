@@ -249,6 +249,7 @@ def test_staffing_over_allocation_is_saved_with_a_warning(s: SchedulerSession) -
             "code": "booking.over_capacity",
             "params": {
                 "resource_id": str(alice.id),
+                "resource_name": "Alice",
                 "start": "2026-12-14T00:00:00Z",
                 "end": "2026-12-19T00:00:00Z",
                 "load": 120,
