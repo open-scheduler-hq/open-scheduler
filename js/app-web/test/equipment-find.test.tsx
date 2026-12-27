@@ -125,6 +125,20 @@ describe('the time', () => {
     expect([field('End day').value, field('End time').value]).toEqual(['2027-03-22', '15:00']);
   });
 
+  it('keeps the end’s time by the clock where the clocks change in between', async () => {
+    const { finds } = await open('?date=2027-03-22&from=10:00&until=2027-03-23&to=11:00');
+    // Berlin goes forward on March 28 and back on October 31.
+    for (const [day, until] of [
+      ['2027-03-27', '2027-03-28'],
+      ['2027-10-30', '2027-10-31'],
+      ['2027-11-02', '2027-11-03'],
+    ] as const) {
+      change('Start day', day);
+      expect([field('End day').value, field('End time').value]).toEqual([until, '11:00']);
+    }
+    await waitFor(() => expect(finds().at(-1)?.query.get('end')).toBe('2027-11-03T10:00:00.000Z'));
+  });
+
   it('stays while another day is typed, key by key, and keeps the length', async () => {
     mouse();
     const { finds } = await open('?date=2027-03-22&from=10:00&until=2027-03-23&to=11:00');

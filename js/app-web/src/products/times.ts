@@ -5,6 +5,8 @@
  * - `instantOf`: a local day and time in a zone, as a UTC instant. A time the clock change skips is read as the next
  *   time that exists (Berlin's 02:30 on its spring change: 03:00); a time that happens twice, as the first.
  * - `localOf`: the way back, an instant's day and time in a zone, to the minute.
+ * - `movedAlong`: a day and time moved as far as another one was, by the clock: 11:00 stays 11:00 the day after, also
+ *   where the clocks change in between.
  */
 import { naiveMs, instantOf as zonedInstant } from '@open-scheduler/core';
 
@@ -50,5 +52,17 @@ export function localOf(instant: string, zone: string): { day: string; time: str
   const at = Date.parse(instant);
   if (Number.isNaN(at)) throw new Error(`not an instant: ${instant}`);
   const shown = new Date(naiveMs(at, zone)).toISOString();
+  return { day: shown.slice(0, 10), time: shown.slice(11, 16) };
+}
+
+interface Local {
+  day: string;
+  time: string;
+}
+
+/** `at`, moved by what lies between `from` and `to` on the clock. All three are whole days and times. */
+export function movedAlong(at: Local, from: Local, to: Local): Local {
+  const moved = naiveOf(at.day, at.time) + naiveOf(to.day, to.time) - naiveOf(from.day, from.time);
+  const shown = new Date(moved).toISOString();
   return { day: shown.slice(0, 10), time: shown.slice(11, 16) };
 }

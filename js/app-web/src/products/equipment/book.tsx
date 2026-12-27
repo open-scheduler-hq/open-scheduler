@@ -58,7 +58,7 @@ import { TextAreaField } from '../../ui/field';
 import { FormDialog } from '../../ui/form-dialog';
 import { Notice } from '../../ui/notice';
 import { type BookingIn, type Check, type DryRun, useCheck, useSeriesCheck, withoutNote } from '../parts/use-check';
-import { instantOf, localOf } from '../times';
+import { instantOf, localOf, movedAlong } from '../times';
 import type { EquipmentCategory, EquipmentData } from './data';
 import { CountField, ItemPicture, PlaceLine, toneOf } from './parts';
 import { PersonSearch } from './person-search';
@@ -210,13 +210,17 @@ export const wrongTimes = (errors: TimeErrors) =>
     return code ? [{ path: [name], code }] : [];
   });
 
-/** `times` with another start: the end follows it, keeping the length. */
+/** `times` with another start: the end follows it, keeping the length by the clock. */
 export function startMoved(times: Times, next: { day: string; time: string }, zone: string): Times {
   const merged = { ...times, startDay: next.day, startTime: next.time };
   const { start, end } = spanOf(times, zone, 0);
   const moved = instantOrNull(next.day, next.time, zone);
   if (moved === null || start === null || end === null || Date.parse(end) <= Date.parse(start)) return merged;
-  const to = localOf(new Date(Date.parse(moved) + Date.parse(end) - Date.parse(start)).toISOString(), zone);
+  const to = movedAlong(
+    { day: times.endDay, time: times.endTime },
+    { day: times.startDay, time: times.startTime },
+    next,
+  );
   return { ...merged, endDay: to.day, endTime: to.time };
 }
 

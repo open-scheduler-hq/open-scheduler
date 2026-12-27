@@ -264,6 +264,8 @@ differently there too: see the end of Changed, and Fixed.
 - **Where bookings are by days, the timeline's tips name days**: under the pointer, and while a bar is drawn, moved or
   resized ("Jan 18 – 20, 2027"). They named midnights, the last one a day late. The tip of a bar that has the focus
   goes with the focus; it stayed until the pointer crossed the timeline.
+- **Equipment & rooms: moving a booking's start keeps the end's time of day where the clocks change in between.** From
+  10:00 to 11:00 the next day, moved to the night of March 28, ended at 12:00.
 - Changing the language no longer raises an error in the browser's console.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server
   error with a traceback, but as a line at debug level. This is for the scheduling API, with its picture uploads, and

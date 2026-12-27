@@ -49,7 +49,15 @@ import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { instantOf, localOf } from '../times';
-import { BookDialog, type BookItem, checkFirst, InEquipmentZone, type ItemLook, type SeriesMade } from './book';
+import {
+  BookDialog,
+  type BookItem,
+  checkFirst,
+  InEquipmentZone,
+  type ItemLook,
+  type SeriesMade,
+  startMoved,
+} from './book';
 import { Booked } from './booked';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 import { type Choice, FindForm, MAX_NAME, shortSpan } from './find-form';
@@ -440,16 +448,9 @@ function Finder(props: {
 
   const change = (next: Partial<Choice>) => {
     const merged = { ...choice, ...next };
-    // The end follows the start, keeping the length.
-    if ((next.startDay !== undefined || next.startTime !== undefined) && start !== null && end !== null) {
-      const moved = instantOrNull(merged.startDay, merged.startTime, data.zone);
-      if (moved !== null && Date.parse(end) > Date.parse(start)) {
-        const to = localOf(new Date(Date.parse(moved) + Date.parse(end) - Date.parse(start)).toISOString(), data.zone);
-        merged.endDay = to.day;
-        merged.endTime = to.time;
-      }
-    }
-    setSearch(addressOf(merged));
+    const moved = next.startDay !== undefined || next.startTime !== undefined;
+    const times = moved ? startMoved(choice, { day: merged.startDay, time: merged.startTime }, data.zone) : null;
+    setSearch(addressOf(times ? { ...merged, endDay: times.endDay, endTime: times.endTime } : merged));
   };
 
   const bookable = (item: FoundItem) =>
