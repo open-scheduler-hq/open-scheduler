@@ -118,6 +118,42 @@ describe("a resource's page", () => {
     expect(document.querySelector('main .MuiCard-root')).toBeNull();
   });
 
+  it('names the resources and the location its fields keep by id, and leaves out one without a name', async () => {
+    const [BOSS, GONE, SITE] = [1, 2, 3].map((n) => `0193a0a0-0000-7000-8000-00000000000${n}`);
+    const person = { ...MICROSCOPE, name: 'Anna', fields: { manager: BOSS, deputy: GONE, location: SITE } };
+    const type = {
+      ...DEVICE,
+      name: 'Person',
+      field_defs: [
+        { key: 'manager', label: 'Manager', type: 'resource' },
+        { key: 'deputy', label: 'Deputy', type: 'resource' },
+        { key: 'location', label: 'Location', type: 'products.location' },
+      ],
+    };
+    const shown = (routes: Parameters<typeof apiFor>[2] = {}) =>
+      renderApp(
+        '/o/a/r/r-1',
+        api({
+          'GET /api/v1/resources/{resource_id}': ({ path }) =>
+            path.endsWith('/r-1')
+              ? json(person)
+              : path.endsWith(`/${BOSS}`)
+                ? json({ ...MICROSCOPE, id: BOSS, name: 'Bob' })
+                : refused(404, 'resource.not_found'),
+          'GET /api/v1/resource-types/{resource_type_id}': () => json(type),
+          'GET /api/v1/plugins/products/locations': () => json({ items: [{ id: SITE, name: 'Munich' }] }),
+          ...routes,
+        }),
+      );
+    const facts = () => [...document.querySelectorAll('main dt, main dd')].map((part) => part.textContent);
+    const { unmount } = shown();
+    await screen.findByRole('heading', { level: 1, name: 'Anna' });
+    await waitFor(() => expect(facts()).toEqual(['Manager', 'Bob', 'Location', 'Munich']));
+    unmount();
+    shown({ 'GET /api/v1/plugins/products/locations': () => refused(404, 'http.not_found') });
+    await waitFor(() => expect(facts()).toEqual(['Manager', 'Bob']));
+  });
+
   it('shows its description before its fields, and in a box of its own where it has nothing else', async () => {
     const description = 'Stands by the window.\nThe lamp takes a minute to warm up.';
     const described = { ...MICROSCOPE, description };

@@ -7,7 +7,8 @@
  *
  * The reads: the resource and its type; the workspaces whose tree has it; each one's timeline for the 14 days, keeping
  * this resource's rows and its place in the tree; the loans out now and the overdue ones (`GET /v1/bookings?resource_id=…`,
- * across workspaces, `overdue` windowless), whose `include=users` names who has them.
+ * across workspaces, `overdue` windowless), whose `include=users` names who has them; the names of what its fields
+ * keep by id.
  *
  * An item of Equipment & rooms (M10 spec §6.3) has Equipment's page instead (`ItemPage`), asked for only when the
  * organization has Equipment and its workspace is among those read here. Until it is known whose page it is, only its
@@ -40,11 +41,12 @@ import { equipmentWorkspaceOf, ItemPage, placeIn, useItem } from '../products/eq
 import { useShell } from '../products/shell-data';
 import { bookingChanged, useBookingChanged } from '../reads/booking-changed';
 import { Facts } from '../reads/describe';
+import { readFieldNames } from '../reads/field-names';
 import { dayZoneOf } from '../reads/names';
 import { Rows } from '../reads/rows';
 import { useBookingDialog } from '../routing/dialog-address';
 import type { OwnAddress } from '../routing/hold-back';
-import { useClients } from '../session/session';
+import { type ClientsState, useClients } from '../session/session';
 import { DetailsDialog, useSectionHeading } from '../ui/details-dialog';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
@@ -90,6 +92,8 @@ interface Loan {
 interface ResourceRead {
   resource: Resource;
   type: ResourceType | null;
+  /** The names of what its fields keep by id (reads/field-names.ts). */
+  names: ReadonlyMap<string, string>;
   agendas: Agenda[];
   out: Loan | null;
   overdue: Loan | null;
@@ -167,7 +171,12 @@ function loanOut(page: { items: Booking[]; users?: User[] | null }): Loan | null
   return { booking: found, who };
 }
 
-async function readResource(library: ApiClient, id: string, zone: string, signal: AbortSignal): Promise<ResourceRead> {
+async function readResource(
+  { library, products }: Pick<ClientsState, 'library' | 'products'>,
+  id: string,
+  zone: string,
+  signal: AbortSignal,
+): Promise<ResourceRead> {
   const resource = await unwrap(
     library.GET('/v1/resources/{resource_id}', { params: { path: { resource_id: id } }, signal }),
   );
@@ -201,6 +210,7 @@ async function readResource(library: ApiClient, id: string, zone: string, signal
     ).catch(() => null),
   ]);
   const actions = (workspaces as { actions?: Record<string, readonly string[]> }).actions ?? {};
+  const named = readFieldNames(library, products, (type?.field_defs ?? []) as FieldDef[], resource.fields, signal);
   const agendas = await Promise.all(
     workspaces.items.map((workspace) =>
       agendaOf(library, workspace, actions[workspace.id]?.includes('book') ?? false, id, window, signal).catch(
@@ -218,7 +228,8 @@ async function readResource(library: ApiClient, id: string, zone: string, signal
   );
   const overdue = late ? loanOut(late) : null;
   const out = current ? loanOut(current) : null;
-  return { resource, type, agendas, out: overdue ? null : out, overdue, loansFailed: !current || !late };
+  const names = await named;
+  return { resource, type, names, agendas, out: overdue ? null : out, overdue, loansFailed: !current || !late };
 }
 
 /** `agenda` without the bookings of the booking type `hidden`. */
@@ -260,10 +271,10 @@ function Picture(props: { library: ApiClient; file: string; name: string }) {
 }
 
 /** Its description, as it was written, and under it its fields that have a value, but for pictures; null without any. */
-function detailsOf(resource: Resource, type: ResourceType | null, tag: string): ReactNode {
+function detailsOf({ resource, type, names }: ResourceRead, tag: string): ReactNode {
   const rows = ((type?.field_defs ?? []) as FieldDef[])
     .filter((def) => def.type !== 'image')
-    .map((def) => ({ def, text: fieldValueText(def, resource.fields?.[def.key], tag) }))
+    .map((def) => ({ def, text: fieldValueText(def, resource.fields?.[def.key], tag, names) }))
     .filter((row) => row.text !== '');
   const description = resource.description?.trim();
   if (!description && rows.length === 0) return null;
@@ -444,8 +455,11 @@ export function ResourceInDialog(props: ResourceShown & { address: OwnAddress; o
 export function ResourceDetails(props: { organization: string; id: string; frame(shown: ResourceShown): ReactNode }) {
   const { t, tag, zone } = useI18n();
   const { organization, id } = props;
-  const { library } = useClients();
-  const state = useApi((signal) => readResource(library, id, zone, signal), [library, id, zone]);
+  const { library, products } = useClients();
+  const state = useApi(
+    (signal) => readResource({ library, products }, id, zone, signal),
+    [library, products, id, zone],
+  );
   const shell = useShell();
   const equipment = equipmentWorkspaceOf(shell);
   const data = state.data;
@@ -459,7 +473,7 @@ export function ResourceDetails(props: { organization: string; id: string; frame
   // Whose page it is, nobody knows before the organization's products are read.
   const asking = equipment === null && shell !== null && shell.loading && !shell.settled;
   const others = data?.agendas.filter((agenda) => item.is === 'not' || agenda !== own) ?? [];
-  const details = data ? detailsOf(data.resource, data.type, tag) : null;
+  const details = data ? detailsOf(data, tag) : null;
   const picture = data ? pictureOf(data.resource, data.type) : null;
   const handover = data && <Handover out={data.out} overdue={data.overdue} failed={data.loansFailed} />;
   const agendas = others.map((agenda) => (

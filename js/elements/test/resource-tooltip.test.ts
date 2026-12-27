@@ -79,6 +79,20 @@ describe('the resource tooltip', () => {
     expect(host.querySelector('dd')?.textContent).toBe('Alice, Imaging');
   });
 
+  it('names a resource a field refers to when the timeline has it, and leaves the field out else', () => {
+    const type = {
+      ...TYPE,
+      field_defs: [
+        { key: 'manager', label: 'Manager', type: 'resource' },
+        { key: 'deputy', label: 'Deputy', type: 'resource' },
+      ],
+    } as unknown as ResourceType;
+    const names = principalNames({ resources: [{ id: PHOTO, name: 'Bob' }] });
+    const fields = { manager: PHOTO, deputy: '0193a0a0-0000-7000-8000-0000000000f2' };
+    const host = drawn(resourceTooltipHtml(scope(fields), [type], { locale: 'en', encode, names }));
+    expect([...host.querySelectorAll('dt, dd')].map((part) => part.textContent)).toEqual(['Manager', 'Bob']);
+  });
+
   it('draws no picture until its URL is there, and only a blob: one', () => {
     expect(
       drawn(resourceTooltipHtml(scope({ photo: PHOTO }), [TYPE], { locale: 'en', encode })).querySelector('img'),

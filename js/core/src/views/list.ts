@@ -383,10 +383,13 @@ function fieldTexts(
   return texts;
 }
 
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 /**
  * A field's value as its cell shows it: an option's label, a list joined, ✓ for true, a date in the locale; users and
  * groups by the names given (`kind:id`), those unknown left out; nothing for a picture, which is drawn instead (M8
- * part E).
+ * part E). What names something else by its id, a `resource` field or a plugin's own type (`products.location`), goes by
+ * the names given too (`<type>:<id>`): an id tells a reader nothing, so without a name it is left out.
  */
 export function fieldValueText(
   def: FieldDef | undefined,
@@ -404,6 +407,8 @@ export function fieldValueText(
     const { kind, id } = value as { kind?: unknown; id?: unknown };
     return names.get(`${String(kind)}:${String(id)}`) ?? '';
   }
+  if (typeof value === 'string' && (def?.type === 'resource' || def?.type.includes('.')))
+    return names.get(`${def.type}:${value}`) ?? (ID.test(value) ? '' : value);
   if (typeof value === 'boolean') return value ? '✓' : '';
   if (def?.type === 'select') {
     const option = (def.options ?? []).find((known) => known.value === value);

@@ -25,6 +25,21 @@ describe('fieldValueText', () => {
     expect(fieldValueText(def('principals'), value, 'en', names)).toBe('Alice');
   });
 
+  it('names what a field keeps by its id, and never writes the id', () => {
+    const [known, unknown] = ['0193a0a0-0000-7000-8000-000000000001', '0193a0a0-0000-7000-8000-000000000002'];
+    const names = new Map([
+      [`resource:${known}`, 'Bob'],
+      [`products.location:${known}`, 'Munich'],
+    ]);
+    expect(fieldValueText(def('resource'), known, 'en', names)).toBe('Bob');
+    expect(fieldValueText(def('resource'), unknown, 'en', names)).toBe('');
+    expect(fieldValueText(def('products.location'), known, 'en', names)).toBe('Munich');
+    expect(fieldValueText(def('products.location'), unknown, 'en', names)).toBe('');
+    // A plugin's own type may keep a text, and a text field whatever somebody typed.
+    expect(fieldValueText(def('acme.badge'), 'Gold', 'en')).toBe('Gold');
+    expect(fieldValueText(def('text'), unknown, 'en')).toBe(unknown);
+  });
+
   it('gives no text for a picture, which is drawn instead (part E)', () => {
     expect(fieldValueText(def('image'), '0193a0a0-0000-7000-8000-000000000001', 'en')).toBe('');
   });

@@ -8,7 +8,7 @@ import { fieldValueText, type Resource, type ResourceType, type Timeline } from 
 export interface ResourceTipDeps {
   locale: string;
   encode: (text: string) => string;
-  /** Users' and groups' names by `kind:id`, for `principals` fields. */
+  /** Users', groups' and resources' names by `kind:id`, for `principals` and `resource` fields. */
   names?: ReadonlyMap<string, string>;
 }
 
@@ -18,15 +18,17 @@ function typeOf(resource: Resource, types: readonly ResourceType[]): ResourceTyp
 
 /**
  * The names of the users and groups the resources' `principals` fields name, by `kind:id`, as the timeline read gives
- * them (M8 spec §2.1).
+ * them (M8 spec §2.1), and of the timeline's resources, for the `resource` fields that name one of them.
  */
 export function principalNames(read: {
   readonly users?: Pick<Timeline['users'][number], 'id' | 'display_name'>[];
   readonly groups?: Pick<NonNullable<Timeline['groups']>[number], 'id' | 'name'>[];
+  readonly resources?: Pick<Timeline['resources'][number], 'id' | 'name'>[];
 }): Map<string, string> {
   const names = new Map<string, string>();
   for (const user of read.users ?? []) names.set(`user:${user.id}`, user.display_name);
   for (const group of read.groups ?? []) names.set(`group:${group.id}`, group.name);
+  for (const resource of read.resources ?? []) names.set(`resource:${resource.id}`, resource.name);
   return names;
 }
 
