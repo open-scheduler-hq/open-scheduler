@@ -47,11 +47,8 @@ async function click(booking: Booking, element = document.createElement('div')) 
   return within(await screen.findByRole('dialog', { name: 'Change allocation' }));
 }
 
-/** The buttons beside the title: those of the page that stand outside the open roles' own part. */
-const beside = () =>
-  screen
-    .getAllByRole('button', { name: /^(New allocation|Add an open role)$/ })
-    .filter((button) => !button.closest('section'));
+/** The buttons beside the title. The mark is also what the browser test of every page goes by (e2e's look.ts). */
+const beside = () => [...document.querySelectorAll<HTMLElement>('main [data-page-actions] button')];
 
 describe('“Add an open role” beside the title', () => {
   it('opens the dialog, and shows the new role below the timeline', async () => {

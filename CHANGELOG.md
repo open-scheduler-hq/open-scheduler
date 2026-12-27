@@ -229,8 +229,8 @@ differently there too: see the end of Changed, and Fixed.
   where it said "15:00 - 16:30" and "Ends 28 Dec" to everyone, and "Morning" or "Afternoon" for half a day.
 - **A list uses a wide page.** Its columns share the width, so that a status such as "Requested · Waiting for: Manager
   (1 of 2)" is there in full; it was cut off beside an empty half of a page.
-- **The main button of every page is at the right end beside its name**: "Give a qualification" was below the text,
-  "New allocation" on Planning's Schedule and "Add a person" on People before the others.
+- **The main button of every page is the last one beside its name**, at the right end where there's room: "Give a
+  qualification" was below the text, "New allocation" on Planning's Schedule and "Add a person" on People came first.
 - **The calendar marks today, and today only, with a filled circle.** The day it's on, as the first of a week after
   Forward, had the same one; it has a thin ring now.
 - Leave's Team calendar holds one stream of changes open instead of two, and so does a workspace's page with balances;

@@ -144,7 +144,8 @@ export function Page(props: {
             </Typography>
           )}
         </div>
-        {props.actions && <PageActions>{props.actions}</PageActions>}
+        {/* Marked for the browser test of every page (e2e's look.ts): the main button is the last one. */}
+        {props.actions && <PageActions data-page-actions>{props.actions}</PageActions>}
       </Head>
       {props.card ? <CardBody>{props.children}</CardBody> : props.children}
     </Room>

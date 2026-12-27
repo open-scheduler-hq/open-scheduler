@@ -365,6 +365,7 @@ test('the measures see what they are for', async ({ page, browserName }) => {
     </style>
     <header></header>
     <h1>Title</h1><h3>Skipped</h3>
+    <div data-page-actions><button class="MuiButton-contained">Main</button><a href="#end">After it</a></div>
     <p style="color: #888">Too faint</p>
     <p style="color: #888; font-size: 24px">Large enough</p>
     <p style="background: #000"><span style="color: #333; opacity: 0.9">On black</span></p>
@@ -396,6 +397,7 @@ test('the measures see what they are for', async ({ page, browserName }) => {
   expect(await structure(page)).toEqual([
     'a button without a name, after - textbox "Pale edge"',
     'heading "Skipped" is of level 3 after 1',
+    'the main button "Main" is not the last beside the page\'s name',
   ]);
   const tab = tabOf(browserName);
   expect(await tabbed(page, tab)).toEqual([
