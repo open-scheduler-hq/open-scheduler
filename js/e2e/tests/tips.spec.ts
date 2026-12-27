@@ -84,6 +84,8 @@ test('drawing, moving and resizing whole days names them, the last one included'
   await page.keyboard.press('Escape');
   await page.mouse.up();
 
+  // An aborted move slides back: measured on its way, the bar's end is not where the pointer goes down.
+  await expect.poll(async () => Math.round((await box(target)).x - away.x)).toBe(0);
   await target.hover(); // its handles show under the pointer
   const { x, width } = await box(target); // where it is now: the row may have scrolled
   await hold(page, { x: x + width - 3, y: chris.y }, { x: x + 3.95 * DAY, y: chris.y });
