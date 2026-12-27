@@ -238,6 +238,22 @@ describe('a page that writes its own query', () => {
     expect(where()).toBe('/views');
   });
 
+  it('leaves the steps before the page as they were', async () => {
+    at('/views?week=5');
+    await screen.findByText('week: 5');
+    follow('Views');
+    await screen.findByText('week: none');
+    press('Two');
+    await says('two');
+    press('Next week');
+    await screen.findByText('week: 2');
+    press('Close');
+    await waitFor(() => expect(where()).toBe('/views?week=2'));
+    await back();
+    await screen.findByText('week: 5');
+    expect(where()).toBe('/views?week=5');
+  });
+
   it('writes without details that are gone', async () => {
     at('/views?booking=one&week=1');
     await says('one');

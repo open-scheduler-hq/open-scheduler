@@ -648,6 +648,24 @@ describe('the list', () => {
     expect(screen.queryByText(/Room Ada/)).toBeNull();
   });
 
+  it.each([
+    ['what is free after free items', true],
+    ['everything after a first page of everything', false],
+  ])('asks the next page for %s', async (_, free) => {
+    const { finds } = await open(
+      NEXT_WEEK,
+      world((request) => {
+        if (request.query.get('cursor')) return foundPage([LAPTOP]);
+        if (request.query.get('free') === 'true') return foundPage(free ? [MICROSCOPE] : [], free ? '2' : null);
+        return foundPage([ADA], '2');
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('Laptop')).toBeTruthy();
+    expect(finds().at(-1)?.query.get('cursor')).toBe('2');
+    expect(finds().at(-1)?.query.get('free')).toBe(String(free));
+  });
+
   it('says that nothing is free as long as the list shows it, also while it is read again', async () => {
     let free = false;
     let rest = () => {};

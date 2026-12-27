@@ -16,7 +16,7 @@ import {
   useState,
 } from 'react';
 import { useI18n } from '../i18n/provider';
-import { useHoldBack } from '../routing/hold-back';
+import { heldFrom, useHoldBack } from '../routing/hold-back';
 import { Actions } from './actions';
 import type { Confirmation } from './confirm-button';
 import { firstControl } from './focus';
@@ -54,7 +54,10 @@ export interface Leaving {
   stay(): void;
   /** Takes the question that stands away: the reader went on by themselves. */
   withdraw(): void;
-  /** For the clicks in the dialog (`onClickCapture`): a link leads away, unless it opens a tab of its own. */
+  /**
+   * For the clicks in the dialog (`onClickCapture`): a link leads away, unless it opens a tab of its own, or something
+   * over all that is there.
+   */
   followed(event: MouseEvent): void;
   /** Asks a `ConfirmButton`'s question in the place of the buttons (`AskElsewhere`). */
   askInFoot(confirmation: Confirmation): () => void;
@@ -87,6 +90,10 @@ export function useLeaving(props: {
   const leave = (go: () => void) => {
     if (props.waits?.()) return;
     if (!props.holds()) return go();
+    ask(go);
+  };
+  const ask = (go: () => void) => {
+    if (props.waits?.()) return;
     if (asked?.discards) return setAsked({ ...asked, onYes: go });
     const field = body.current?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     setAsked({
@@ -123,18 +130,23 @@ export function useLeaving(props: {
   }, [asked]);
 
   useHoldBack(
-    () => props.holds() || (props.waits?.() ?? false),
-    (go) => leave(go ?? props.onClose),
+    {
+      holds: () => props.holds() || (props.waits?.() ?? false),
+      drop: props.onDiscard,
+      ask,
+      close: () => leave(props.onClose),
+    },
     props.addressed,
   );
 
   const followed = (event: MouseEvent) => {
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
     const apart = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link?.target === '_blank';
-    if (!link || apart || !props.holds()) return;
+    const discard = link && !apart ? heldFrom(link.href) : null;
+    if (!link || !discard) return;
     event.preventDefault();
     event.stopPropagation();
-    leave(() => link.click());
+    ask(() => discard(() => link.click()));
   };
 
   const buttons = (row: ReactNode) => (

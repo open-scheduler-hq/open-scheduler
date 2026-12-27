@@ -276,6 +276,62 @@ describe('what desk staff type in an item’s details', () => {
     expect(within(dialog).getByRole('group', { name: 'Discard your changes?' })).toBeTruthy();
   });
 
+  /** The item's details over My bookings, with a remark typed and the loan's details over them. */
+  async function under() {
+    show('/o/a/equipment/bookings', desk());
+    const [row] = await screen.findAllByRole('link', { name: 'Microscope' });
+    fireEvent.click(row as HTMLElement);
+    fireEvent.click(await within(await named('Microscope')).findByRole('link', { name: 'Microscope' }));
+    await waitFor(() => expect(where()).toBe('/o/a/equipment/bookings?resource=r-microscope'));
+    const item = await named('Microscope');
+    const problem = await remark(item);
+    fireEvent.click(loan(item));
+    await waitFor(() => expect(dialogs()).toHaveLength(2));
+    const booking = dialogs()[1] as HTMLElement;
+    await within(booking).findByRole('link', { name: 'Equipment & rooms' });
+    return { item, booking, problem };
+  }
+  const OVER = '/o/a/equipment/bookings?resource=r-microscope&booking=b-2';
+  const question = (dialog: HTMLElement) =>
+    within(dialog).queryByRole('group', { name: 'Discard your changes?', hidden: true });
+
+  it.each([
+    ['a link that leads away', 'link'],
+    ['Back over both at once', 'back'],
+  ])('is asked about in its booking’s details, by %s', async (_, way) => {
+    const { item, booking, problem } = await under();
+    const go = async () => {
+      if (way === 'link') fireEvent.click(within(booking).getByRole('link', { name: 'Equipment & rooms' }));
+      else await act(async () => window.history.go(-2));
+      await waitFor(() => expect(question(booking)).toBeTruthy());
+    };
+    await go();
+    expect(question(item)).toBeNull();
+    expect(where()).toBe(OVER);
+    fireEvent.click(within(booking).getByRole('button', { name: 'Keep editing' }));
+    expect(question(booking)).toBeNull();
+    expect(problem.value).toBe('Muddy');
+    await go();
+    fireEvent.click(within(booking).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(problem.isConnected).toBe(false));
+    expect(where()).not.toMatch(/resource=/);
+  });
+
+  it('isn’t asked about where it stays: the item’s name in its booking’s details, Back and Forward', async () => {
+    const { item, booking, problem } = await under();
+    fireEvent.click(within(booking).getByRole('link', { name: 'Microscope' }));
+    await waitFor(() => expect(dialogs()).toEqual([item]));
+    await act(async () => window.history.forward());
+    await waitFor(() => expect(dialogs()).toHaveLength(2));
+    expect(where()).toBe(OVER);
+    await act(async () => window.history.back());
+    await waitFor(() => expect(dialogs()).toEqual([item]));
+    expect(question(item)).toBeNull();
+    expect(problem.value).toBe('Muddy');
+    fireEvent.keyDown(item, { key: 'Escape' });
+    expect(question(item)).toBeTruthy();
+  });
+
   it('is asked about by Back where the item’s step is, also after a reload with a booking over it', async () => {
     const api = show('/o/a/equipment/bookings', desk());
     const [row] = await screen.findAllByRole('link', { name: 'Microscope' });
