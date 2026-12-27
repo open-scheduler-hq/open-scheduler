@@ -155,7 +155,7 @@ test('the mouse wheel over a number field scrolls the page and leaves the number
   await expect(most).toHaveValue('8');
 });
 
-test('in a dialog, Escape closes what is open in it, then the dialog, and the focus is back at its button', async ({
+test('in a dialog, Escape closes what is open in it, then asks and leaves, and the focus is back at its button', async ({
   page,
 }, info) => {
   const t = textsOf('en');
@@ -194,11 +194,18 @@ test('in a dialog, Escape closes what is open in it, then the dialog, and the fo
     await expectDay(first, '2027-03-05');
   }
 
+  // What was chosen isn't dropped without a question; Escape again goes back to it.
   await page.keyboard.press('Escape');
+  await expect(dialog).toContainText(t('app.discard.question'));
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toContainText(t('app.discard.question'));
+  await expectChosen(who, 'Alice');
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: t('app.discard.yes'), exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(record).toBeFocused();
 
-  // The button that leaves it, too.
+  // The button that leaves it too, and at once: nothing was entered.
   await record.click();
   await dialog.getByRole('button', { name: t('app.close'), exact: true }).click();
   await expect(dialog).toHaveCount(0);
