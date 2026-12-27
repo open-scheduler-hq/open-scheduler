@@ -19,9 +19,12 @@ interface Held {
   close(): void;
 }
 
+/** The part of the query that opens a dialog (`useQueryDialog`), such as `booking` and its id. */
+export type OwnAddress = readonly [name: string, value: string];
+
 interface Hold extends Held {
-  /** The address it stands at, when it has one of its own: it is drawn wherever that is part of the address. */
-  address: string | null;
+  /** What opens it, when it has an address of its own: it is drawn wherever that is part of the address. */
+  own: OwnAddress | null;
   /** The entry of the history the window is on. */
   at: number | null;
 }
@@ -35,17 +38,15 @@ function entry(): number | null {
   return typeof index === 'number' ? index : null;
 }
 
-/** Whether what stands at `address` is still drawn at `next`: the same page, with nothing of its query gone. */
-function within(address: string, next: URL): boolean {
-  const own = new URL(address);
-  if (own.origin !== next.origin || own.pathname !== next.pathname) return false;
-  return [...own.searchParams].every(([name, value]) => next.searchParams.get(name) === value);
+/** Whether a dialog is still drawn at `next`, whatever else changes in the address. */
+function drawnAt({ own }: Hold, next: URL): boolean {
+  return own !== null && next.searchParams.get(own[0]) === own[1];
 }
 
 /** The dialogs in which something was entered that is lost at `next`. */
 function lostAt(next: string): Hold[] {
   const to = new URL(next, window.location.href);
-  return all.filter((hold) => hold.holds() && !(hold.address !== null && within(hold.address, to)));
+  return all.filter((hold) => hold.holds() && !drawnAt(hold, to));
 }
 
 /** What to do once the reader said "Discard" to a link to `next`; null when nothing is lost there. */
@@ -58,29 +59,31 @@ export function heldFrom(next: string): ((go: () => void) => void) | null {
   };
 }
 
+/** Whether the browser is on its way back to where the reader was. */
+let returning = false;
+
 function popped(event: PopStateEvent): void {
+  const back = returning;
+  returning = false;
   const hold = all.at(-1);
   const to = entry();
   if (!hold || hold.at === null || to === null) return;
   // A form over another dialog, on the same entry: Back would close both.
-  const over = hold.address === null && all.at(-2)?.at === hold.at;
+  const over = hold.own === null && all.at(-2)?.at === hold.at;
   const steps = to - hold.at;
   if (steps === 0) {
     // Back again, which the router needn't hear of.
-    if (over || all.some((each) => each.holds())) event.stopImmediatePropagation();
+    if (back) event.stopImmediatePropagation();
     return;
   }
   const lost = lostAt(window.location.href);
   if (!over && lost.length === 0) {
     // What is still drawn there goes on from there.
-    const here = new URL(window.location.href);
-    for (const each of all) {
-      each.at = to;
-      if (each.address !== null && !within(each.address, here)) each.address = here.href;
-    }
+    for (const each of all) each.at = to;
     return;
   }
   event.stopImmediatePropagation();
+  returning = true;
   window.history.go(-steps);
   if (over) hold.close();
   else
@@ -95,20 +98,20 @@ function popped(event: PopStateEvent): void {
 if (typeof window !== 'undefined') window.addEventListener('popstate', popped, true);
 
 /**
- * While what calls it is drawn, Back asks as long as `holds()`. `addressed`: it always has an address of its own
- * (`useQueryDialog`), so that Back closes it and nothing under it.
+ * While what calls it is drawn, Back asks as long as `holds()`. `own`: what in the query opens it, so that Back closes it
+ * and nothing under it. It stays the same as long as the dialog does.
  */
-export function useHoldBack(held: Held, addressed = false): void {
+export function useHoldBack(held: Held, own?: OwnAddress): void {
   const now = useRef(held);
   now.current = held;
-  const first = useRef(addressed);
+  const first = useRef(own);
   useEffect(() => {
     const hold: Hold = {
       holds: () => now.current.holds(),
       drop: () => now.current.drop(),
       ask: (go) => now.current.ask(go),
       close: () => now.current.close(),
-      address: first.current ? window.location.href : null,
+      own: first.current ?? null,
       at: entry(),
     };
     all.push(hold);

@@ -191,7 +191,7 @@ function Vanishes(props: { how: 'gone' | 'problem'; onClose(): void }) {
 }
 
 /** A dialog that has an address, over its page, with another page before that. */
-function Address() {
+function Address(props: { save?(): Promise<unknown> }) {
   const navigate = useNavigate();
   const [over, setOver] = useState(false);
   return (
@@ -202,7 +202,12 @@ function Address() {
         path="/list/one"
         element={
           <>
-            <FormDialog title="Change it" submit="Save" onSubmit={async () => undefined} onClose={() => navigate(-1)}>
+            <FormDialog
+              title="Change it"
+              submit="Save"
+              onSubmit={props.save ?? (async () => undefined)}
+              onClose={() => navigate(-1)}
+            >
               <Field name="note" label="Note" />
               <button type="button" onClick={() => setOver(true)}>
                 Add a kind
@@ -785,13 +790,13 @@ describe('the list under a FormDialog', () => {
 });
 
 describe('the browser’s Back over a FormDialog', () => {
-  async function there() {
+  async function there(save?: () => Promise<unknown>) {
     window.history.replaceState(null, '', '/before');
     render(
       <BrowserRouter>
         <I18nProvider tag="en-US" timeZone="Europe/Berlin">
           <AppTheme>
-            <Address />
+            <Address {...(save ? { save } : {})} />
           </AppTheme>
         </I18nProvider>
       </BrowserRouter>,
@@ -813,17 +818,39 @@ describe('the browser’s Back over a FormDialog', () => {
   it('asks when something was: the address stays, and “Keep editing” keeps all of it', async () => {
     await there();
     write('half a sentence');
+    // What listens after it, as the router does.
+    const heard = vi.fn();
+    window.addEventListener('popstate', heard);
     await back();
     expect(question()).toBeTruthy();
     expect(where()).toBe('/list/one');
     // Again: still the one question.
     await back();
     expect(where()).toBe('/list/one');
+    window.removeEventListener('popstate', heard);
+    expect(heard).not.toHaveBeenCalled();
     press('Keep editing');
     expect(note()).toBe('half a sentence');
     await back();
     expect(question()).toBeTruthy();
     press('Discard');
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(where()).toBe('/list');
+  });
+
+  it('waits with it while the form is sent: no question, and the address stays', async () => {
+    let sent = (): void => undefined;
+    await there(
+      () =>
+        new Promise<void>((ok) => {
+          sent = ok;
+        }),
+    );
+    write('done');
+    press('Save');
+    await back();
+    expect([where(), isOpen(), question()]).toEqual(['/list/one', true, null]);
+    await act(async () => sent());
     await waitFor(() => expect(isOpen()).toBe(false));
     expect(where()).toBe('/list');
   });

@@ -43,6 +43,7 @@ import { Facts } from '../reads/describe';
 import { dayZoneOf } from '../reads/names';
 import { Rows } from '../reads/rows';
 import { useBookingDialog } from '../routing/dialog-address';
+import type { OwnAddress } from '../routing/hold-back';
 import { useClients } from '../session/session';
 import { DetailsDialog, useSectionHeading } from '../ui/details-dialog';
 import { Empty } from '../ui/empty';
@@ -420,10 +421,10 @@ export function ResourcePermalinkPage() {
   );
 }
 
-export function ResourceInDialog(props: ResourceShown & { onClose(): void }) {
+export function ResourceInDialog(props: ResourceShown & { address: OwnAddress; onClose(): void }) {
   const { t } = useI18n();
   return (
-    <DetailsDialog title={props.title} onClose={props.onClose} maxWidth="md">
+    <DetailsDialog title={props.title} address={props.address} onClose={props.onClose} maxWidth="md">
       {props.gone ? (
         <p>{t('app.resource.gone')}</p>
       ) : (

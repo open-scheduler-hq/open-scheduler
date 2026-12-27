@@ -9,6 +9,7 @@ import type { Problem } from '@open-scheduler/core';
 import type { ReactNode } from 'react';
 import { StatusLine } from '../admin/status-line';
 import { NotFound } from '../pages/not-found';
+import type { OwnAddress } from '../routing/hold-back';
 import { JoinedActions } from '../ui/actions';
 import { DetailsDialog } from '../ui/details-dialog';
 import { Empty } from '../ui/empty';
@@ -71,11 +72,12 @@ export function OnPage({ title, note, read, none, shown }: Details) {
   );
 }
 
-export function InDialog({ title, note, read, none, shown, onClose }: Details & { onClose(): void }) {
+export function InDialog(props: Details & { address: OwnAddress; onClose(): void }) {
+  const { title, note, read, none, shown, address, onClose } = props;
   // Buttons only for what is there to be read, as on the page.
   const ready = !none && !read.loading && !read.problem;
   return (
-    <DetailsDialog title={title.title} onClose={onClose} foot={ready && shown?.actions}>
+    <DetailsDialog title={title.title} address={address} onClose={onClose} foot={ready && shown?.actions}>
       <StatusLine>{note}</StatusLine>
       {none ? (
         <p>{none.text}</p>

@@ -38,6 +38,8 @@ function Focus(props: { paper: RefObject<HTMLElement | null>; before: HTMLElemen
     if (!inside) ((content && firstControl(content)) ?? paper.current)?.focus();
     return () => {
       if (opener?.isConnected) return opener.focus();
+      // One that closed with it has given the focus back already.
+      if (document.activeElement && document.activeElement !== document.body) return;
       // What opened it can be gone (an entry of a menu), and an address opened by itself had no such thing: then the
       // dialog under it has the focus, where Escape is heard, or the page.
       const under = [...document.querySelectorAll<HTMLElement>('.dialog [role="dialog"]')].at(-1);

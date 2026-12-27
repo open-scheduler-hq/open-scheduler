@@ -116,9 +116,10 @@ useBookingChanged((booking) => (booking ? list.replace(booking) : list.reload())
   takes the dialog's place, and gives it back when it closes.
 - **An item, a room or a person** opens the same way (`?resource=<id>`): link to it with `useResourceLink()`. A
   booking's details opened from there stand over it. Its own page (`/o/:org/r/:resource`) is what QR codes open.
-- **The details of something else** go into a `DetailsDialog` (`src/ui/details-dialog.tsx`), with a `useQueryDialog`:
-  Back counts on the address, also where two of them stand over each other after a reload. Text typed in one is lost
-  where its address is no longer part of the next one: then the dialog on top asks, also for those under it.
+- **The details of something else** go into a `DetailsDialog` (`src/ui/details-dialog.tsx`), with a `useQueryDialog`
+  and its part of the address (`address={['booking', id]}`): Back counts on it, also where two of them stand over each
+  other after a reload. Text typed in one is lost where that part is no longer in the next address: then the dialog on
+  top asks, also for those under it.
 
 ## What checks it
 

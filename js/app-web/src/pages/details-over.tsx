@@ -12,31 +12,33 @@ import { ResourceDetails, ResourceInDialog } from './resource';
 import { SeriesDetails } from './series';
 
 export function DetailsOver({ organization }: { organization: string }) {
-  const [resource, booking, series] = [useResourceDialog(), useBookingDialog(), useSeriesDialog()];
+  const { value: resource, close: closeResource } = useResourceDialog();
+  const { value: booking, close: closeBooking } = useBookingDialog();
+  const { value: series, close: closeSeries } = useSeriesDialog();
   return (
     <>
-      {resource.value && (
+      {resource && (
         <ResourceDetails
-          key={`resource ${resource.value}`}
-          id={resource.value}
+          key={`resource ${resource}`}
+          id={resource}
           organization={organization}
-          frame={(shown) => <ResourceInDialog {...shown} onClose={resource.close} />}
+          frame={(shown) => <ResourceInDialog {...shown} address={['resource', resource]} onClose={closeResource} />}
         />
       )}
-      {booking.value && (
+      {booking && (
         <BookingDetails
-          key={`booking ${booking.value}`}
-          id={booking.value}
+          key={`booking ${booking}`}
+          id={booking}
           organization={organization}
-          frame={(details) => <InDialog {...details} onClose={booking.close} />}
+          frame={(details) => <InDialog {...details} address={['booking', booking]} onClose={closeBooking} />}
         />
       )}
-      {!booking.value && series.value && (
+      {!booking && series && (
         <SeriesDetails
-          key={`series ${series.value}`}
-          id={series.value}
+          key={`series ${series}`}
+          id={series}
           organization={organization}
-          frame={(details) => <InDialog {...details} onClose={series.close} />}
+          frame={(details) => <InDialog {...details} address={['series', series]} onClose={closeSeries} />}
         />
       )}
     </>

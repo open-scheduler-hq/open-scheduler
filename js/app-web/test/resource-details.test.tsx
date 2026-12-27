@@ -151,6 +151,18 @@ describe('an item’s details over Find & book', () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it('give the focus back to the item also when a booking’s over them closes at the same time', async () => {
+    const { before, dialog, link } = await opened();
+    const booking = within(dialog).getByRole('link', { name: 'Instrument booking' });
+    booking.focus();
+    fireEvent.click(booking);
+    await screen.findByRole('button', { name: 'Cancel booking' });
+    await act(async () => window.history.go(-2));
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
+    expect(where()).toBe(before);
+    expect(document.activeElement).toBe(link);
+  });
+
   it('book it in their place, say so, and the list under them is read again', async () => {
     const { api, dialog, link } = await opened();
     const finds = () => api.requests.filter((request) => request.path.endsWith('/equipment/find')).length;
@@ -276,6 +288,20 @@ describe('what desk staff type in an item’s details', () => {
     expect(within(dialog).getByRole('group', { name: 'Discard your changes?' })).toBeTruthy();
   });
 
+  it('isn’t asked about where another booking’s details come over them than the first', async () => {
+    show('/o/a/equipment/bookings?resource=r-microscope&booking=b-9', desk());
+    await waitFor(() => expect(dialogs()).toHaveLength(2));
+    const [item, booking] = dialogs() as [HTMLElement, HTMLElement];
+    // Nothing was before it: closed, its address is replaced.
+    fireEvent.click(within(booking).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(dialogs()).toEqual([item]));
+    const problem = await remark(item);
+    fireEvent.click(loan(item));
+    await waitFor(() => expect(dialogs()).toHaveLength(2));
+    expect(within(item).queryByRole('group', { name: 'Discard your changes?', hidden: true })).toBeNull();
+    expect(problem.value).toBe('Muddy');
+  });
+
   /** The item's details over My bookings, with a remark typed and the loan's details over them. */
   async function under() {
     show('/o/a/equipment/bookings', desk());
@@ -300,8 +326,10 @@ describe('what desk staff type in an item’s details', () => {
     ['Back over both at once', 'back'],
   ])('is asked about in its booking’s details, by %s', async (_, way) => {
     const { item, booking, problem } = await under();
+    const leads = within(booking).getByRole('link', { name: 'Equipment & rooms' });
+    leads.focus();
     const go = async () => {
-      if (way === 'link') fireEvent.click(within(booking).getByRole('link', { name: 'Equipment & rooms' }));
+      if (way === 'link') fireEvent.click(leads);
       else await act(async () => window.history.go(-2));
       await waitFor(() => expect(question(booking)).toBeTruthy());
     };
@@ -311,6 +339,8 @@ describe('what desk staff type in an item’s details', () => {
     fireEvent.click(within(booking).getByRole('button', { name: 'Keep editing' }));
     expect(question(booking)).toBeNull();
     expect(problem.value).toBe('Muddy');
+    // The text is under it, out of reach: the focus is where it was.
+    expect(document.activeElement).toBe(leads);
     await go();
     fireEvent.click(within(booking).getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(problem.isConnected).toBe(false));

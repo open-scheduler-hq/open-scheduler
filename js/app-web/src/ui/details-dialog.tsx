@@ -4,6 +4,7 @@
  * opens (a `FormDialog`) takes its place: it stays, out of sight, and is there again when the form has gone.
  */
 import { createContext, type ReactNode, useContext, useRef } from 'react';
+import type { OwnAddress } from '../routing/hold-back';
 import { JoinedActions } from './actions';
 import { AskElsewhere } from './confirm-button';
 import { Dialog, DialogBody, DialogFoot } from './dialog';
@@ -17,6 +18,8 @@ export const useSectionHeading = () => useContext(Sections);
 export function DetailsDialog(props: {
   title: string;
   onClose(): void;
+  /** What in the query opens it (`useQueryDialog`): `booking` and its id. */
+  address: OwnAddress;
   children: ReactNode;
   /** Its buttons; without any, there is no line for them. */
   foot?: ReactNode;
@@ -39,7 +42,7 @@ export function DetailsDialog(props: {
     },
     onClose: props.onClose,
     body: typing,
-    addressed: true,
+    address: props.address,
   });
   return (
     <Dialog

@@ -16,7 +16,7 @@ import {
   useState,
 } from 'react';
 import { useI18n } from '../i18n/provider';
-import { heldFrom, useHoldBack } from '../routing/hold-back';
+import { heldFrom, type OwnAddress, useHoldBack } from '../routing/hold-back';
 import { Actions } from './actions';
 import type { Confirmation } from './confirm-button';
 import { firstControl } from './focus';
@@ -75,8 +75,8 @@ export function useLeaving(props: {
   onClose(): void;
   /** What holds the fields: "Keep editing" gives the focus back to the one that had it, or to the first. */
   body: RefObject<HTMLElement | null>;
-  /** Whether it always has an address of its own (`useQueryDialog`), also over another dialog. */
-  addressed?: boolean;
+  /** What in the query opens it, when it always has an address of its own (`useQueryDialog`), also over another dialog. */
+  address?: OwnAddress;
 }): Leaving {
   const { t } = useI18n();
   const { body } = props;
@@ -95,13 +95,18 @@ export function useLeaving(props: {
   const ask = (go: () => void) => {
     if (props.waits?.()) return;
     if (asked?.discards) return setAsked({ ...asked, onYes: go });
-    const field = body.current?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    const had = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setAsked({
       question: t('app.discard.question'),
       yes: t('app.discard.yes'),
       no: t('app.discard.no'),
       onYes: go,
-      back: () => (field?.isConnected ? field : body.current && firstControl(body.current))?.focus(),
+      back: () => {
+        const first = body.current && firstControl(body.current);
+        // Without fields it asked for a dialog under it: the focus goes back to where it was.
+        const kept = had?.isConnected && (!first || body.current?.contains(had)) ? had : first;
+        kept?.focus();
+      },
       discards: true,
     });
   };
@@ -136,7 +141,7 @@ export function useLeaving(props: {
       ask,
       close: () => leave(props.onClose),
     },
-    props.addressed,
+    props.address,
   );
 
   const followed = (event: MouseEvent) => {
