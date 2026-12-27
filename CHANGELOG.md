@@ -264,8 +264,8 @@ differently there too: see the end of Changed, and Fixed.
 - **Where bookings are by days, the timeline's tips name days**: under the pointer, and while a bar is drawn, moved or
   resized ("Jan 18 – 20, 2027"). They named midnights, the last one a day late. The tip of a bar that has the focus
   goes with the focus; it stayed until the pointer crossed the timeline.
-- **Equipment & rooms: moving a booking's start keeps the end's time of day where the clocks change in between.** From
-  10:00 to 11:00 the next day, moved to the night of March 28, ended at 12:00.
+- **Equipment & rooms: with another start in a form, the end keeps its time of day over a clock change.** In Berlin, a
+  booking from 10:00 to 11:00 the next day ended at 12:00 once its start was set to March 27, 2027.
 - **A booking type's approval stages know Leave's "Manager" field.** The stage read "As saved (manager)", and a new stage
   couldn't use the field. Every field that names a resource can be chosen now, as the API always allowed.
 - Changing the language no longer raises an error in the browser's console.

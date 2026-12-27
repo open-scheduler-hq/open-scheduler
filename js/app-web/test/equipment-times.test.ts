@@ -32,6 +32,17 @@ describe('a start that is moved', () => {
     );
   });
 
+  it('keeps the length in hours for a start in the hour the clocks skip, where the end by the clock is no later', () => {
+    const hour = times('2027-03-28', '10:00', '2027-03-28', '11:00');
+    expect(startMoved(hour, { day: '2027-03-28', time: '02:00' }, BERLIN)).toEqual(
+      times('2027-03-28', '02:00', '2027-03-28', '04:00'),
+    );
+    // The hour that comes twice, as the first of the two.
+    expect(startMoved(hour, { day: '2027-10-31', time: '02:30' }, BERLIN)).toEqual(
+      times('2027-10-31', '02:30', '2027-10-31', '03:30'),
+    );
+  });
+
   it('leaves the end while one of them is half typed, or the end isn’t after the start', () => {
     const half = times('2027-03-22', '10:00', '', '11:00');
     expect(startMoved(half, { day: '2027-03-23', time: '10:00' }, BERLIN)).toEqual({ ...half, startDay: '2027-03-23' });

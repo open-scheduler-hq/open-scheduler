@@ -216,11 +216,17 @@ export function startMoved(times: Times, next: { day: string; time: string }, zo
   const { start, end } = spanOf(times, zone, 0);
   const moved = instantOrNull(next.day, next.time, zone);
   if (moved === null || start === null || end === null || Date.parse(end) <= Date.parse(start)) return merged;
-  const to = movedAlong(
+  const byClock = movedAlong(
     { day: times.endDay, time: times.endTime },
     { day: times.startDay, time: times.startTime },
     next,
   );
+  const until = instantOrNull(byClock.day, byClock.time, zone);
+  // A start in the hour the clocks skip is the moment they start again, which the end by the clock may be too.
+  const to =
+    until !== null && Date.parse(until) <= Date.parse(moved)
+      ? localOf(new Date(Date.parse(moved) + Date.parse(end) - Date.parse(start)).toISOString(), zone)
+      : byClock;
   return { ...merged, endDay: to.day, endTime: to.time };
 }
 
