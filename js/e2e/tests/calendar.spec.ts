@@ -567,7 +567,7 @@ test('the agenda writes days and times as the reader’s language does', async (
   await openPage(page, CALENDAR, 'locale=en', 'Alice', 'os-calendar');
   const lab = await workspaceId(page, 'Lab equipment');
   const start = '2027-06-08T13:00:00Z'; // 3 PM in Berlin
-  const at = { workspace: 'Lab equipment', type: 'Instrument time', resource: 'Microscope 1', start };
+  const at = { workspace: 'Lab equipment', type: 'Booking', resource: 'Microscope 1', start };
   await create(page, { ...at, end: '2027-06-08T14:30:00Z', description: 'Agenda: an afternoon' });
   const times = page.locator('os-calendar .b-cal-event-list-event-time');
   await page.goto(`${CALENDAR}?workspace=${lab}&locale=en&view=agenda&date=2027-06-08`);
