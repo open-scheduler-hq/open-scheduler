@@ -385,5 +385,10 @@
   "ui.handover.column": "Übergabe",
   "ui.overdue_since": "Überfällig seit {end}",
   "ui.overdue_filter": "Überfällig",
+  "ui.when.am": "{days}, vormittags",
+  "ui.when.pm": "{days}, nachmittags",
+  "ui.when.from_midday": "{days}, ab mittags",
+  "ui.when.to_midday": "{days}, bis mittags",
+  "ui.when.midday_to_midday": "{days}, von mittags bis mittags",
   "plugin.only": "Das kann nur ein Plugin."
 }

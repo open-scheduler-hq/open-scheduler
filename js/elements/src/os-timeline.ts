@@ -519,7 +519,7 @@ export class OsTimeline extends HTMLElement {
     );
     this.#panel = new FilterPanel((filter) => this.#userFilter(filter), this.#words);
     this.#emptyRows = new EmptyRows(frame, () => this.#clearFilter(), this.#words);
-    this.#messages = new ViewMessages(this, this.#root, () => this.#plugins.translator);
+    this.#messages = new ViewMessages(this, this.#root, (type) => this.#plugins.wordsFor(type));
   }
 
   /** What the session needs of the timeline (M5 spec §2.2). */
@@ -533,10 +533,10 @@ export class OsTimeline extends HTMLElement {
       put: (rows) => this.#putRows(rows),
       remove: (id) => this.#removeBooking(id),
       offline: (on) => this.#messages.offline(on),
-      refused: (failure) => this.#reject(failure),
+      refused: (failure, type) => this.#reject(failure, type),
       saved: (detail) => emit(this, 'os-booking-saved', detail),
       deleted: (id) => emit(this, 'os-booking-deleted', { id }),
-      warned: (warnings) => this.#messages.warned(warnings),
+      warned: (warnings, type) => this.#messages.warned(warnings, type),
       failed: (problem) => this.#messages.failed(problem),
       streamed: () => emit(this, 'os-live-change', {}),
       settled: () => this.#refilterIfPending(),
@@ -593,7 +593,7 @@ export class OsTimeline extends HTMLElement {
       },
       put: (booking) => this.#applyBooking(booking),
       remove: (id) => this.#removeBooking(id),
-      warned: (warnings) => this.#messages.warned(warnings),
+      warned: (warnings, type) => this.#messages.warned(warnings, type),
       reload: () => this.reload(),
     };
   }
@@ -2810,8 +2810,8 @@ export class OsTimeline extends HTMLElement {
   };
 
   /** A refusal or failure: its message and event, and a reload when the server's state is unknown or moved. */
-  #reject(failure: Failure): void {
-    this.#messages.refused(failure);
+  #reject(failure: Failure, type?: string): void {
+    this.#messages.refused(failure, type);
     if (!failure.reload) return;
     void this.#session.requestLoad('reload');
   }

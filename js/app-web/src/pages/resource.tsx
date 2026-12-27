@@ -23,6 +23,8 @@ import Typography from '@mui/material/Typography';
 import {
   type ApiClient,
   type Booking,
+  type DaysOf,
+  daysOfType,
   type FieldDef,
   fieldValueText,
   type Problem,
@@ -43,7 +45,6 @@ import { productBookButton } from '../products/words';
 import { bookingChanged, useBookingChanged } from '../reads/booking-changed';
 import { Facts } from '../reads/describe';
 import { readFieldNames } from '../reads/field-names';
-import { daysOfType } from '../reads/names';
 import { Rows } from '../reads/rows';
 import { useBookingDialog } from '../routing/dialog-address';
 import type { OwnAddress } from '../routing/hold-back';
@@ -53,7 +54,7 @@ import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
-import { type DaysOf, whenOf, windowFromToday } from '../ui/when';
+import { whenOf, windowFromToday } from '../ui/when';
 import { BookIn } from './new-booking';
 import { NotFound } from './not-found';
 

@@ -323,11 +323,22 @@ describe('saving', () => {
     repeats.setRepeat({ kind: 'daily', interval: 1, end: { count: 3 } });
     expect(repeats.edited).toBe(true);
 
+    // A repeat it opens with isn't entered.
+    const init = { resources: [{ resourceId: SCOPE }], rule: 'FREQ=DAILY;COUNT=3' };
+    const drafted = new FormModel({ controller, timeline: controller.timeline, init, now: NOW });
+    await drafted.load();
+    expect([drafted.repeat.kind, drafted.edited]).toEqual(['daily', false]);
+
     const stored = new FormModel({ controller, timeline: controller.timeline, init: { bookingId: B1 }, now: NOW });
     await stored.load();
     expect(stored.edited).toBe(false);
     stored.setDescription('Imaging twice');
     expect(stored.edited).toBe(true);
+
+    const read = new FormModel({ controller, timeline: controller.timeline, init, readOnly: true, now: NOW });
+    await read.load();
+    read.setDescription('Imaging');
+    expect(read.edited).toBe(false);
   });
 
   it('patches only what changed, with If-Match', async () => {

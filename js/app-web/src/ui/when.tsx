@@ -2,7 +2,7 @@
  * A booking's time in the person's zone and locale: a range of dates for whole days (midnight to midnight in the
  * zone), with their halves in words where its type books half days, a range of dates and times otherwise.
  */
-import { fromWallClock, type Translator, wallClock } from '@open-scheduler/core';
+import { type DaysOf, fromWallClock, type Translator, wallClock } from '@open-scheduler/core';
 import { useI18n } from '../i18n/provider';
 
 const DAY_MS = 86_400_000;
@@ -33,12 +33,6 @@ export function formatWhen(start: string, end: string, tag: string, zone: string
   );
 }
 
-/** Whose days a booking has, when its type books days: the zone they are in, and whether it books halves of them. */
-export interface DaysOf {
-  zone: string;
-  halves: boolean;
-}
-
 /** `first` to `last` (`YYYY-MM-DD`) in the reader's language. */
 export function dayRange(first: string, last: string, tag: string): string {
   const format = new Intl.DateTimeFormat(tag, { timeZone: 'UTC', dateStyle: 'medium' });
@@ -54,9 +48,9 @@ export function halvesInWords(
   const { first, last, late, early } = days;
   const range = dayRange(first, last, tag);
   if (!late && !early) return range;
-  if (first === last) return t(late ? 'app.booking.when.pm' : 'app.booking.when.am', { days: range });
-  if (late && early) return t('app.booking.when.middayToMidday', { days: range });
-  return t(late ? 'app.booking.when.fromMidday' : 'app.booking.when.toMidday', { days: range });
+  if (first === last) return t(late ? 'ui.when.pm' : 'ui.when.am', { days: range });
+  if (late && early) return t('ui.when.midday_to_midday', { days: range });
+  return t(late ? 'ui.when.from_midday' : 'ui.when.to_midday', { days: range });
 }
 
 /** `formatWhen` for a booking whose type may book days: `days` says whose, null for any other type. */

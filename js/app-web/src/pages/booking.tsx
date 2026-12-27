@@ -116,7 +116,11 @@ export function BookingDetails(props: { id: string; organization: string; frame(
   const known = zone.data?.workspace === zoned && !zone.loading;
   const shown = (known && zone.data?.zone) || undefined;
   return (
-    <WordsProvider messages={product ? productWords(product, language) : NO_WORDS} timeZone={shown}>
+    <WordsProvider
+      messages={product ? productWords(product, language) : NO_WORDS}
+      timeZone={shown}
+      days={state.data?.names.days(state.data.booking) ?? null}
+    >
       <BookingView
         {...props}
         state={state}

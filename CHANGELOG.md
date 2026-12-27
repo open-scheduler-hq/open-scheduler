@@ -249,8 +249,11 @@ differently there too: see the end of Changed, and Fixed.
   of `GET /v1/templates`. A template that finds a resource here as another resource type names it now, and what
   refused one template is gone when you choose another.
 - **"New booking" asks before it drops what was entered** (its "Close", Escape, the browser's Back), as every other form
-  does, and Back over a resource's details closes the form alone. `<os-booking-form>` tells a page of your own the same:
-  its property `edited`.
+  does, and Back over a resource's details closes the form alone. While a booking is being saved, its form stays open.
+  `<os-booking-form>` tells a page of your own the same: its properties `edited` and `saving`.
+- **What stands in the way of half a day is said in words**: "already away (Dec 28, 2026, the afternoon)", where a form,
+  an approval or a bar dropped on the timeline said "12:00 PM – Dec 29, 2026, 12:00 AM". Whole and half days are those
+  of the workspace, whatever zone the times are in. For a page of your own, `createTranslator` takes them as `days`.
 - Planning: "New allocation" without any project leads to the form for one.
 - **Some refusals say why**, not only that a value isn't valid: a field that can't be unique, a second rule of the same
   kind for a resource, a substitute whose last day comes before the first.

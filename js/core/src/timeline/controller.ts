@@ -32,6 +32,8 @@ import type {
   Warning,
   Workspace,
 } from '../api/types';
+import { daysOfType } from '../form/times';
+import type { DaysOf } from '../i18n';
 import { alignEdit, gridOf } from '../time/grid';
 import { displayZone, fromWallClock, isZone, movedByClock, wallClock } from '../time/zone';
 import { type GroupBy, groupRows } from './grouping';
@@ -614,6 +616,11 @@ export class TimelineController {
   /** The workspace's booking types from the last load, in the server's order. */
   get bookingTypes(): readonly BookingType[] {
     return [...this.#types.values()];
+  }
+
+  /** Whose days a booking of the type has: the workspace's; null for a type of times, or one it doesn't know. */
+  daysOf(typeId: string): DaysOf | null {
+    return daysOfType(this.#types.get(typeId)?.granularity, this.#workspaceZone);
   }
 
   /** Every booking of the workspace the controller knows now (the last load and the changes since). */

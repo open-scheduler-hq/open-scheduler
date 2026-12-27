@@ -12,6 +12,8 @@ import { DateField, TimeField } from '@bryntum/core-community';
 import {
   createApiClient,
   createTranslator,
+  type DaysOf,
+  daysOfType,
   defaultRegistry,
   type Edge,
   type FieldEditor,
@@ -211,6 +213,11 @@ export class OsBookingForm extends HTMLElement {
     return this.#model?.edited ?? false;
   }
 
+  /** Whether what was entered is being sent: until the answer, a host keeps the form open. */
+  get saving(): boolean {
+    return this.#model?.saving ?? false;
+  }
+
   /** The form's model, once it has loaded; for hosts and tests. */
   get model(): FormModel | undefined {
     return this.#model;
@@ -323,10 +330,11 @@ export class OsBookingForm extends HTMLElement {
     // The server's plugins: their texts, and the field types they bring (M4 spec §7). Null: they couldn't be read.
     const [plugins] = await Promise.all([loadServerPlugins(controller.client, messageLanguage(locale)), model.load()]);
     if (token !== this.#token) return;
-    this.#translator = createTranslator(locale, {
+    const wording = {
       ...(controller.zone ? { timeZone: controller.zone } : {}),
       messages: pluginMessages(this.#registry, plugins ?? NO_SERVER_PLUGINS, messageLanguage(locale)),
-    });
+    };
+    this.#translator = createTranslator(locale, wording);
     if (model.state === 'failed') {
       this.#showFailure(model.problem);
       return;
@@ -339,6 +347,7 @@ export class OsBookingForm extends HTMLElement {
     }
     this.#view = new FormView(this.#frame, model, {
       translator: this.#translator,
+      inDays: (days) => createTranslator(locale, { ...wording, days }),
       registry: this.#registry,
       serverPlugins: plugins ?? undefined,
       locale,
@@ -408,6 +417,8 @@ export class OsBookingForm extends HTMLElement {
 
 interface ViewOptions {
   readonly translator: Translator;
+  /** The same one for a type booked in days: a span of them reads as days. */
+  readonly inDays: (days: DaysOf) => Translator;
   readonly registry: Registry;
   /** Undefined when they couldn't be read. */
   readonly serverPlugins: ServerPlugins | undefined;
@@ -497,6 +508,7 @@ class FormView {
   readonly #model: FormModel;
   readonly #translator: Translator;
   #days: { readonly zone: string; readonly translator: Translator } | undefined;
+  #inDays: { readonly days: DaysOf; readonly translator: Translator } | undefined;
   readonly #view: ViewOptions;
   readonly #document: Document;
   #items: PickerItem[];
@@ -1271,6 +1283,15 @@ class FormView {
     return this.#days.translator;
   }
 
+  /** The translator for what a check or a save says of the type's times: days, as its pickers have them, or times. */
+  #saying(): Translator {
+    const days = daysOfType(this.#model.type?.granularity, this.#model.pickerZone);
+    if (!days) return this.#translator;
+    if (this.#inDays?.days.zone !== days.zone || this.#inDays.days.halves !== days.halves)
+      this.#inDays = { days, translator: this.#view.inDays(days) };
+    return this.#inDays.translator;
+  }
+
   /**
    * What the last save, else the last check, said (spec §4.5): a custom field's refusal under that field, the rest
    * above the buttons.
@@ -1278,7 +1299,7 @@ class FormView {
   #syncFeedback(): void {
     const model = this.#model;
     const problem = model.saveProblem;
-    const context = { translator: this.#translator, read: model.timeline, quotas: model.quotas };
+    const context = { translator: this.#saying(), read: model.timeline, quotas: model.quotas };
     const failed = problem ? ({ ok: false, problem, reload: false } as const) : undefined;
     const granularity = model.type?.granularity;
     const days = granularity === 'day' || granularity === 'half_day';

@@ -8,7 +8,7 @@ import { type ReactNode, useState } from 'react';
 import { useParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
-import { useI18n } from '../i18n/provider';
+import { useI18n, WordsProvider } from '../i18n/provider';
 import { bookingChanged } from '../reads/booking-changed';
 import { decideSeries } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
@@ -67,19 +67,21 @@ export function SeriesDetails(props: { id: string; organization: string; frame(d
         ? {
             facts: <Described item={series} names={data.names} organization={props.organization} />,
             actions: (
-              <DecisionActions
-                waits={state.loading}
-                // `allowed` is what the person may do; with no date left waiting, there is nothing to decide.
-                canDecide={allowed.includes('approve') && Boolean(series.approval_stage)}
-                canCancel={allowed.includes('cancel')}
-                cancelLabel={t('app.series.cancel')}
-                decide={(decision, comment) => decideSeries(library, series.id, decision, series.version, comment)}
-                onDecided={(decision) => {
-                  now(t(SERIES_DONE[decision]));
-                  approvalsChanged();
-                }}
-                onStale={() => now(t('app.series.changed'))}
-              />
+              <WordsProvider days={data.names.days(series)}>
+                <DecisionActions
+                  waits={state.loading}
+                  // `allowed` is what the person may do; with no date left waiting, there is nothing to decide.
+                  canDecide={allowed.includes('approve') && Boolean(series.approval_stage)}
+                  canCancel={allowed.includes('cancel')}
+                  cancelLabel={t('app.series.cancel')}
+                  decide={(decision, comment) => decideSeries(library, series.id, decision, series.version, comment)}
+                  onDecided={(decision) => {
+                    now(t(SERIES_DONE[decision]));
+                    approvalsChanged();
+                  }}
+                  onStale={() => now(t('app.series.changed'))}
+                />
+              </WordsProvider>
             ),
           }
         : null,

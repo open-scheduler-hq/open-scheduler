@@ -15,7 +15,7 @@ import { OPEN_ROLE, PERSON_RESOURCES, PLAN_STATE, PLANNER, PLANNING_ZONE, planni
 import { apiFor, renderApp, sessionOut } from './render';
 
 type Props = Record<string, unknown>;
-const seen = vi.hoisted(() => ({ form: {} as Props, timeline: {} as Props }));
+const seen = vi.hoisted(() => ({ form: {} as Props, timeline: {} as Props, saving: false }));
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
@@ -29,7 +29,8 @@ vi.mock('@open-scheduler/react', () => {
     const field = useRef<HTMLTextAreaElement>(null);
     useEffect(() => {
       // As the element says it.
-      if (ref) ref.current = Object.create(null, { edited: { get: () => field.current?.value !== '' } });
+      const edited = { get: () => field.current?.value !== '' };
+      if (ref) ref.current = Object.create(null, { edited, saving: { get: () => seen.saving } });
     }, [ref]);
     return <textarea aria-label="Description" ref={field} />;
   };
@@ -39,6 +40,7 @@ vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-tes
 
 beforeEach(() => {
   seen.form = {};
+  seen.saving = false;
   window.localStorage.clear();
 });
 
@@ -277,6 +279,43 @@ describe('any other workspace, in a resource’s details', () => {
       expect(window.location.search).toContain('resource=r-1');
     },
   );
+
+  it('stays while what was entered is saved, and goes once it is', async () => {
+    renderApp('/o/a/r/r-1', world());
+    fireEvent.click(await screen.findByRole('button', { name: 'Book in Lab A' }));
+    const form = await screen.findByRole('dialog', { name: 'New booking' });
+    fireEvent.input(within(form).getByLabelText('Description'), { target: { value: 'For the course' } });
+    seen.saving = true;
+    fireEvent.keyDown(form, { key: 'Escape' });
+    fireEvent.click(within(form).getByRole('button', { name: 'Close' }));
+    expect(within(form).queryByRole('group', { name: 'Discard your changes?' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'New booking' })).toBe(form);
+    seen.saving = false;
+    tell('onBookingSaved', { booking: { status: 'confirmed' }, warnings: [], created: true });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New booking' })).toBeNull());
+    expect(await screen.findByText('Booked.')).toBeTruthy();
+  });
+
+  it('asks before Back leads to another page, and goes there once it may', async () => {
+    window.history.replaceState(null, '', '/o/a/r/r-1');
+    const api = world();
+    render(
+      <BrowserRouter>
+        <App fetchImpl={api.fetch} plugins={{ registry: createRegistry() }} />
+      </BrowserRouter>,
+    );
+    await screen.findByRole('button', { name: 'Book in Lab A' });
+    fireEvent.click(screen.getAllByRole('link').find((link) => link.getAttribute('href') === '/o/a/w/w-1') as Element);
+    await screen.findByTestId('timeline');
+    fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
+    const form = await screen.findByRole('dialog', { name: 'New booking' });
+    fireEvent.input(within(form).getByLabelText('Description'), { target: { value: 'For the course' } });
+    await act(async () => window.history.back());
+    fireEvent.click(await within(form).findByRole('button', { name: 'Discard' }));
+    await screen.findByRole('button', { name: 'Book in Lab A' });
+    expect(window.location.pathname).toBe('/o/a/r/r-1');
+    expect(screen.queryByRole('dialog', { name: 'New booking' })).toBeNull();
+  });
 
   it('closes without booking', async () => {
     renderApp('/o/a/r/r-1', world());

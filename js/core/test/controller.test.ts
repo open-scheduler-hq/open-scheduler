@@ -174,6 +174,30 @@ describe('TimelineController', () => {
     expect(controller.bookingTypes.map((type) => [type.id, type.name])).toEqual([[TYPE, 'Instrument time']]);
   });
 
+  it('knows whose days a type books: the workspace’s, whatever zone the view shows', async () => {
+    const read = timeline();
+    const [type] = read.booking_types;
+    const types = (['any', 'day', 'half_day'] as const).map((granularity) => ({
+      ...type,
+      id: granularity,
+      granularity,
+    }));
+    const server = fakeFetch(() =>
+      jsonResponse({
+        ...read,
+        workspace: { ...read.workspace, time_zone: 'Europe/Berlin' },
+        booking_types: types,
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'America/New_York' });
+    expect(controller.daysOf('day')).toBeNull();
+    await controller.load(FROM, TO);
+    expect(controller.daysOf('day')).toEqual({ zone: 'Europe/Berlin', halves: false });
+    expect(controller.daysOf('half_day')).toEqual({ zone: 'Europe/Berlin', halves: true });
+    expect([controller.daysOf('any'), controller.daysOf('gone')]).toEqual([null, null]);
+  });
+
   it('keeps what the user may do with a loaded booking; one made since may be changed by its maker', async () => {
     const data = timeline();
     data.allowed = { [B1]: ['cancel'] };

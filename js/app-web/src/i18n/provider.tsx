@@ -1,5 +1,5 @@
 /** The translator of the page, for every component under it; `<html lang>` follows its tag. */
-import { browserZone, type Messages, messageLanguage, type Translator } from '@open-scheduler/core';
+import { browserZone, type DaysOf, type Messages, messageLanguage, type Translator } from '@open-scheduler/core';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { createAppTranslator } from './index';
 import { textsIn } from './texts';
@@ -15,11 +15,15 @@ export interface I18n {
   zone: string;
   /** The plugins' texts over the app's: the translator's layers. */
   layers: readonly Messages[];
+  /** What the nearest `WordsProvider` above says over them. */
+  words: Messages;
   /** Sets them, once the plugins' UI modules are loaded. */
   setLayers(layers: readonly Messages[]): void;
 }
 
 const I18nContext = createContext<I18n | null>(null);
+
+const NO_WORDS: Messages = {};
 
 export function I18nProvider(props: {
   tag: string;
@@ -37,7 +41,7 @@ export function I18nProvider(props: {
   const value = useMemo<I18n>(() => {
     const known = (code: string) => Object.hasOwn(texts, code);
     const zone = translator.timeZone ?? browserZone();
-    return { t: translator.t, translator, tag, language, known, zone, layers, setLayers };
+    return { t: translator.t, translator, tag, language, known, zone, layers, words: NO_WORDS, setLayers };
   }, [translator, tag, language, texts, layers]);
   useEffect(() => {
     document.documentElement.lang = tag;
@@ -52,21 +56,30 @@ export function useI18n(): I18n {
 }
 
 /**
- * The translator under it says `messages` over everything else (a product's own words for the engine's, M10 spec §9)
- * and, given `timeZone`, shows times in that zone (a product's own, M10 spec §6.3); the rest of the app keeps its own.
- * `layers` stays the plugins', and new ones (their texts read again) reach it without starting its children anew. Give
- * the same object each time.
+ * The translator under it says `messages` over everything else: a product's own words for the engine's (M10 spec §9), by
+ * default those of the provider above. Given `timeZone`, it shows times in that zone (a product's own, M10 spec §6.3).
+ * Given `days`, the ones that what it speaks of is booked in, a refusal's time reads as such days. The rest of the app
+ * keeps its own. `layers` stays the plugins', and new ones (their texts read again) reach it without starting its
+ * children anew. Give the same `messages` each time.
  */
-export function WordsProvider(props: { messages: Messages; timeZone?: string | undefined; children: ReactNode }) {
+export function WordsProvider(props: {
+  messages?: Messages;
+  timeZone?: string | undefined;
+  days?: DaysOf | null;
+  children: ReactNode;
+}) {
   const outer = useI18n();
-  const { messages, timeZone } = props;
+  const { messages = outer.words, timeZone } = props;
+  const { zone: dayZone, halves = false } = props.days ?? {};
   const value = useMemo<I18n>(() => {
-    const translator = createAppTranslator(outer.tag, timeZone ?? outer.translator.timeZone, [
-      ...outer.layers,
-      messages,
-    ]);
+    const translator = createAppTranslator(
+      outer.tag,
+      timeZone ?? outer.translator.timeZone,
+      [...outer.layers, messages],
+      dayZone === undefined ? null : { zone: dayZone, halves },
+    );
     const zone = timeZone === undefined ? outer.zone : (translator.timeZone ?? browserZone());
-    return { ...outer, t: translator.t, translator, zone };
-  }, [outer, messages, timeZone]);
+    return { ...outer, t: translator.t, translator, zone, words: messages };
+  }, [outer, messages, timeZone, dayZone, halves]);
   return <I18nContext.Provider value={value}>{props.children}</I18nContext.Provider>;
 }

@@ -5,7 +5,7 @@ import type { StreamHandlers, SubscribeOptions } from '../src/live/subscribe';
 import { type EditResult, TimelineController } from '../src/timeline/controller';
 import type { BookingRows } from '../src/timeline/mapping';
 import { type LoadKind, type SavedDetail, type SessionHost, ViewSession } from '../src/views/session';
-import { B1, booking, fakeFetch, jsonResponse, problem, timeline } from './fixtures';
+import { B1, booking, fakeFetch, jsonResponse, problem, TYPE, timeline } from './fixtures';
 
 const FROM = new Date('2026-12-14T00:00:00Z');
 const TO = new Date('2026-12-15T00:00:00Z');
@@ -26,6 +26,8 @@ type Call =
 class Host implements SessionHost {
   controller: TimelineController | undefined;
   readonly calls: Call[] = [];
+  /** The booking types it was told a refusal or a warning is about. */
+  readonly about: (string | undefined)[] = [];
   loads = true;
   constructor(controller: TimelineController) {
     this.controller = controller;
@@ -45,7 +47,8 @@ class Host implements SessionHost {
   offline(on: boolean): void {
     this.calls.push(['offline', on]);
   }
-  refused(result: { problem: Problem }): void {
+  refused(result: { problem: Problem }, type?: string): void {
+    this.about.push(type);
     this.calls.push(['refused', result.problem.code]);
   }
   saved(detail: SavedDetail): void {
@@ -54,7 +57,8 @@ class Host implements SessionHost {
   deleted(id: string): void {
     this.calls.push(['deleted', id]);
   }
-  warned(warnings: readonly Warning[]): void {
+  warned(warnings: readonly Warning[], type?: string): void {
+    this.about.push(type);
     this.calls.push(['warned', warnings.length]);
   }
   failed(problem: Problem): void {
@@ -144,6 +148,19 @@ describe('ViewSession: edits', () => {
       ['warned', 1],
       ['saved', B1, 4],
     ]);
+  });
+
+  it('says which type a refusal or a warning is about, where the edit has a booking', async () => {
+    const refusal: EditResult = { ok: false, problem: problem(409, 'booking.conflict'), reload: false };
+    const { host, session } = await setUp(() => jsonResponse(refusal.problem, 409));
+    await session.edit(async () => refusal, vi.fn(), { held: B1 });
+    await session.changeStatus('approve', B1, async () => ({}));
+    await session.remove(B1);
+    await session.edit(async () => ({ ok: true, booking: written(booking()), warnings: [] }), vi.fn());
+    expect(host.about).toEqual([TYPE, TYPE, TYPE, TYPE]);
+    // A new one, which the server refused: the view holds no booking to say.
+    await session.edit(async () => refusal, vi.fn());
+    expect(host.about.at(-1)).toBeUndefined();
   });
 
   it('keeps the held booking as the view shows it until the answer', async () => {

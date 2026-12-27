@@ -5,7 +5,7 @@
  */
 import { IntlMessageFormat, type Options } from 'intl-messageformat';
 import type { Problem } from '../api/types';
-import { wallClock } from '../time/zone';
+import { browserZone, wallClock } from '../time/zone';
 import de from './de.json';
 import en from './en.json';
 import { canonicalLocale, dateFormat, formatLocale, messageLanguage, PSEUDO_LOCALE, wordsLocale } from './locale';
@@ -29,9 +29,20 @@ export const messages: Readonly<Record<Locale, Messages>> = { en, de };
 export type Params = Readonly<Record<string, unknown>>;
 export type Path = readonly (string | number)[];
 
+/** Whose days a booking has, when its type books days: the zone they are in, and whether it books halves of them. */
+export interface DaysOf {
+  zone: string;
+  halves: boolean;
+}
+
 export interface TranslatorOptions {
   /** The IANA zone times show in, e.g. a timeline's display zone; default: the browser's. */
   timeZone?: string;
+  /**
+   * What its messages are about is booked in days: a span of them reads as days of their zone ("Jan 18, 2027, the
+   * morning"), whatever zone times show in. Without it, or for anything else, as days or times in `timeZone`.
+   */
+  days?: DaysOf;
   /**
    * More texts over the built-in ones, later catalogs winning (M4 spec §9.3): the server plugins', then the UI
    * registry's. A text that isn't an ICU message, or isn't text, is left out with a warning.
@@ -111,19 +122,38 @@ function instant(value: unknown): Date | null {
 
 /**
  * The time from `start` to `end` as a reader says it: the day once when both are on it ("Jan 18, 2027, 12:15 – 1:30 PM"),
- * whole days without a time, the last one included ("Jan 18 – 20, 2027"). In `timeZone`, by default the browser's.
+ * whole days without a time, the last one included ("Jan 18 – 20, 2027"). They are days of what is booked, else of
+ * `timeZone`, by default the browser's.
  */
-function spanText(start: Date, end: Date, locale: string, timeZone: string | undefined): string {
-  const zone = timeZone === undefined ? {} : { timeZone };
-  const day = dateFormat('en', { dateStyle: 'short', ...zone });
+function spanText(start: Date, end: Date, context: Context): string {
+  const { locale, timeZone, days } = context;
+  const inDays =
+    (days && daysText(start, end, days, context)) ??
+    daysText(start, end, { zone: timeZone ?? browserZone(), halves: false }, context);
+  if (inDays) return inDays;
+  const format = dateFormat(locale, { dateStyle: 'medium', timeStyle: 'short', ...(timeZone ? { timeZone } : {}) });
+  return format.formatRange(start, end);
+}
+
+/** `start` to `end` as days of `zone`, with `halves` halves of them in words; undefined when it isn't such days. */
+function daysText(start: Date, end: Date, { zone, halves }: DaysOf, context: Context): string | undefined {
+  if (end <= start) return undefined;
+  const day = dateFormat('en', { dateStyle: 'short', timeZone: zone });
   const before = (time: Date) => new Date(time.getTime() - 1);
   // Not "at 0:00": where the clocks change at midnight, a day may begin at one.
   const begins = (time: Date) => day.format(time) !== day.format(before(time));
-  const days = end > start && begins(start) && begins(end);
-  return dateFormat(locale, { dateStyle: 'medium', ...(days ? {} : { timeStyle: 'short' }), ...zone }).formatRange(
-    start,
-    days ? before(end) : end,
-  );
+  const midday = (time: Date) => {
+    const wall = wallClock(time, zone);
+    return halves && wall.getHours() === 12 && wall.getMinutes() + wall.getSeconds() + wall.getMilliseconds() === 0;
+  };
+  const [late, early] = [midday(start), midday(end)];
+  if (!(late || begins(start)) || !(early || begins(end))) return undefined;
+  const last = before(end);
+  const range = dateFormat(context.locale, { dateStyle: 'medium', timeZone: zone }).formatRange(start, last);
+  if (!late && !early) return range;
+  if (late && early) return context.half('ui.when.midday_to_midday', range);
+  if (day.format(start) === day.format(last)) return context.half(late ? 'ui.when.pm' : 'ui.when.am', range);
+  return context.half(late ? 'ui.when.from_midday' : 'ui.when.to_midday', range);
 }
 
 interface Context {
@@ -132,6 +162,9 @@ interface Context {
   /** The locale of the words inside a message: units, durations, lists and plurals (`wordsLocale`). */
   words: string;
   timeZone: string | undefined;
+  days: DaysOf | undefined;
+  /** `days` with the half of them that `code` says. */
+  half(code: string, days: string): string;
   /** "3 bookings": `ui.bookings_count` for `count`. */
   bookings(count: number): string;
   /** The text of `code` when the catalog has one. */
@@ -194,7 +227,7 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
   };
   // What runs from `start` to `end` as one span, the way it's said; a message may still name the two on their own.
   const [start, end] = [instant(params.start), instant(params.end)];
-  if (start && end) values.when = spanText(start, end, locale, timeZone);
+  if (start && end) values.when = spanText(start, end, context);
   // A message that selects its sentence by a param takes the generic sentence without it: `value.invalid` by the
   // item's reason, a handover refusal by the booking's state or why it's refused (M8 spec §5.1).
   for (const key of SELECTED_BY.get(code) ?? []) values[key] = '';
@@ -306,6 +339,8 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
     locale: formats,
     words,
     timeZone,
+    days: options.days,
+    half: (code, days) => text(code, { days }),
     bookings: (count) => text('ui.bookings_count', { count }),
     text: (code) => (catalog.has(code) ? text(code) : undefined),
   };

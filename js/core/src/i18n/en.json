@@ -385,5 +385,10 @@
   "ui.handover.column": "Handover",
   "ui.overdue_since": "Overdue since {end}",
   "ui.overdue_filter": "Overdue",
+  "ui.when.am": "{days}, the morning",
+  "ui.when.pm": "{days}, the afternoon",
+  "ui.when.from_midday": "{days}, from midday",
+  "ui.when.to_midday": "{days}, to midday",
+  "ui.when.midday_to_midday": "{days}, from midday to midday",
   "plugin.only": "Only a plugin can do this."
 }

@@ -29,7 +29,9 @@ import {
   saveForm,
   sheetForm,
   showWorkspace,
+  stillCenter,
   THIS_WEEK,
+  toast,
   treeRows,
   VACATION_ROWS,
   when,
@@ -447,6 +449,68 @@ test('in another time zone, a vacation shows the workspace’s days and saves it
   await expect(end.date).toHaveAttribute('aria-label', 'End'); // its label stays when its value changes
   const saved = await saveForm(form, 'PATCH');
   expect(instants(saved)).toEqual(['2027-03-24T23:00:00.000Z', '2027-03-29T22:00:00.000Z']);
+});
+
+test('a refusal names whole and half days as the form does: the workspace’s, whatever zone the times are in', async ({
+  page,
+}) => {
+  await open(page, THIS_WEEK);
+  const api = page.request;
+  const workspace = await json<{ id: string }>(
+    api.post('/scheduler/v1/workspaces', { data: { name: 'Z half days', time_zone: 'Europe/Berlin' } }),
+    201,
+  );
+  const alice = (await items<{ resource_type_id: string; name: string }>(page, 'resources?limit=100')).find(
+    (resource) => resource.name === 'Alice',
+  );
+  if (!alice) throw new Error('no Alice');
+  const yara = await json<{ id: string }>(
+    api.post('/scheduler/v1/resources', { data: { resource_type_id: alice.resource_type_id, name: 'Yara' } }),
+    201,
+  );
+  try {
+    await json(api.post(`/scheduler/v1/workspaces/${workspace.id}/nodes`, { data: { resource_id: yara.id } }), 201);
+    for (const [granularity, end, days] of [
+      ['half_day', '2027-03-25T11:00:00Z', 'Mar 25, 2027, the morning'],
+      ['day', '2027-03-26T23:00:00Z', 'Mar 25 – 26, 2027'],
+    ] as const) {
+      const type = await json<{ id: string }>(
+        api.post('/scheduler/v1/booking-types', {
+          data: { workspace_id: workspace.id, name: granularity, granularity },
+        }),
+        201,
+      );
+      const time = { booking_type_id: type.id, start: '2027-03-24T23:00:00Z', end };
+      const taken = { ...time, resources: [{ resource_id: yara.id }] };
+      const booked = await json<{ id: string }>(api.post('/scheduler/v1/bookings', { data: taken }), 201);
+      await page.goto(`/demo/form?locale=en&workspace=${workspace.id}`);
+      const form = page.locator('os-booking-form');
+      await expect(formField(form, 'save')).toBeVisible();
+      await form.evaluate((element: HTMLElement & { draft?: unknown }, draft) => {
+        element.setAttribute('time-zone', 'America/New_York');
+        element.draft = draft;
+      }, taken);
+      const line = formLines(form).filter({ hasText: 'Yara is already booked' });
+      await expect(line).toContainText(new RegExp(`\\(${days.replace(/ /g, '\\s')}\\)`));
+      expect((await api.delete(`/scheduler/v1/bookings/${booked.id}`)).status()).toBe(204);
+    }
+
+    // On the timeline too: Friday morning dropped on Thursday's.
+    const booking = { workspace: 'Z half days', type: 'half_day', resource: 'Yara', description: '' };
+    await create(page, { ...booking, start: '2027-03-24T23:00:00Z', end: '2027-03-25T11:00:00Z' });
+    const friday = await create(page, { ...booking, start: '2027-03-25T23:00:00Z', end: '2027-03-26T11:00:00Z' });
+    await page.goto(`/?${week('2027-03-22')}&zone=America/New_York`);
+    await showWorkspace(page, 'Z half days', ['Yara']);
+    const from = await stillCenter(page, await bar(page, friday, 'Yara'));
+    const refused = nextWrite(page, 'PATCH');
+    await drag(page, from, { x: from.x - DAY, y: from.y });
+    expect((await refused).status()).toBe(409);
+    await expect(toast(page)).toHaveText(/^Yara is already booked \(Mar 25, 2027, the morning\)\.$/);
+  } finally {
+    await signInAs(api, 'alice');
+    expect((await api.delete(`/scheduler/v1/workspaces/${workspace.id}`)).status()).toBe(204);
+    expect((await api.delete(`/scheduler/v1/resources/${yara.id}`)).status()).toBe(204);
+  }
 });
 
 test('an approver who may not approve their own booking sees the refusal under "Confirm now"', async ({ page }) => {

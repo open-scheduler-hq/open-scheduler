@@ -272,6 +272,11 @@ const UI = [
   'ui.form.resources',
   'ui.form.search',
   'ui.form.when',
+  'ui.when.am',
+  'ui.when.pm',
+  'ui.when.from_midday',
+  'ui.when.to_midday',
+  'ui.when.midday_to_midday',
   'ui.form.first_day',
   'ui.form.last_day',
   'ui.form.start',
@@ -410,6 +415,7 @@ const SAMPLE_PARAMS = {
   over: 'yes',
   type: 'kinds.code',
   when: 'Dec 7, 2026, 10:00 AM',
+  days: 'Dec 7 – 9, 2026',
   label: 'Department',
   week: 2,
   year: '2027',
@@ -771,6 +777,42 @@ describe('a span of time in a message', () => {
   it('takes no day off where the end isn’t after the start', () => {
     expect(taken('en', '2027-01-20T00:00:00Z', '2027-01-20T00:00:00Z')).toBe(
       'Microscope is already booked (Jan 20, 2027, 12:00 AM).',
+    );
+  });
+
+  /** What `booking.overlap` says of the time, for what is booked in days of Berlin, read in `timeZone`. */
+  const booked = (start: string, end: string, { tag = 'en', timeZone = 'America/New_York', halves = true } = {}) =>
+    said(
+      createTranslator(tag, { timeZone, days: { zone: 'Europe/Berlin', halves } }).t('booking.overlap', {
+        resource_name: 'Ana',
+        start,
+        end,
+      }),
+    ).replace(/^Ana [^(]*\((.*)\)\.$/, '$1');
+
+  it('says halves of days in words where its bookings have them, whatever zone it shows', () => {
+    expect(booked('2027-01-17T23:00:00Z', '2027-01-18T11:00:00Z')).toBe('Jan 18, 2027, the morning');
+    expect(booked('2027-01-18T11:00:00Z', '2027-01-18T23:00:00Z')).toBe('Jan 18, 2027, the afternoon');
+    expect(booked('2027-01-17T23:00:00Z', '2027-01-20T11:00:00Z')).toBe('Jan 18 – 20, 2027, to midday');
+    expect(booked('2027-01-18T11:00:00Z', '2027-01-20T23:00:00Z')).toBe('Jan 18 – 20, 2027, from midday');
+    expect(booked('2027-01-18T11:00:00Z', '2027-01-20T11:00:00Z')).toBe('Jan 18 – 20, 2027, from midday to midday');
+    expect(booked('2027-01-17T23:00:00Z', '2027-01-18T11:00:00Z', { tag: 'de' })).toBe('18.01.2027, vormittags');
+    // Over a change of the clocks too.
+    expect(booked('2027-03-27T11:00:00Z', '2027-03-28T10:00:00Z')).toBe('Mar 27 – 28, 2027, from midday to midday');
+  });
+
+  it('says whole days as those of its bookings, whatever zone it shows', () => {
+    for (const halves of [true, false])
+      expect(booked('2027-01-17T23:00:00Z', '2027-01-20T23:00:00Z', { halves })).toBe('Jan 18 – 20, 2027');
+  });
+
+  it('keeps the times in the zone it shows for anything else, and halves where no type books them', () => {
+    expect(booked('2027-01-18T08:30:00Z', '2027-01-18T11:00:00Z')).toBe('Jan 18, 2027, 3:30 – 6:00 AM');
+    expect(booked('2027-01-17T23:00:00Z', '2027-01-18T11:00:00Z', { halves: false, timeZone: 'Europe/Berlin' })).toBe(
+      'Jan 18, 2027, 12:00 AM – 12:00 PM',
+    );
+    expect(taken('en', '2027-01-18T00:00:00Z', '2027-01-18T12:00:00Z')).toBe(
+      'Microscope is already booked (Jan 18, 2027, 12:00 AM – 12:00 PM).',
     );
   });
 

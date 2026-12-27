@@ -26,7 +26,7 @@ import { StatusLine } from '../admin/status-line';
 import type { ProductsClient } from '../api/clients';
 import { unwrap } from '../api/problems';
 import { type ApiState, useApi } from '../api/use-api';
-import { useI18n } from '../i18n/provider';
+import { useI18n, WordsProvider } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
 import { useBookingChanged } from '../reads/booking-changed';
 import { type Decision, decideBooking, decideSeries } from '../reads/decide';
@@ -336,13 +336,15 @@ function DecisionRow(props: {
           </Box>
         </Folded>
       )}
-      <DecisionActions
-        canDecide
-        canCancel={false}
-        decide={props.decide}
-        onDecided={(decision) => props.onDone(item, decision, what)}
-        onStale={props.onStale}
-      />
+      <WordsProvider days={names.days(item)}>
+        <DecisionActions
+          canDecide
+          canCancel={false}
+          decide={props.decide}
+          onDecided={(decision) => props.onDone(item, decision, what)}
+          onStale={props.onStale}
+        />
+      </WordsProvider>
     </Card>
   );
 }

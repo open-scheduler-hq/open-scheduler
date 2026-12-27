@@ -10,10 +10,13 @@ export class ViewMessages {
   readonly #element: HTMLElement;
   readonly #toasts: Toasts;
   readonly #offline: HTMLDivElement;
-  readonly #translator: () => Translator;
+  readonly #translator: (type?: string) => Translator;
 
-  /** Puts the offline mark and the toasts into `root`, after what it holds; `element` sends the events. */
-  constructor(element: HTMLElement, root: ShadowRoot, translator: () => Translator) {
+  /**
+   * Puts the offline mark and the toasts into `root`, after what it holds; `element` sends the events. `translator`:
+   * the view's, or the one for a booking type's times (`ViewPlugins.wordsFor`).
+   */
+  constructor(element: HTMLElement, root: ShadowRoot, translator: (type?: string) => Translator) {
     this.#element = element;
     this.#translator = translator;
     this.#offline = element.ownerDocument.createElement('div');
@@ -39,16 +42,20 @@ export class ViewMessages {
     this.toast(this.#t('unknown'), 'error');
   };
 
-  /** The server accepted, with warnings: one toast for them all. */
-  warned(warnings: readonly Warning[]): void {
+  /** The server accepted a booking of `type`, with warnings: one toast for them all. */
+  warned(warnings: readonly Warning[], type?: string): void {
     if (warnings.length === 0) return;
-    const text = warnings.map((warning) => this.#t(warning.code, warning.params)).join('\n');
+    const { t } = this.#translator(type);
+    const text = warnings.map((warning) => t(warning.code, warning.params)).join('\n');
     this.#toasts.show(text, { kind: 'warning', closeLabel: this.#t('ui.close') });
   }
 
-  /** The server refused an edit, or it failed: the message and `os-booking-rejected` (the view reloads if it says). */
-  refused(failure: Failure): void {
-    this.#fail('os-booking-rejected', failure.problem);
+  /**
+   * The server refused an edit of a booking of `type`, or it failed: the message and `os-booking-rejected` (the view
+   * reloads if it says).
+   */
+  refused(failure: Failure, type?: string): void {
+    this.#fail('os-booking-rejected', failure.problem, type);
   }
 
   /** Something else failed, e.g. a load or the stream: the message and `os-error`. */
@@ -72,9 +79,9 @@ export class ViewMessages {
     this.#toasts.clear();
   }
 
-  #fail(type: 'os-booking-rejected' | 'os-error', problem: Problem): void {
-    const message = this.#translator().formatProblem(problem);
+  #fail(event: 'os-booking-rejected' | 'os-error', problem: Problem, type?: string): void {
+    const message = this.#translator(type).formatProblem(problem);
     this.#toasts.show(message, { kind: 'error', closeLabel: this.#t('ui.close') });
-    emit(this.#element, type, { problem, message });
+    emit(this.#element, event, { problem, message });
   }
 }

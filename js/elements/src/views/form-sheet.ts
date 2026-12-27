@@ -44,7 +44,7 @@ export interface SheetHost {
   put(booking: Booking): Promise<void>;
   /** A booking leaves the view. */
   remove(id: string): void;
-  warned(warnings: readonly Warning[]): void;
+  warned(warnings: readonly Warning[], type?: string): void;
   /** Reads the view's window again (after a series write). */
   reload(): Promise<void>;
 }
@@ -172,7 +172,7 @@ export class FormSheet {
     if (drawn && drawn.id !== booking.id) drawn.discard();
     if (isShown(booking.status)) await this.#host.put(booking);
     else this.#host.remove(booking.id);
-    this.#host.warned(detail.warnings);
+    this.#host.warned(detail.warnings, booking.booking_type_id);
     emit(this.#host.element, 'os-booking-saved', detail);
   }
 }

@@ -322,6 +322,18 @@ describe('sending', () => {
     expect(saved).not.toHaveBeenCalled();
   });
 
+  it('names half a day in the way as the form does, of the company’s day', async () => {
+    process.env.TZ = 'America/Los_Angeles';
+    const { form } = await open({
+      initial: { days: WEEK },
+      answers: () =>
+        refused(409, 'booking.overlap', {
+          params: { resource_name: 'Alice', start: '2027-01-12T11:00:00Z', end: '2027-01-12T23:00:00Z' },
+        }),
+    });
+    expect(await form.findByText(/Alice is already away \(Jan 12, 2027, the afternoon\)/)).toBeTruthy();
+  });
+
   it('says what is missing instead of sending without days', async () => {
     const { posts, form } = await open();
     fireEvent.click(form.getByRole('button', { name: 'Request leave' }));

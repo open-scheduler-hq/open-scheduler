@@ -18,6 +18,7 @@ export * from './form';
 export {
   canonicalLocale,
   createTranslator,
+  type DaysOf,
   dateFormat,
   formatLocale,
   LOCALES,

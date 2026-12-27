@@ -8,6 +8,7 @@ import {
   type BookingContext,
   canonicalLocale,
   createTranslator,
+  type DaysOf,
   type DialogOptions,
   defaultRegistry,
   loadServerPlugins,
@@ -65,6 +66,7 @@ export class ViewPlugins {
   #translatorTexts = -1;
   #textsPending = false;
   #translator: Translator = createTranslator('en');
+  #inDays: (days: DaysOf) => Translator = () => this.#translator;
   /** What the host's hook allows in the workspace, from the last load. */
   workspaceActions: readonly WorkspaceAction[] = [];
 
@@ -149,7 +151,15 @@ export class ViewPlugins {
     if (current.locale === tag && current.timeZone === zone && this.#translatorTexts === this.#textsVersion) return;
     this.#translatorTexts = this.#textsVersion;
     const messages = pluginMessages(this.#registry, this.#server, messageLanguage(tag));
-    this.#translator = createTranslator(locale, { ...(zone === undefined ? {} : { timeZone: zone }), messages });
+    const wording = { ...(zone === undefined ? {} : { timeZone: zone }), messages };
+    this.#translator = createTranslator(locale, wording);
+    this.#inDays = (days) => createTranslator(locale, { ...wording, days });
+  }
+
+  /** The translator for what is said about bookings of a type (its id): one of a type of days has them as days. */
+  wordsFor(type: string | undefined): Translator {
+    const days = type === undefined ? null : this.#host.controller?.daysOf(type);
+    return days ? this.#inDays(days) : this.#translator;
   }
 
   /** What a contribution about the view gets (spec §10.2); undefined until a workspace shows. */

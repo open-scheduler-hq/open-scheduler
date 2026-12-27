@@ -47,14 +47,17 @@ export interface SessionHost {
   remove(id: string): void;
   /** The stream is down and tries again (true), or works (false). */
   offline(on: boolean): void;
-  /** The server refused, or the request failed: the message, `os-booking-rejected`, and a reload when it says. */
-  refused(result: Failure): void;
+  /**
+   * The server refused, or the request failed: the message, `os-booking-rejected`, and a reload when it says. `type`:
+   * the id of the booking's type, where the view holds the booking.
+   */
+  refused(result: Failure, type?: string): void;
   /** `os-booking-saved`. */
   saved(detail: SavedDetail): void;
   /** `os-booking-deleted`. */
   deleted(id: string): void;
-  /** The server accepted, with warnings to show. */
-  warned(warnings: readonly Warning[]): void;
+  /** The server accepted a booking of `type`, with warnings to show. */
+  warned(warnings: readonly Warning[], type?: string): void;
   /** The stream stopped for good: `os-error`. */
   failed(problem: Problem): void;
   /** An edit was answered or a hold ended: a filter that waited may apply. */
@@ -179,19 +182,20 @@ export class ViewSession {
       return;
     }
     this.#pendingEdits++;
+    const type = options.held === undefined ? undefined : controller.known(options.held)?.booking_type_id;
     const release = options.held === undefined ? undefined : this.hold(options.held);
     try {
       const result = await send(controller);
       if (!result.ok) {
         finalize(false);
-        this.#host.refused(result);
+        this.#host.refused(result, type);
         return;
       }
       const { warnings: _warnings, ...booking } = result.booking;
       // Lets the view keep its edit, then shows the server's version of the booking.
       finalize(true);
       await this.#host.put(controller.rowsFor(booking));
-      this.#host.warned(result.warnings);
+      this.#host.warned(result.warnings, booking.booking_type_id);
       this.#host.saved({ booking: result.booking, warnings: result.warnings, created: false });
     } catch (error) {
       finalize(false);
@@ -219,7 +223,8 @@ export class ViewSession {
       const answer = await ask();
       const controller = this.#host.controller;
       if (!answer || !controller) return;
-      if (!controller.known(id)) {
+      const type = controller.known(id)?.booking_type_id;
+      if (type === undefined) {
         this.#host.refused(NOT_HELD);
         return;
       }
@@ -236,7 +241,7 @@ export class ViewSession {
                 })
               : await controller[action](id, comment);
         if (!result.ok) {
-          this.#host.refused(result);
+          this.#host.refused(result, type);
           return;
         }
         if (result.shown) await this.#host.put(controller.rowsFor(result.booking));
@@ -262,7 +267,8 @@ export class ViewSession {
       finalize?.(false);
       return;
     }
-    if (!controller.known(id)) {
+    const type = controller.known(id)?.booking_type_id;
+    if (type === undefined) {
       finalize?.(false);
       this.#host.refused(NOT_HELD);
       return;
@@ -273,7 +279,7 @@ export class ViewSession {
       const result: RemoveResult = await controller.remove(id);
       finalize?.(result.ok);
       if (!result.ok) {
-        this.#host.refused(result);
+        this.#host.refused(result, type);
         return;
       }
       if (!finalize) this.#host.remove(id);

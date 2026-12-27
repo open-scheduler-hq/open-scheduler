@@ -61,11 +61,12 @@ export function NewBookingDialog(props: {
   const [picked, setPicked] = useState<readonly string[]>([]);
   const booked = props.quotas && picked.length === 1 ? (picked[0] ?? null) : null;
   const getHeaders = useCallback(() => connection.headers(), [connection]);
-  const form = useRef<HTMLElement>(null);
+  const form = useRef<OsBookingForm>(null);
   const body = useRef<HTMLDivElement>(null);
   const discarded = useRef(false);
   const { asked, leave, stay, withdraw, buttons } = useLeaving({
-    holds: () => !discarded.current && (form.current as OsBookingForm | null)?.edited === true,
+    holds: () => !discarded.current && form.current?.edited === true,
+    waits: () => form.current?.saving === true,
     onDiscard: () => {
       discarded.current = true;
     },

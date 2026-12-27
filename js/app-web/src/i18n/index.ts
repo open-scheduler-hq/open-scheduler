@@ -6,6 +6,7 @@
 import {
   canonicalLocale,
   createTranslator,
+  type DaysOf,
   type Messages,
   messageLanguage,
   type Translator,
@@ -47,10 +48,19 @@ export async function inEveryLanguage(): Promise<(code: string) => string[]> {
   return (code) => languages.flatMap((language) => textsIn(language)[code] ?? []);
 }
 
-/** Core's translator for `tag` over the app's texts in its language, then `layers` (the plugins'). */
-export function createAppTranslator(tag: string, timeZone?: string, layers: readonly Messages[] = []): Translator {
+/**
+ * Core's translator for `tag` over the app's texts in its language, then `layers` (the plugins'). `days`: whose days
+ * what it speaks of is booked in.
+ */
+export function createAppTranslator(
+  tag: string,
+  timeZone?: string,
+  layers: readonly Messages[] = [],
+  days?: DaysOf | null,
+): Translator {
   return createTranslator(tag, {
     ...(timeZone ? { timeZone } : {}),
+    ...(days ? { days } : {}),
     messages: [textsIn(messageLanguage(tag)), ...layers],
   });
 }

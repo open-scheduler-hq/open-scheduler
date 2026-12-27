@@ -2,9 +2,8 @@
  * The names a page of bookings shows: the workspaces, the booking types of the workspaces
  * present, the tenant's resources (1,000 a page) and the people a page's `include=users` named. Read once per page.
  */
-import type { ApiClient, BookingType, User } from '@open-scheduler/core';
+import { type ApiClient, type BookingType, type DaysOf, daysOfType, type User } from '@open-scheduler/core';
 import { unwrap } from '../api/problems';
-import type { DaysOf } from '../ui/when';
 import { readAll } from './pages';
 
 export interface Names {
@@ -23,12 +22,6 @@ export interface Names {
 
 export const NAMES_PAGE = 200;
 export const RESOURCES_PAGE = 1000;
-
-/** Whose days a booking has: its workspace's for a type of whole or half days, else null (times, in the reader's zone). */
-export function daysOfType(granularity: string | undefined, zone: string | undefined): DaysOf | null {
-  const halves = granularity === 'half_day';
-  return (granularity === 'day' || halves) && zone ? { zone, halves } : null;
-}
 
 export async function readNames(
   library: ApiClient,

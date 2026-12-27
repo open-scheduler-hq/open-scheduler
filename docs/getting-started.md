@@ -2932,6 +2932,7 @@ timeline's `os-booking-saved` and `os-booking-deleted` come from what the form s
 | `getHeaders` | extra request headers, as above |
 | `readOnly` | show the booking without editing it, and without its status buttons |
 | `edited` | read only: whether something was entered that closing the form would lose; a page with the form in a dialog of its own can ask before it closes it |
+| `saving` | read only: whether what was entered is being sent; such a page keeps the form open until the answer |
 | `context` | a view's controller and read, so the form doesn't read the workspace again; `<os-timeline>` sets it |
 
 | Event | `detail` |

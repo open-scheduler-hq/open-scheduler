@@ -4,6 +4,7 @@
  * §10.4); a Berlin day can't be named by dates in Los Angeles. Times of day are picked in the display zone.
  */
 import type { Granularity } from '../api/types';
+import type { DaysOf } from '../i18n';
 import { alignEdit, type Grid } from '../time/grid';
 import { instantOf, naiveMs } from '../time/zone';
 
@@ -41,6 +42,12 @@ function midnight(date: string): number {
 /** Whether a granularity is picked as days, in the workspace's zone. */
 export function picksDays(granularity: Granularity): boolean {
   return granularity === 'day' || granularity === 'half_day';
+}
+
+/** Whose days a type books: its workspace's (`zone`), or null for a type of times. */
+export function daysOfType(granularity: string | undefined, zone: string | undefined): DaysOf | null {
+  const halves = granularity === 'half_day';
+  return (granularity === 'day' || halves) && zone ? { zone, halves } : null;
 }
 
 /** The zone the pickers work in: the workspace's for day and half-day types, else the display zone. */

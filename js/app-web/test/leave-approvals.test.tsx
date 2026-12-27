@@ -241,7 +241,7 @@ describe('a leave’s own page', () => {
           json({ items: [CLEO], next_cursor: null, allowed: { [CLEO.id]: ['approve', 'cancel'] }, users: [] }),
         'POST /api/v1/bookings/{booking_id}/approve': () =>
           refused(409, 'booking.overlap', {
-            params: { resource_name: 'Cleo', start: '2027-02-07T23:00:00Z', end: '2027-02-08T23:00:00Z' },
+            params: { resource_name: 'Cleo', start: '2027-02-07T23:00:00Z', end: '2027-02-08T11:00:00Z' },
           }),
       },
     });
@@ -255,6 +255,6 @@ describe('a leave’s own page', () => {
     ).querySelector('time');
     expect(history?.textContent).toMatch(/^Jan 6, 2027, 12:30\sAM$/);
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('(Feb 8, 2027)');
+    expect((await screen.findByRole('alert')).textContent).toContain('(Feb 8, 2027, the morning)');
   });
 });
