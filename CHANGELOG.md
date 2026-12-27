@@ -81,8 +81,10 @@ differently there too: see the end of Changed, and Fixed.
 - **Adding and editing opens a dialog over the list**, in the whole app, instead of another page: items, categories and
   sites, people and locations, leave types and allowances, projects, clients and open roles, groups, roles, invitations
   and webhooks, sign-in providers, and everything under Advanced. The list stays where it was, says what was done and
-  goes to what you saved. What you entered isn't lost by accident: closing the dialog asks first, and so does the
-  browser's Back. The addresses are the same as before. Imports, QR codes and a new workspace are still pages.
+  goes to what you saved. The addresses are the same as before. Imports, QR codes and a new workspace are still pages.
+- **What you entered in a dialog isn't lost by accident**: closing it asks first, and so does the browser's Back. That
+  holds for the forms that request leave, plan someone and book a room or an item too. The buttons stay in view while a
+  long form scrolls.
 - **Some things take fewer steps**: several people are added to a group at once, and several resources to a workspace's
   tree. A category can be added while you add an item, and an item's last day is in its form. A booking type's budget
   and a calendar's working hours open from their rows. The pages of a quota and of a webhook say what it is set to.
