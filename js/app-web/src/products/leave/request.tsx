@@ -32,6 +32,7 @@ import { type ReactNode, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { CustomFields, type CustomFieldsHandle } from '../../admin/custom-fields';
 import { formProblem } from '../../admin/refusal';
+import { stillThere } from '../../admin/zoned';
 import { problemOf, unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n, WordsProvider } from '../../i18n/provider';
@@ -192,7 +193,7 @@ function RequestForm(props: RequestProps & { change?: Change }) {
   const whose = before?.resources[0]?.resource_id;
   const someoneElses = whose !== undefined && whose !== data.own?.id;
   const everyone = usePeople(workspace, picksPerson || someoneElses);
-  const people = (everyone.data ?? []).filter((person) => person.activeUntil === null);
+  const people = (everyone.data ?? []).filter((person) => stillThere(person.activeUntil, data.zone));
   const fromOthers = picksPerson && !data.own;
   const waits = fromOthers && everyone.data === undefined;
   const nobody = fromOthers && !waits && people.length === 0;

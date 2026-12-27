@@ -404,6 +404,19 @@ describe('whom it is for', () => {
     expect(form.queryByLabelText('For')).toBeNull();
   });
 
+  it('is also who leaves later: until their last day they take leave', async () => {
+    const day = (from: number) => new Date(Date.now() + from * 86_400_000).toISOString().slice(0, 10);
+    const until = new Map([
+      ['p-ben', day(60)],
+      ['p-cleo', day(-2)],
+    ]);
+    const people = RESOURCES.map((person) => ({ ...person, active_until: until.get(person.id) ?? null }));
+    const { form } = await open({ held: HR, people, initial: { personId: 'p-ben' } });
+    await form.findByRole('option', { name: 'Dan' });
+    expect((form.getByLabelText('For') as HTMLSelectElement).value).toBe('p-ben');
+    expect(form.queryByRole('option', { name: 'Cleo' })).toBeNull();
+  });
+
   it('is anyone who works here for HR; the note of leave without an account isn’t HR’s own', async () => {
     const left = { ...RESOURCES[1], id: 'p-old', name: 'Olga', active_until: '2026-01-31' };
     const { form, posts } = await open({

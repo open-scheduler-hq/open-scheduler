@@ -241,6 +241,8 @@ differently there too: see the end of Changed, and Fixed.
   "For" list with nothing to choose. The dialog now also says when the people are still loading, and why when they
   can't be read, with "Try again".
 - Leave: the dialog that "Record leave" opens is called that too, no longer "Request leave".
+- Leave: **HR can record leave for someone who is leaving**, up to their last day. As soon as a person had a "Left"
+  date, even one months away, the form no longer offered them.
 - **"Export CSV" saves the whole period that the toolbar names**, as the guide says. In a week or a month
   wider than the screen, it saved only the days in view.
 - **Approvals name what is booked when a request is for nobody's account**, as for a person without one. They named

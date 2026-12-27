@@ -14,6 +14,11 @@ export function todayIn(zone: string, now: number = Date.now()): string {
   return new Date(naiveMs(now, zone)).toISOString().slice(0, 10);
 }
 
+/** Whether somebody whose last day is `lastDay` (null: none known) is still there today in `zone`, that day included. */
+export function stillThere(lastDay: string | null | undefined, zone: string): boolean {
+  return !lastDay || lastDay >= todayIn(zone);
+}
+
 /** `instant`'s wall clock in `zone`, as a `datetime-local` input shows it (`YYYY-MM-DDTHH:mm`). */
 export function toLocalInput(instant: string, zone: string): string {
   return new Date(naiveMs(Date.parse(instant), zone)).toISOString().slice(0, 16);
