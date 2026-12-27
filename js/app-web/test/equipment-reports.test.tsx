@@ -272,7 +272,7 @@ describe('Reports', () => {
     expect(rowOf('Loan items', 'All items')).toEqual(['Loan items', 'All items', '320', '480', '50%']);
     expect(rowOf('Instruments', 'All items')).toEqual(['Instruments', 'All items', '320', '40', '12.5%']);
     const laptop = screen.getByRole('link', { name: 'Laptop' });
-    expect(laptop.getAttribute('href')).toBe('/o/a/r/r-laptop');
+    expect(laptop.getAttribute('href')).toBe('/o/a/equipment/reports?resource=r-laptop');
   });
 
   it('says “Out of service” for an item out all month, and leaves that month out of its category', async () => {

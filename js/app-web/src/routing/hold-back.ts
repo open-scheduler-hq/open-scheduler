@@ -25,7 +25,8 @@ function entry(): number | null {
 
 function popped(event: PopStateEvent): void {
   const hold = all.at(-1);
-  const over = all.length > 1;
+  // Over another on the same entry: Back would close both. One with an address of its own closes by itself.
+  const over = hold !== undefined && all.at(-2)?.at === hold.at;
   const to = entry();
   if (!hold || hold.at === null || to === null || !(over || hold.holds())) return;
   event.stopImmediatePropagation();

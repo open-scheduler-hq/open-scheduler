@@ -16,6 +16,7 @@ import { type ReactNode, useId } from 'react';
 import { Link } from 'react-router';
 import type { components } from '../../api/products-schema';
 import { useI18n } from '../../i18n/provider';
+import { useResourceLink } from '../../reads/resource-link';
 import { Empty } from '../../ui/empty';
 import { Tag } from '../../ui/tag';
 import { productBase } from '../addresses';
@@ -176,6 +177,7 @@ function ItemCard(props: {
 }) {
   const { t } = useI18n();
   const { data, item } = props;
+  const linkTo = useResourceLink(props.organization);
   const name = useId();
   const category = data.categories.find((found) => found.id === item.category_id);
   const hold = holdOf(item);
@@ -222,7 +224,7 @@ function ItemCard(props: {
           <MuiLink
             id={name}
             component={Link}
-            to={`/o/${encodeURIComponent(props.organization)}/r/${encodeURIComponent(item.resource_id)}`}
+            {...linkTo(item.resource_id)}
             color="textPrimary"
             variant="subtitle1"
             sx={{ gridArea: 'name', fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}

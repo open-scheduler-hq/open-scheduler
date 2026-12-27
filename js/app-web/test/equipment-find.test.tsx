@@ -498,7 +498,7 @@ describe('the list', () => {
       within(microscope as HTMLElement)
         .getByRole('link', { name: 'Microscope' })
         .getAttribute('href'),
-    ).toBe('/o/a/r/r-microscope');
+    ).toMatch(/^\/o\/a\/equipment\?.*&resource=r-microscope$/);
     expect(screen.getByRole('heading', { level: 2, name: 'Instruments' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Meeting rooms' })).toBeTruthy();
     expect(screen.getByRole('main').textContent).not.toMatch(ENGINE_WORDS);

@@ -20,7 +20,7 @@ export function DeskList(props: {
   title: string;
   /** What it says when it is empty. */
   none: string;
-  level: 2 | 3;
+  level: 2 | 3 | 4;
   children: ReactNode[];
 }) {
   const id = useId();
@@ -28,7 +28,7 @@ export function DeskList(props: {
     <Box component="section" aria-labelledby={id} sx={{ mb: props.level === 2 ? 4 : 3 }}>
       <Typography
         variant={props.level === 2 ? 'h2' : 'h3'}
-        component={props.level === 2 ? 'h2' : 'h3'}
+        component={`h${props.level}`}
         id={id}
         sx={{ mb: props.level === 2 ? 1.5 : 1 }}
       >

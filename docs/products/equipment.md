@@ -152,10 +152,11 @@ series in Advanced.
 | Reports | equipment admins | how much each item and category was used over a period |
 | Settings | equipment admins | opening hours, sites, each category's and item's rules and hours |
 
-**An item's page** opens from its name and from its QR code. It shows the picture and details, whether it's out of
-service, what someone needs to book it, and a day and times to "Book" it for. For desk staff it adds "At the desk": what
-of it is on loan, what to hand over today, and "Take out of service". Times on it, and in a booking's details, are in
-Equipment's time zone (the company's); the item's page names it when yours differs.
+**An item's details** open over the page you are on when you press its name; its QR code opens them as a page of their
+own. They show the picture and description, whether it's out of service, what someone needs to book it, and a day and
+times to "Book" it for. For desk staff they add "At the desk": what of it is on loan, what to hand over today, and
+"Take out of service". Times in them, and in a booking's details, are in Equipment's time zone (the company's); they
+name it when yours differs.
 
 **Reports** show, per category and item, the open hours (open and in service), the booked hours of all units (two of
 five laptops booked for an hour make 2), and the use: the share of the open hours that was booked, or "Out of service"

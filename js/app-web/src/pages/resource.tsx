@@ -1,5 +1,6 @@
 /**
- * A resource's page (`/o/:org/r/:resource`, M8 spec §6.2), the permalink its QR code holds: its name and type, its
+ * What a resource is, as its page (`/o/:org/r/:resource`, M8 spec §6.2), the permalink its QR code holds, and in a
+ * dialog over the page it was pressed in (`?resource=<id>`, `ResourceInDialog`): its name and type, its
  * picture, description and fields, its handover state ("Out with Bob since …, due …", or "Overdue since …"), and for
  * each workspace that has it and the person may view, its next 14 days as a short agenda, busy blocks for what the
  * person may not see, and "Book", which opens that workspace's new-booking dialog with the resource picked (`?book=`).
@@ -24,6 +25,7 @@ import {
   type Booking,
   type FieldDef,
   fieldValueText,
+  type Problem,
   type Resource,
   type ResourceType,
   type User,
@@ -36,12 +38,13 @@ import { useImages } from '../api/use-images';
 import { useI18n } from '../i18n/provider';
 import { equipmentWorkspaceOf, ItemPage, placeIn, useItem } from '../products/equipment/item-section';
 import { useShell } from '../products/shell-data';
-import { useBookingChanged } from '../reads/booking-changed';
+import { bookingChanged, useBookingChanged } from '../reads/booking-changed';
 import { Facts } from '../reads/describe';
 import { dayZoneOf } from '../reads/names';
 import { Rows } from '../reads/rows';
 import { useBookingDialog } from '../routing/dialog-address';
 import { useClients } from '../session/session';
+import { DetailsDialog, useSectionHeading } from '../ui/details-dialog';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
@@ -329,7 +332,7 @@ function AgendaSection(props: { organization: string; resource: string; agenda: 
   return (
     <AgendaPart className="resource-agenda">
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-        <Typography variant="h2">{props.title ?? agenda.name}</Typography>
+        <Typography variant={useSectionHeading()}>{props.title ?? agenda.name}</Typography>
         {agenda.canBook && props.title === undefined && (
           <Button
             component={Link}
@@ -385,13 +388,59 @@ const Summary = styled(Card)({
   padding: 20,
 });
 
+/** What the two frames show: the page a QR code opens, and the dialog over another page (`pages/details-over.tsx`). */
+export interface ResourceShown {
+  title: string;
+  /** What kind of thing it is, where nothing in `content` says so. */
+  kind: string | undefined;
+  /** There is no such thing. */
+  gone: boolean;
+  read: { loading: boolean; problem: Problem | null; reload(): void };
+  content: ReactNode;
+}
+
 export function ResourcePermalinkPage() {
   const { org = '', resource: id = '' } = useParams();
   // Another resource's page is another page: nothing of the last one shows on it.
-  return <OneResource key={`${org}/${id}`} organization={org} id={id} />;
+  return (
+    <ResourceDetails
+      key={`${org}/${id}`}
+      organization={org}
+      id={id}
+      frame={({ title, kind, gone, read, content }) =>
+        gone ? (
+          <NotFound />
+        ) : (
+          <Page title={title} subtitle={kind}>
+            <Loaded {...read}>{content}</Loaded>
+          </Page>
+        )
+      }
+    />
+  );
 }
 
-function OneResource(props: { organization: string; id: string }) {
+export function ResourceInDialog(props: ResourceShown & { onClose(): void }) {
+  const { t } = useI18n();
+  return (
+    <DetailsDialog title={props.title} onClose={props.onClose} maxWidth="md">
+      {props.gone ? (
+        <p>{t('app.resource.gone')}</p>
+      ) : (
+        <>
+          {props.kind && (
+            <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
+              {props.kind}
+            </Typography>
+          )}
+          <Loaded {...props.read}>{props.content}</Loaded>
+        </>
+      )}
+    </DetailsDialog>
+  );
+}
+
+export function ResourceDetails(props: { organization: string; id: string; frame(shown: ResourceShown): ReactNode }) {
   const { t, tag, zone } = useI18n();
   const { organization, id } = props;
   const { library } = useClients();
@@ -401,12 +450,11 @@ function OneResource(props: { organization: string; id: string }) {
   const data = state.data;
   const own = data?.agendas.find((agenda) => agenda.id === equipment);
   const item = useItem(own?.id ?? null, id);
-  const again = () => {
+  // Told by a booking's details, or by what is done here, which the page under a dialog hears too.
+  useBookingChanged(() => {
     if (item.is === 'item') item.reload();
     state.reload();
-  };
-  useBookingChanged(again);
-  if (state.problem?.status === 404 || state.problem?.status === 422) return <NotFound />;
+  });
   // Whose page it is, nobody knows before the organization's products are read.
   const asking = equipment === null && shell !== null && shell.loading && !shell.settled;
   const others = data?.agendas.filter((agenda) => item.is === 'not' || agenda !== own) ?? [];
@@ -416,13 +464,14 @@ function OneResource(props: { organization: string; id: string }) {
   const agendas = others.map((agenda) => (
     <AgendaSection key={agenda.id} organization={organization} resource={id} agenda={agenda} />
   ));
-  return (
-    <Page
-      title={data?.resource.name ?? t('app.resource.title')}
-      subtitle={!asking && item.is === 'not' ? data?.type?.name : undefined}
-    >
-      {/* A read again (after a booking on the page) keeps what the page shows. */}
-      <Loaded loading={asking || (state.loading && !data)} problem={data ? null : state.problem} reload={state.reload}>
+  return props.frame({
+    title: data?.resource.name ?? t('app.resource.title'),
+    kind: !asking && item.is === 'not' ? data?.type?.name : undefined,
+    gone: state.problem?.status === 404 || state.problem?.status === 422,
+    // A read again (after a booking of it) keeps what is shown.
+    read: { loading: asking || (state.loading && !data), problem: data ? null : state.problem, reload: state.reload },
+    content: (
+      <>
         {data && item.is === 'not' && (
           <>
             {(picture || details) && (
@@ -456,12 +505,12 @@ function OneResource(props: { organization: string; id: string }) {
                   title={t('app.equipment.item.agenda', { days: AGENDA_DAYS })}
                 />
               )}
-              onChanged={again}
+              onChanged={() => bookingChanged(null)}
             />
             {item.is === 'item' && agendas}
           </>
         )}
-      </Loaded>
-    </Page>
-  );
+      </>
+    ),
+  });
 }

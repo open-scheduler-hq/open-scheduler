@@ -30,6 +30,7 @@ import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
 import { type PeriodChoice, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
+import { useResourceLink } from '../../reads/resource-link';
 import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
 import { Filters } from '../../ui/filters';
@@ -345,6 +346,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   );
   const shown = category === '' ? lines : lines.filter((line) => line.categoryId === category);
   const loading = !tree.data || !current || !ready;
+  const linkTo = useResourceLink(props.organization);
   const collator = new Intl.Collator(tag);
   const categories = [...data.allCategories].sort((a, b) => collator.compare(a.name, b.name));
 
@@ -367,10 +369,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
       label: t('app.equipment.reports.item'),
       cell: (line) =>
         line.item ? (
-          <MuiLink
-            component={Link}
-            to={`/o/${encodeURIComponent(props.organization)}/r/${encodeURIComponent(line.item.id)}`}
-          >
+          <MuiLink component={Link} {...linkTo(line.item.id)}>
             {line.item.name}
           </MuiLink>
         ) : (

@@ -45,6 +45,7 @@ import { HandoverActions } from '../../reads/handover-actions';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
+import { useSectionHeading } from '../../ui/details-dialog';
 import { FieldGroup } from '../../ui/field';
 import { Notice } from '../../ui/notice';
 import { formatWhen } from '../../ui/when';
@@ -560,6 +561,7 @@ function AtTheDesk(props: {
   const { t } = useI18n();
   const { library, products } = useClients();
   const { data, item } = props;
+  const section = useSectionHeading();
   const heading = useId();
   const read = useApi(
     (signal) => readDeskLoans(library, props.workspace, item.id, data, signal),
@@ -590,7 +592,7 @@ function AtTheDesk(props: {
     : [];
   return (
     <Box component="section" aria-labelledby={heading} sx={{ mt: 4 }}>
-      <Typography variant="h2" id={heading} sx={{ mb: 2 }}>
+      <Typography variant={section} id={heading} sx={{ mb: 2 }}>
         {t('app.equipment.item.desk')}
       </Typography>
       {read.problem && !found && <Notice kind="error">{t('app.equipment.item.deskFailed')}</Notice>}
@@ -601,7 +603,11 @@ function AtTheDesk(props: {
       )}
       {found && (
         <>
-          <DeskList level={3} title={t('app.equipment.item.onLoan')} none={t('app.equipment.item.noneOnLoan')}>
+          <DeskList
+            level={section === 'h3' ? 4 : 3}
+            title={t('app.equipment.item.onLoan')}
+            none={t('app.equipment.item.noneOnLoan')}
+          >
             {out.map(({ booking, late }) => (
               <LoanRow key={booking.id} zone={data.zone} item={item} booking={booking} late={late} read={found}>
                 <ReturnLoan
@@ -617,7 +623,11 @@ function AtTheDesk(props: {
               </LoanRow>
             ))}
           </DeskList>
-          <DeskList level={3} title={t('app.equipment.item.handOver')} none={t('app.equipment.item.noHandOver')}>
+          <DeskList
+            level={section === 'h3' ? 4 : 3}
+            title={t('app.equipment.item.handOver')}
+            none={t('app.equipment.item.noHandOver')}
+          >
             {found.handOver.map((booking) => (
               <LoanRow key={booking.id} zone={data.zone} item={item} booking={booking} late={false} read={found}>
                 <HandoverActions

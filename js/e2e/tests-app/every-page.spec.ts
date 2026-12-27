@@ -117,8 +117,10 @@ const PAGES: Record<string, Record<string, readonly Visit[]>> = {
     // The list, a dialog over it, and a person's page.
     '/o/:org/people/:person?': ['', '/new', '/:person'].map((rest) => `/o/:org/people${rest}`),
     ...own('/o/:org', ['locations', 'approvals', 'inbox', 'bookings/:booking', '*']),
-    // The list, and what is over it: a booking's details, and a series'.
-    '/o/:org/my': ['', '?booking=:booking', '?series=:series'].map((rest) => `/o/:org/my${rest}`),
+    // The list, and what is over it: the details of a booking, of a series, and of an item or a person.
+    '/o/:org/my': ['', '?booking=:booking', '?series=:series', '?resource=:resource'].map(
+      (rest) => `/o/:org/my${rest}`,
+    ),
     '/o/:org/w/:workspace': ['timeline', 'calendar', 'list'].map((view) => `/o/:org/w/:workspace?view=${view}`),
     '/o/:org/r/:resource': ['/o/:org/r/:resource', '/o/:org/r/:item'],
     '/o/:org/series/:series': ['/o/:org/series/:series'],
@@ -157,7 +159,7 @@ const PAGES: Record<string, Record<string, readonly Visit[]>> = {
 const PRODUCTS: Record<string, Record<string, readonly string[]>> = {
   'products.leave': { home: [''], calendar: [''], approvals: [''], reports: [''], settings: [''] },
   'products.equipment': {
-    home: ['', '?all=1'],
+    home: ['', '?all=1', '?resource=:item'],
     calendar: ['', '?show=timeline'],
     bookings: [''],
     desk: [''],

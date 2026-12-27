@@ -110,6 +110,8 @@ useBookingChanged((booking) => (booking ? list.replace(booking) : list.reload())
   and buttons, `BookingDetails`, in a frame of their own (`src/reads/details.tsx`).
 - **Its buttons stand in the foot**, those of several parts in one row (`JoinedActions`). A form that one of them opens
   takes the dialog's place, and gives it back when it closes.
+- **An item, a room or a person** opens the same way (`?resource=<id>`): link to it with `useResourceLink()`. A
+  booking's details opened from there stand over it. Its own page (`/o/:org/r/:resource`) is what QR codes open.
 - **The details of something else** go into a `DetailsDialog` (`src/ui/details-dialog.tsx`), with a `useQueryDialog`.
 
 ## What checks it
@@ -121,7 +123,7 @@ useBookingChanged((booking) => (booking ? list.replace(booking) : list.reload())
 | `js/app-web/test/theme.test.tsx`, `elements-css.test.ts` | Text and edges that are too faint, in light or dark; a property the guide doesn't name | `just test` |
 | `js/app-web/check-size.ts` | A first page of more than 560 KB, compressed | `just app-web`, at the end of the build |
 | `js/e2e/tests-app/dialogs.spec.ts` | Back dropping what was entered in a dialog without asking, in Chromium, WebKit and Firefox | `just e2e-app` |
-| `js/e2e/tests-app/details.spec.ts` | A list that lost its place under a booking's details, or their buttons out of view, on a desktop and on phones | `just e2e-app` |
+| `js/e2e/tests-app/details.spec.ts` | A list that lost its place under a booking's or an item's details, or a booking's buttons out of view, on a desktop and on phones | `just e2e-app` |
 | `js/e2e/tests-app/every-page.spec.ts` | On every page, in light and dark, on a desktop and 320 px wide: faint text, a control without a name, a page wider than the screen, Tab in the wrong order | `just e2e-app` |
 
 A new page needs an entry in `every-page.spec.ts`: its list is held against the app's routes and the products' pages, so

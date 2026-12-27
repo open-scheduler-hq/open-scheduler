@@ -108,10 +108,10 @@ describe("a booking's page", () => {
     expect(screen.queryByText('Tentative')).toBeNull();
   });
 
-  it('links each resource to its page', async () => {
+  it('links each resource to its details', async () => {
     renderApp('/o/a/bookings/b-1', api());
     const link = await screen.findByRole('link', { name: 'Alice' });
-    expect(link.getAttribute('href')).toBe('/o/a/r/r-1');
+    expect(link.getAttribute('href')).toBe('/o/a/bookings/b-1?resource=r-1');
   });
 
   it('approves it with its version', async () => {

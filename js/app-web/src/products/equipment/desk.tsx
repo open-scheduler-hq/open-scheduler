@@ -21,9 +21,9 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { useBookingChanged } from '../../reads/booking-changed';
-import { resourceLink } from '../../reads/describe';
 import { HandoverActions } from '../../reads/handover-actions';
 import { MAX_PAGES, readAll } from '../../reads/pages';
+import { useResourceLink } from '../../reads/resource-link';
 import { RowText } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
@@ -425,7 +425,8 @@ function OutThen(props: { booking: Booking; outages: readonly Outage[]; items: R
 function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
   const { t, tag, translator } = useI18n();
   const { products } = useClients();
-  const { outage, data, organization } = props;
+  const { outage, data } = props;
+  const linkTo = useResourceLink(props.organization);
   const { booking } = outage;
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
@@ -463,7 +464,7 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
             <RowText
               key={allocation.resource_id}
               title={item?.name ?? t('app.names.unknown')}
-              link={{ to: resourceLink(organization, allocation.resource_id) }}
+              link={linkTo(allocation.resource_id)}
             >
               {partly && (
                 <span>{t('app.equipment.desk.outOf', { count: allocation.amount, capacity: item.capacity })}</span>

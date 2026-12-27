@@ -224,11 +224,14 @@ describe('a booking’s details, over the list it is in', () => {
     expect(await screen.findByRole('dialog', { name: 'Alice' })).toBeTruthy();
   });
 
-  it('let go of the address with a link that leads on', async () => {
-    const { dialog } = await opened();
+  it('give their place to those of the person or item in them', async () => {
+    const { dialog } = await opened(
+      world(['cancel'], { 'GET /api/v1/resources/{resource_id}': () => refused(404, 'not_found') }),
+    );
     fireEvent.click(within(dialog).getByRole('link', { name: 'Alice' }));
-    await waitFor(() => expect(where()).toBe('/o/a/r/r-1'));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText('This doesn’t exist any more.')).toBeTruthy();
+    expect(where()).toBe('/o/a/my?resource=r-1');
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 });
 

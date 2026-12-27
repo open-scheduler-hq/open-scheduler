@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { dayIn, When } from '../ui/when';
 import type { Names } from './names';
+import { useResourceLink } from './resource-link';
 import { ruleInWords } from './rule';
 
 /** The workspace's page at the day of `start`. */
@@ -16,9 +17,6 @@ export function workspaceLink(organization: string, workspace: string, start: st
 }
 
 /** A resource's page: its permalink, which its QR code holds. */
-export function resourceLink(organization: string, resource: string): string {
-  return `/o/${encodeURIComponent(organization)}/r/${encodeURIComponent(resource)}`;
-}
 
 /** The fields with a label, as `Label: value`. */
 function fieldLines(item: Booking | Series, names: Names): string[] {
@@ -53,6 +51,7 @@ export function Described(props: {
 }) {
   const { t, translator, zone } = useI18n();
   const { item, names, organization } = props;
+  const linkTo = useResourceLink(organization);
   // For nobody's account, it is for no one here: whoever entered it is in its history.
   const person = props.personless ? null : names.user(item.booked_for);
   const resources = item.resources.map((allocation) => ({
@@ -76,7 +75,7 @@ export function Described(props: {
         {resources.map((resource, index) => (
           <Fragment key={resource.id}>
             {index > 0 && ', '}
-            <MuiLink component={Link} to={resourceLink(organization, resource.id)}>
+            <MuiLink component={Link} {...linkTo(resource.id)}>
               {resource.name}
             </MuiLink>
           </Fragment>

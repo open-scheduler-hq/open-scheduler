@@ -1,7 +1,8 @@
 /**
  * What a booking is, over the list it was pressed in (src/ui/details-dialog.tsx, src/pages/details-over.tsx), on
  * Equipment's My bookings: the list keeps its place, the buttons stay in view while the facts scroll, "Change" takes the
- * dialog's place and gives it back, and Back closes it. On a desktop and on phones.
+ * dialog's place and gives it back, and Back closes it. And what an item is, over Find & book. On a desktop and on
+ * phones.
  */
 import { asPerson, mondayIn, PEOPLE } from './api';
 import { expect, test } from './fixtures';
@@ -102,6 +103,72 @@ test('a booking’s details open over the list it is in', async ({ page }, info)
     await button('app.close').click();
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
     await expect(rows.nth(9)).not.toContainText(t('app.status.confirmed'));
+  });
+});
+
+test('an item’s details open over Find & book, and a booking’s over them', async ({ page }, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `Item ${tagOf('en', info)}`, 'en', 'Europe/Berlin');
+  await alice.app('POST', '/products/products.equipment', { answers: {} }, organization);
+  const library = <R>(method: string, path: string, body?: unknown) =>
+    alice.library<R>(method, path, body, organization);
+  const { categories } = await library<{
+    categories: { resource_type_id: string; booking_type_id: string; preset: string }[];
+  }>('GET', '/plugins/products/equipment');
+  const loans = categories.find(({ preset }) => preset === 'loan');
+  const { calendar_id } = await library<{ calendar_id: string }>('PUT', '/plugins/products/equipment/hours', {
+    weeks: [{ days: Object.fromEntries(DAYS.map((day) => [day, [{ start: '00:00', end: '24:00' }]])) }],
+  });
+  await library('PATCH', `/calendars/${calendar_id}`, { holidays: [] });
+  for (const each of Array.from({ length: 12 }, (_, index) => index + 1)) {
+    await library('POST', '/plugins/products/equipment/items', {
+      category_id: loans?.resource_type_id,
+      name: `Camera ${String(each).padStart(2, '0')}`,
+      description: Array.from({ length: 30 }, (_, line) => `Part ${line + 1} of the kit`).join('\n'),
+      capacity: 3,
+    });
+  }
+  await page.goto(`/o/${organization}/equipment`);
+  const link = page.getByRole('main').getByRole('link', { name: 'Camera 11', exact: true });
+  await link.scrollIntoViewIfNeeded();
+  const list = page.url();
+  const place = await link.boundingBox();
+  await link.click();
+
+  const shown = page.locator('[role="dialog"]').filter({ visible: true });
+  const details = page.getByRole('dialog', { name: 'Camera 11', exact: true });
+  const book = details.getByRole('button', { name: t('app.equipment.item.book'), exact: true });
+  await expect(book).toBeVisible();
+  await expect(page).toHaveURL(/[?&]resource=/);
+  // Nothing in it is wider than it is.
+  expect(await details.locator('.dialog-body').evaluate((body) => body.scrollWidth - body.clientWidth)).toBe(0);
+
+  await test.step('“Book” takes their place, and they show what was booked', async () => {
+    await book.click();
+    const form = page.getByRole('dialog', { name: t('app.equipment.book.title', { name: 'Camera 11' }) });
+    await expect(shown).toHaveCount(1);
+    await form.getByRole('button', { name: t('app.equipment.book.submit'), exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await expect(details).toBeVisible();
+    await expect(shown).toHaveCount(1);
+  });
+
+  await test.step('a booking of it opens over them, and Back leads through both to the list', async () => {
+    const [agenda] = await details.getByRole('listitem').getByRole('link').all();
+    if (!agenda) throw new Error('nothing booked');
+    await agenda.click();
+    await expect(page).toHaveURL(/[?&]resource=[^&]+&booking=/);
+    await expect(page.getByRole('dialog').getByRole('heading', { name: t('app.history.title') })).toBeVisible();
+    await expect(shown).toHaveCount(1);
+    await page.goBack();
+    await expect(page).toHaveURL(/[?&]resource=[^&]+$/);
+    await expect(book).toBeVisible();
+    await page.goBack();
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+    expect(page.url()).toBe(list);
+    await expect(link).toBeFocused();
+    expect((await link.boundingBox())?.y).toBeCloseTo(place?.y ?? 0, 0);
   });
 });
 
