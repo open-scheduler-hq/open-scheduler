@@ -166,6 +166,7 @@
 }
 
 .b-tree-cell-value:has(> .os-open-resource) {
+  display: block; /* a flex box, as Bryntum's is, cuts the name without the "…" */
   overflow: hidden;
   text-overflow: ellipsis;
 }
