@@ -5,6 +5,7 @@ import { EQUIPMENT_WORKSPACE, equipmentBooking, equipmentWorld, ITEMS } from './
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { ALLOCATIONS, PLANNING_WORKSPACE, planningWorld } from './planning';
 import { apiFor, renderApp, sessionOut } from './render';
+import { expectInFoot } from './ways-out';
 
 const ZONE = process.env.TZ;
 afterEach(() => {
@@ -535,6 +536,22 @@ describe('a product’s booking', () => {
     fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Changed.')).toBeTruthy();
     expect(await screen.findByText(/^Mar 23, 2027, 10:00\s–\s11:00\sAM$/)).toBeTruthy();
+  });
+
+  it('says why when what that form needs can’t be read, and opens it once it can', async () => {
+    const item = equipmentBooking({ id: 'b-loan', booking_type_id: 'bt-room', resources: ADA });
+    const api = editable(item, { 'GET /api/v1/resources/{resource_id}': () => refused(500, 'internal') });
+    renderApp('/o/a/bookings/b-loan', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change booking' });
+    expect(within(dialog).getByRole('alert')).toBeTruthy();
+    expectInFoot(dialog, 'Cancel');
+    api.route('GET /api/v1/resources/{resource_id}', () => json(ITEMS[2]));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    // It stays while it is read again.
+    expect(dialog.isConnected).toBe(true);
+    expect(await screen.findByLabelText('Day')).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 
   it.each([

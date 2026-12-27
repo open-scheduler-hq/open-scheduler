@@ -21,9 +21,9 @@ import { useI18n } from '../../i18n/provider';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { DayField, TimeField } from '../../ui/day-field';
-import { Dialog } from '../../ui/dialog';
 import { FieldGroup, TextAreaField } from '../../ui/field';
-import { Form, useFormState } from '../../ui/form';
+import { useFormState } from '../../ui/form';
+import { FormDialog } from '../../ui/form-dialog';
 import { Notice } from '../../ui/notice';
 import type { EquipmentData } from './data';
 import { InTheWay as Overlapping } from './desk-rows';
@@ -187,73 +187,75 @@ function OutOfServiceDialog(props: {
     props.onDone(made);
   }
 
-  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
-    <Dialog title={t('app.equipment.item.takeOutTitle', { name: item.name })} onClose={props.onClose}>
-      <Form onSubmit={submit} submit={t('app.equipment.item.takeOut')} actions={cancel}>
-        <Choice<From>
-          name="from"
-          legend={t('app.equipment.item.from')}
-          value={from}
-          choices={[
-            ['now', t('app.equipment.item.fromNow')],
-            ['planned', t('app.equipment.item.fromPlanned')],
-          ]}
-          onChange={setFrom}
+    <FormDialog
+      title={t('app.equipment.item.takeOutTitle', { name: item.name })}
+      submit={t('app.equipment.item.takeOut')}
+      onClose={props.onClose}
+      onSubmit={submit}
+    >
+      <Choice<From>
+        name="from"
+        legend={t('app.equipment.item.from')}
+        value={from}
+        choices={[
+          ['now', t('app.equipment.item.fromNow')],
+          ['planned', t('app.equipment.item.fromPlanned')],
+        ]}
+        onChange={setFrom}
+      />
+      {from === 'planned' && (
+        <DayAndTime
+          name="start"
+          dayLabel={t('app.equipment.find.startDay')}
+          timeLabel={t('app.equipment.find.startTime')}
+          day={start.day}
+          time={start.time}
+          step={1}
+          onChange={setStart}
         />
-        {from === 'planned' && (
-          <DayAndTime
-            name="start"
-            dayLabel={t('app.equipment.find.startDay')}
-            timeLabel={t('app.equipment.find.startTime')}
-            day={start.day}
-            time={start.time}
-            step={1}
-            onChange={setStart}
-          />
-        )}
-        <Choice<Until>
-          name="until"
-          legend={t('app.equipment.item.until')}
-          value={until}
-          choices={[
-            ['reopened', t('app.equipment.item.untilReopened')],
-            ['end', t('app.equipment.item.untilEnd')],
-          ]}
-          onChange={setUntil}
+      )}
+      <Choice<Until>
+        name="until"
+        legend={t('app.equipment.item.until')}
+        value={until}
+        choices={[
+          ['reopened', t('app.equipment.item.untilReopened')],
+          ['end', t('app.equipment.item.untilEnd')],
+        ]}
+        onChange={setUntil}
+      />
+      {until === 'end' && (
+        <DayAndTime
+          name="end"
+          dayLabel={t('app.equipment.find.endDay')}
+          timeLabel={t('app.equipment.find.endTime')}
+          day={end.day}
+          time={end.time}
+          step={1}
+          onChange={setEnd}
         />
-        {until === 'end' && (
-          <DayAndTime
-            name="end"
-            dayLabel={t('app.equipment.find.endDay')}
-            timeLabel={t('app.equipment.find.endTime')}
-            day={end.day}
-            time={end.time}
-            step={1}
-            onChange={setEnd}
-          />
-        )}
-        {several && (
-          <CountField
-            name="amount"
-            label={t('app.equipment.item.amount')}
-            hint={t('app.equipment.item.amountHint', { capacity: item.capacity })}
-            max={item.capacity}
-            value={amount}
-            onChange={setAmount}
-          />
-        )}
-        <TextAreaField
-          name="note"
-          label={t('app.equipment.item.note')}
-          hint={t('app.equipment.item.noteHint')}
-          rows={2}
-          maxLength={MAX_NOTE}
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
+      )}
+      {several && (
+        <CountField
+          name="amount"
+          label={t('app.equipment.item.amount')}
+          hint={t('app.equipment.item.amountHint', { capacity: item.capacity })}
+          max={item.capacity}
+          value={amount}
+          onChange={setAmount}
         />
-      </Form>
-    </Dialog>
+      )}
+      <TextAreaField
+        name="note"
+        label={t('app.equipment.item.note')}
+        hint={t('app.equipment.item.noteHint')}
+        rows={2}
+        maxLength={MAX_NOTE}
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+      />
+    </FormDialog>
   );
 }
 

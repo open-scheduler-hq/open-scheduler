@@ -7,20 +7,13 @@ import { expect } from 'vitest';
 
 const button = (dialog: HTMLElement, name: string) => within(dialog).getByRole('button', { name });
 
-const WAYS: Record<string, (dialog: HTMLElement) => void> = {
-  Escape: (dialog) => {
-    fireEvent.keyDown(dialog, { key: 'Escape' });
-  },
-  'its close button': (dialog) => {
-    fireEvent.click(button(dialog, 'Close'));
-  },
-  '“Cancel”': (dialog) => {
-    fireEvent.click(button(dialog, 'Cancel'));
-  },
-};
+export const ALL_WAYS = ['Escape', 'its close button', '“Cancel”'] as const;
+type Way = (typeof ALL_WAYS)[number];
 
-export type Way = 'Escape' | 'its close button' | '“Cancel”';
-export const ALL_WAYS: Way[] = ['Escape', 'its close button', '“Cancel”'];
+export function leaveBy(way: Way, dialog: HTMLElement): void {
+  if (way === 'Escape') fireEvent.keyDown(dialog, { key: 'Escape' });
+  else fireEvent.click(button(dialog, way === '“Cancel”' ? 'Cancel' : 'Close'));
+}
 
 const asked = (dialog: HTMLElement) => within(dialog).queryByRole('group', { name: 'Discard your changes?' });
 
@@ -28,10 +21,10 @@ const asked = (dialog: HTMLElement) => within(dialog).queryByRole('group', { nam
 const drawn = () => act(() => new Promise((done) => setTimeout(done, 5)));
 
 /** Something was entered: each way out asks, and “Keep editing” keeps the dialog. */
-export async function expectAsks(dialog: HTMLElement, ways: Way[] = ALL_WAYS): Promise<void> {
+export async function expectAsks(dialog: HTMLElement): Promise<void> {
   await drawn();
-  for (const way of ways) {
-    WAYS[way]?.(dialog);
+  for (const way of ALL_WAYS) {
+    leaveBy(way, dialog);
     expect(dialog.isConnected, `open after ${way}`).toBe(true);
     expect(asked(dialog), way).toBeTruthy();
     fireEvent.click(button(dialog, 'Keep editing'));
@@ -42,7 +35,7 @@ export async function expectAsks(dialog: HTMLElement, ways: Way[] = ALL_WAYS): P
 /** Nothing was entered: it closes at once. */
 export async function expectCloses(dialog: HTMLElement, way: Way): Promise<void> {
   await drawn();
-  WAYS[way]?.(dialog);
+  leaveBy(way, dialog);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 }
 

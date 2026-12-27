@@ -12,6 +12,7 @@ import { EquipmentWords } from '../src/products/equipment/words';
 import { ENGINE_WORDS, EQUIPMENT_WORKSPACE, equipmentBooking, equipmentWorld, isDryRun } from './equipment';
 import { type Handler, json, refused } from './fake-api';
 import { renderTree } from './render';
+import { ALL_WAYS, expectAsks, expectInFoot, leaveBy } from './ways-out';
 
 const ZONE = process.env.TZ;
 const NOW = new Date('2027-03-15T09:07:00Z');
@@ -225,6 +226,37 @@ describe('changing a booking', () => {
     expect(form.getByRole('button', { name: 'Änderungen speichern' })).toBeTruthy();
     expect(form.getByRole('link', { name: 'Alles zu dieser Buchung' }).getAttribute('href')).toBe('/o/a/bookings/b-1');
     expect(ENGINE_WORDS.test(dialog.textContent ?? '')).toBe(false);
+  });
+});
+
+describe('what was changed', () => {
+  it.each(ALL_WAYS)('is nothing yet in the form as it opens: %s closes it', async (way) => {
+    const { dialog, form } = await open(LOAN, { item: LAPTOP });
+    expect(form.queryByRole('link')).toBeNull();
+    leaveBy(way, dialog);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['how many', 'How many', '3'],
+    ['a day', 'End day', '2027-03-25'],
+    ['the note', 'Note', 'For the workshop'],
+  ])('isn’t dropped without a question: %s', async (_, label, to) => {
+    const { dialog, form } = await open(LOAN, { item: LAPTOP });
+    fireEvent.change(form.getByLabelText(label), { target: { value: to } });
+    await expectAsks(dialog);
+    expect(value(form, label)).toBe(to);
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('isn’t dropped by the way to its page either, which stands at the foot with the buttons', async () => {
+    const { dialog, form } = await open(MEETING, { page: '/o/a/bookings/b-1' });
+    expectInFoot(dialog, 'Save changes', 'Cancel', 'All about this booking');
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Board meeting' } });
+    fireEvent.click(form.getByRole('link', { name: 'All about this booking' }));
+    expect(form.getByText('Discard your changes?')).toBeTruthy();
+    fireEvent.click(form.getByRole('button', { name: 'Keep editing' }));
+    expect(value(form, 'Note')).toBe('Board meeting');
   });
 });
 

@@ -36,6 +36,7 @@ import { pageText } from './equipment-admin';
 import { csvMessages, type FakeRequest, type Handler, json, productsMessages, refused } from './fake-api';
 import { mediaOf } from './pointer';
 import { renderApp } from './render';
+import { ALL_WAYS, expectAsks, expectCloses, expectInFoot } from './ways-out';
 
 const ZONE = process.env.TZ;
 /** Monday 2027-03-15, 10:07 in Berlin. */
@@ -1011,6 +1012,32 @@ describe('for desk staff', () => {
     expect(screen.getByText('and 2 more')).toBeTruthy();
     expect(await screen.findByText('2 of 5 out of service until reopened')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  describe('what was entered as it is taken out of service', () => {
+    const taking = async () => {
+      renderApp('/o/a/r/r-tripods', world({ held: DESK }));
+      const button = await screen.findByRole('button', { name: 'Take out of service' });
+      button.focus();
+      fireEvent.click(button);
+      return screen.findByRole('dialog', { name: 'Take Tripod out of service' });
+    };
+
+    it.each(ALL_WAYS)('is nothing yet as it opens: %s closes it', async (way) => {
+      await expectCloses(await taking(), way);
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Take out of service' }));
+    });
+
+    it.each([
+      ['a planned start', () => fireEvent.click(screen.getByRole('radio', { name: 'A planned start' }))],
+      ['how many', () => fireEvent.change(screen.getByLabelText('How many'), { target: { value: '2' } })],
+      ['a note', () => fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Legs broken' } })],
+    ])('isn’t dropped without a question: %s', async (_, enter) => {
+      const dialog = await taking();
+      expectInFoot(dialog, 'Take out of service', 'Cancel');
+      enter();
+      await expectAsks(dialog);
+    });
   });
 
   it('takes it out of service for a planned window, and says a refusal as a sentence', async () => {

@@ -11,7 +11,7 @@
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import { type Booking, changedPatch, type Problem, storedDraft, type Translator } from '@open-scheduler/core';
+import { type Booking, changedPatch, storedDraft, type Translator } from '@open-scheduler/core';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formProblem } from '../../admin/refusal';
@@ -20,10 +20,9 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { stale } from '../../reads/decide';
 import { useClients } from '../../session/session';
-import { Dialog } from '../../ui/dialog';
 import { FieldGroup, TextAreaField } from '../../ui/field';
-import { Form } from '../../ui/form';
-import { Loaded } from '../../ui/loaded';
+import { FormDialog } from '../../ui/form-dialog';
+import { FirstRead } from '../parts/first-read';
 import { withoutNote } from '../parts/use-check';
 import { localOf } from '../times';
 import type { ChangeButtonProps } from '../words';
@@ -150,7 +149,7 @@ function ChangeForm(props: ChangeProps) {
     if (!patch || start === null || end === null) {
       throw formProblem([{ path: ['amount'], code: 'app.equipment.book.amountNeeded' }]);
     }
-    if (!differs) return props.onClose();
+    if (!differs) return;
     let made: Booking;
     try {
       made = await unwrap(
@@ -183,101 +182,87 @@ function ChangeForm(props: ChangeProps) {
     />
   );
   return (
-    <Dialog title={t('app.equipment.change.title')} onClose={props.onClose}>
-      <Form
-        onSubmit={submit}
-        submit={t('app.equipment.change.submit')}
-        actions={
-          <>
-            <Button onClick={props.onClose}>{t('app.cancel')}</Button>
-            {props.page && (
-              <Button variant="text" component={Link} to={props.page}>
-                {t('app.equipment.change.page')}
-              </Button>
+    <FormDialog
+      title={t('app.equipment.change.title')}
+      submit={t('app.equipment.change.submit')}
+      onClose={props.onClose}
+      onSubmit={submit}
+      more={
+        props.page && (
+          <Button variant="text" component={Link} to={props.page}>
+            {t('app.equipment.change.page')}
+          </Button>
+        )
+      }
+    >
+      <What
+        data={data}
+        item={item}
+        category={category}
+        name={item.name}
+        when={out ? spanText(tag, zone, booking.start, booking.end) : null}
+      />
+      {oneDay ? (
+        <DayAndTimes
+          zone={zone}
+          step={category.minuteStep}
+          times={{ day: times.startDay, from: times.startTime, to: times.endTime }}
+          errors={errors}
+          onChange={(next) => setTimes(timesOfDay(next))}
+        />
+      ) : (
+        <FieldGroup name="when" legend={t('app.equipment.book.when')}>
+          <Box sx={{ display: 'grid', gap: 2 }}>
+            {!out && (
+              <DayAndTime
+                name="start"
+                dayLabel={t('app.equipment.find.startDay')}
+                timeLabel={t('app.equipment.find.startTime')}
+                day={times.startDay}
+                time={times.startTime}
+                step={category.minuteStep}
+                error={errors.start && t(errors.start)}
+                required
+                onChange={(next) => setTimes(startMoved(times, next, zone))}
+              />
             )}
-          </>
-        }
-      >
-        <What
-          data={data}
-          item={item}
-          category={category}
-          name={item.name}
-          when={out ? spanText(tag, zone, booking.start, booking.end) : null}
+            {endField}
+          </Box>
+        </FieldGroup>
+      )}
+      {several && (
+        <CountField
+          name="amount"
+          label={t('app.equipment.book.amount')}
+          hint={t('app.equipment.book.amountHint', { capacity: item.capacity })}
+          max={item.capacity}
+          value={amountText}
+          onChange={setAmountText}
         />
-        {oneDay ? (
-          <DayAndTimes
-            zone={zone}
-            step={category.minuteStep}
-            times={{ day: times.startDay, from: times.startTime, to: times.endTime }}
-            errors={errors}
-            onChange={(next) => setTimes(timesOfDay(next))}
-          />
-        ) : (
-          <FieldGroup name="when" legend={t('app.equipment.book.when')}>
-            <Box sx={{ display: 'grid', gap: 2 }}>
-              {!out && (
-                <DayAndTime
-                  name="start"
-                  dayLabel={t('app.equipment.find.startDay')}
-                  timeLabel={t('app.equipment.find.startTime')}
-                  day={times.startDay}
-                  time={times.startTime}
-                  step={category.minuteStep}
-                  error={errors.start && t(errors.start)}
-                  required
-                  onChange={(next) => setTimes(startMoved(times, next, zone))}
-                />
-              )}
-              {endField}
-            </Box>
-          </FieldGroup>
-        )}
-        {several && (
-          <CountField
-            name="amount"
-            label={t('app.equipment.book.amount')}
-            hint={t('app.equipment.book.amountHint', { capacity: item.capacity })}
-            max={item.capacity}
-            value={amountText}
-            onChange={setAmountText}
-          />
-        )}
-        <TextAreaField
-          name="description"
-          label={t('app.equipment.book.note')}
-          rows={2}
-          maxLength={MAX_NOTE}
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-        />
-        <CheckLines
-          check={check}
-          // One that waited before still does: nothing new to say.
-          requested={requested && booking.status !== 'requested'}
-          approval={t('app.equipment.change.approval')}
-          notBack={asks && notBack}
-          name={item.name}
-        />
-      </Form>
-    </Dialog>
-  );
-}
-
-/** What the form needs to be read, when that failed: its dialog with why. */
-function Unread(props: { problem: Problem; reload(): void; onClose(): void }) {
-  const { t } = useI18n();
-  return (
-    <Dialog title={t('app.equipment.change.title')} onClose={props.onClose}>
-      <Loaded loading={false} problem={props.problem} reload={props.reload}>
-        {null}
-      </Loaded>
-    </Dialog>
+      )}
+      <TextAreaField
+        name="description"
+        label={t('app.equipment.book.note')}
+        rows={2}
+        maxLength={MAX_NOTE}
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+      />
+      <CheckLines
+        check={check}
+        // One that waited before still does: nothing new to say.
+        requested={requested && booking.status !== 'requested'}
+        approval={t('app.equipment.change.approval')}
+        notBack={asks && notBack}
+        name={item.name}
+      />
+    </FormDialog>
   );
 }
 
 /** `ChangeDialog` where the page has the booking alone: how many of its item there are is read as it opens. */
 export function ChangeOf(props: Omit<ChangeProps, 'item'>) {
+  const { t } = useI18n();
   const { library } = useClients();
   // As it was when the form opened: a change made meanwhile is found by its version.
   const [booking] = useState(props.booking);
@@ -286,8 +271,7 @@ export function ChangeOf(props: Omit<ChangeProps, 'item'>) {
     (signal) => unwrap(library.GET('/v1/resources/{resource_id}', { params: { path: { resource_id: id } }, signal })),
     [library, id],
   );
-  if (read.problem) return <Unread problem={read.problem} reload={read.reload} onClose={props.onClose} />;
-  if (!read.data) return null;
+  if (!read.data) return <FirstRead title={t('app.equipment.change.title')} read={read} onClose={props.onClose} />;
   const { name, resource_type_id: category, capacity } = read.data;
   return <ChangeDialog {...props} booking={booking} item={{ id, name, category, capacity }} />;
 }
@@ -310,10 +294,10 @@ export function EquipmentChangeButton(props: ChangeButtonProps) {
 }
 
 function Changing(props: ChangeButtonProps & { onClose(): void }) {
+  const { t } = useI18n();
   const { booking, onClose } = props;
   const equipment = useEquipment(booking.workspace_id);
-  if (equipment.problem) return <Unread problem={equipment.problem} reload={equipment.reload} onClose={onClose} />;
-  if (!equipment.data) return null;
+  if (!equipment.data) return <FirstRead title={t('app.equipment.change.title')} read={equipment} onClose={onClose} />;
   return (
     <ChangeOf
       data={equipment.data}

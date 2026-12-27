@@ -11,7 +11,7 @@ import { BookDialog } from '../src/products/equipment/book';
 import { useEquipment } from '../src/products/equipment/data';
 import { EquipmentWords } from '../src/products/equipment/words';
 import { pluginOut } from './admin';
-import { dayOf, mouse } from './controls';
+import { choose, dayOf, mouse } from './controls';
 import {
   BORROWER,
   DESK,
@@ -24,6 +24,7 @@ import {
 } from './equipment';
 import { csvMessages, type FakeRequest, type Handler, json, productsMessages, refused } from './fake-api';
 import { renderTree } from './render';
+import { ALL_WAYS, expectAsks, expectCloses, expectInFoot } from './ways-out';
 
 const ZONE = process.env.TZ;
 const NOW = new Date('2027-03-15T09:07:00Z');
@@ -476,6 +477,53 @@ describe('out of service then', () => {
     const { api, posts } = await open();
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(itemReads(api)).toHaveLength(0);
+  });
+});
+
+describe('what was entered', () => {
+  const SEVERAL = { item: LAPTOP, amount: 2, held: DESK };
+
+  it.each(ALL_WAYS)('is nothing yet for the time and the amount it was opened with: %s closes it', async (way) => {
+    const { form, dialog } = await open({ ...SEVERAL, editTimes: true });
+    expect(await form.findByText('It’s free then.')).toBeTruthy();
+    await expectCloses(dialog, way);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a note', () => fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'For the workshop' } })],
+    ['one more of it', () => fireEvent.click(screen.getByRole('button', { name: 'One more', hidden: true }))],
+    ['a person', () => pickPerson('Carol')],
+    ['a time', () => fireEvent.change(screen.getByLabelText('To'), { target: { value: '12:00' } })],
+    ['that it repeats', () => choose(screen.getByLabelText('Repeat'), 'Every week')],
+  ] as [string, () => unknown][])('isn’t dropped without a question: %s', async (_, enter) => {
+    const { dialog } = await open({ ...SEVERAL, editTimes: true });
+    await enter();
+    await expectAsks(dialog);
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('stays after a refusal, and is still asked about', async () => {
+    const { form, dialog } = await open({
+      answer: (request) =>
+        isDryRun(request)
+          ? json(equipmentBooking(), 201)
+          : refused(409, 'booking.conflict', { params: { resource_name: 'Microscope', start: START, end: END } }),
+      more: {
+        'GET /api/v1/plugins/products/equipment/items/{resource_id}': () =>
+          json({ category_id: 'rt-instrument', qualification_required: false, qualified: true, out_of_service: [] }),
+      },
+    });
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'For the workshop' } });
+    fireEvent.click(form.getByRole('button', { name: 'Book' }));
+    expect(await form.findByRole('alert')).toBeTruthy();
+    expect((form.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('For the workshop');
+    await expectAsks(dialog);
+  });
+
+  it('scrolls under the title while the buttons stay', async () => {
+    const { dialog } = await open();
+    expectInFoot(dialog, 'Book', 'Cancel');
   });
 });
 

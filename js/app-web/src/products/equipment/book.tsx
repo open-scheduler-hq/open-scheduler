@@ -54,9 +54,8 @@ import { useApi } from '../../api/use-api';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { DayField, TimeField } from '../../ui/day-field';
-import { Dialog } from '../../ui/dialog';
 import { TextAreaField } from '../../ui/field';
-import { Form } from '../../ui/form';
+import { FormDialog } from '../../ui/form-dialog';
 import { Notice } from '../../ui/notice';
 import { type BookingIn, type Check, type DryRun, useCheck, useSeriesCheck, withoutNote } from '../parts/use-check';
 import { instantOf, localOf } from '../times';
@@ -524,7 +523,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
 
   async function submitSeries() {
     if (untilWrong) throw formProblem([{ path: ['until'], code: untilWrong }]);
-    if (!seriesBody) return;
+    if (!seriesBody) return false;
     let made: SeriesWrite;
     try {
       made = await unwrap(
@@ -543,7 +542,9 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
     }
     const [first] = made.bookings;
     const left = made.skipped.length > 0 ? { left: shownDays(made.skipped, { t, tag, zone: data.zone }) } : {};
-    if (first) props.onBooked(first, { id: made.id, times: made.bookings.length, ...left });
+    if (!first) return false;
+    props.onBooked(first, { id: made.id, times: made.bookings.length, ...left });
+    return true;
   }
 
   async function submit() {
@@ -560,22 +561,30 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
       throw await single.refused(error, body);
     }
     props.onBooked(made);
+    return true;
   }
 
-  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   const submitText =
     others > 0
       ? t(requested ? 'app.equipment.repeat.requestOthers' : 'app.equipment.repeat.bookOthers', { count: others })
       : t(requested ? 'app.equipment.book.request' : 'app.equipment.book.submit');
   return (
-    <Dialog title={t('app.equipment.book.title', { name: item.name })} onClose={props.onClose}>
-      {!category ? (
-        <Box sx={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
-          <Typography>{t('app.equipment.book.noCategory')}</Typography>
-          {cancel}
-        </Box>
-      ) : (
-        <Form onSubmit={submit} submit={submitText} actions={cancel}>
+    <FormDialog
+      title={t('app.equipment.book.title', { name: item.name })}
+      submit={submitText}
+      onClose={props.onClose}
+      onSubmit={submit}
+      instead={
+        !category && (
+          <Box sx={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
+            <Typography>{t('app.equipment.book.noCategory')}</Typography>
+            <Button onClick={props.onClose}>{t('app.cancel')}</Button>
+          </Box>
+        )
+      }
+    >
+      {category && (
+        <>
           {props.intro && <Notice kind="info">{props.intro}</Notice>}
           <What
             data={data}
@@ -644,9 +653,9 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
           ) : (
             <CheckLines check={single.check} requested={requested} notBack={single.notBack} name={item.name} />
           )}
-        </Form>
+        </>
       )}
-    </Dialog>
+    </FormDialog>
   );
 }
 

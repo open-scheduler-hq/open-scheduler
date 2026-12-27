@@ -30,6 +30,7 @@ import {
 } from './equipment';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderTree } from './render';
+import { expectAsks } from './ways-out';
 
 const ZONE = process.env.TZ;
 /** A Monday, 10:07 in Berlin. */
@@ -507,11 +508,12 @@ describe('what the dialog says of the times', () => {
     expect(await form.findAllByText('This booking starts too soon: book at least 1 day ahead.')).toHaveLength(1);
   });
 
-  it('says it when somebody was quicker, checks again, and offers the others', async () => {
+  it('says it when somebody was quicker, checks again, and offers the others: all that was entered stays', async () => {
     let meanwhile = false;
-    const { form, asked } = await open({
+    const { form, asked, sent, dialog } = await open({
       answer: (request) => {
-        if (!isDryRun(request)) {
+        const whole = (request.body as { on_conflict: string }).on_conflict === 'fail';
+        if (!isDryRun(request) && whole) {
           meanwhile = true;
           return refused(409, 'series.rejected', { params: { count: 1 }, occurrences: [taken(MONDAYS[2])] });
         }
@@ -521,6 +523,7 @@ describe('what the dialog says of the times', () => {
       },
     });
     await choose(field('Repeat'), 'Every week');
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Course' } });
     await form.findByText('It’s free all 9 times, the last on May 17, 2027.');
     fireEvent.click(form.getByRole('button', { name: 'Book' }));
     expect(await form.findByText('One of the times isn’t possible, so nothing was booked.')).toBeTruthy();
@@ -528,6 +531,14 @@ describe('what the dialog says of the times', () => {
     expect(await form.findByRole('button', { name: 'Book the other 8' })).toBeTruthy();
     expect(form.getByText('1 of 9 isn’t free: Apr 5')).toBeTruthy();
     expect(asked()).toHaveLength(2);
+    await expectAsks(dialog);
+    fireEvent.click(form.getByRole('button', { name: 'Book the other 8' }));
+    await waitFor(() => expect(booked).toHaveBeenCalledTimes(1));
+    expect(sent().map((request) => request.body)).toEqual([
+      expect.objectContaining({ on_conflict: 'fail', description: 'Course' }),
+      expect.objectContaining({ on_conflict: 'skip', description: 'Course' }),
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('says a limit of the server at “Until”', async () => {
