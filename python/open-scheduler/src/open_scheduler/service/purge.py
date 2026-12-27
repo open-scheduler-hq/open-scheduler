@@ -20,7 +20,7 @@ from . import events
 from .context import Context, field_defs
 from .convert import resource_out
 from .resources import resource_event_facts
-from .roles import remove_user_assignments
+from .roles import remove_user_assignments, users_admin_assignments
 from .substitutes import remove_user_substitutes
 
 __all__ = ["check_user_id", "purge_group", "purge_user", "refuse_user_id"]
@@ -98,10 +98,11 @@ def _remove_from_principal_fields(s: OSSession, entry: dict[str, str]) -> int:
 def purge_user(ctx: Context, user_id: str) -> PurgeReport:
     """Purge `user_id` from `ctx`'s tenant as `ctx`'s user: `tenant.admin`, then `role.assign` on each of their
     assignments (the library's own context, without hooks, allows everything). `LastAdmin` when they hold the last
-    admin assignment."""
+    admin assignment, or the last that makes anyone an admin."""
+    vacant = users_admin_assignments(ctx, user_id)
     with ctx.write() as s:
         ctx.authorize("tenant.admin", None)
-        assignments = remove_user_assignments(ctx, s, user_id)
+        assignments = remove_user_assignments(ctx, s, user_id, vacant)
         notices = _remove_from_notices(ctx.tenant_id, s, user_id)
         resources = _remove_from_principal_fields(s, {"kind": "user", "id": user_id})
         substitutes = remove_user_substitutes(s, user_id)

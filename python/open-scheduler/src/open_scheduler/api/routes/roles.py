@@ -71,7 +71,8 @@ def get_role(s: Session, role_id: uuid.UUID) -> RoleOut:
 
 @roles.patch("/roles/{role_id}", responses=problems(409, 415))
 def update_role(s: Session, role_id: uuid.UUID, body: RolePatch) -> RoleOut:
-    """Removing `tenant.admin` from the only role that gives it tenant-wide is 409 `role_assignment.last_admin`."""
+    """Removing `tenant.admin` from the only role that gives it tenant-wide, or the only one that gives it to anyone, is
+    409 `role_assignment.last_admin`."""
     return s.roles.update(role_id, body)
 
 
@@ -124,6 +125,7 @@ def get_role_assignment(s: Session, role_assignment_id: uuid.UUID) -> RoleAssign
 )
 def delete_role_assignment(s: Session, role_assignment_id: uuid.UUID) -> Response:
     """The tenant's last tenant-wide assignment of a role with `tenant.admin` stays (409
-    `role_assignment.last_admin`)."""
+    `role_assignment.last_admin`), and so does the last that makes anyone an admin, where the host knows who is in its
+    groups: one for a group without members makes no one an admin."""
     s.role_assignments.delete(role_assignment_id)
     return no_content()

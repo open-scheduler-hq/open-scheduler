@@ -2,11 +2,12 @@
 and the guard that keeps a tenant's last admin."""
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any, get_args
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import text
 
 from open_scheduler.errors import Forbidden, NotFound, SchedulerError, ValidationFailed
 from open_scheduler.hooks import User
@@ -329,6 +330,113 @@ def test_the_last_tenant_wide_admin_assignment_stays(s: SchedulerSession, ws: Wo
         s.role_assignments.delete(bobs.id)
     assert code_of(refused) == (409, "role_assignment.last_admin")
     assert s.role_assignments.get(bobs.id) == bobs
+
+
+class Directory(Recorder):
+    """Hooks of a host that knows its people and groups. It is never asked while the library has a transaction open."""
+
+    def __init__(self, db: Database) -> None:
+        super().__init__()
+        self._db = db
+        self.people = {"alice", "bob"}
+        self.groups: dict[str, set[str]] = {"board": set()}
+        self.asked = 0
+
+    def _ask(self) -> None:
+        self.asked += 1
+        with self._db.session("acme") as s, s.begin():  # a write of the host's own: the library's would block it
+            s.execute(text("UPDATE os_role SET description = description"))
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        self._ask()
+        return User(id=user_id) if user_id in self.people else None
+
+    def group_members(self, tenant_id: str, group: str) -> Iterable[str]:
+        self._ask()
+        return self.groups.get(group, set())
+
+    def all_users(self, tenant_id: str) -> Iterable[str]:
+        self._ask()
+        return self.people
+
+
+@pytest.fixture
+def directory(db: Database) -> Directory:
+    return Directory(db)
+
+
+@pytest.fixture
+def known(db: Database, directory: Directory) -> Iterator[SchedulerSession]:
+    """A session whose host knows who its people are and who is in its groups."""
+    with Scheduler(db, directory, load_entry_points=False).session("acme", ALICE) as session:
+        yield session
+
+
+def test_an_admin_assignment_that_names_no_one_keeps_nobody_an_admin(
+    known: SchedulerSession, directory: Directory
+) -> None:
+    owner = next(r for r in known.roles.presets() if r.preset == "owner")
+    alices = give(known, owner, "user", "alice")
+    give(known, owner, "group", "board")
+    give(known, owner, "user", "gone")  # disabled, or no member any more
+    for attempt in (lambda: known.role_assignments.delete(alices.id), lambda: known.purge_user("alice")):
+        with pytest.raises(SchedulerError) as refused:
+            attempt()
+        assert code_of(refused) == (409, "role_assignment.last_admin")
+    assert known.role_assignments.get(alices.id) == alices
+    directory.groups["board"] = {"bob"}
+    known.role_assignments.delete(alices.id)
+
+
+def test_a_host_that_only_looks_people_up_may_not_know_an_admin_yet(db: Database) -> None:
+    class Seen(Recorder):  # as an engine that knows the people whose tokens it has seen
+        def get_user(self, tenant_id: str, user_id: str) -> User | None:
+            return ALICE if user_id == "alice" else None
+
+    with Scheduler(db, Seen(), load_entry_points=False).session("acme", ALICE) as s:
+        owner = next(r for r in s.roles.presets() if r.preset == "owner")
+        alices = give(s, owner, "user", "alice")
+        give(s, owner, "user", "bob")
+        s.role_assignments.delete(alices.id)
+
+
+def test_everyone_counts_as_admins_only_where_there_is_anyone(known: SchedulerSession, directory: Directory) -> None:
+    owner = next(r for r in known.roles.presets() if r.preset == "owner")
+    alices = give(known, owner, "user", "alice")
+    give(known, owner, "everyone")
+    directory.people = set()
+    with pytest.raises(SchedulerError) as refused:
+        known.role_assignments.delete(alices.id)
+    assert code_of(refused) == (409, "role_assignment.last_admin")
+    directory.people = {"bob"}
+    known.role_assignments.delete(alices.id)
+
+
+def test_a_role_keeps_tenant_admin_while_the_others_that_have_it_name_no_one(
+    known: SchedulerSession, directory: Directory
+) -> None:
+    boss = role(known, "Boss", "tenant.admin", "workspace.view")
+    give(known, boss, "user", "alice")
+    give(known, role(known, "Deputy", "tenant.admin"), "group", "board")
+    with pytest.raises(SchedulerError) as refused:
+        known.roles.update(boss.id, RolePatch(permissions=["workspace.view"]))
+    assert code_of(refused) == (409, "role_assignment.last_admin")
+    directory.groups["board"] = {"bob"}
+    assert known.roles.update(boss.id, RolePatch(permissions=["workspace.view"])).permissions == ["workspace.view"]
+
+
+def test_assignments_that_name_no_one_may_go_and_others_ask_no_host(
+    known: SchedulerSession, directory: Directory, ws: WorkspaceOut
+) -> None:
+    owner = next(r for r in known.roles.presets() if r.preset == "owner")
+    give(known, owner, "user", "gone")
+    board = give(known, owner, "group", "board")
+    known.role_assignments.delete(board.id)  # nobody was an admin through it
+    assert directory.asked > 0
+    directory.asked = 0
+    known.role_assignments.delete(give(known, role(known, "Reader", "workspace.view"), "user", "bob").id)
+    known.role_assignments.delete(give(known, owner, "user", "bob", ws).id)
+    assert directory.asked == 0
 
 
 def test_the_last_admin_role_keeps_tenant_admin(s: SchedulerSession) -> None:

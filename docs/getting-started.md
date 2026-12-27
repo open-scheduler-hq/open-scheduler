@@ -1350,8 +1350,11 @@ also the way back in when no owner is left. Nobody can give a role a permission 
 one off the `owner` role can't put it back: the command says what the role lacks, and `--reset-owner-role` gives it
 every permission again, the plugins' included. Once there is one, the tenant keeps one: deleting the last tenant-wide
 assignment of a role with `tenant.admin`, or taking `tenant.admin` from the last such role, is 409
-`role_assignment.last_admin`. Continuing the example, with `Scheduler.bootstrap_owner`, which does what the command
-does, and a rule of your own on top of the model:
+`role_assignment.last_admin`. If your hooks have a `UserDirectory` (section 20), an assignment counts only while it
+makes anyone an admin: one for a group without members doesn't, nor one for a user your `get_user` no longer knows.
+
+Continuing the example, with `Scheduler.bootstrap_owner`, which does what the command does, and a rule of your own on
+top of the model:
 
 ```python
 from open_scheduler.permissions import decide

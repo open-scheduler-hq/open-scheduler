@@ -712,6 +712,26 @@ def only_admin_through_a_group(acme: Acme) -> uuid.UUID:
     return admins
 
 
+def test_an_empty_group_with_the_owner_role_is_no_other_admin(acme: Acme) -> None:
+    leads = acme.group("Leads", role=acme.owner_role)
+    with acme.library(acme.alice) as ss:
+        for assignment in ss.role_assignments.list(limit=500).items:
+            if assignment.principal.id == str(acme.bob.id):
+                ss.role_assignments.delete(assignment.id)
+    [alices] = [a for a in acme.assignments() if a.principal_id == str(acme.alice.id)]
+
+    def give_up() -> Any:
+        path = f"/api/v1/role-assignments/{alices.id}"
+        return acme.world.call("DELETE", path, session=acme.session(acme.alice), organization=acme.id)
+
+    before = snapshot(acme)
+    problem(give_up(), 409, "role_assignment.last_admin")
+    nothing_changed(acme, before)
+    path = f"/organization/groups/{leads}/members"
+    assert acme.call(acme.alice, "PUT", path, {"user_ids": [str(acme.bob.id)]}).status_code == 200
+    assert give_up().status_code == 204
+
+
 def test_the_last_admin_stays(acme: Acme) -> None:
     admins = only_admin_through_a_group(acme)
     before = snapshot(acme)

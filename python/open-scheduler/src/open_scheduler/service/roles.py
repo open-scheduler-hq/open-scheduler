@@ -6,12 +6,13 @@ tenant-wide ones and for every assignment), and given and taken back with `role.
 
 A tenant that has a tenant-wide assignment of a role with `tenant.admin` keeps one (§3.4). The writes that could take
 the last one away lock every role row (in id order), then every tenant-wide assignment of a role with `tenant.admin`
-(in id order), and count what would remain. Role writes take turns on the role rows; a new assignment holds its role's
-row against deletion (`FOR KEY SHARE`).
+(in id order), and count what would remain. A host with a `UserDirectory` is asked before the write which of them make
+anyone an admin (`_vacant_admins`): one for a group nobody is in keeps no admin. Role writes take turns on the role
+rows; a new assignment holds its role's row against deletion (`FOR KEY SHARE`).
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -20,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..engine.fields import Issue
 from ..errors import AssignmentExists, InUse, LastAdmin, NotFound, RoleNameTaken
+from ..hooks import UserDirectory, UserLookup
 from ..ids import uuid7
 from ..permissions import PRESET_NAMES, PRESETS, RoleModel, known_permission
 from ..schemas import (
@@ -45,11 +47,13 @@ from .context import (
     ensure_external_id_free,
     get_or_404,
     lookup_shared,
+    operation_running,
     paginate,
     raise_issues,
     refuse_reserved_external_id,
 )
 from .convert import role_assignment_out, role_out, workspace_out
+from .users import lookup_user
 
 if TYPE_CHECKING:
     from . import SchedulerSession
@@ -62,6 +66,7 @@ __all__ = [
     "ensure_presets",
     "make_role",
     "remove_user_assignments",
+    "users_admin_assignments",
 ]
 
 TENANT_ADMIN = "tenant.admin"
@@ -155,16 +160,61 @@ def _admins(assignments: Sequence[RoleAssignment], roles: Sequence[Role]) -> lis
     return [a for a in assignments if a.workspace_id is None and a.role_id in admin_roles]
 
 
-def _last_admin() -> LastAdmin:
-    return LastAdmin("the tenant would have no tenant-wide assignment of a role with tenant.admin left")
+def _vacant_admins(ctx: Context, going: Callable[[RoleAssignment], bool]) -> frozenset[uuid.UUID]:
+    """The tenant-wide assignments of a role with `tenant.admin` that make no one an admin, as a host with a
+    `UserDirectory` knows it: for a group nobody is in, for everyone where there is no one, or for a user its
+    `get_user` doesn't know (any more), other than the caller. None of them when `going` picks no admin assignment, so
+    there is nothing to keep, or when the host has no directory. It asks the host, so it comes before the write; inside
+    a running operation it asks nothing, as `prepare_stages`."""
+    hooks = ctx.hooks
+    if not isinstance(hooks, UserDirectory) or operation_running():
+        return frozenset()
+    with ctx.read() as s:
+        found = _admins(
+            list(s.scalars(select(RoleAssignment).where(RoleAssignment.workspace_id.is_(None)))),
+            list(s.scalars(select(Role))),
+        )
+        if not any(going(a) for a in found):
+            return frozenset()
+        admins = [(a.id, a.principal_kind, a.principal_id) for a in found]
+
+    def anyone(kind: str, id: str | None) -> bool:
+        if kind == "everyone" or id is None:
+            return any(True for _ in hooks.all_users(ctx.tenant_id))
+        if kind == "group":
+            return any(True for _ in hooks.group_members(ctx.tenant_id, id))
+        known = id == ctx.user.id or not isinstance(hooks, UserLookup)
+        return known or lookup_user(hooks, ctx.tenant_id, id) is not None
+
+    return frozenset(id for id, kind, principal in admins if not anyone(kind, principal))
 
 
-def remove_user_assignments(ctx: Context, s: OSSession, user_id: str) -> int:
+def _keep_an_admin(
+    admins: Sequence[RoleAssignment], going: Callable[[RoleAssignment], bool], vacant: Collection[uuid.UUID]
+) -> None:
+    """Refuse a write that takes the assignments `going` picks from `admins`, the tenant's locked admin assignments,
+    when none would stay, or none that makes anyone an admin while one of those going does (`vacant`: those that make
+    no one an admin, `_vacant_admins`)."""
+    lost = [a for a in admins if going(a)]
+    left = [a for a in admins if not going(a)]
+    if not lost or any(a.id not in vacant for a in left):
+        return
+    if not left or any(a.id not in vacant for a in lost):
+        raise LastAdmin("the tenant would have no tenant-wide assignment of a role with tenant.admin left for anyone")
+
+
+def users_admin_assignments(ctx: Context, user_id: str) -> frozenset[uuid.UUID]:
+    """What `remove_user_assignments` needs to know from the host, asked before its write."""
+    return _vacant_admins(ctx, lambda a: a.principal_kind == "user" and a.principal_id == user_id)
+
+
+def remove_user_assignments(ctx: Context, s: OSSession, user_id: str, vacant: Collection[uuid.UUID] = ()) -> int:
     """Delete every role assignment naming the user `user_id` (M7 spec §3.6), in `s`, a write: each as
     `RoleAssignments.delete` would, `role.assign` asked on each before any goes (one refusal is 403 with nothing
     removed), each with its `role_assignment.deleted` event. It locks as that does: the roles, then the admin
     assignments and the user's in id order. 409 `role_assignment.last_admin` when no tenant-wide assignment of a role
-    with `tenant.admin` would be left; a group's or everyone's counts. Returns how many went."""
+    with `tenant.admin` would be left, but for the `vacant` ones (`users_admin_assignments`); a group's or everyone's
+    counts. Returns how many went."""
     roles = _lock_roles(s)
     admin_roles = [r.id for r in roles if TENANT_ADMIN in r.permissions]
     is_admin = and_(RoleAssignment.workspace_id.is_(None), RoleAssignment.role_id.in_(admin_roles))
@@ -181,9 +231,7 @@ def remove_user_assignments(ctx: Context, s: OSSession, user_id: str) -> int:
     for assignment in users:
         ctx.authorize("role.assign", role_assignment_out(assignment))
     going = {a.id for a in users}
-    admins = _admins(locked, roles)
-    if admins and all(a.id in going for a in admins):
-        raise _last_admin()
+    _keep_an_admin(_admins(locked, roles), lambda a: a.id in going, vacant)
     for assignment in users:
         events.deleted(s, "role_assignment", role_assignment_out(assignment), workspace_id=assignment.workspace_id)
         s.delete(assignment)
@@ -292,7 +340,9 @@ class Roles:
 
     def update(self, id: uuid.UUID, patch: RolePatch) -> RoleOut:
         """Removing `tenant.admin` from a role with tenant-wide assignments is refused when no other role's would
-        remain (409 `role_assignment.last_admin`)."""
+        remain, or none that makes anyone an admin (409 `role_assignment.last_admin`)."""
+        kept = "permissions" not in patch.model_fields_set or TENANT_ADMIN in (patch.permissions or [])
+        vacant = frozenset[uuid.UUID]() if kept else _vacant_admins(self._ctx, lambda a: a.role_id == id)
         with self._ctx.write() as s:
             role = get_or_404(s, Role, id)
             self._ctx.authorize("role.write", role_out(role))
@@ -319,9 +369,7 @@ class Roles:
             if "external_id" in changed:
                 ensure_external_id_free(s, Role, changed["external_id"], role.id)
             if TENANT_ADMIN in role.permissions and TENANT_ADMIN not in draft.permissions:
-                admins = _admins(_lock_admin_assignments(s, roles), roles)
-                if any(a.role_id == role.id for a in admins) and all(a.role_id == role.id for a in admins):
-                    raise _last_admin()
+                _keep_an_admin(_admins(_lock_admin_assignments(s, roles), roles), lambda a: a.role_id == id, vacant)
             for name, value in changed.items():
                 setattr(role, _ATTRIBUTES.get(name, name), value)
             if changed:
@@ -463,8 +511,9 @@ class RoleAssignments:
             return out
 
     def delete(self, id: uuid.UUID) -> None:
-        """Deleting the tenant's last tenant-wide assignment of a role with `tenant.admin` is refused (409
-        `role_assignment.last_admin`)."""
+        """Deleting the tenant's last tenant-wide assignment of a role with `tenant.admin`, or the last that makes
+        anyone an admin, is refused (409 `role_assignment.last_admin`)."""
+        vacant = _vacant_admins(self._ctx, lambda a: a.id == id)
         with self._ctx.write() as s:
             assignment = get_or_404(s, RoleAssignment, id)
             self._ctx.authorize("role.assign", role_assignment_out(assignment))
@@ -473,9 +522,7 @@ class RoleAssignments:
             fresh = next((a for a in locked if a.id == id), None)
             if fresh is None:
                 raise NotFound(f"RoleAssignment {id} not found")
-            admins = _admins(locked, roles)
-            if any(a.id == id for a in admins) and all(a.id == id for a in admins):
-                raise _last_admin()
+            _keep_an_admin(_admins(locked, roles), lambda a: a.id == id, vacant)
             events.deleted(s, "role_assignment", role_assignment_out(fresh), workspace_id=fresh.workspace_id)
             s.delete(fresh)
 
