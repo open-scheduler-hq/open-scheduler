@@ -10,9 +10,14 @@ let dialogs = 0;
 /**
  * Opens the dialog in `host` and answers the id of the action whose button closed it, the primary action's when the
  * form is submitted (Enter in a field), or `null` when it closes any other way (Escape). Buttons in the body are the
- * plugin's: they run its handlers and never answer the dialog (one without a type is made a plain button).
+ * plugin's: they run its handlers and never answer the dialog (one without a type is made a plain button). `signal`
+ * takes it away unanswered.
  */
-export function openDialog(host: ShadowRoot | HTMLElement, options: DialogOptions): Promise<string | null> {
+export function openDialog(
+  host: ShadowRoot | HTMLElement,
+  options: DialogOptions,
+  signal?: AbortSignal,
+): Promise<string | null> {
   const document = host.ownerDocument ?? globalThis.document;
   const dialog = document.createElement('dialog');
   dialog.className = 'os-dialog';
@@ -72,6 +77,7 @@ export function openDialog(host: ShadowRoot | HTMLElement, options: DialogOption
       },
       { once: true },
     );
+    signal?.addEventListener('abort', () => dialog.close(), { once: true });
     host.append(dialog);
     dialog.showModal();
   });
@@ -94,8 +100,8 @@ export interface Sheet {
 }
 
 /**
- * Puts `element` in a modal `<dialog>` in `host` (M5 spec §6), e.g. a booking form: Escape or `close()` takes it away.
- * Whatever the element shows decides its size; the dialog only frames it. `label` names it for assistive technology:
+ * Puts `element` in a modal `<dialog>` in `host` (M5 spec §6), e.g. a booking form: `close()` takes it away, and Escape
+ * calls `leave`, by default the same. Whatever the element shows decides its size; the dialog only frames it. `label` names it for assistive technology:
  * a title inside the element's shadow root can't (`aria-labelledby` doesn't cross it).
  */
 export function openSheet(
@@ -103,6 +109,7 @@ export function openSheet(
   element: HTMLElement,
   cover?: Element,
   label?: string,
+  leave?: () => void,
 ): Sheet {
   const document = host.ownerDocument ?? globalThis.document;
   const dialog = document.createElement('dialog');
@@ -124,11 +131,21 @@ export function openSheet(
   const close = (): void => {
     if (open) dialog.close();
   };
-  // Escape: the browser's own close, made explicit so every close path goes through `close`.
-  dialog.addEventListener('cancel', (event) => {
+  // Escape, made explicit so every way out goes through `leave`. The key itself: the browser gives `cancel` only to the
+  // first of two in a row, and closes the dialog at the second. Not one that something in the element took, nor one for
+  // a dialog of the element's own.
+  const left = (event: Event): void => {
     event.preventDefault();
-    close();
+    (leave ?? close)();
+  };
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+    const path = event.composedPath();
+    if (path.slice(0, path.indexOf(dialog)).some((node) => (node as Element).localName === 'dialog')) return;
+    left(event);
   });
+  // Any other request to close it, such as Back on Android.
+  dialog.addEventListener('cancel', left);
   host.append(dialog);
   dialog.showModal();
   if (cover) {

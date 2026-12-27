@@ -250,7 +250,8 @@ differently there too: see the end of Changed, and Fixed.
   refused one template is gone when you choose another.
 - **"New booking" asks before it drops what was entered** (its "Close", Escape, the browser's Back), as every other form
   does, and Back over a resource's details closes the form alone. While a booking is being saved, its form stays open.
-  `<os-booking-form>` tells a page of your own the same: its properties `edited` and `saving`.
+  `<os-booking-form>` tells a page of your own the same: its properties `edited` and `saving`. The form that the
+  timeline, the calendar and the list open themselves asks too.
 - **What stands in the way of half a day is said in words**: "already away (Dec 28, 2026, the afternoon)", where a form,
   an approval or a bar dropped on the timeline said "12:00 PM – Dec 29, 2026, 12:00 AM". Whole and half days are those
   of the workspace, whatever zone the times are in. For a page of your own, `createTranslator` takes them as `days`.

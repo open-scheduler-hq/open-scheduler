@@ -1,10 +1,10 @@
 /**
  * How a view opens `<os-booking-form>` (M5 spec §6): in a sheet over the view, with the view's read as `context`, for a
- * booking or for the bar the user drew. The form's events stop at the sheet: the view handles them and dispatches its
- * own, so a page hears each change once (spec §2.1).
+ * booking or for the bar the user drew. Before what was entered goes, the user is asked. The form's events stop at the
+ * sheet: the view handles them and dispatches its own, so a page hears each change once (spec §2.1).
  */
 import { createTranslator, type Registry } from '@open-scheduler/core';
-import { openSheet } from '../dialog';
+import { openDialog, openSheet } from '../dialog';
 import type { OsBookingFormEventMap } from '../events';
 import type { Theme } from '../theme';
 import type { FormDraft } from './options';
@@ -47,6 +47,8 @@ export interface OpenForm {
 
 /** The form's properties a view sets before it connects, so it builds once, from them. */
 interface FormProperties {
+  readonly edited: boolean;
+  readonly saving: boolean;
   registry: Registry;
   context: FormContext;
   draft: FormDraft | null;
@@ -64,8 +66,27 @@ export function openBookingForm(options: OpenFormOptions): OpenForm {
   form.context = options.context;
   if ('draft' in request) form.draft = request.draft;
   // Named as the form titles itself, in the view's language; the form says when that changes ("Edit the series").
-  const title = createTranslator(options.locale).t('bookingId' in request ? 'ui.form.edit_title' : 'ui.form.new_title');
-  const sheet = openSheet(host, form, options.cover, title);
+  const { t } = createTranslator(options.locale);
+  const title = t('bookingId' in request ? 'ui.form.edit_title' : 'ui.form.new_title');
+  const gone = new AbortController();
+  let asking = false;
+  /** The user's way out: what was entered goes only once they say so, and never while it's being saved. */
+  const leave = async (): Promise<void> => {
+    if (form.saving || asking) return;
+    if (form.edited) {
+      asking = true;
+      const actions = [
+        { id: 'keep', text: t('ui.form.keep') },
+        { id: 'discard', text: t('ui.form.discard'), primary: true },
+      ];
+      const answer = await openDialog(host, { title: t('ui.form.discard_title'), actions }, gone.signal);
+      asking = false;
+      if (answer !== 'discard') return;
+    }
+    sheet.close();
+  };
+  const sheet = openSheet(host, form, options.cover, title, () => void leave());
+  void sheet.closed.then(() => gone.abort());
   form.titled = sheet.rename;
   const on = <K extends keyof OsBookingFormEventMap>(type: K, then: (detail: OsBookingFormEventMap[K]) => void) => {
     form.addEventListener(type, (event) => {
@@ -89,7 +110,7 @@ export function openBookingForm(options: OpenFormOptions): OpenForm {
     options.seriesDeleted(detail);
     sheet.close();
   });
-  on('os-close', () => sheet.close());
+  on('os-close', () => void leave());
   on('os-error', (detail) => options.failed(detail));
   form.addEventListener('os-draft-change', (event) => {
     options.drafted?.((event as CustomEvent<OsBookingFormEventMap['os-draft-change']>).detail);

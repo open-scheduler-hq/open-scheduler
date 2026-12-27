@@ -513,6 +513,61 @@ test('a refusal names whole and half days as the form does: the workspace’s, w
   }
 });
 
+test('the form over a view asks before what was entered goes, and Escape in its lists and dialogs is theirs', async ({
+  page,
+}) => {
+  await open(page, week('2027-04-26'));
+  await showWorkspace(page, 'Vacation', VACATION_ROWS);
+  const booked = {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Alice',
+    start: '2027-04-25T22:00:00Z', // Monday in Berlin
+    end: '2027-04-27T22:00:00Z',
+    description: 'A long weekend',
+  };
+  const vacation = await create(page, { ...booked, status: 'confirmed' });
+  const shown = await bar(page, vacation, 'Alice');
+  const question = page.locator('os-timeline dialog.os-dialog');
+  let form = await openForm(page, shown);
+  const note = formField(form, 'description');
+  // Nothing changed: it closes at once, and a list or a dialog of the form's takes the key for itself.
+  const start = when(form, 'start').date;
+  await start.press('Alt+ArrowDown');
+  const calendar = page.locator('.b-date-picker:visible');
+  await expect(calendar).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(calendar).toHaveCount(0);
+  await expect(note).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel booking' }).click();
+  const cancelling = page.getByRole('dialog', { name: 'Cancel this booking?' });
+  await expect(cancelling).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(cancelling).toHaveCount(0);
+  await expect(note).toBeVisible();
+  await note.press('Escape');
+  await expect(form).toHaveCount(0);
+
+  form = await openForm(page, shown);
+  await note.fill('A very long weekend');
+  // As often as they press it: the browser would close the sheet itself at the second one in a row.
+  for (const _ of [1, 2, 3]) {
+    await page.keyboard.press('Escape');
+    await expect(question).toHaveText(/Discard your changes\?/);
+    await expect(question.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(question).toHaveCount(0);
+    await expect(note).toBeFocused();
+  }
+  await formField(form, 'close').click();
+  await question.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(note).toHaveValue('A very long weekend');
+  await formField(form, 'close').click();
+  await question.getByRole('button', { name: 'Discard' }).click();
+  await expect(form).toHaveCount(0);
+  expect((await page.request.delete(`/scheduler/v1/bookings/${vacation.id}`)).status()).toBe(204);
+});
+
 test('an approver who may not approve their own booking sees the refusal under "Confirm now"', async ({ page }) => {
   await open(page, THIS_WEEK); // as Alice, the owner
   const api = page.request;

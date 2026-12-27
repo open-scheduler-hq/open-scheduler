@@ -2941,7 +2941,7 @@ timeline's `os-booking-saved` and `os-booking-deleted` come from what the form s
 | `os-booking-deleted` | `{ id }` |
 | `os-series-saved` | `{ series, created }`: a new series, a change to one (after a schedule change, `series` is the new series), or a series' status button; `series` holds its bookings and the dates it skipped |
 | `os-series-deleted` | `{ id }`: the series and its dates that hadn't started are gone |
-| `os-close` | `{}`: the user pressed Close; nothing was saved since the last `os-booking-saved`. In the timeline's dialog, Escape closes the form too |
+| `os-close` | `{}`: the user pressed Close; nothing was saved since the last `os-booking-saved`. In the dialog a view opens, that or Escape asks first when something was entered |
 | `os-error` | `{ problem, message }`: the form couldn't load, e.g. the booking is gone |
 | `os-draft-change` | `{ bookingType, resources }`: the booking type or the picked resources changed, and once when the form has loaded; a page shows what goes with them, such as `<os-balances>` for the one resource picked |
 
