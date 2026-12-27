@@ -76,14 +76,20 @@ export function RolesPage() {
   };
 
   const holds = useHolds(names.data?.roles);
-  const start = (
-    <>
-      <AddButton {...dialog.link('new')}>{t('app.roles.new')}</AddButton>
-      <Button onClick={() => void addPresets()}>{t('app.roles.presets')}</Button>
-    </>
-  );
+  const add = <AddButton {...dialog.link('new')}>{t('app.roles.new')}</AddButton>;
+  const presets = <Button onClick={() => void addPresets()}>{t('app.roles.presets')}</Button>;
   return (
-    <Page title={t('app.admin.roles')} actions={holds && start}>
+    <Page
+      title={t('app.admin.roles')}
+      actions={
+        holds && (
+          <>
+            {presets}
+            {add}
+          </>
+        )
+      }
+    >
       <StatusLine ref={statusLine}>{note}</StatusLine>
       {refusal && (
         <Lead>
@@ -94,7 +100,12 @@ export function RolesPage() {
         <AdminList<RoleOut>
           caption={t('app.admin.roles')}
           empty={t('app.roles.none')}
-          start={<Actions>{start}</Actions>}
+          start={
+            <Actions>
+              {add}
+              {presets}
+            </Actions>
+          }
           rows={names.data?.roles ?? []}
           rowKey={(role) => role.id}
           columns={[

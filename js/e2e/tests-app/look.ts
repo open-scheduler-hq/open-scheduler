@@ -542,5 +542,12 @@ export async function structure(page: Page): Promise<string[]> {
     const before = levels[at - 1]?.level ?? 1;
     if (level > before + 1) found.push(`heading ${name} is of level ${level} after ${before}`);
   }
+  // The filled button, beside the page's name, is at the end of its line: one looks for it at the same place everywhere.
+  const early = await page.evaluate(() => {
+    const [, actions] = document.querySelector('main h1')?.parentElement?.parentElement?.children ?? [];
+    const buttons = [...(actions?.querySelectorAll('.MuiButton-root') ?? [])];
+    return buttons.slice(0, -1).find((one) => one.matches('.MuiButton-contained'))?.textContent ?? null;
+  });
+  if (early !== null) found.push(`the main button "${early}" is not the last beside the page's name`);
   return found;
 }

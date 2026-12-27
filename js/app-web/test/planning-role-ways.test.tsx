@@ -66,8 +66,9 @@ describe('“Add an open role” beside the title', () => {
         },
       },
     });
-    expect(beside().map((button) => button.textContent)).toEqual(['New allocation', 'Add an open role']);
-    fireEvent.click(beside()[1] as HTMLElement);
+    // The main button at the end, as on every page.
+    expect(beside().map((button) => button.textContent)).toEqual(['Add an open role', 'New allocation']);
+    fireEvent.click(beside()[0] as HTMLElement);
     const dialog = within(await screen.findByRole('dialog', { name: 'Add an open role' }));
     await waitFor(() => expect(document.activeElement).toBe(dialog.getByLabelText('Name')));
     fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'QA engineer' } });

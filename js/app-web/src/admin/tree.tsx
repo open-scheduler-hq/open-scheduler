@@ -321,14 +321,21 @@ export function TreePage() {
   };
 
   const holds = useHolds(read.data);
-  const start = admin && (
-    <>
-      <AddButton onClick={() => open('resources')}>{t('app.tree.addResources')}</AddButton>
-      <Button onClick={() => open('group')}>{t('app.tree.addGroup')}</Button>
-    </>
-  );
+  const add = <AddButton onClick={() => open('resources')}>{t('app.tree.addResources')}</AddButton>;
+  const group = <Button onClick={() => open('group')}>{t('app.tree.addGroup')}</Button>;
   return (
-    <WorkspaceSection label="app.workspaceAdmin.tree" actions={holds && start}>
+    <WorkspaceSection
+      label="app.workspaceAdmin.tree"
+      actions={
+        admin &&
+        holds && (
+          <>
+            {group}
+            {add}
+          </>
+        )
+      }
+    >
       <StatusLine className="tree-status" ref={statusLine}>
         {typeof status === 'string' ? status : status && translator.formatProblem(status)}
       </StatusLine>
@@ -337,10 +344,15 @@ export function TreePage() {
         {nodes.length === 0 ? (
           <Empty
             title={t('app.tree.empty')}
-            {...(start
+            {...(admin
               ? {
                   text: t('app.tree.emptyText'),
-                  action: <PartActions sx={{ justifyContent: 'center' }}>{start}</PartActions>,
+                  action: (
+                    <PartActions sx={{ justifyContent: 'center' }}>
+                      {add}
+                      {group}
+                    </PartActions>
+                  ),
                 }
               : {})}
           />

@@ -309,13 +309,13 @@ export function PeoplePage() {
         managing &&
         read && (
           <>
-            {holds && add}
-            <Button component={Link} to={`${base}/people/import`} startIcon={<UploadFileOutlined />}>
-              {t('app.people.importCsv')}
-            </Button>
             <Button component={Link} to={`${base}/people/lists`}>
               {t('app.people.lists.title')}
             </Button>
+            <Button component={Link} to={`${base}/people/import`} startIcon={<UploadFileOutlined />}>
+              {t('app.people.importCsv')}
+            </Button>
+            {holds && add}
           </>
         )
       }

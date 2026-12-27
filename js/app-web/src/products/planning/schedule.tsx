@@ -142,13 +142,13 @@ export function SchedulePage(props: BuiltinPageProps) {
       subtitle={plans && t('app.planning.schedule.hint')}
       actions={
         <>
+          {someone && plan.data?.can.roles && (
+            <Button onClick={() => setAddingRole(true)}>{t('app.planning.roles.add')}</Button>
+          )}
           {plans && (
             <AddButton onClick={() => setAsked({ resource: null, start: '', end: '' })}>
               {t('app.planning.allocate.title')}
             </AddButton>
-          )}
-          {someone && plan.data?.can.roles && (
-            <Button onClick={() => setAddingRole(true)}>{t('app.planning.roles.add')}</Button>
           )}
         </>
       }
