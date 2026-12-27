@@ -432,6 +432,20 @@ describe('a second way to act that asks first', () => {
     expect(note()).toBe('half a sentence');
   });
 
+  it('saves nothing unseen while the question stands', async () => {
+    const onSubmit = vi.fn(async () => undefined);
+    const { dialog } = await opened({ more: remove(() => undefined), onSubmit });
+    write('half a sentence');
+    press('Remove it');
+    const form = dialog.querySelector('form') as HTMLFormElement;
+    await act(async () => form.requestSubmit());
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(asks()).toBeTruthy();
+    press('Keep it');
+    await act(async () => form.requestSubmit());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('says what the button does where there is no sentence for it, and its own “no”', async () => {
     await opened({ more: remove(() => undefined, { no: 'Leave it' }) });
     press('Remove it');

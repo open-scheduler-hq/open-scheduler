@@ -272,7 +272,8 @@ export function FormDialog(
             changed.current = true;
           }}
           onSubmit={async (data, submitter) => {
-            if (saved.current) return;
+            // Nor while a question stands: its saving button is out of sight.
+            if (saved.current || asked) return;
             sending.current = true;
             try {
               if ((await onSubmit(data, submitter)) === false) return;
