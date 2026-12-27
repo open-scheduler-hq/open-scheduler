@@ -132,11 +132,7 @@ interface RequestProps {
 export function RequestDialog(props: RequestProps) {
   const { language } = useI18n();
   return (
-    <WordsProvider
-      messages={leaveWords(language)}
-      timeZone={props.data.zone}
-      days={{ zone: props.data.zone, halves: true }}
-    >
+    <WordsProvider messages={leaveWords(language)} timeZone={props.data.zone} days={{ zone: props.data.zone }}>
       <RequestForm {...props} />
     </WordsProvider>
   );
@@ -157,11 +153,7 @@ export function ChangeDialog(props: Omit<RequestProps, 'initial' | 'onSaved'> & 
   const { booking, onChanged, onStale, page, ...form } = props;
   const { language } = useI18n();
   return (
-    <WordsProvider
-      messages={leaveWords(language)}
-      timeZone={props.data.zone}
-      days={{ zone: props.data.zone, halves: true }}
-    >
+    <WordsProvider messages={leaveWords(language)} timeZone={props.data.zone} days={{ zone: props.data.zone }}>
       <RequestForm {...form} change={{ booking, onChanged, onStale, ...(page ? { page } : {}) }} onSaved={onChanged} />
     </WordsProvider>
   );

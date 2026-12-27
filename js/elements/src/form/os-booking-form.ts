@@ -508,7 +508,7 @@ class FormView {
   readonly #model: FormModel;
   readonly #translator: Translator;
   #days: { readonly zone: string; readonly translator: Translator } | undefined;
-  #inDays: { readonly days: DaysOf; readonly translator: Translator } | undefined;
+  #inDays: { readonly zone: string; readonly translator: Translator } | undefined;
   readonly #view: ViewOptions;
   readonly #document: Document;
   #items: PickerItem[];
@@ -1287,8 +1287,7 @@ class FormView {
   #saying(): Translator {
     const days = daysOfType(this.#model.type?.granularity, this.#model.pickerZone);
     if (!days) return this.#translator;
-    if (this.#inDays?.days.zone !== days.zone || this.#inDays.days.halves !== days.halves)
-      this.#inDays = { days, translator: this.#view.inDays(days) };
+    if (this.#inDays?.zone !== days.zone) this.#inDays = { ...days, translator: this.#view.inDays(days) };
     return this.#inDays.translator;
   }
 

@@ -41,7 +41,7 @@ describe('ViewPlugins: the words for a type’s times', () => {
   it('say them as days for a type of days, in the workspace’s zone, and as ever for any other', () => {
     const made = host(null);
     const controller = made.controller as TimelineController;
-    controller.daysOf = (type) => (type === 'half' ? { zone: 'Europe/Berlin', halves: true } : null);
+    controller.daysOf = (type) => (type === 'half' ? { zone: 'Europe/Berlin' } : null);
     const plugins = new ViewPlugins(made);
     plugins.syncTranslator('en');
     const span = { resource_name: 'Ana', start: '2027-01-18T11:00:00Z', end: '2027-01-18T23:00:00Z' };

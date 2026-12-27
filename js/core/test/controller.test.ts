@@ -193,8 +193,8 @@ describe('TimelineController', () => {
     const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'America/New_York' });
     expect(controller.daysOf('day')).toBeNull();
     await controller.load(FROM, TO);
-    expect(controller.daysOf('day')).toEqual({ zone: 'Europe/Berlin', halves: false });
-    expect(controller.daysOf('half_day')).toEqual({ zone: 'Europe/Berlin', halves: true });
+    // Half a day may stand in the way of whole ones too.
+    for (const type of ['day', 'half_day']) expect(controller.daysOf(type)).toEqual({ zone: 'Europe/Berlin' });
     expect([controller.daysOf('any'), controller.daysOf('gone')]).toEqual([null, null]);
   });
 

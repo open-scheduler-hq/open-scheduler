@@ -1,6 +1,6 @@
 /**
  * A booking's time in the person's zone and locale: a range of dates for whole days (midnight to midnight in the
- * zone), with their halves in words where its type books half days, a range of dates and times otherwise.
+ * zone), with their halves in words where its type books days, a range of dates and times otherwise.
  */
 import { type DaysOf, fromWallClock, type Translator, wallClock } from '@open-scheduler/core';
 import { useI18n } from '../i18n/provider';
@@ -61,7 +61,7 @@ export function whenOf(
   days: DaysOf | null,
 ): string {
   const [from, to] = [new Date(start), new Date(end)];
-  if (days?.halves && to > from) {
+  if (days && to > from) {
     const [begins, ends] = [halfAt(from, days.zone), halfAt(to, days.zone)];
     if (begins !== null && ends !== null) {
       const last = new Date(to.getTime() - 1).toISOString();

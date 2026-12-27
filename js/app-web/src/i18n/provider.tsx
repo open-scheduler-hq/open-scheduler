@@ -70,16 +70,16 @@ export function WordsProvider(props: {
 }) {
   const outer = useI18n();
   const { messages = outer.words, timeZone } = props;
-  const { zone: dayZone, halves = false } = props.days ?? {};
+  const dayZone = props.days?.zone;
   const value = useMemo<I18n>(() => {
     const translator = createAppTranslator(
       outer.tag,
       timeZone ?? outer.translator.timeZone,
       [...outer.layers, messages],
-      dayZone === undefined ? null : { zone: dayZone, halves },
+      dayZone === undefined ? null : { zone: dayZone },
     );
     const zone = timeZone === undefined ? outer.zone : (translator.timeZone ?? browserZone());
     return { ...outer, t: translator.t, translator, zone, words: messages };
-  }, [outer, messages, timeZone, dayZone, halves]);
+  }, [outer, messages, timeZone, dayZone]);
   return <I18nContext.Provider value={value}>{props.children}</I18nContext.Provider>;
 }

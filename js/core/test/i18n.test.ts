@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createTranslator, LOCALES, messages } from '../src/i18n';
+import { createTranslator, type DaysOf, LOCALES, messages } from '../src/i18n';
 import { problem } from './fixtures';
 
 /** Every error, item and warning code of spec §5.6, plus the client's own. */
@@ -584,16 +584,17 @@ describe('messages', () => {
   });
 
   it('says from when as what is booked says its days, else with the time', () => {
-    const from = (at: string, locale: string, halves?: boolean) => {
-      const days = halves === undefined ? {} : { days: { zone: 'Europe/Berlin', halves } };
-      const { t } = createTranslator(locale, { timeZone: 'America/New_York', ...days });
+    const from = (at: string, locale: string, days?: DaysOf) => {
+      const { t } = createTranslator(locale, { timeZone: 'America/New_York', ...(days ? { days } : {}) });
       return t('booking.concurrent_limit', { max: 2, at, scope: null }).replace(/\s/g, ' ');
     };
+    const berlin = { zone: 'Europe/Berlin' };
     const [midnight, noon] = ['2027-01-06T23:00:00Z', '2027-01-07T11:00:00Z']; // both on Jan 7 in Berlin
-    expect(from(midnight, 'en', false)).toMatch(/ from Jan 7, 2027\.$/);
-    expect(from(noon, 'en', true)).toMatch(/ from midday on Jan 7, 2027\.$/);
-    expect(from(noon, 'de', true)).toMatch(/ ab dem Mittag des 07\.01\.2027 überschritten\.$/);
-    expect(from(noon, 'en', false)).toMatch(/ from Jan 7, 2027, 6:00 AM\.$/); // no half days: a time
+    expect(from(midnight, 'en', berlin)).toMatch(/ from Jan 7, 2027\.$/);
+    expect(from(noon, 'en', berlin)).toMatch(/ from midday on Jan 7, 2027\.$/);
+    expect(from(noon, 'de', berlin)).toMatch(/ ab dem Mittag des 07\.01\.2027 überschritten\.$/);
+    expect(from('2027-01-07T12:00:00Z', 'en', berlin)).toMatch(/ from Jan 7, 2027, 7:00 AM\.$/); // 1 PM there
+    expect(from(noon, 'en')).toMatch(/ from Jan 7, 2027, 6:00 AM\.$/);
     expect(from(midnight, 'en')).toMatch(/ from Jan 6, 2027, 6:00 PM\.$/);
   });
 
@@ -807,9 +808,9 @@ describe('a span of time in a message', () => {
   });
 
   /** What `booking.overlap` says of the time, for what is booked in days of Berlin, read in `timeZone`. */
-  const booked = (start: string, end: string, { tag = 'en', timeZone = 'America/New_York', halves = true } = {}) =>
+  const booked = (start: string, end: string, { tag = 'en', timeZone = 'America/New_York' } = {}) =>
     said(
-      createTranslator(tag, { timeZone, days: { zone: 'Europe/Berlin', halves } }).t('booking.overlap', {
+      createTranslator(tag, { timeZone, days: { zone: 'Europe/Berlin' } }).t('booking.overlap', {
         resource_name: 'Ana',
         start,
         end,
@@ -828,15 +829,11 @@ describe('a span of time in a message', () => {
   });
 
   it('says whole days as those of its bookings, whatever zone it shows', () => {
-    for (const halves of [true, false])
-      expect(booked('2027-01-17T23:00:00Z', '2027-01-20T23:00:00Z', { halves })).toBe('Jan 18 – 20, 2027');
+    expect(booked('2027-01-17T23:00:00Z', '2027-01-20T23:00:00Z')).toBe('Jan 18 – 20, 2027');
   });
 
-  it('keeps the times in the zone it shows for anything else, and halves where no type books them', () => {
+  it('keeps the times in the zone it shows for anything else, and halves of days for what isn’t booked in days', () => {
     expect(booked('2027-01-18T08:30:00Z', '2027-01-18T11:00:00Z')).toBe('Jan 18, 2027, 3:30 – 6:00 AM');
-    expect(booked('2027-01-17T23:00:00Z', '2027-01-18T11:00:00Z', { halves: false, timeZone: 'Europe/Berlin' })).toBe(
-      'Jan 18, 2027, 12:00 AM – 12:00 PM',
-    );
     expect(taken('en', '2027-01-18T00:00:00Z', '2027-01-18T12:00:00Z')).toBe(
       'Microscope is already booked (Jan 18, 2027, 12:00 AM – 12:00 PM).',
     );
@@ -980,6 +977,14 @@ describe('plugins’ texts', () => {
     expect(en.t('lab.y')).toBe(en.t('unknown'));
     createTranslator('en', { messages: layers });
     expect(warn).toHaveBeenCalledTimes(3); // the three texts left out, however many translators read them
+  });
+
+  it('are read text by text, as each is said: thousands of them cost a translator nothing before', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const en = createTranslator('en', { messages: [{ 'lab.late': 'Said' }, { 'lab.late': 'Not {said' }] });
+    expect(warn).not.toHaveBeenCalled();
+    expect([en.t('lab.late'), en.t('lab.late')]).toEqual(['Said', 'Said']);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('fall back to the built-in text when a reworded “unknown” needs params', () => {

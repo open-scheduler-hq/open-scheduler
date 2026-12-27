@@ -29,10 +29,9 @@ export const messages: Readonly<Record<Locale, Messages>> = { en, de };
 export type Params = Readonly<Record<string, unknown>>;
 export type Path = readonly (string | number)[];
 
-/** Whose days a booking has, when its type books days: the zone they are in, and whether it books halves of them. */
+/** Whose days a booking has, when its type books days, whole ones or halves: the zone they are in. */
 export interface DaysOf {
   zone: string;
-  halves: boolean;
 }
 
 export interface TranslatorOptions {
@@ -128,8 +127,8 @@ function instant(value: unknown): Date | null {
 function spanText(start: Date, end: Date, context: Context): string {
   const { locale, timeZone, days } = context;
   const inDays =
-    (days && daysText(start, end, days, context)) ??
-    daysText(start, end, { zone: timeZone ?? browserZone(), halves: false }, context);
+    (days && daysText(start, end, days.zone, true, context)) ??
+    daysText(start, end, timeZone ?? browserZone(), false, context);
   if (inDays) return inDays;
   const format = dateFormat(locale, { dateStyle: 'medium', timeStyle: 'short', ...(timeZone ? { timeZone } : {}) });
   return format.formatRange(start, end);
@@ -145,7 +144,7 @@ const midday = (time: Date, zone: string) => {
 };
 
 /** `start` to `end` as days of `zone`, with `halves` halves of them in words; undefined when it isn't such days. */
-function daysText(start: Date, end: Date, { zone, halves }: DaysOf, context: Context): string | undefined {
+function daysText(start: Date, end: Date, zone: string, halves: boolean, context: Context): string | undefined {
   if (end <= start) return undefined;
   const [late, early] = [halves && midday(start, zone), halves && midday(end, zone)];
   if (!(late || dayBegins(start, zone)) || !(early || dayBegins(end, zone))) return undefined;
@@ -163,7 +162,7 @@ function fromText(at: Date, context: Context): string {
   const zone = timeZone ?? browserZone();
   const on = (day: string) => dateFormat(locale, { dateStyle: 'medium', timeZone: day }).format(at);
   if (days && dayBegins(at, days.zone)) return on(days.zone);
-  if (days?.halves && midday(at, days.zone)) return context.half('ui.when.midday_on', on(days.zone));
+  if (days && midday(at, days.zone)) return context.half('ui.when.midday_on', on(days.zone));
   if (dayBegins(at, zone)) return on(zone);
   return dateFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(at);
 }
@@ -323,30 +322,22 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
   const words = wordsLocale(locale);
   const formatting = messageOptions(words);
   const wrap = locale === PSEUDO_LOCALE ? (text: string) => `⟦${text}⟧` : (text: string) => text;
-  // A Map, so that any key is a code, even one a plain object has (`__proto__`, `constructor`).
-  const catalog = new Map<string, string>(Object.entries(messages[language]));
-  const compiled = new Map<string, IntlMessageFormat>();
-  for (const layer of options.messages ?? []) {
-    for (const [code, text] of Object.entries(layer)) {
-      const format = parse(code, text, formats, formatting);
-      if (!format) continue;
-      catalog.set(code, text);
-      compiled.set(code, format);
-    }
-  }
+  // The last catalog that has a text for a code wins, unless that text is broken.
+  const catalogs = [messages[language], ...(options.messages ?? [])].reverse();
+  const compiled = new Map<string, IntlMessageFormat | undefined>();
 
-  function compile(code: string): IntlMessageFormat {
-    let format = compiled.get(code);
-    if (!format) {
-      format = new IntlMessageFormat(
-        catalog.get(code) ?? catalog.get('unknown') ?? code,
-        formats,
-        undefined,
-        formatting,
-      );
+  /** The message of `code`, read when it is first said: an app's thousands of texts would take too long at once. */
+  function find(code: string): IntlMessageFormat | undefined {
+    if (!compiled.has(code)) {
+      let format: IntlMessageFormat | undefined;
+      for (const catalog of catalogs) {
+        // `hasOwn`, so that any key is a code, even one a plain object has (`__proto__`, `constructor`).
+        if (Object.hasOwn(catalog, code)) format = parse(code, catalog[code], formats, formatting);
+        if (format) break;
+      }
       compiled.set(code, format);
     }
-    return format;
+    return compiled.get(code);
   }
 
   const context: Context = {
@@ -356,14 +347,15 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
     days: options.days,
     half: (code, days) => text(code, { days }),
     bookings: (count) => text('ui.bookings_count', { count }),
-    text: (code) => (catalog.has(code) ? text(code) : undefined),
+    text: (code) => (find(code) ? text(code) : undefined),
   };
 
   /** The message for `code`, unwrapped: what goes inside another message too. */
   function text(code: string, params: Params = {}, path: Path = []): string {
-    const known = catalog.has(code) ? code : 'unknown';
+    const format = find(code);
+    if (!format) return unknown();
     try {
-      return String(compile(known).format(prepare(known, params, path, context)));
+      return String(format.format(prepare(code, params, path, context)));
     } catch {
       return unknown(); // a param the message needs is missing
     }
@@ -376,7 +368,7 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
   /** The text for "unknown", or the built-in one when a plugin's rewording needs params. */
   function unknown(): string {
     try {
-      return String(compile('unknown').format({}));
+      return String(find('unknown')?.format({}) ?? 'unknown');
     } catch {
       return String(
         new IntlMessageFormat(messages[language].unknown ?? 'unknown', formats, undefined, formatting).format({}),
@@ -389,7 +381,7 @@ export function createTranslator(tag: string, options: TranslatorOptions = {}): 
       // Once what two of them say alike, such as a limit that two of the resources break.
       return [...new Set(problem.errors.map((item) => t(item.code, item.params ?? {}, item.path)))].join('\n');
     }
-    if (catalog.has(problem.code)) return t(problem.code, problem.params ?? {});
+    if (find(problem.code)) return t(problem.code, problem.params ?? {});
     return problem.detail || t('unknown');
   }
 

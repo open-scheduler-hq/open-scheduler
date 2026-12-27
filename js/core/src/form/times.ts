@@ -46,8 +46,7 @@ export function picksDays(granularity: Granularity): boolean {
 
 /** Whose days a type books: its workspace's (`zone`), or null for a type of times. */
 export function daysOfType(granularity: string | undefined, zone: string | undefined): DaysOf | null {
-  const halves = granularity === 'half_day';
-  return (granularity === 'day' || halves) && zone ? { zone, halves } : null;
+  return (granularity === 'day' || granularity === 'half_day') && zone ? { zone } : null;
 }
 
 /** The zone the pickers work in: the workspace's for day and half-day types, else the display zone. */

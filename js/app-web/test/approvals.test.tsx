@@ -262,21 +262,24 @@ describe('approvals', () => {
     expect(rows()).toHaveLength(3);
   });
 
-  it('names half a day in the way of one in words, of the workspace’s day', async () => {
-    const span = { start: '2026-12-21T11:00:00Z', end: '2026-12-21T23:00:00Z' }; // the afternoon in Berlin
-    renderApp(
-      '/o/a/approvals',
-      api({
-        'GET /api/v1/booking-types': () => json(page([{ ...VACATION, granularity: 'half_day' }])),
-        'POST /api/v1/bookings/{booking_id}/approve': () =>
-          refused(409, 'booking.overlap', { params: { resource_name: 'Alice', ...span } }),
-      }),
-    );
-    await waitFor(() => expect(rows()).toHaveLength(3));
-    const row = rows()[1] as HTMLElement;
-    fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
-    expect((await within(row).findByRole('alert')).textContent).toContain('(Dec 21, 2026, the afternoon)');
-  });
+  it.each(['half_day', 'day'])(
+    'names half a day in the way of a type of %s in words, of the workspace’s day',
+    async (granularity) => {
+      const span = { start: '2026-12-21T11:00:00Z', end: '2026-12-21T23:00:00Z' }; // the afternoon in Berlin
+      renderApp(
+        '/o/a/approvals',
+        api({
+          'GET /api/v1/booking-types': () => json(page([{ ...VACATION, granularity }])),
+          'POST /api/v1/bookings/{booking_id}/approve': () =>
+            refused(409, 'booking.overlap', { params: { resource_name: 'Alice', ...span } }),
+        }),
+      );
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      const row = rows()[1] as HTMLElement;
+      fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+      expect((await within(row).findByRole('alert')).textContent).toContain('(Dec 21, 2026, the afternoon)');
+    },
+  );
 
   it('says when nothing waits', async () => {
     renderApp(
