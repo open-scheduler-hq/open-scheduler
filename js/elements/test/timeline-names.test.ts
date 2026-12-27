@@ -82,9 +82,11 @@ describe("a timeline's names", () => {
   it('stay on one line on a wide element, as before', () => {
     const wide = VALUE.filter((rule) => rule.selectors.some((selector) => !selector.startsWith(NARROW)));
     for (const rule of wide) {
-      for (const property of ['white-space', '-webkit-line-clamp', 'line-clamp', 'display']) {
+      for (const property of ['white-space', '-webkit-line-clamp', 'line-clamp']) {
         expect(rule.declarations.has(property), `${rule.selectors.join(', ')} sets ${property}`).toBe(false);
       }
+      // A block, where the name opens its resource: in Bryntum's flex box it is cut without its "…".
+      expect(rule.declarations.get('display') ?? 'block', rule.selectors.join(', ')).toBe('block');
     }
   });
 });
