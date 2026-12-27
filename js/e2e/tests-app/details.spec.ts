@@ -179,7 +179,8 @@ test('an item’s details open over Find & book, and a booking’s over them', a
     await expect(page).toHaveURL(/[?&]resource=[^&]+$/);
     await expect(book).toBeVisible();
     // The keyboard is in it, not on the page behind: Escape closes it too.
-    await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);
+    const focused = () => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')));
+    await expect.poll(focused).toBe(true);
     await page.keyboard.press('Escape');
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
     expect(page.url()).toBe(list);
@@ -222,20 +223,23 @@ test('a loan’s buttons stand in a row, under the comment', async ({ page }, in
     return box;
   };
   await expect(details.getByRole('button', { name: t('app.handover.checkOut'), exact: true })).toBeVisible();
-  const [comment, main, change] = [
-    await boxOf('app.approvals.addComment'),
-    await boxOf('app.handover.checkOut'),
-    await boxOf('app.equipment.change.button'),
-  ];
-  expect(comment.y + comment.height).toBeLessThanOrEqual(main.y);
-  expect(change.y).toBeCloseTo(main.y, 0);
-  expect(change.x).toBeLessThan(main.x);
-  // The third beside them where it has the room; under them on a narrow phone.
-  const cancel = await boxOf('app.booking.cancel');
-  if (cancel.width + 8 <= change.x - 24) {
-    expect(cancel.y).toBeCloseTo(main.y, 0);
-    expect(cancel.x).toBeLessThan(change.x);
-  } else expect(cancel.y).toBeGreaterThanOrEqual(main.y + main.height);
+  // Measured again until nothing moves any more: the buttons are read one after the other.
+  await expect(async () => {
+    const [comment, main, change] = [
+      await boxOf('app.approvals.addComment'),
+      await boxOf('app.handover.checkOut'),
+      await boxOf('app.equipment.change.button'),
+    ];
+    expect(comment.y + comment.height).toBeLessThanOrEqual(main.y);
+    expect(change.y).toBeCloseTo(main.y, 0);
+    expect(change.x).toBeLessThan(main.x);
+    // The third beside them where it has the room; under them on a narrow phone.
+    const cancel = await boxOf('app.booking.cancel');
+    if (cancel.width + 8 <= change.x - 24) {
+      expect(cancel.y).toBeCloseTo(main.y, 0);
+      expect(cancel.x).toBeLessThan(change.x);
+    } else expect(cancel.y).toBeGreaterThanOrEqual(main.y + main.height);
+  }).toPass({ timeout: 10_000 });
 
   await test.step('a remark in the item’s details is asked about from the loan’s over them', async () => {
     await library('POST', `/bookings/${made.id}/check-out`, {});
