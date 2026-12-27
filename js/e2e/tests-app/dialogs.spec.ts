@@ -2,13 +2,15 @@
  * Back and a form's dialog over its list (src/ui/form-dialog.tsx, src/routing), in Chromium, WebKit and Firefox, on
  * Equipment's Catalogue: each has its own order in which a page's parts hear of Back, which a unit test can't show.
  * Back closes the dialog, but asks first when something was entered; of two dialogs it closes the one on top; and an
- * address opened by itself closes to its list.
+ * address opened by itself closes to its list. Then the forms without an address, on Leave and on Rooms: Back asks the
+ * same, and so does the link at such a form's foot.
  */
-import { asPerson, PEOPLE } from './api';
+import { addDays, asPerson, PEOPLE } from './api';
 import { expect, test } from './fixtures';
-import { germanOrganization, tagOf } from './products';
+import { germanOrganization, leaveOrganization, tagOf, todayIn } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
+import { barOf } from './timeline';
 
 const t = textsOf('en');
 
@@ -100,4 +102,80 @@ test('Back asks before it drops what was entered in a dialog', async ({ page }, 
     await expect(page).toHaveURL(list);
     await expect(page.getByRole('link', { name: 'Laptop', exact: true })).toBeVisible();
   });
+});
+
+test('Back asks in a form that has no address too, and leaves the page only when told to', async ({ page }, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const organization = await leaveOrganization(`No address ${tagOf('en', info)}`);
+  await page.goto(`/o/${organization}/leave/calendar`);
+  await page.locator(`a[href="/o/${organization}/leave"]`).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(`/o/${organization}/leave`);
+  const dialog = page.getByRole('dialog');
+  const button = (key: string) => dialog.getByRole('button', { name: t(key), exact: true });
+  const note = dialog.getByLabel(t('app.leave.request.note'), { exact: true });
+  await page
+    .getByRole('button', { name: t('app.leave.home.record'), exact: true })
+    .first()
+    .click();
+  await note.fill('Porto');
+  for (const _ of ['once', 'again']) {
+    await page.goBack();
+    await expect(dialog).toContainText(t('app.discard.question'));
+    await button('app.discard.no').click();
+    await expect(note).toHaveValue('Porto');
+    await expect(page).toHaveURL(`/o/${organization}/leave`);
+  }
+  await page.goBack();
+  await button('app.discard.yes').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/o/${organization}/leave/calendar`));
+});
+
+test('the link at a form’s foot is in view with the buttons, and asks before it leads away', async ({ page }, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `Foot ${tagOf('en', info)}`, 'en', 'Europe/Berlin');
+  await alice.app('POST', '/products/products.equipment', { answers: {} }, organization);
+  const library = <R>(method: string, path: string, body?: unknown) =>
+    alice.library<R>(method, path, body, organization);
+  const { categories } = await library<{
+    categories: { resource_type_id: string; booking_type_id: string; preset: string }[];
+  }>('GET', '/plugins/products/equipment');
+  const rooms = categories.find(({ preset }) => preset === 'room');
+  const room = await library<{ id: string }>('POST', '/plugins/products/equipment/items', {
+    category_id: rooms?.resource_type_id,
+    name: 'Ada',
+    capacity: 1,
+  });
+  const day = addDays(todayIn('Europe/Berlin'), 1);
+  const made = await library<{ id: string }>('POST', '/bookings', {
+    booking_type_id: rooms?.booking_type_id,
+    start: `${day}T09:00:00Z`,
+    end: `${day}T11:00:00Z`,
+    resources: [{ resource_id: room.id }],
+  });
+  await page.goto(`/o/${organization}/equipment/calendar?show=timeline&view=day&date=${day}`);
+  await barOf(page, made.id).first().click();
+  const dialog = page.getByRole('dialog', { name: t('app.equipment.change.title') });
+  const button = (key: string) => dialog.getByRole('button', { name: t(key), exact: true });
+  const link = dialog.getByRole('link', { name: t('app.equipment.change.page'), exact: true });
+  const note = dialog.getByLabel(t('app.equipment.book.note'), { exact: true });
+  await expect(note).toBeVisible();
+  for (const place of ['start', 'end'] as const) {
+    await dialog.locator('.dialog-body').evaluate((body, to) => {
+      body.scrollTop = to === 'start' ? 0 : body.scrollHeight;
+    }, place);
+    for (const control of [button('app.equipment.change.submit'), button('app.cancel'), link]) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+    }
+  }
+  await note.fill('Porto');
+  await link.click();
+  await expect(dialog).toContainText(t('app.discard.question'));
+  await button('app.discard.no').click();
+  await expect(note).toHaveValue('Porto');
+  await link.click();
+  await button('app.discard.yes').click();
+  await expect(page).toHaveURL(`/o/${organization}/bookings/${made.id}`);
+  await expect(dialog).toHaveCount(0);
 });

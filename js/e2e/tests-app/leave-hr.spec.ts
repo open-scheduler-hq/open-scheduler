@@ -251,7 +251,7 @@ for (const run of RUNS) {
         const inside = element.querySelector('.dialog-body') as HTMLElement;
         const { paddingLeft, paddingRight } = getComputedStyle(inside);
         const room = inside.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
-        return [element.querySelector('form')?.getBoundingClientRect().width ?? 0, room];
+        return [inside.firstElementChild?.getBoundingClientRect().width ?? 0, room];
       });
       expect(Math.abs((form ?? 0) - (body ?? 0))).toBeLessThan(1);
       await choose(who, 'Nora Vogt');
