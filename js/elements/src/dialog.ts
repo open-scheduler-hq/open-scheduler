@@ -101,8 +101,9 @@ export interface Sheet {
 
 /**
  * Puts `element` in a modal `<dialog>` in `host` (M5 spec §6), e.g. a booking form: `close()` takes it away, and Escape
- * calls `leave`, by default the same. Whatever the element shows decides its size; the dialog only frames it. `label` names it for assistive technology:
- * a title inside the element's shadow root can't (`aria-labelledby` doesn't cross it).
+ * calls `leave`, by default the same. Whatever the element shows decides its size; the dialog only frames it. `label`
+ * names it for assistive technology: a title inside the element's shadow root can't (`aria-labelledby` doesn't cross
+ * it).
  */
 export function openSheet(
   host: ShadowRoot | HTMLElement,
@@ -138,12 +139,22 @@ export function openSheet(
     event.preventDefault();
     (leave ?? close)();
   };
+  const isEscape = (event: KeyboardEvent): boolean =>
+    event.key === 'Escape' && !event.isComposing && !event.defaultPrevented;
   dialog.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
     const path = event.composedPath();
-    if (path.slice(0, path.indexOf(dialog)).some((node) => (node as Element).localName === 'dialog')) return;
-    left(event);
+    const inside = path.slice(0, path.indexOf(dialog));
+    if (isEscape(event) && !inside.some((node) => (node as Element).localName === 'dialog')) left(event);
   });
+  // The key goes to the page while nothing has the focus: a button that had it is disabled, as "Save" while it saves.
+  const pressedOnPage = (event: KeyboardEvent): void => {
+    const nowhere = event.target === document.body || event.target === document.documentElement;
+    if (!nowhere || !isEscape(event)) return;
+    const over = [host, element, element.shadowRoot].flatMap((root) => [...(root?.querySelectorAll('dialog') ?? [])]);
+    if (!over.some((other) => other !== dialog && other.open)) left(event);
+  };
+  document.addEventListener('keydown', pressedOnPage);
+  void closed.then(() => document.removeEventListener('keydown', pressedOnPage));
   // Any other request to close it, such as Back on Android.
   dialog.addEventListener('cancel', left);
   host.append(dialog);

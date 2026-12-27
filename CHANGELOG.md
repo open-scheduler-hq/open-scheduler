@@ -247,8 +247,8 @@ differently there too: see the end of Changed, and Fixed.
 - **A new workspace's list of templates** no longer names Leave, Equipment & rooms and Resource planning twice each:
   a product is added under Products, which makes its workspace. The API says which product a template is for: `product`
   of `GET /v1/templates`. A template that finds a resource here as another resource type names it now, and what
-  refused one template is gone when you choose another. Each thing wrong with a template's file has
-  a line of its own.
+  refused one template is gone when you choose another. Each thing wrong with a template's file, or with any
+  other field, has a line of its own.
 - **The booking form's notes** say who is over capacity, name days without a time ("from Jan 7, 2027", not "from Jan 7,
   2027 12:00 AM") and say once what holds for two people alike, as do the timeline's. The API's warning
   `booking.over_capacity` has `resource_name`, as the refusal has.
@@ -257,10 +257,11 @@ differently there too: see the end of Changed, and Fixed.
 - **"New booking" asks before it drops what was entered** (its "Close", Escape, the browser's Back), as every other form
   does, and Back over a resource's details closes the form alone. While a booking is being saved, its form stays open.
   `<os-booking-form>` tells a page of your own the same: its properties `edited` and `saving`. The form that the
-  timeline, the calendar and the list open themselves asks too.
+  timeline, the calendar and the list open themselves asks too, however often you press Escape.
 - **What stands in the way of half a day is said in words**: "already away (Dec 28, 2026, the afternoon)", where a form,
   an approval or a bar dropped on the timeline said "12:00 PM – Dec 29, 2026, 12:00 AM". Whole and half days are those
-  of the workspace, whatever zone the times are in. For a page of your own, `createTranslator` takes them as `days`.
+  of the workspace, whatever zone the times are in. For a page of your own, `createTranslator` takes them as `days`; it
+  reads each text when it is first said, so it warns of a broken one then, no longer when it is made.
 - Planning: "New allocation" without any project leads to the form for one.
 - **Some refusals say why**, not only that a value isn't valid: a field that can't be unique, a second rule of the same
   kind for a resource, a substitute whose last day comes before the first.

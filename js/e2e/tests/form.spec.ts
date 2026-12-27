@@ -513,6 +513,50 @@ test('a refusal names whole and half days as the form does: the workspace’s, w
   }
 });
 
+test('the form over a view asks each time after a save was refused, which takes the focus off its button', async ({
+  page,
+}) => {
+  await open(page, week('2028-02-14'));
+  await showWorkspace(page, 'Vacation', VACATION_ROWS);
+  const vacation = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Alice',
+    start: '2028-02-13T23:00:00Z', // Monday in Berlin
+    end: '2028-02-15T23:00:00Z',
+    description: 'Two days',
+  });
+  const form = await openForm(page, await bar(page, vacation, 'Alice'));
+  await formField(form, 'description').fill('Three days');
+  let answer = (): void => undefined;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(`**/bookings/${vacation.id}*`, async (route) => {
+    if (route.request().method() !== 'PATCH' || route.request().url().includes('dry_run=true')) return route.fallback();
+    await answered;
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({ status: 409, code: 'booking.overlap', detail: 'Overlaps', params: {} }),
+    });
+  });
+  const question = page.locator('os-timeline dialog.os-dialog');
+  await formField(form, 'save').click();
+  for (const _ of [1, 2, 3]) await page.keyboard.press('Escape'); // while it saves, nothing
+  await expect(question).toHaveCount(0);
+  await expect(form).toBeVisible();
+  answer();
+  await expect(formField(form, 'save')).toBeEnabled();
+  for (const _ of [1, 2, 3]) {
+    await page.keyboard.press('Escape');
+    await expect(question).toHaveText(/Discard your changes\?/);
+    await page.keyboard.press('Escape');
+    await expect(question).toHaveCount(0);
+    await expect(formField(form, 'description')).toHaveValue('Three days');
+  }
+});
+
 test('the form over a view asks before what was entered goes, and Escape in its lists and dialogs is theirs', async ({
   page,
 }) => {

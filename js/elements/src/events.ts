@@ -99,8 +99,8 @@ export interface OsBookingFormEventMap {
   /** The user deleted the series from the form. */
   'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
   /**
-   * The user clicked the form's Close button; the host takes it away. Escape doesn't send it: a view's sheet closes on
-   * Escape by itself.
+   * The user clicked the form's Close button; the host takes it away. Escape doesn't send it: a view's sheet takes the
+   * key itself, and asks as Close does before what was entered goes.
    */
   'os-close': Record<string, never>;
   /**

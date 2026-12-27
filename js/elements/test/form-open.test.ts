@@ -54,8 +54,15 @@ describe('leaving a view’s form', () => {
     root.querySelector('dialog.os-sheet')?.firstElementChild?.dispatchEvent(event);
     return event;
   };
+  /** Escape with the focus on nothing, as after the focused button was disabled: the key goes to the page. */
+  const pressOnPage = (more: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...more });
+    document.body.dispatchEvent(event);
+    return event;
+  };
   const ways: Record<string, (form: FakeForm) => void> = {
     Escape: () => void pressEscape(),
+    'Escape while nothing has the focus': () => void pressOnPage(),
     'the browser’s own close request, as Back on Android': () =>
       void root.querySelector('dialog.os-sheet')?.dispatchEvent(new Event('cancel', { cancelable: true })),
     'the form’s Close': (form) => void form.dispatchEvent(new CustomEvent('os-close')),
@@ -86,6 +93,35 @@ describe('leaving a view’s form', () => {
     const { form } = open();
     form.edited = true;
     expect(pressEscape().defaultPrevented).toBe(true);
+  });
+
+  it('keeps an Escape on the page from the browser too, but not one for a dialog over the sheet', async () => {
+    const { form } = open();
+    form.edited = true;
+    expect(pressOnPage({ isComposing: true }).defaultPrevented).toBe(false); // it ends what an IME composes
+    expect(question()).toBeNull();
+    expect(pressOnPage().defaultPrevented).toBe(true);
+    expect(pressOnPage().defaultPrevented).toBe(false); // the browser closes the question with it
+    await answer('Keep editing');
+    const own = document.createElement('dialog');
+    form.attachShadow({ mode: 'open' }).append(own);
+    own.showModal();
+    expect(pressOnPage().defaultPrevented).toBe(false);
+    expect(question()).toBeNull();
+  });
+
+  it('no longer takes the page’s Escape once it is gone', async () => {
+    const { sheet } = open();
+    sheet.close();
+    await sheet.closed;
+    expect(pressOnPage().defaultPrevented).toBe(false);
+  });
+
+  it('leaves an Escape alone that ends what an IME composes', () => {
+    const { form } = open();
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, isComposing: true });
+    form.dispatchEvent(event);
+    expect([event.defaultPrevented, isOpen()]).toEqual([false, true]);
   });
 
   it('leaves an Escape alone that something in the form took, such as a list it closed', () => {
