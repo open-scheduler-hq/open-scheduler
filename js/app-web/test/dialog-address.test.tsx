@@ -90,6 +90,32 @@ function Views() {
       >
         Both at once
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          for (const week of ['4', '', '4']) setSearch((now) => withChosen(now, { week }));
+        }}
+      >
+        To and fro
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setSearch(new URLSearchParams({ week: '4' }));
+          setSearch(new URLSearchParams(search));
+        }}
+      >
+        Four and back
+      </button>
+      <Link
+        to="/views"
+        onClick={() => {
+          setSearch(new URLSearchParams({ week: '4' }));
+        }}
+      >
+        Four, then none
+      </Link>
+      <Link to="/views?week=4">Fourth</Link>
       <button type="button" onClick={() => setSearch((now) => withChosen(now, { view: 'month' }))}>
         Month
       </button>
@@ -261,6 +287,31 @@ describe('a page that writes its own query', () => {
     await waitFor(() => expect(where()).toBe('/views?team=a&week=4&view=month'));
     follow('Views');
     await screen.findByText('week: none');
+    press('Month');
+    await waitFor(() => expect(where()).toBe('/views?view=month'));
+  });
+
+  it('makes a choice from the page that a link led to, whatever was written before it at once', async () => {
+    at('/views?week=1');
+    // Written twice, with another in between.
+    press('To and fro');
+    await screen.findByText('week: 4');
+    follow('Views');
+    await screen.findByText('week: none');
+    press('Month');
+    await waitFor(() => expect(where()).toBe('/views?view=month'));
+    // Back at what is drawn already.
+    press('Four and back');
+    await waitFor(() => expect(where()).toBe('/views?view=month'));
+    follow('Fourth');
+    await screen.findByText('week: 4');
+    press('Month');
+    await waitFor(() => expect(where()).toBe('/views?week=4&view=month'));
+    // A link follows before what was written is drawn, to what was drawn before.
+    follow('Views');
+    await screen.findByText('week: none');
+    follow('Four, then none');
+    await waitFor(() => expect(where()).toBe('/views'));
     press('Month');
     await waitFor(() => expect(where()).toBe('/views?view=month'));
   });

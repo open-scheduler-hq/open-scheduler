@@ -15,7 +15,16 @@ import { usePickerTranslations } from '@mui/x-date-pickers/hooks';
 import { PickerDay, type PickerDayProps } from '@mui/x-date-pickers/PickerDay';
 import dayjs, { type Dayjs } from 'dayjs';
 import utc from 'dayjs/plugin/utc';
-import { type FocusEvent, type KeyboardEvent, type RefObject, useEffect, useReducer, useRef, useState } from 'react';
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { todayIn } from '../admin/zoned';
 import { useI18n } from '../i18n/provider';
@@ -102,20 +111,29 @@ function IsoField(props: TimeFieldProps & { kind: Kind }) {
   const [iso, setIso] = useState(props.value ?? props.defaultValue ?? '');
   // The page's value counts when the page changes it, not while it only hasn't caught up with what is being typed.
   const [given, setGiven] = useState(props.value);
-  // What the page last heard, or said itself; a ref, since two keys can come before the next drawing.
-  const told = useRef(iso);
+  // What the page last heard, or said itself.
+  const [heard, setHeard] = useState(iso);
   if (props.value !== given) {
     setGiven(props.value);
     // It has only caught up with what it heard: what has been typed since stays.
-    if (props.value !== undefined && props.value !== told.current) {
-      if (props.value !== iso) setIso(props.value);
-      told.current = props.value;
+    if (props.value !== undefined && props.value !== heard) {
+      setIso(props.value);
+      setHeard(props.value);
     }
   }
+  // The same for two keys that come before the next drawing. Never written while drawing: React may begin that anew.
+  const told = useRef(heard);
+  useLayoutEffect(() => {
+    told.current = heard;
+  }, [heard]);
+  const hears = (next: string) => {
+    told.current = next;
+    setHeard(next);
+  };
   const [wrong, setWrong] = useState(false);
   const tell = (next: string) => {
     if (next === told.current) return;
-    told.current = next;
+    hears(next);
     props.onChange?.(next);
   };
   const change = (next: string, cleared = false) => {
@@ -142,7 +160,7 @@ function IsoField(props: TimeFieldProps & { kind: Kind }) {
   const follow = (): boolean => {
     if (disabled || iso !== '' || !props.value) return false;
     setIso(props.value);
-    told.current = props.value;
+    hears(props.value);
     return true;
   };
   const check = useRef<FieldCheck>(() => true);

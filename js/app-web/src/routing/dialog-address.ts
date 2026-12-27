@@ -11,7 +11,7 @@
  * For `useRouteDialog` the list and its dialog are one route with a last part that may be missing, so the list stays
  * drawn: `<Route path="webhooks/:webhook?" element={<WebhooksPage />} />` and `useRouteDialog('webhook')`.
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { type Location, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router';
 
 export interface DialogAddress {
@@ -148,7 +148,7 @@ export function withChosen(query: URLSearchParams, chosen: Readonly<Record<strin
  */
 export function usePageQuery(): PageQuery {
   const [query, setQuery] = useSearchParams();
-  const { state } = useLocation();
+  const { state, key } = useLocation();
   const led = useNavigationType() === 'PUSH';
   const over = DETAILS.some((name) => query.has(name));
   /** The last that was written under details. */
@@ -161,18 +161,18 @@ export function usePageQuery(): PageQuery {
     if (behind) setQuery(new URLSearchParams(text), { replace: true, state });
     else if (!over) under.current = null;
   });
-  /** What was written and isn't drawn yet: the router draws a new address when it has the time. */
-  const pending = useRef<string[]>([]);
-  useEffect(() => {
-    const drawn = pending.current.indexOf(text);
-    // Any other address came from elsewhere: nothing written before it counts.
-    pending.current = drawn < 0 ? [] : pending.current.slice(drawn + 1);
-  }, [text]);
+  /** What was written last, until it is drawn: the router draws a new address when it has the time. */
+  const last = useRef<string | null>(null);
+  // Whatever is drawn now came after it, or is it: React draws the addresses that wait together.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: for each step of the history, also to the same address.
+  useLayoutEffect(() => {
+    last.current = null;
+  }, [key]);
   const write: PageQuery[1] = (next) => {
-    const made = typeof next === 'function' ? next(new URLSearchParams(pending.current.at(-1) ?? text)) : next;
+    const made = typeof next === 'function' ? next(new URLSearchParams(last.current ?? text)) : next;
     const written = withDetailsOf(query, made);
     under.current = over ? written : null;
-    pending.current.push(String(written));
+    last.current = String(written);
     setQuery(written, { replace: true, state });
   };
   return [useMemo(() => new URLSearchParams(text), [text]), write];

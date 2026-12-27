@@ -5,7 +5,8 @@
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { startTransition, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DayField, DayTimeField, TimeField } from '../src/ui/day-field';
 import { dayFormat, fieldLocale, timeFormat } from '../src/ui/day-format';
@@ -57,6 +58,31 @@ function Slow(props: { page: { answer(): void } }) {
         heard.current = next;
       }}
     />
+  );
+}
+
+/** Takes so long to draw that React lets something else come in between after it. */
+function Heavy(props: { drawn(): void }) {
+  props.drawn();
+  const until = performance.now() + 15;
+  while (performance.now() < until);
+  return null;
+}
+
+/** A page whose day comes as the router's address does, in a transition that something else may interrupt. */
+function Moves(props: { page: { move(): void; press(): void; past(): void } }) {
+  const [value, setValue] = useState('2027-03-04');
+  const [presses, setPresses] = useState(0);
+  props.page.move = () => startTransition(() => setValue('2027-03-20'));
+  props.page.press = () => flushSync(() => setPresses((now) => now + 1));
+  return (
+    <>
+      <DayField name="day" label="First day" value={value} />
+      {['a', 'b', 'c', 'd'].map((key) => (
+        <Heavy key={key} drawn={() => value === '2027-03-20' && props.page.past()} />
+      ))}
+      <output>{`${value} ${presses}`}</output>
+    </>
   );
 }
 
@@ -439,6 +465,26 @@ describe('typing with a mouse’s browser', () => {
     fireEvent.change(field, { target: { value: '2028-03-15' } });
     act(() => page.answer());
     expect(field.value).toBe('2028-03-15');
+  });
+
+  it('shows the day the page puts in also when its drawing is begun anew', async () => {
+    const page = { move: () => {}, press: () => {}, past: () => {} };
+    renderForm(<Moves page={page} />);
+    const field = screen.getByLabelText<HTMLInputElement>('First day');
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    try {
+      // The drawing has come past the field, and isn't at its end.
+      await new Promise<void>((resolve) => {
+        page.past = resolve;
+        page.move();
+      });
+      expect(screen.getByRole('status').textContent).toBe('2027-03-04 0');
+      page.press();
+      await vi.waitFor(() => expect(screen.getByRole('status').textContent).toBe('2027-03-20 1'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(field.value).toBe('2027-03-20');
   });
 
   it('tells the page nothing of a day on its way, so a page with a day of its own for none doesn’t put that in', async () => {
