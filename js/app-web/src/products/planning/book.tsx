@@ -5,11 +5,18 @@
 import EventAvailableOutlined from '@mui/icons-material/EventAvailableOutlined';
 import Button from '@mui/material/Button';
 import { useState } from 'react';
+import { stillThere } from '../../admin/zoned';
 import { useI18n } from '../../i18n/provider';
 import { FirstRead } from '../parts/first-read';
 import type { BookButtonProps } from '../words';
 import { AllocateDialog } from './allocate';
 import { type PlanningData, usePlanning, usePlanPeople } from './data';
+
+const ROLE_TYPE = 'products.planning.role';
+
+/** Whether they can still be planned: a person until their last day, an open role until it is closed. */
+export const plannable = ({ resource, type, zone }: BookButtonProps): boolean =>
+  type === ROLE_TYPE ? !resource.active_until : stillThere(resource.active_until, zone);
 
 export function PlanningBookButton(props: BookButtonProps) {
   const { t } = useI18n();

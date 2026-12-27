@@ -190,6 +190,8 @@ export class FormModel {
    * the controls that keep their own values, such as the custom fields' editors, take the new ones.
    */
   revision = 0;
+  /** What a new booking held when the form had loaded. */
+  #start = '';
   #quotasAsked = false;
   readonly #checks: DryRunScheduler;
   #read: Timeline | undefined;
@@ -331,6 +333,7 @@ export class FormModel {
       if (!this.stored) await this.#startType(read);
       // A new booking's repeat from its draft, once the draft's start is placed (M9 spec §4.5).
       if (!this.stored && init.rule) this.repeat = repeatOf(init.rule, this.#draft.start, read.workspace.time_zone);
+      this.#start = this.#entered();
       this.state = 'ready';
       this.#recheck();
     } catch (error) {
@@ -962,6 +965,19 @@ export class FormModel {
   get changed(): boolean {
     if (this.storedSeries) return Object.keys(this.seriesChanges()).some((key) => key !== 'on_conflict');
     return !this.stored || Object.keys(this.patch()).length > 0;
+  }
+
+  /** Whether closing the form would lose something: a new booking's draft isn't what it began with, or see `changed`. */
+  get edited(): boolean {
+    if (this.state !== 'ready' || this.readOnly) return false;
+    return this.stored || this.storedSeries ? this.changed : this.#entered() !== this.#start;
+  }
+
+  /** What the draft holds, whatever is empty left out, to compare. */
+  #entered(): string {
+    return JSON.stringify([this.draft, this.repeat], (_, value) =>
+      value === null || value === '' ? undefined : value,
+    );
   }
 
   /** A new series, or a series' changes on the version the form shows. */

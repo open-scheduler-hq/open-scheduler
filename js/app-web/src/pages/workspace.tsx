@@ -5,10 +5,10 @@
  * through the app's connection, which ends the session or moves the page where it should; what it leaves shows in a
  * line under the view. When the workspace has quotas, the person's own balances show above the view, and the
  * new-booking dialog (new-booking.tsx) shows the balances of the one resource the form books beside it.
- * `?book=<resource>` opens it with that resource picked, and closing it drops `book` from the address. Without a view in the address the page starts at the person's last view of this workspace, else at the
- * workspace's `views.default`; without a scale the elements start at its `views.range` themselves. With
- * `views.host.today` the switch has "Today": the list of today's bookings in the workspace's zone, by type and then
- * resource, where a phone starts.
+ * `?book=<resource>` opens it with that resource picked, and closing it drops `book` from the address. Without a view in
+ * the address the page starts at the person's last view of this workspace, else at the workspace's `views.default`;
+ * without a scale the elements start at its `views.range` themselves. With `views.host.today` the switch has "Today":
+ * the list of today's bookings in the workspace's zone, by type and then resource, where a phone starts.
  * An assistant's proposal (`?proposal=`) that is gone says so and leaves the address; one that can't be read for
  * another reason (a 5xx, the network) says why and offers "Try again", keeping the address.
  */

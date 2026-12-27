@@ -16,7 +16,7 @@ function halfAt(date: Date, zone: string): number | null {
 
 const midnight = (date: Date, zone: string) => halfAt(date, zone) === 0;
 
-/** `dayZone`: the zone whose whole days it shows as days, when that isn't the reader's (`Names.dayZone`). */
+/** `dayZone`: the zone whose whole days it shows as days, when that isn't the reader's. */
 export function formatWhen(start: string, end: string, tag: string, zone: string, dayZone?: string | null): string {
   const from = new Date(start);
   const to = new Date(end);

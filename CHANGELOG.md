@@ -248,6 +248,10 @@ differently there too: see the end of Changed, and Fixed.
   a product is added under Products, which makes its workspace. The API says which product a template is for: `product`
   of `GET /v1/templates`. A template that finds a resource here as another resource type names it now, and what
   refused one template is gone when you choose another.
+- **"New booking" asks before it drops what was entered** (its "Close", Escape, the browser's Back), as every other form
+  does, and Back over a resource's details closes the form alone. `<os-booking-form>` tells a page of your own the same:
+  its property `edited`.
+- Planning: "New allocation" without any project leads to the form for one.
 - **Some refusals say why**, not only that a value isn't valid: a field that can't be unique, a second rule of the same
   kind for a resource, a substitute whose last day comes before the first.
 - Leave: **HR can record leave for someone who is leaving**, up to their last day. As soon as a person had a "Left"

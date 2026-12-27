@@ -20,7 +20,7 @@ import { changeable, EquipmentChangeButton } from './equipment/change';
 import { LeaveBookButton } from './leave/book';
 import { LeaveChangeButton } from './leave/change';
 import { fitsForm } from './leave/request';
-import { PlanningBookButton } from './planning/book';
+import { PlanningBookButton, plannable } from './planning/book';
 import { useShell } from './shell-data';
 
 const LANGUAGES = ['en', 'de'] as const;
@@ -157,6 +157,8 @@ export interface BookButtonProps {
   organization: string;
   workspace: string;
   resource: Resource;
+  /** The external id of its resource type: a product knows its own by it. */
+  type: string | null;
   /** The workspace's zone. */
   zone: string;
   /** Whether the reader may book there for others. */
@@ -169,6 +171,8 @@ export interface BookButtonProps {
 interface ProductBook {
   /** Whether the reader books it for others only: Planning's planners do. Else also for themself. */
   othersOnly: boolean;
+  /** Whether it still takes bookings; by default until its last day, that day included. */
+  takes?(props: BookButtonProps): boolean;
   Button: ComponentType<BookButtonProps>;
 }
 
@@ -178,7 +182,7 @@ function bookOf(product: string): ProductBook | null {
     case 'products.leave':
       return { othersOnly: false, Button: LeaveBookButton };
     case 'products.planning':
-      return { othersOnly: true, Button: PlanningBookButton };
+      return { othersOnly: true, takes: plannable, Button: PlanningBookButton };
     default:
       return null;
   }
@@ -193,5 +197,6 @@ export function productBookButton(product: string | null, me: string, props: Boo
   if (!book) return undefined;
   const { resource, zone, bookOthers } = props;
   const theirs = bookOthers || (!book.othersOnly && resource.user_id === me);
-  return theirs && stillThere(resource.active_until, zone) ? <book.Button {...props} /> : null;
+  const takes = book.takes?.(props) ?? stillThere(resource.active_until, zone);
+  return theirs && takes ? <book.Button {...props} /> : null;
 }

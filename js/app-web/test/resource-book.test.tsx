@@ -2,22 +2,38 @@
  * "Book" in the details of a resource, a person's above all: it opens the form of where it books over the details, and
  * no other page. Leave's own for Leave, Planning's own for Planning, the booking form for any other workspace.
  */
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { createRegistry } from '@open-scheduler/core';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { type RefObject, useEffect, useRef } from 'react';
+import { BrowserRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/App';
+import { todayIn } from '../src/admin/zoned';
 import { type FakeRequest, type Handler, json } from './fake-api';
 import { HR, isDryRun, leave, leaveWorld, RESOURCES } from './leave';
-import { OPEN_ROLE, PERSON_RESOURCES, PLAN_STATE, PLANNER, planningWorld } from './planning';
+import { OPEN_ROLE, PERSON_RESOURCES, PLAN_STATE, PLANNER, PLANNING_ZONE, planningWorld } from './planning';
 import { apiFor, renderApp, sessionOut } from './render';
 
-const seen = vi.hoisted(() => ({ form: {} as Record<string, unknown> }));
+type Props = Record<string, unknown>;
+const seen = vi.hoisted(() => ({ form: {} as Props, timeline: {} as Props }));
 
 vi.mock('@open-scheduler/react', () => {
   const view = (name: string) => () => <div data-testid={name} />;
-  const BookingForm = (props: Record<string, unknown>) => {
-    seen.form = props;
-    return <div data-testid="form" />;
+  const Timeline = (props: Props) => {
+    seen.timeline = props;
+    return <div data-testid="timeline" />;
   };
-  return { Timeline: view('timeline'), BookingList: view('list'), BookingForm, Balances: view('balances') };
+  const BookingForm = (props: Props) => {
+    seen.form = props;
+    const { ref } = props as { ref?: RefObject<unknown> };
+    const field = useRef<HTMLTextAreaElement>(null);
+    useEffect(() => {
+      // As the element says it.
+      if (ref) ref.current = Object.create(null, { edited: { get: () => field.current?.value !== '' } });
+    }, [ref]);
+    return <textarea aria-label="Description" ref={field} />;
+  };
+  return { Timeline, BookingList: view('list'), BookingForm, Balances: view('balances') };
 });
 vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
 
@@ -123,10 +139,30 @@ describe('Planning, in a person’s details', () => {
   });
 
   it('plans an open role too, and says so where no project takes anyone', async () => {
-    renderApp(`/o/a/r/${OPEN_ROLE.id}`, world(PLANNER, {}, { projects: [] }));
+    const app = renderApp(`/o/a/r/${OPEN_ROLE.id}`, world(PLANNER, {}, { projects: [] }));
     fireEvent.click(await screen.findByRole('button', { name: 'New allocation' }));
     const form = await screen.findByRole('dialog', { name: 'New allocation' });
     expect(within(form).queryByRole('button', { name: 'Allocate' })).toBeNull();
+    // The way on: Projects, with the form for a new one.
+    fireEvent.click(within(form).getByRole('link', { name: 'New project' }));
+    await screen.findByRole('dialog', { name: 'New project' });
+    expect(app.location()).toBe('/o/a/planning/projects?project=new');
+  });
+
+  it('offers no closed role, whose last day is the one it was closed on', async () => {
+    const today = todayIn(PLANNING_ZONE);
+    const closed = { ...OPEN_ROLE, active_until: today };
+    renderApp(`/o/a/r/${closed.id}`, world(PLANNER, { 'GET /api/v1/resources/{resource_id}': one([closed]) }));
+    expect(buttons(await sectionOf('Planning'))).toEqual([]);
+    cleanup();
+    const leaves = { ...ben, active_until: today };
+    renderApp(`/o/a/r/${ben.id}`, world(PLANNER, { 'GET /api/v1/resources/{resource_id}': one([leaves]) }));
+    expect(buttons(await sectionOf('Planning'))).toEqual(['New allocation']);
+  });
+
+  it('offers a member nothing in their own details either', async () => {
+    renderApp(`/o/a/r/${PERSON_RESOURCES[0]?.id}`, world(['workspace.view', 'booking.book_own']));
+    expect(buttons(await sectionOf('Planning'))).toEqual([]);
   });
 
   it('offers nothing to who may not plan', async () => {
@@ -189,6 +225,58 @@ describe('any other workspace, in a resource’s details', () => {
     tell('onBookingSaved', { booking: { status: 'confirmed' }, warnings: [], created: true });
     expect(await screen.findByText('Booked.')).toBeTruthy();
   });
+
+  it('says “Requested.” of a repeating one that waits, “Booked.” of one that doesn’t', async () => {
+    renderApp('/o/a/r/r-1', world());
+    for (const [statuses, said] of [
+      [['confirmed', 'requested'], 'Requested.'],
+      [['confirmed', 'confirmed'], 'Booked.'],
+    ] as const) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Book in Lab A' }));
+      await screen.findByRole('dialog', { name: 'New booking' });
+      tell('onSeriesSaved', { series: { bookings: statuses.map((status) => ({ status })) }, created: true });
+      expect(await screen.findByText(said)).toBeTruthy();
+    }
+  });
+
+  it.each(['Escape', 'its close button', 'the form’s own', 'Back'])(
+    'asks before what was entered goes with %s, and leaves the details open',
+    async (way) => {
+      window.history.replaceState(null, '', '/o/a/w/w-1');
+      const api = world();
+      render(
+        <BrowserRouter>
+          <App fetchImpl={api.fetch} plugins={{ registry: createRegistry() }} />
+        </BrowserRouter>,
+      );
+      await screen.findByTestId('timeline');
+      const name = new CustomEvent('os-open-resource', { detail: { resource: 'r-1' } });
+      await act(async () => (seen.timeline.onOpenResource as (event: Event) => void)(name));
+      const details = await screen.findByRole('dialog', { name: 'Microscope 1' });
+      const button = await within(details).findByRole('button', { name: 'Book in Lab A' });
+      const leave = async (dialog: HTMLElement) => {
+        if (way === 'Escape') fireEvent.keyDown(dialog, { key: 'Escape' });
+        else if (way === 'Back') await act(async () => window.history.back());
+        else if (way === 'its close button') fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+        else tell('onClose', {});
+      };
+      // Nothing entered: it closes, and nothing else does.
+      fireEvent.click(button);
+      await leave(await screen.findByRole('dialog', { name: 'New booking' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New booking' })).toBeNull());
+      fireEvent.click(button);
+      const form = await screen.findByRole('dialog', { name: 'New booking' });
+      fireEvent.input(within(form).getByLabelText('Description'), { target: { value: 'For the course' } });
+      await leave(form);
+      fireEvent.click(await within(form).findByRole('button', { name: 'Keep editing' }));
+      expect((within(form).getByLabelText('Description') as HTMLTextAreaElement).value).toBe('For the course');
+      await leave(form);
+      fireEvent.click(await within(form).findByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New booking' })).toBeNull());
+      expect(screen.getByRole('dialog', { name: 'Microscope 1' })).toBe(details);
+      expect(window.location.search).toContain('resource=r-1');
+    },
+  );
 
   it('closes without booking', async () => {
     renderApp('/o/a/r/r-1', world());

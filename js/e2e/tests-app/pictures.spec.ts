@@ -124,6 +124,8 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
     await alice.library('POST', `/workspaces/${workspace.id}/nodes`, { resource_id: resource, position }, org);
   }
 
+  await alice.library('POST', '/booking-types', { workspace_id: workspace.id, name: 'Session' }, org);
+
   // The timeline's tooltip shows the picture.
   await page.goto(`/o/${org}/w/${workspace.id}?view=timeline`);
   await treeRows(page)
@@ -141,7 +143,23 @@ test('a picture is uploaded on the admin form, shows in the tooltip and on the p
   await page
     .getByRole('button', { name: t('app.resource.bookIn', { workspace: `Imaging ${project} ${run}` }) })
     .click();
-  await expect(page.getByRole('dialog', { name: t('app.workspace.newBooking') })).toBeVisible();
+  const form = page.getByRole('dialog', { name: t('app.workspace.newBooking') });
+  // Untouched it goes without a word; with something entered it asks, and "Keep editing" is back in the field.
+  const words = form.getByLabel(t('ui.description'), { exact: true });
+  await expect(words).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(form).toBeHidden();
+  await page
+    .getByRole('button', { name: t('app.resource.bookIn', { workspace: `Imaging ${project} ${run}` }) })
+    .click();
+  await words.fill('For the course');
+  await page.keyboard.press('Escape');
+  await form.getByRole('button', { name: t('app.discard.no') }).click();
+  await expect(words).toHaveValue('For the course');
+  await expect(words).toBeFocused();
+  await page.keyboard.press('Escape');
+  await form.getByRole('button', { name: t('app.discard.yes') }).click();
+  await expect(form).toBeHidden();
 
   // The QR page has a code per resource of the tree, each with its name.
   await page.goto(`/o/${org}/admin/advanced/workspaces/${workspace.id}/qr`);

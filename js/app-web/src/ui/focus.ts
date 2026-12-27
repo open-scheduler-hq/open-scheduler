@@ -34,14 +34,19 @@ if (typeof document !== 'undefined') {
   );
 }
 
-/** What opens something now: the element with the focus, or the button pressed where the click gave it none. */
-export function openerNow(): HTMLElement | null {
+/** What has the focus: a bar of a calendar, or a field of the booking form, inside its element, which can't take it. */
+export function focusedNow(): HTMLElement | null {
   let active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  // A bar of a calendar or a timeline is inside its element, which can't take the focus itself.
   for (let inner = active?.shadowRoot?.activeElement; inner instanceof HTMLElement; ) {
     active = inner;
     inner = inner.shadowRoot?.activeElement;
   }
+  return active;
+}
+
+/** What opens something now: the element with the focus, or the button pressed where the click gave it none. */
+export function openerNow(): HTMLElement | null {
+  const active = focusedNow();
   if (pressed?.isConnected && pressed !== active && (!active || active.contains(pressed))) return pressed;
   return active === document.body ? null : active;
 }

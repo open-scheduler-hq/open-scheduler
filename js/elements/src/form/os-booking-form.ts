@@ -206,6 +206,11 @@ export class OsBookingForm extends HTMLElement {
     this.#schedule();
   }
 
+  /** Whether something was entered that closing the form would lose, for a host that asks before it does. */
+  get edited(): boolean {
+    return this.#model?.edited ?? false;
+  }
+
   /** The form's model, once it has loaded; for hosts and tests. */
   get model(): FormModel | undefined {
     return this.#model;

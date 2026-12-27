@@ -3,8 +3,8 @@
  * its clock changes and the 25-hour day, a wall time Berlin skips still New York's, Santiago's skipped midnight, and
  * the round trips, all with the process in Berlin so a Date's local fields would give it away.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { allDayOf, dayStart, fromLocalInput, todayIn, toLocalInput } from '../src/admin/zoned';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { allDayOf, dayStart, fromLocalInput, stillThere, todayIn, toLocalInput } from '../src/admin/zoned';
 
 const NY = 'America/New_York';
 const ZONE = process.env.TZ;
@@ -31,6 +31,19 @@ describe('dayStart', () => {
   it('starts a day whose midnight is skipped when its clock starts again', () => {
     expect(dayStart('2026-09-06', 'America/Santiago')).toBe('2026-09-06T04:00:00.000Z');
     expect(toLocalInput('2026-09-06T04:00:00.000Z', 'America/Santiago')).toBe('2026-09-06T01:00');
+  });
+});
+
+describe('stillThere', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('counts the last day itself, by the calendar of the zone asked about', () => {
+    vi.useFakeTimers({ now: new Date('2027-03-02T03:00:00Z'), toFake: ['Date'] }); // still the 1st in New York
+    expect(['2027-02-28', '2027-03-01', '2027-03-02'].map((day) => stillThere(day, NY))).toEqual([false, true, true]);
+    expect(['2027-03-01', '2027-03-02'].map((day) => stillThere(day, 'Europe/Berlin'))).toEqual([false, true]);
+    expect([stillThere(null, NY), stillThere(undefined, NY)]).toEqual([true, true]);
   });
 });
 

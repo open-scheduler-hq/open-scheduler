@@ -1,11 +1,11 @@
 /**
  * Allocating on Resource planning (M10 spec §7.1, §7.2): one person or open role, drawn on the Schedule or chosen in
  * the form, on a project for some days, in hours a day or in percent of their day (a switch; an allocation always
- * stores hours a day), tentative or confirmed, with a note. The amount starts at the chosen project's own default (a whole day without one)
- * and follows the project until the planner types one. As the form changes, the server's dry run says how many hours
- * the project's budget counts (working days of the person's calendar; leave isn't taken off) and what it warns of:
- * over 100%, away, over the budget. The server decides again when it is sent, so a refusal shows as a sentence and
- * doesn't lock the button.
+ * stores hours a day), tentative or confirmed, with a note. The amount starts at the chosen project's own default (a
+ * whole day without one) and follows the project until the planner types one. As the form changes, the server's dry run
+ * says how many hours the project's budget counts (working days of the person's calendar; leave isn't taken off) and
+ * what it warns of: over 100%, away, over the budget. The server decides again when it is sent, so a refusal shows as a
+ * sentence and doesn't lock the button. Without any project, a planner is led to the form for one.
  *
  * The same form changes an allocation: it opens with what the allocation holds, sends only what was changed, with the
  * version it opened with, and its check is of that change, so the allocation's own time doesn't count against it. An
@@ -21,6 +21,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import type { Booking, BookingPatch, Problem, Translator, Warning } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router';
 import { formProblem } from '../../admin/refusal';
 import { allDayOf, dayIn, dayStart, nextDay, todayIn } from '../../admin/zoned';
 import { problemOf, unwrap } from '../../api/problems';
@@ -37,6 +38,7 @@ import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import { type Away, useAway, warningLines } from './away';
 import type { PlanningData, PlanningProject, PlanRow } from './data';
 import { type CheckLine, CheckLines } from './parts';
+import { projectsHref } from './project-form';
 import { planningWords } from './words';
 
 type Unit = 'hours' | 'percent';
@@ -168,6 +170,7 @@ export function ChangeDialog(props: ChangeProps) {
 function AllocateForm(props: AllocateProps) {
   const { t, tag, translator } = useI18n();
   const { library } = useClients();
+  const { org = '' } = useParams();
   const { data, people } = props;
   const booking = props.change?.booking;
   const [held] = booking?.resources ?? [];
@@ -338,6 +341,11 @@ function AllocateForm(props: AllocateProps) {
           <>
             <Typography sx={{ mb: 2 }}>{t('app.planning.allocate.noProjects')}</Typography>
             <Actions>
+              {data.can.plan && (
+                <Button variant="contained" component={Link} to={projectsHref(org, '?project=new')}>
+                  {t('app.planning.projects.new')}
+                </Button>
+              )}
               <Button onClick={props.onClose}>{t('app.cancel')}</Button>
             </Actions>
           </>

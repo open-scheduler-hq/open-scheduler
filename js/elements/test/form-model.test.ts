@@ -300,6 +300,36 @@ describe('saving', () => {
     });
   });
 
+  it('knows whether anything was entered, which closing it would lose', async () => {
+    const { controller } = serving();
+    await controller.load(new Date('2027-01-18T00:00:00Z'), new Date('2027-01-19T00:00:00Z'));
+    const fresh = new FormModel({
+      controller,
+      timeline: controller.timeline,
+      init: { resources: [{ resourceId: SCOPE }] },
+    });
+    expect(fresh.edited).toBe(false); // nor while it loads
+    await fresh.load();
+    expect([fresh.changed, fresh.edited]).toEqual([true, false]);
+    fresh.setDescription('Imaging');
+    expect(fresh.edited).toBe(true);
+    fresh.setDescription(''); // emptied again
+    expect(fresh.edited).toBe(false);
+    fresh.setPicker('start', { date: '2027-01-19', time: '09:30' });
+    expect(fresh.edited).toBe(true);
+
+    const repeats = new FormModel({ controller, timeline: controller.timeline, init: {}, now: NOW });
+    await repeats.load();
+    repeats.setRepeat({ kind: 'daily', interval: 1, end: { count: 3 } });
+    expect(repeats.edited).toBe(true);
+
+    const stored = new FormModel({ controller, timeline: controller.timeline, init: { bookingId: B1 }, now: NOW });
+    await stored.load();
+    expect(stored.edited).toBe(false);
+    stored.setDescription('Imaging twice');
+    expect(stored.edited).toBe(true);
+  });
+
   it('patches only what changed, with If-Match', async () => {
     const { controller, requests } = serving(formRead(), (request) =>
       request.method === 'PATCH' ? json({ ...storedBooking({ version: 4 }), warnings: [] }) : undefined,

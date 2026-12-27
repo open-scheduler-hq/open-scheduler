@@ -19,7 +19,7 @@ import { useI18n } from '../i18n/provider';
 import { heldFrom, type OwnAddress, useHoldBack } from '../routing/hold-back';
 import { Actions } from './actions';
 import type { Confirmation } from './confirm-button';
-import { firstControl } from './focus';
+import { firstControl, focusedNow } from './focus';
 
 /** What it asks in the place of its buttons. */
 interface Asked {
@@ -95,7 +95,7 @@ export function useLeaving(props: {
   const ask = (go: () => void) => {
     if (props.waits?.()) return;
     if (asked?.discards) return setAsked({ ...asked, onYes: go });
-    const had = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const had = focusedNow();
     setAsked({
       question: t('app.discard.question'),
       yes: t('app.discard.yes'),
@@ -103,7 +103,7 @@ export function useLeaving(props: {
       onYes: go,
       back: () => {
         const first = body.current && firstControl(body.current);
-        // Without fields it asked for a dialog under it: the focus goes back to where it was.
+        // Without fields it asked for a dialog under it, or they are inside an element: back to where it was.
         const kept = had?.isConnected && (!first || body.current?.contains(had)) ? had : first;
         kept?.focus();
       },

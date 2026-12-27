@@ -2931,6 +2931,7 @@ timeline's `os-booking-saved` and `os-booking-deleted` come from what the form s
 | `registry` | the UI registry whose field editors and texts the form uses (section 13); `defaultRegistry` unless set |
 | `getHeaders` | extra request headers, as above |
 | `readOnly` | show the booking without editing it, and without its status buttons |
+| `edited` | read only: whether something was entered that closing the form would lose; a page with the form in a dialog of its own can ask before it closes it |
 | `context` | a view's controller and read, so the form doesn't read the workspace again; `<os-timeline>` sets it |
 
 | Event | `detail` |

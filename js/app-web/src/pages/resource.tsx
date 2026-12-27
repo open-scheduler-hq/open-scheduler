@@ -367,7 +367,13 @@ function Handover(props: { out: Loan | null; overdue: Loan | null; failed: boole
 }
 
 /** `title`: what it is called where a product shows it, which books the resource itself; else the workspace's name. */
-function AgendaSection(props: { organization: string; resource: Resource; agenda: Agenda; title?: string }) {
+function AgendaSection(props: {
+  organization: string;
+  resource: Resource;
+  type: ResourceType | null;
+  agenda: Agenda;
+  title?: string;
+}) {
   const { t, tag, zone } = useI18n();
   const { agenda } = props;
   const details = useBookingDialog();
@@ -380,6 +386,7 @@ function AgendaSection(props: { organization: string; resource: Resource; agenda
           <Book
             organization={props.organization}
             resource={props.resource}
+            type={props.type}
             agenda={agenda}
             onBooked={(now) => {
               setSaid(now);
@@ -422,16 +429,18 @@ function AgendaSection(props: { organization: string; resource: Resource; agenda
 function Book(props: {
   organization: string;
   resource: Resource;
+  type: ResourceType | null;
   agenda: Agenda;
   onBooked(said: string | null): void;
 }) {
-  const { organization, resource, agenda, onBooked } = props;
+  const { organization, resource, type, agenda, onBooked } = props;
   const shown = useShell()?.shown.find((item) => item.workspace === agenda.id);
   const me = useSession().session?.user.id ?? '';
   const own = productBookButton(shown?.product.id ?? null, me, {
     organization,
     workspace: agenda.id,
     resource,
+    type: type?.external_id ?? null,
     zone: agenda.zone,
     bookOthers: shown?.bookOthers ?? false,
     onBooked,
@@ -537,7 +546,13 @@ export function ResourceDetails(props: { organization: string; id: string; frame
   const agendas =
     data &&
     others.map((agenda) => (
-      <AgendaSection key={agenda.id} organization={organization} resource={data.resource} agenda={agenda} />
+      <AgendaSection
+        key={agenda.id}
+        organization={organization}
+        resource={data.resource}
+        type={data.type}
+        agenda={agenda}
+      />
     ));
   return props.frame({
     title: data?.resource.name ?? t('app.resource.title'),
@@ -576,6 +591,7 @@ export function ResourceDetails(props: { organization: string; id: string; frame
                 <AgendaSection
                   organization={organization}
                   resource={data.resource}
+                  type={data.type}
                   agenda={hidden ? without(own, hidden) : own}
                   title={t('app.equipment.item.agenda', { days: AGENDA_DAYS })}
                 />
