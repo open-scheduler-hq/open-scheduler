@@ -81,7 +81,7 @@ test('a setup whose answers keep failing its checks says so, and its draft downl
 
   await describeIt(page, organization);
   await expect(page.getByText(t('app.describeIt.failed'), { exact: true })).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByText(/^resources\.0\.type: /)).toBeVisible();
+  await expect(page.getByText(/ \(resources\.0\.type\)$/)).toBeVisible();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: t('app.describeIt.downloadDraft'), exact: true }).click(),
