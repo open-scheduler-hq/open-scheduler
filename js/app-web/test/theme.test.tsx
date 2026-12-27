@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Button from '@mui/material/Button';
+import FormHelperText from '@mui/material/FormHelperText';
 import Link from '@mui/material/Link';
 import TextField from '@mui/material/TextField';
 import { screen } from '@testing-library/react';
@@ -175,6 +176,13 @@ describe('what a field says without being filled', () => {
     expect(getComputedStyle(screen.getByRole('button', { name: /Sending/ })).color).toBe('transparent');
     const names = [...document.querySelectorAll('.MuiInputLabel-root')].map((label) => getComputedStyle(label).color);
     expect(names).toEqual([muted, muted, muted]);
+  });
+});
+
+describe('what is wrong with a field', () => {
+  it('has a line for each thing, wherever a form draws it', () => {
+    renderPart(<FormHelperText error>{'First thing.\nSecond thing.'}</FormHelperText>);
+    expect(getComputedStyle(screen.getByText(/First thing/)).whiteSpace).toBe('pre-line');
   });
 });
 

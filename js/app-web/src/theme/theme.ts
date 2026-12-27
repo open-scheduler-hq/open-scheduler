@@ -279,7 +279,10 @@ const look: ThemeOptions = {
         icon: { fontSize: 20, right: 8, color: 'var(--mui-palette-text-secondary)' },
       },
     },
-    MuiFormHelperText: { styleOverrides: { root: { marginInline: 0, marginTop: 5, fontSize: '0.8125rem' } } },
+    // `pre-line`: a refusal that says more than one thing has a line for each.
+    MuiFormHelperText: {
+      styleOverrides: { root: { marginInline: 0, marginTop: 5, fontSize: '0.8125rem', whiteSpace: 'pre-line' } },
+    },
     MuiCheckbox: {
       defaultProps: { size: 'small', color: 'primary' },
       styleOverrides: { root: { padding: 7, color: 'var(--mui-palette-control-hover)', [TOUCH]: { padding: 12 } } },

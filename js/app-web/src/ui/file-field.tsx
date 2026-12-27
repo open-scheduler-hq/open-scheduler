@@ -5,7 +5,7 @@ import FormHelperText from '@mui/material/FormHelperText';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import type { ComponentProps, ReactNode } from 'react';
-import { EACH_ON_ITS_LINE, FieldShell, useFieldParts } from './field-shell';
+import { FieldShell, useFieldParts } from './field-shell';
 
 /** The button by itself, for a field that shows more than a file's name (a picture). */
 export function FileButton(props: {
@@ -80,7 +80,7 @@ export function FileField(props: {
         )}
       </Stack>
       {props.problem && (
-        <FormHelperText id={parts.errorId} role="alert" className="field-error" sx={EACH_ON_ITS_LINE}>
+        <FormHelperText id={parts.errorId} role="alert" className="field-error">
           {props.problem}
         </FormHelperText>
       )}

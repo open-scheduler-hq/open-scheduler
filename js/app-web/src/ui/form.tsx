@@ -79,7 +79,10 @@ function wordsOf(
   return { fields, summary: note ? [summary, note].filter(Boolean).join('\n') : summary };
 }
 
-/** The texts of fields the form shows, each at the longest leading part of its name it shows; the rest, the summary. */
+/**
+ * The texts of fields the form shows, each at the longest leading part of its name it shows, on a line of its own; the
+ * rest, the summary.
+ */
 export function placeErrors(
   texts: { fields: Record<string, string>; summary: string | null },
   shown: (name: string) => boolean,
@@ -94,7 +97,7 @@ export function placeErrors(
       if (shown(candidate)) placed = candidate;
     }
     if (placed === null) rest.push(text);
-    else fields[placed] = fields[placed] ? `${fields[placed]} ${text}` : text;
+    else fields[placed] = fields[placed] ? `${fields[placed]}\n${text}` : text;
   }
   return { fields, summary: rest.length ? rest.join('\n') : null };
 }

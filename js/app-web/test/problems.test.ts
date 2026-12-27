@@ -1,6 +1,7 @@
 import type { Problem, Translator } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
 import { ApiProblem, fieldErrors } from '../src/api/problems';
+import { placeErrors } from '../src/ui/form';
 
 /** A translator that shows what it was asked for. */
 const translator = {
@@ -89,5 +90,18 @@ describe('ApiProblem', () => {
     expect(error.problem.code).toBe('not_found');
     expect(error.message).toBe('Nothing here.');
     expect(error.handled).toBe(false);
+  });
+});
+
+describe('the texts of what a form shows', () => {
+  it('stand at the nearest field it shows, each on a line of its own', () => {
+    const texts = {
+      fields: { 'domains.0': 'First thing.', 'domains.1': 'Second thing.', name: 'A name.', 'kept.a': 'Elsewhere.' },
+      summary: 'In all.',
+    };
+    expect(placeErrors(texts, (name) => ['domains', 'name'].includes(name))).toEqual({
+      fields: { domains: 'First thing.\nSecond thing.', name: 'A name.' },
+      summary: 'In all.\nElsewhere.',
+    });
   });
 });
