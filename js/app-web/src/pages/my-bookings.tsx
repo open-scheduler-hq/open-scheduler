@@ -211,7 +211,7 @@ export function MyBookingRow(props: {
   const live = booking.status !== 'cancelled' && booking.status !== 'declined' && !booking.returned_at;
   const mayCancel = props.cancel !== false && allowed.includes('cancel') && live;
   const series = booking.series_id;
-  const when = props.when ?? <When start={booking.start} end={booking.end} dayZone={names.dayZone(booking)} />;
+  const when = props.when ?? <When start={booking.start} end={booking.end} days={names.days(booking)} />;
   const line = (
     <>
       <RowText title={title} link={details.link(booking.id)}>

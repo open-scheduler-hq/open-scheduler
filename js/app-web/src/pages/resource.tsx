@@ -42,7 +42,7 @@ import { useShell } from '../products/shell-data';
 import { bookingChanged, useBookingChanged } from '../reads/booking-changed';
 import { Facts } from '../reads/describe';
 import { readFieldNames } from '../reads/field-names';
-import { dayZoneOf } from '../reads/names';
+import { daysOfType } from '../reads/names';
 import { Rows } from '../reads/rows';
 import { useBookingDialog } from '../routing/dialog-address';
 import type { OwnAddress } from '../routing/hold-back';
@@ -52,7 +52,7 @@ import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
-import { formatWhen, windowFromToday } from '../ui/when';
+import { type DaysOf, whenOf, windowFromToday } from '../ui/when';
 import { NotFound } from './not-found';
 
 export const AGENDA_DAYS = 14;
@@ -64,8 +64,8 @@ interface Entry {
   key: string;
   start: string;
   end: string;
-  /** The zone whose days it has (`dayZoneOf`), or null: the reader's. */
-  dayZone: string | null;
+  /** Whose days it has (`daysOfType`), or null: times, in the reader's zone. */
+  days: DaysOf | null;
   /** The booking type's name, or null for a busy block. */
   what: string | null;
   /** The booking type's id, or null for a busy block or a private booking. */
@@ -127,7 +127,7 @@ async function agendaOf(
         key: `b:${booking.id}`,
         start: booking.start,
         end: booking.end,
-        dayZone: dayZoneOf(grids.get(booking.booking_type_id), workspace.time_zone),
+        days: daysOfType(grids.get(booking.booking_type_id), workspace.time_zone),
         what: types.get(booking.booking_type_id) ?? null,
         type: booking.booking_type_id,
         booking: booking.workspace_id === workspace.id ? booking.id : null,
@@ -138,7 +138,7 @@ async function agendaOf(
         key: `p:${booking.id}`,
         start: booking.start,
         end: booking.end,
-        dayZone: null,
+        days: null,
         what: null,
         type: null,
         booking: null,
@@ -149,7 +149,7 @@ async function agendaOf(
         key: `busy:${index}`,
         start: block.start,
         end: block.end,
-        dayZone: null,
+        days: null,
         what: null,
         type: null,
         booking: null,
@@ -362,7 +362,7 @@ function AgendaSection(props: { organization: string; resource: string; agenda: 
           {agenda.entries.map((entry) => (
             <li key={entry.key}>
               <Box component="span" sx={{ flex: '0 1 22rem', fontVariantNumeric: 'tabular-nums' }}>
-                {formatWhen(entry.start, entry.end, tag, zone, entry.dayZone)}
+                {whenOf(entry.start, entry.end, { t, tag, zone }, entry.days)}
               </Box>
               {entry.booking ? (
                 <MuiLink component={Link} {...details.link(entry.booking)}>

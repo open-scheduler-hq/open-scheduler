@@ -246,6 +246,28 @@ describe("a resource's page", () => {
     expect(await screen.findByText(days.replace(/\s/g, ' '))).toBeTruthy();
   });
 
+  it('says the halves of days in words, for a type that books them', async () => {
+    const wall = wallClock(new Date(), LAB.time_zone);
+    const noon = (days: number) => {
+      const day = new Date(wall.getFullYear(), wall.getMonth(), wall.getDate() + days, 12);
+      return fromWallClock(day, LAB.time_zone).toISOString();
+    };
+    const read = timeline([loan({ start: noon(2), end: noon(4), checked_out_at: null })]);
+    const typed = (granularity: string) =>
+      api({
+        'GET /api/v1/bookings': () => json({ items: [], next_cursor: null, users: [] }),
+        'GET /api/v1/workspaces/{workspace_id}/timeline': () =>
+          json({ ...read, booking_types: [{ ...read.booking_types[0], granularity }] }),
+      });
+    const { unmount } = renderApp('/o/a/r/r-1', typed('half_day'));
+    const days = new Intl.DateTimeFormat('en-US', { timeZone: LAB.time_zone, dateStyle: 'medium' });
+    const range = days.formatRange(new Date(noon(2)), new Date(noon(4))).replace(/\s/g, ' ');
+    expect(await screen.findByText(`${range}, from midday to midday`)).toBeTruthy();
+    unmount();
+    renderApp('/o/a/r/r-1', typed('any'));
+    expect(await screen.findByText(/12:00\sPM – .*12:00\sPM$/)).toBeTruthy();
+  });
+
   it('says since when a loan is overdue, finding one that ended before the agenda', async () => {
     let asked: FakeRequest | null = null;
     renderApp(

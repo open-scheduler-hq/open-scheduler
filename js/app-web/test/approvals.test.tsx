@@ -349,8 +349,8 @@ describe('my bookings', () => {
     });
     renderApp('/o/a/my', fake);
     expect(await screen.findByText('Jan 25 – 27, 2027')).toBeTruthy();
-    // Half a day has a time of day: that is the person's own, as every other time on the page.
-    expect(screen.getByText(/^Feb 8, 2027, 6:00\sAM – 6:00\sPM$/)).toBeTruthy();
+    // Half a day is a half of the workspace's day.
+    expect(screen.getByText('Feb 8, 2027, the afternoon')).toBeTruthy();
     expect(screen.getByText(/^Jan 24, 2027, 6:00\s?PM – Jan 27, 2027, 6:00\s?PM$/)).toBeTruthy();
   });
 

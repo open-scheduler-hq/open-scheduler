@@ -83,7 +83,7 @@ export function Described(props: {
       </dd>
       <dt>{t('app.booking.when')}</dt>
       <dd>
-        <When start={item.start} end={item.end} dayZone={names.dayZone(item)} />
+        <When start={item.start} end={item.end} days={names.days(item)} />
       </dd>
       {'rule' in item && (
         <>

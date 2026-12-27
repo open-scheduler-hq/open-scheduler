@@ -9,8 +9,8 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
+import { dayRange } from '../../ui/when';
 import { daysOf } from './dates';
-import { dayRange } from './days';
 
 type Warning = Schemas['WarningOut'];
 

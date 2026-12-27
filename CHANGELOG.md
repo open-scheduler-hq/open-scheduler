@@ -190,6 +190,8 @@ differently there too: see the end of Changed, and Fixed.
 
 - The app no longer shows internal names (`products.leave.page.home`) for a moment while a page loads, nor when the
   plugins' texts can't be read: it says so then, with "Try again", and so does a page that comes with a plugin.
+- Leave that starts or ends at midday says so in words ("Feb 8 – 10, 2027, to midday") on My bookings, under Approvals
+  and in every booking's and person's details, not as "12:00 AM" to "12:00 PM" of the reader's own zone.
 - A person's details, and the timeline's tooltip over a name, show the name of a manager, not an id; the details name the
   location too, and a workspace's list what a booking's field refers to. What has no name to show is left out.
 - **The timeline's week and month show today** where they're wider than the screen. A month always opened on its 1st, so

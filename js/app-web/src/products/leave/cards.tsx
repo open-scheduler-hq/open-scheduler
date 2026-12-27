@@ -21,10 +21,11 @@ import { formatAmount, formatDay } from '../../admin/numbers';
 import { useI18n } from '../../i18n/provider';
 import { Loaded } from '../../ui/loaded';
 import { MenuButton } from '../../ui/menu-button';
+import { dayRange } from '../../ui/when';
 import type { Balance, Bridge, CardData } from './balances';
 import type { LeaveData } from './data';
 import { type Days, daysOf } from './dates';
-import { dayRange, LeaveDays } from './days';
+import { LeaveDays } from './days';
 import { paletteOf, TypeDot, tint } from './parts';
 
 /** The cards beside each other, as many as fit; on a phone one under the other. */

@@ -4,6 +4,7 @@
  */
 import type { ApiClient, BookingType, User } from '@open-scheduler/core';
 import { unwrap } from '../api/problems';
+import type { DaysOf } from '../ui/when';
 import { readAll } from './pages';
 
 export interface Names {
@@ -14,18 +15,19 @@ export interface Names {
   accountOf(id: string): string | null;
   user(id: string | null | undefined): string | null;
   /**
-   * The zone a booking's days are in when its type books whole or half days: its workspace's, whatever the reader's
-   * own (January 25 to 27 in Berlin is that in New York too). Null for any other type: the reader's zone.
+   * Whose days a booking has when its type books whole or half days: its workspace's, whatever the reader's own zone
+   * (January 25 to 27 in Berlin is that in New York too). Null for any other type: times in the reader's zone.
    */
-  dayZone(item: { workspace_id: string; booking_type_id: string }): string | null;
+  days(item: { workspace_id: string; booking_type_id: string }): DaysOf | null;
 }
 
 export const NAMES_PAGE = 200;
 export const RESOURCES_PAGE = 1000;
 
-/** The zone whose days a booking has: its workspace's for a type of whole or half days, else null (the reader's). */
-export function dayZoneOf(granularity: string | undefined, zone: string | undefined): string | null {
-  return (granularity === 'day' || granularity === 'half_day') && zone ? zone : null;
+/** Whose days a booking has: its workspace's for a type of whole or half days, else null (times, in the reader's zone). */
+export function daysOfType(granularity: string | undefined, zone: string | undefined): DaysOf | null {
+  const halves = granularity === 'half_day';
+  return (granularity === 'day' || halves) && zone ? { zone, halves } : null;
 }
 
 export async function readNames(
@@ -76,6 +78,6 @@ export async function readNames(
     resource: (id) => resourceNames.get(id) ?? null,
     accountOf: (id) => accounts.get(id) ?? null,
     user: (id) => (id ? (users.get(id) ?? null) : null),
-    dayZone: (item) => dayZoneOf(bookingTypes.get(item.booking_type_id)?.granularity, zones.get(item.workspace_id)),
+    days: (item) => daysOfType(bookingTypes.get(item.booking_type_id)?.granularity, zones.get(item.workspace_id)),
   };
 }

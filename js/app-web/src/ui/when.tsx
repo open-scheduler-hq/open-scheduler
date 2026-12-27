@@ -1,16 +1,20 @@
 /**
  * A booking's time in the person's zone and locale: a range of dates for whole days (midnight to midnight in the
- * zone), a range of dates and times otherwise.
+ * zone), with their halves in words where its type books half days, a range of dates and times otherwise.
  */
-import { fromWallClock, wallClock } from '@open-scheduler/core';
+import { fromWallClock, type Translator, wallClock } from '@open-scheduler/core';
 import { useI18n } from '../i18n/provider';
 
 const DAY_MS = 86_400_000;
 
-function midnight(date: Date, zone: string): boolean {
+/** The hour a half of a day begins at in `zone`, 0 or 12, when `date` is one; else null. */
+function halfAt(date: Date, zone: string): number | null {
   const wall = wallClock(date, zone);
-  return wall.getHours() === 0 && wall.getMinutes() === 0 && wall.getSeconds() === 0 && wall.getMilliseconds() === 0;
+  const past = wall.getMinutes() + wall.getSeconds() + wall.getMilliseconds();
+  return past === 0 && wall.getHours() % 12 === 0 ? wall.getHours() : null;
 }
+
+const midnight = (date: Date, zone: string) => halfAt(date, zone) === 0;
 
 /** `dayZone`: the zone whose whole days it shows as days, when that isn't the reader's (`Names.dayZone`). */
 export function formatWhen(start: string, end: string, tag: string, zone: string, dayZone?: string | null): string {
@@ -29,6 +33,53 @@ export function formatWhen(start: string, end: string, tag: string, zone: string
   );
 }
 
+/** Whose days a booking has, when its type books days: the zone they are in, and whether it books halves of them. */
+export interface DaysOf {
+  zone: string;
+  halves: boolean;
+}
+
+/** `first` to `last` (`YYYY-MM-DD`) in the reader's language. */
+export function dayRange(first: string, last: string, tag: string): string {
+  const format = new Intl.DateTimeFormat(tag, { timeZone: 'UTC', dateStyle: 'medium' });
+  const at = (day: string) => new Date(`${day}T00:00:00Z`);
+  return first === last ? format.format(at(first)) : format.formatRange(at(first), at(last));
+}
+
+/** Days with their halves in words: "Jan 18 – 20, 2027, to midday". `late`: from midday, `early`: to midday. */
+export function halvesInWords(
+  days: { first: string; last: string; late: boolean; early: boolean },
+  { t, tag }: { t: Translator['t']; tag: string },
+): string {
+  const { first, last, late, early } = days;
+  const range = dayRange(first, last, tag);
+  if (!late && !early) return range;
+  if (first === last) return t(late ? 'app.booking.when.pm' : 'app.booking.when.am', { days: range });
+  if (late && early) return t('app.booking.when.middayToMidday', { days: range });
+  return t(late ? 'app.booking.when.fromMidday' : 'app.booking.when.toMidday', { days: range });
+}
+
+/** `formatWhen` for a booking whose type may book days: `days` says whose, null for any other type. */
+export function whenOf(
+  start: string,
+  end: string,
+  reader: { t: Translator['t']; tag: string; zone: string },
+  days: DaysOf | null,
+): string {
+  const [from, to] = [new Date(start), new Date(end)];
+  if (days?.halves && to > from) {
+    const [begins, ends] = [halfAt(from, days.zone), halfAt(to, days.zone)];
+    if (begins !== null && ends !== null) {
+      const last = new Date(to.getTime() - 1).toISOString();
+      return halvesInWords(
+        { first: dayIn(start, days.zone), last: dayIn(last, days.zone), late: begins === 12, early: ends === 12 },
+        reader,
+      );
+    }
+  }
+  return formatWhen(start, end, reader.tag, reader.zone, days?.zone);
+}
+
 /** The local day of `instant` in `zone`, `YYYY-MM-DD`. */
 export function dayIn(instant: string, zone: string): string {
   const wall = wallClock(new Date(instant), zone);
@@ -44,9 +95,9 @@ export function windowFromToday(zone: string, days: number, now: Date = new Date
   return { from: from.toISOString(), to: new Date(from.getTime() + days * DAY_MS).toISOString() };
 }
 
-export function When(props: { start: string; end: string; dayZone?: string | null }) {
-  const { tag, zone } = useI18n();
-  return <time dateTime={props.start}>{formatWhen(props.start, props.end, tag, zone, props.dayZone)}</time>;
+export function When(props: { start: string; end: string; days?: DaysOf | null }) {
+  const { t, tag, zone } = useI18n();
+  return <time dateTime={props.start}>{whenOf(props.start, props.end, { t, tag, zone }, props.days ?? null)}</time>;
 }
 
 const UNITS: readonly [Intl.RelativeTimeFormatUnit, number, number][] = [
