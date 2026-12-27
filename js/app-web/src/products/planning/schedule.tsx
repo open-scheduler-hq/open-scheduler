@@ -13,7 +13,8 @@
  * One click, a tap or Enter opens an allocation: in the same dialog when the reader may change it and it is one
  * person's or one open role's; one of several people, a repeating one, and what they only read open in the timeline's
  * own form.
- * Below the timeline, for planners, the open roles. The scale and the day shown are in the address. With nobody in
+ * An open role's allocation leads to swapping a person into the role; what came of it stands above the timeline, like
+ * what came of an allocation. Below the timeline, for planners, the open roles. The scale and the day shown are in the address. With nobody in
  * People and no open role, the page says so in the timeline's place, with the way to add people.
  */
 import Box from '@mui/material/Box';
@@ -55,6 +56,7 @@ import { awayTexts, useAway } from './away';
 import { type PlanningData, type PlanRow, usePlanning, usePlanPeople } from './data';
 import { OpenRoles } from './open-roles';
 import { PeopleFailed } from './parts';
+import { SwapDialog, swappedText } from './swap';
 import { planningRegistry } from './words';
 
 type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
@@ -232,11 +234,13 @@ function Schedule(
   /** What the last change on the timeline was warned of. */
   const [warnings, setWarnings] = useState(NONE);
   const away = useAway(data, warnings, people.data ?? NO_ONE);
-  const [swapping, setSwapping] = useState<string | null>(null);
+  /** The open role a person is being swapped into from one of its bars. */
+  const [swapping, setSwapping] = useState<{ role: string; bar: HTMLElement | null } | null>(null);
   const timeline = useRef<TimelineElement>(null);
   const change = asked && 'booking' in asked ? asked : null;
   const added = asked && !('booking' in asked) ? asked : null;
   const row = added ? people.data?.find((item) => item.id === added.resource) : undefined;
+  const role = data.roles.find((item) => item.id === swapping?.role && item.activeUntil === null);
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
@@ -430,14 +434,7 @@ function Schedule(
     <>
       {plan}
       {(data.can.plan || data.can.roles) && (
-        <OpenRoles
-          data={data}
-          reload={readAgain}
-          adding={props.addingRole}
-          onAdding={props.onAddingRole}
-          swapping={swapping}
-          onSwapping={setSwapping}
-        />
+        <OpenRoles data={data} reload={readAgain} adding={props.addingRole} onAdding={props.onAddingRole} />
       )}
       {ready && added && (
         <AllocateDialog
@@ -457,16 +454,26 @@ function Schedule(
             people={people.data ?? []}
             booking={change.booking}
             removable={change.removable}
-            {...(data.can.roles
-              ? {
-                  onSwap: (role: string) => {
-                    onAsked(null);
-                    setSwapping(role);
-                  },
-                }
-              : {})}
+            onSwap={(role) => {
+              onAsked(null);
+              setSwapping({ role, bar: change.bar });
+            }}
             onDone={done}
             onClose={() => onAsked(null)}
+          />
+        </FromBar>
+      )}
+      {swapping && role && (
+        <FromBar bar={swapping.bar}>
+          <SwapDialog
+            data={data}
+            role={role}
+            onClose={() => setSwapping(null)}
+            onSwapped={(answer, name) => {
+              setSwapping(null);
+              done(swappedText(answer, name, role.name, t));
+              props.reload();
+            }}
           />
         </FromBar>
       )}

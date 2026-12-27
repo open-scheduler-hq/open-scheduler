@@ -165,7 +165,7 @@ describe('on My leave', () => {
     const form = await open();
     fireEvent.change(form.getByLabelText(FORM_EN.last), { target: { value: '2027-01-21' } });
     fireEvent.click(form.getByRole('button', { name: FORM_EN.save }));
-    expect((await form.findByRole('alert')).textContent).toMatch(/“Stocktaking”: no leave from/);
+    expect((await form.findByRole('alert')).textContent).toMatch(/“Stocktaking”: no leave \(Jan 18/);
     expect(heldBy(form.getByLabelText(FORM_EN.last))).toBe('2027-01-21');
   });
 

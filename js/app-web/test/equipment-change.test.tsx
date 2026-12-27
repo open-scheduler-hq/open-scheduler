@@ -119,6 +119,8 @@ describe('changing a booking', () => {
     expect(value(form, 'Note')).toBe('Team sync');
     expect(form.queryByLabelText('How many')).toBeNull();
     expect(form.queryByLabelText('For')).toBeNull();
+    // Where the answer will stand, so that the buttons under it stay where they are.
+    expect(form.getByRole('status').textContent).toBe('Change the day or the time to see whether it’s free then.');
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(checks()).toHaveLength(0);
     expect(ENGINE_WORDS.test(dialog.textContent ?? '')).toBe(false);
@@ -266,6 +268,8 @@ describe('changing a loan', () => {
     const times = ['Start day', 'Start time', 'End day', 'End time'].map((label) => value(form, label));
     expect(times).toEqual(['2027-03-22', '10:00', '2027-03-24', '16:00']);
     expect(value(form, 'How many')).toBe('2');
+    const hint = 'Change the day, the time or how many to see whether it’s free then.';
+    expect(form.getByRole('status').textContent).toBe(hint);
     fireEvent.change(form.getByLabelText('Start day'), { target: { value: '2027-03-23' } });
     expect(value(form, 'End day')).toBe('2027-03-25'); // as long as it was
     fireEvent.change(form.getByLabelText('How many'), { target: { value: '3' } });

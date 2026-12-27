@@ -252,8 +252,8 @@ describe('what the dry run says', () => {
     const { element, dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-18');
     expect(await dialog.findByText('= 18 h against the budget, 182 h left.')).toBeTruthy();
     expect(dialog.getByText('The budget counts working days; leave isn’t subtracted.')).toBeTruthy();
-    expect(dialog.getByText(/^Over 100% from Mar 16, 2027/)).toBeTruthy();
-    expect(dialog.getByText(/^Alice is away from Mar 17, 2027/)).toBeTruthy();
+    expect(dialog.getByText(/^Over 100% \(Mar 16/)).toBeTruthy();
+    expect(dialog.getByText(/^Alice is away \(Mar 17, 2027\)/)).toBeTruthy();
     expectPlanningWords(element, 'en');
   });
 
@@ -295,7 +295,7 @@ describe('what the dry run says', () => {
       const { dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-26');
       expect(await dialog.findByText('Alice is away on planned days: Mar 16, 2027 and Mar 22, 2027.')).toBeTruthy();
       expect(dialog.getAllByText(/^Over 100%/).map((line) => line.textContent)).toEqual([
-        expect.stringMatching(/^Over 100% from Mar 18, 2027/),
+        expect.stringMatching(/^Over 100% \(Mar 18\s–\s22, 2027\)/),
       ]);
     });
 
@@ -307,7 +307,7 @@ describe('what the dry run says', () => {
       ).toBeTruthy();
       // On the other days it is over 100% without leave.
       expect(
-        dialog.getByText(/^Over 100% from Mar 16, 2027.*: 12 h a day planned or away, 8 available\.$/),
+        dialog.getByText(/^Over 100% \(Mar 16\s–\s24, 2027\): 12 h a day planned or away, 8 available\.$/),
       ).toBeTruthy();
     });
 
@@ -324,7 +324,7 @@ describe('what the dry run says', () => {
         more: { 'GET /api/v1/workspaces/{workspace_id}/utilization': () => refused(500, 'internal') },
       });
       const { dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-20');
-      expect(await dialog.findByText(/^Over 100% from/)).toBeTruthy();
+      expect(await dialog.findByText(/^Over 100% \(Mar 16, 2027\)/)).toBeTruthy();
       expect(dialog.queryByRole('alert')).toBeNull();
     });
   });

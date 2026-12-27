@@ -126,6 +126,9 @@ differently there too: see the end of Changed, and Fixed.
   and a loan that is back is "Returned", with nothing to cancel. A category with items says so before you delete it.
 - **Calendar feeds, in your settings, say what a feed is for** and lead to the pages where you can make one. A feed that
   has only certain rooms or people names them.
+- **Messages say a time as people do**: "Microscope is already booked (Jan 18, 2027, 12:15 – 1:30 PM)", and whole days
+  without a time, the last one included ("Jan 18 – 20, 2027"). They read "from Jan 18, 2027 12:00 AM to Jan 21, 2027
+  12:00 AM". A message of your own that names `{start}` or `{end}` with a start and an end may use `{when}` too.
 - **Some texts are plainer**, mostly in the reports. That renames a few columns in the CSV files the app's reports
   export. In Leave's, "Counts as" is "Type of allowance", in German "Art des Anspruchs" (was "Zählt als"). In Equipment
   & rooms', "Booked unit hours" is "Booked hours (all units)", in German "Gebuchte Stunden (alle Stücke)" (was
@@ -249,6 +252,9 @@ differently there too: see the end of Changed, and Fixed.
 - **Screen readers hear what an import or an invitation did.** The message came into the page together with the part
   that is read out, which many of them pass over.
 - A form in a dialog fills the dialog's width; there was an empty strip on its right.
+- **Where bookings are by days, the timeline's tips name days**: under the pointer, and while a bar is drawn, moved or
+  resized ("Jan 18 – 20, 2027"). They named midnights, the last one a day late. The tip of a bar that has the focus
+  goes with the focus; it stayed until the pointer crossed the timeline.
 - Changing the language no longer raises an error in the browser's console.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server
   error with a traceback, but as a line at debug level. This is for the scheduling API, with its picture uploads, and

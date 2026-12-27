@@ -143,9 +143,7 @@ test('a conflict snaps back with its message, in English and in German', async (
   let refused = nextWrite(page, 'PATCH');
   await drag(page, before, { x: before.x + DAY, y: before.y });
   expect((await refused).status()).toBe(409);
-  await expect(toast(page)).toHaveText(
-    'Microscope 1 is already booked from Dec 16, 2026 9:00 AM to Dec 16, 2026 12:00 PM.',
-  );
+  await expect(toast(page)).toHaveText('Microscope 1 is already booked (Dec 16, 2026, 9:00 AM – 12:00 PM).');
   await expect.poll(async () => Math.round((await center(target)).x - before.x)).toBe(0);
   await expect(page.locator('#events li').first()).toContainText('os-booking-rejected');
   expect((await booking(page, 'Lab equipment', 'Cell imaging')).version).toBe(imaging.version);
@@ -160,7 +158,7 @@ test('a conflict snaps back with its message, in English and in German', async (
   await drag(page, again, { x: again.x + DAY, y: again.y });
   expect((await refused).status()).toBe(409);
   await expect(toast(page)).toHaveText(
-    /^Microscope 1 ist von 16\. Dez\. 2026 .+ bis 16\. Dez\. 2026 .+ bereits belegt\.$/,
+    /^Microscope 1 ist bereits belegt \(16\.\s?(Dez\.|12\.)\s?2026, 0?9:00\s?–\s?12:00.*\)\.$/,
   );
 });
 
@@ -189,9 +187,7 @@ test('a booking over capacity of a warn type is saved, with a warning', async ({
   const saved = nextWrite(page, 'PATCH');
   await drag(page, before, { x: before.x + DAY, y: before.y });
   expect((await saved).status()).toBe(200);
-  await expect(warning(page)).toHaveText(
-    'Over capacity from Dec 17, 2026 12:00 AM to Dec 20, 2026 12:00 AM: 120 booked, 100 available.',
-  );
+  await expect(warning(page)).toHaveText('Over capacity (Dec 17 – 19, 2026): 120 booked, 100 available.');
   await expect.poll(async () => Math.round((await center(target)).x - before.x)).toBe(DAY);
   await expect(page.locator('#events li').first()).toContainText('os-booking-saved');
   // Back where the sample has it: later tests read Alice's week (her utilization among them).

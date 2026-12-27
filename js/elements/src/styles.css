@@ -135,6 +135,11 @@
   }
 }
 
+/* The days of a bar being drawn or resized stand on one line, which breaks where the tip is narrower (`#sayDays`). */
+.b-tooltip :is(.b-sch-date-text, .b-sch-clock-text) {
+  white-space: normal;
+}
+
 .b-scheduler .b-tree-cell {
   --b-tree-indent-size: 1.1em;
 }

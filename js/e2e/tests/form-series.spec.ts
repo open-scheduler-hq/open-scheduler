@@ -165,7 +165,7 @@ test('Bob draws a booking that repeats weekly: the check names the colliding dat
     // "Don't save" (the default): the check names the colliding date and its reason; Save keeps nothing.
     await expect(formLines(form).first()).toHaveText('One occurrence was rejected, so nothing was saved.');
     await expect(formLines(form).nth(1)).toHaveText(
-      /^May 18, 2027, \d+:\d+ [AP]M: Microscope 1 is already booked from May 18/,
+      /^May 18, 2027, \d+:\d+ [AP]M: Microscope 1 is already booked \(May 18, 2027, /,
     );
     const refused = nextSeriesWrite(page, 'POST');
     await formField(form, 'save').click();
@@ -181,7 +181,7 @@ test('Bob draws a booking that repeats weekly: the check names the colliding dat
       /^Makes 5 bookings: May 4, 2027, .*, May 11, 2027, .*, May 25, 2027, .*, Jun 1, 2027, .*, and Jun 8, 2027, /,
     );
     await expect(formLines(form).nth(1)).toHaveText(
-      /^May 18, 2027, .* is skipped: Microscope 1 is already booked from May 18/,
+      /^May 18, 2027, .* is skipped: Microscope 1 is already booked \(May 18, 2027, /,
     );
     const written = nextSeriesWrite(page, 'POST');
     await formField(form, 'save').click();

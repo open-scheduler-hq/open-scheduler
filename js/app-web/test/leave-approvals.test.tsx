@@ -255,8 +255,6 @@ describe('a leave’s own page', () => {
     ).querySelector('time');
     expect(history?.textContent).toMatch(/^Jan 6, 2027, 12:30\sAM$/);
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(
-      /from Feb 8, 2027 12:00\sAM to Feb 9, 2027 12:00\sAM/,
-    );
+    expect((await screen.findByRole('alert')).textContent).toContain('(Feb 8, 2027)');
   });
 });

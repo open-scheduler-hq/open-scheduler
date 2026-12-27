@@ -24,6 +24,11 @@ export function lastDay(start: Date, end: Date): Date {
   return new Date(Math.max(last.getTime(), startOfDay(start).getTime()));
 }
 
+/** A moment on a grid of days or half days: a midnight as its date alone, a half day's noon with its time. */
+export function dayText(at: Date, locale: string): string {
+  return dateFormat(locale, { dateStyle: 'medium', ...(atMidnight(at) ? {} : { timeStyle: 'short' }) }).format(at);
+}
+
 /**
  * A booking of a day-based type for a tooltip: whole days as the dates they include ("Dec 24 – 26, 2026"); a time
  * that isn't midnight, such as a half day's noon, with its time.

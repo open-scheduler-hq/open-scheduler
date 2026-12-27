@@ -249,6 +249,17 @@ doesn't define, such as `status`, `busy`, `kind` or `bookingTypeId`, are stored 
 its async finalize, and back on 200 ms later. A pointer that stayed on the bar gets no tooltip until it leaves and
 comes back, so an end-to-end test that hovers right after a drop retries the hover (`expect(...).toPass()`).
 
+**A focused bar's tip:** Bryntum turns a focus from the keyboard into a `pointerover` (`pointerType: 'focus'`), which
+shows the tip, but no blur into a `pointerout`: the tip stays until the pointer crosses the schedule. We hide it on
+`focusout`, unless the pointer is on the bar (`#leftBar`, checked in `tips.spec.ts`).
+
+**Days in the tips:** every tip writes a time with the preset's `displayDateFormat`, so a day reads "Dec 21, 2026
+12 AM", and a bar over whole days ends at the next midnight. A format without hours isn't enough: the tips of drag,
+resize and draw would each treat the end differently (`getFormattedEndDate` in `DragBase` alone takes a day off). Where
+the time resolution is a day or half a day, we make the text ourselves: `generateTipContent` of `scheduleTooltip`, and
+`tooltipTemplate` of `eventDrag`, `eventResize` and `eventDragCreate`, whose `startClockHtml` then names the whole span
+(`#sayDays`). `.b-sch-clock-text` is `nowrap` in a tip of a fixed width: we let it wrap.
+
 **HTML escaping:** tree cells and combo list items are escaped by Bryntum, also when the tree column's `renderer`
 returns a list of strings and elements (a long name on a narrow timeline, `syllables.ts`). Our own `eventRenderer`
 and tooltip templates must escape with `StringHelper.encodeHtml` (from `@bryntum/core-community`). A string the

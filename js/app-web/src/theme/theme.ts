@@ -270,7 +270,12 @@ const look: ThemeOptions = {
     MuiSelect: {
       styleOverrides: {
         // MUI's own rule for the open list's room at the right is stronger than the field's padding.
-        select: { minHeight: 0, '&.MuiSelect-select': { paddingRight: 34 } },
+        select: {
+          minHeight: 0,
+          '&.MuiSelect-select': { paddingRight: 34 },
+          // A person's picture is a little higher than a line of text: the field stays as high as the others.
+          '& > span': { marginBlock: '-1px' },
+        },
         icon: { fontSize: 20, right: 8, color: 'var(--mui-palette-text-secondary)' },
       },
     },

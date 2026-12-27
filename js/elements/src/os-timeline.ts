@@ -119,7 +119,7 @@ import { barHtml, isInert, privateName } from './bar';
 import { applyBryntumLocale } from './bryntum-locale';
 import { askComment } from './comment';
 import { Controls, timelineParts } from './controls';
-import { lastDay } from './days';
+import { daysText, dayText, lastDay } from './days';
 import { openDialog } from './dialog';
 import { EmptyRows } from './empty-rows';
 import { emit, type OsTimelineEventMap } from './events';
@@ -151,7 +151,7 @@ import {
   visibleRange,
   withPeriod,
 } from './range';
-import { inWholeDays, opensOn, type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
+import { inDays, inWholeDays, opensOn, type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
 import { type Ground, nearer, pixels, type Span } from './reach';
 import { RowHeight, TIMELINE_ROW } from './row-height';
 import { skipScrollMeasure } from './scroll-measure';
@@ -289,8 +289,31 @@ type TipText = (date: Date, event: Event | undefined, resourceRecord: ResourceMo
  */
 interface ScheduleTip {
   getText: TipText;
+  generateTipContent: (at: { date: Date; event?: Event; resourceRecord?: ResourceModel }) => string;
+  clockTemplate: ClockTemplate;
+  messageTemplate: (data: { message: string }) => string;
+  /** The time its content was last made for: it's made again once the pointer is over another. */
+  lastTime: Date;
   hoverTip?: { getHtml: (context: { event?: Event }) => unknown };
   lastResourceId: unknown;
+}
+
+/** A date with its little calendar or clock, as Bryntum's tips show it. */
+interface ClockTemplate {
+  template: (data: { date: Date; text: string }) => string;
+}
+
+/** What drags, resizes or draws a bar: its tip shows a start and an end (docs/bryntum.md). */
+interface SpanTip {
+  clockTemplate: ClockTemplate;
+  tooltipTemplate: (data: SpanTipData) => string;
+}
+
+interface SpanTipData {
+  startDate: Date;
+  endDate: Date;
+  startClockHtml: string;
+  endClockHtml: string;
 }
 
 function isBusy(record: Model | undefined): boolean {
@@ -1082,9 +1105,49 @@ export class OsTimeline extends HTMLElement {
       this.#watchTip(scheduleTooltip);
       return this.#rangeText(date, event, resourceRecord);
     };
+    this.#sayDays(scheduler, scheduleTooltip);
+    scheduler.element.addEventListener('focusout', ({ target }) => this.#leftBar(scheduler, target as Element));
     clearInterval(this.#clock);
     this.#clock = setInterval(this.#repaintRanges, CLOCK_MS);
     return scheduler;
+  }
+
+  /**
+   * A bar the keyboard gives the focus shows its tip. Bryntum hides one only as the pointer moves on (docs/bryntum.md),
+   * so the tip goes here with the focus, unless the pointer is on the bar.
+   */
+  #leftBar(scheduler: Scheduler, left: Element): void {
+    const { tooltip } = scheduler.features.eventTooltip as unknown as { tooltip?: Tooltip };
+    if (tooltip?.isVisible && left.contains(tooltip.activeTarget) && !left.matches(':hover')) void tooltip.hide();
+  }
+
+  /**
+   * Where the timeline snaps to days, its tips name days, not midnights: the one under the pointer, and those of a bar
+   * being drawn, moved or resized as the days it takes, the last one included.
+   */
+  #sayDays(scheduler: Scheduler, hover: ScheduleTip): void {
+    const snapsToDays = () => inDays(scheduler.timeResolution as Resolution);
+    const locale = () => this.#plugins.translator.locale;
+    const ownHover = hover.generateTipContent.bind(hover);
+    hover.generateTipContent = (at) => {
+      if (!snapsToDays()) return ownHover(at);
+      hover.lastTime = at.date;
+      const message = hover.getText(at.date, at.event, at.resourceRecord);
+      return (
+        hover.clockTemplate.template({ date: at.date, text: dayText(at.date, locale()) }) +
+        (message && hover.messageTemplate({ message }))
+      );
+    };
+    const { eventDrag, eventResize, eventDragCreate } = scheduler.features;
+    for (const feature of [eventDrag, eventResize, eventDragCreate] as unknown as SpanTip[]) {
+      const own = feature.tooltipTemplate;
+      feature.tooltipTemplate = (data) => {
+        if (!snapsToDays()) return own(data);
+        const { startDate: date, endDate } = data;
+        const text = daysText(date, endDate, locale());
+        return own({ ...data, startClockHtml: feature.clockTemplate.template({ date, text }), endClockHtml: '' });
+      };
+    }
   }
 
   /**

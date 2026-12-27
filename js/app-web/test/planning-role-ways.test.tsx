@@ -38,9 +38,12 @@ async function schedule(options: PlanningWorld = {}) {
   await screen.findByTestId('timeline');
 }
 
-async function click(booking: Booking) {
+/** Clicks the bar of `booking`: one in the shadow of `element`, if given, which holds the focus there. */
+async function click(booking: Booking, element = document.createElement('div')) {
   const event = new CustomEvent('os-booking-click', { detail: { booking, allowed: ['update', 'delete'] } });
-  act(() => (seen.props.onBookingClick as (event: Event) => void)(event));
+  const told = (sent: Event) => (seen.props.onBookingClick as (event: Event) => void)(sent);
+  element.addEventListener('os-booking-click', told, { once: true });
+  act(() => void element.dispatchEvent(event));
   return within(await screen.findByRole('dialog', { name: 'Change allocation' }));
 }
 
@@ -125,6 +128,38 @@ describe('an open role’s allocation', () => {
     swap();
     fireEvent.click(dialog.getByRole('button', { name: 'Discard' }));
     expect(await screen.findByRole('dialog', { name: 'Swap a person into Senior designer' })).toBeTruthy();
+  });
+
+  it('says who took over at the top, where its answers stand, and gives the focus back to the bar', async () => {
+    const answer = { moved: ['a-role'], split: [], left: [], warnings: [] };
+    await schedule({
+      more: { 'POST /api/v1/plugins/products/planning/roles/{role_id}/swap': () => json(answer) },
+    });
+    const element = document.body.appendChild(document.createElement('div'));
+    const bar = document.createElement('button');
+    element.attachShadow({ mode: 'open' }).append(bar);
+    const swap = async () => {
+      bar.focus();
+      const dialog = await click(of(OPEN_ROLE.id), element);
+      fireEvent.click(dialog.getByRole('button', { name: 'Swap in a person' }));
+      return within(await screen.findByRole('dialog', { name: 'Swap a person into Senior designer' }));
+    };
+
+    let dialog = await swap();
+    await waitFor(() => expect(element.shadowRoot?.activeElement).not.toBe(bar));
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(element.shadowRoot?.activeElement).toBe(bar);
+
+    dialog = await swap();
+    await dialog.findByRole('option', { name: 'Ben' });
+    fireEvent.change(dialog.getByLabelText('Person'), { target: { value: 'p-ben' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Swap' }));
+    const said = await screen.findByText('Ben took over 1 allocation of Senior designer.');
+    expect(said.closest('section')).toBeNull(); // not in the open roles, below the timeline
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(element.shadowRoot?.activeElement).toBe(bar);
+    element.remove();
   });
 
   it('a closed role’s doesn’t: a person is swapped into an open one only', async () => {

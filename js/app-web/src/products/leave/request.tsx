@@ -212,6 +212,7 @@ function RequestForm(props: RequestProps & { change?: Change }) {
   const halves = type?.granularity === 'half_day';
   const person: LeavePerson | null =
     people.find((item) => item.id === personId) ?? (data.own?.id === personId ? data.own : null);
+  const unnamed = person === null && before === undefined;
   // What nobody touched stays as it is stored, also where its type has no half days any more.
   const untouched =
     before && typeId === before.booking_type_id && JSON.stringify(days) === JSON.stringify(initial.days)
@@ -414,7 +415,7 @@ function RequestForm(props: RequestProps & { change?: Change }) {
       <Summary
         check={check}
         data={data}
-        chosen={span !== null && (person !== null || before !== undefined)}
+        missing={span === null ? (unnamed ? 'both' : 'days') : unnamed ? 'person' : null}
         workspace={workspace}
         name={someoneElses ? theirs : person && person.id !== data.own?.id ? person.name : null}
         except={before?.id}
@@ -504,7 +505,8 @@ function Counted(props: { sentence: string; number: string }) {
 function Summary(props: {
   check: Check;
   data: LeaveData;
-  chosen: boolean;
+  /** What isn't chosen yet: whose leave it is, its days or both. */
+  missing: 'person' | 'days' | 'both' | null;
   workspace: string;
   /** Whose leave it is; null for the reader's own, undefined until it's read. */
   name: string | null | undefined;
@@ -557,7 +559,7 @@ function Summary(props: {
   ];
   return (
     <Box role="status" aria-busy={checking || undefined} sx={{ display: 'grid', gap: 1 }}>
-      {refusal === null && (known || checking || !props.chosen) && (
+      {refusal === null && (known || checking || props.missing) && (
         <Box
           sx={{
             position: 'relative',
@@ -580,7 +582,11 @@ function Summary(props: {
           {!known && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, color: 'text.secondary', typography: 'body2' }}>
               <EventNoteOutlined fontSize="small" aria-hidden="true" />
-              <span>{t(checking ? 'app.leave.request.checking' : 'app.leave.request.empty')}</span>
+              <span>
+                {checking
+                  ? t('app.leave.request.checking')
+                  : t('app.leave.request.empty', { missing: props.missing ?? 'days' })}
+              </span>
             </Box>
           )}
           {days !== undefined && (

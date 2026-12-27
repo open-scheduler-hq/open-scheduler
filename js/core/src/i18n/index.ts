@@ -103,6 +103,23 @@ function dateText(text: string, locale: string): string {
   return dateFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(day);
 }
 
+/**
+ * The time from `start` to `end` as a reader says it: the day once when both are on it ("Jan 18, 2027, 12:15 – 1:30 PM"),
+ * whole days without a time, the last one included ("Jan 18 – 20, 2027"). In `timeZone`, by default the browser's.
+ */
+function spanText(start: Date, end: Date, locale: string, timeZone: string | undefined): string {
+  const zone = timeZone === undefined ? {} : { timeZone };
+  const day = dateFormat('en', { dateStyle: 'short', ...zone });
+  const before = (time: Date) => new Date(time.getTime() - 1);
+  // Not "at 0:00": where the clocks change at midnight, a day may begin at one.
+  const begins = (time: Date) => day.format(time) !== day.format(before(time));
+  const days = end > start && begins(start) && begins(end);
+  return dateFormat(locale, { dateStyle: 'medium', ...(days ? {} : { timeStyle: 'short' }), ...zone }).formatRange(
+    start,
+    days ? before(end) : end,
+  );
+}
+
 interface Context {
   /** The tag `Intl` formats numbers and dates with. */
   locale: string;
@@ -169,6 +186,11 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     // the other bookings a conflict names, those the user may see (M5 spec §4.5)
     hasBookings: Array.isArray(params.bookings) && params.bookings.length > 0 ? 'yes' : 'no',
   };
+  // What runs from `start` to `end` as one span, the way it's said; a message may still name the two on their own.
+  const { start, end } = params;
+  if (typeof start === 'string' && typeof end === 'string' && TIMESTAMP.test(start) && TIMESTAMP.test(end)) {
+    values.when = spanText(new Date(start), new Date(end), locale, timeZone);
+  }
   // A message that selects its sentence by a param takes the generic sentence without it: `value.invalid` by the
   // item's reason, a handover refusal by the booking's state or why it's refused (M8 spec §5.1).
   for (const key of SELECTED_BY.get(code) ?? []) values[key] = '';

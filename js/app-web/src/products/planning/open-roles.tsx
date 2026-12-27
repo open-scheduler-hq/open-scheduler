@@ -4,7 +4,7 @@
  * its own). Planners, and those who arrange People's teams, add and rename them in a dialog and remove them; the server
  * refuses to remove one with allocations to come and says how many, and closes one with past allocations only, which keeps them.
  * Planners also swap a person in (`SwapDialog`). Only open ones are listed; nobody else sees this part of the page.
- * The rest of the page leads here too: to adding one, and to swapping a person in.
+ * The button beside the page's title leads here too, to adding one.
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
@@ -39,15 +39,14 @@ export function OpenRoles(props: {
   /** Whether a role is being added. */
   adding: boolean;
   onAdding(adding: boolean): void;
-  /** The role a person is being swapped into; null while none is. */
-  swapping: string | null;
-  onSwapping(role: string | null): void;
 }) {
-  const { data, reload, adding, onAdding, swapping, onSwapping } = props;
+  const { data, reload, adding, onAdding } = props;
   const { t } = useI18n();
   const { products } = useClients();
   const status = useStatus();
   const [editing, setEditing] = useState<PlanningRole | null>(null);
+  /** The role a person is being swapped into. */
+  const [swapping, setSwapping] = useState<string | null>(null);
   const focusRow = useFocusRow(data, status.line);
   if (!data.can.roles) return null;
   const open = data.roles.filter((role) => role.activeUntil === null);
@@ -112,7 +111,9 @@ export function OpenRoles(props: {
                   )}
                 </Box>
                 <Actions>
-                  {data.can.plan && <Button onClick={() => onSwapping(role.id)}>{t('app.planning.roles.swap')}</Button>}
+                  {data.can.plan && (
+                    <Button onClick={() => setSwapping(role.id)}>{t('app.planning.roles.swap')}</Button>
+                  )}
                   <Button onClick={() => setEditing(role)}>{t('app.planning.roles.edit')}</Button>
                   <ConfirmButton
                     label={t('app.planning.roles.remove')}
@@ -152,9 +153,9 @@ export function OpenRoles(props: {
         <SwapDialog
           data={data}
           role={swapped}
-          onClose={() => onSwapping(null)}
+          onClose={() => setSwapping(null)}
           onSwapped={(answer, name) => {
-            onSwapping(null);
+            setSwapping(null);
             status.say(swappedText(answer, name, swapped.name, t));
             reload();
           }}

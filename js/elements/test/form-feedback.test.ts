@@ -78,10 +78,11 @@ describe('feedbackLines', () => {
       }),
       context,
     );
-    expect(lines.map((line) => line.text)).toEqual([
-      'Microscope is already booked from Jan 18, 2027 9:00 AM to Jan 18, 2027 10:00 AM.',
-      'Microscope: Jan 18, 2027 9:00 AM – Jan 18, 2027 10:00 AM, Calibration',
-      'Ana: Jan 18, 2027 9:00 AM – Jan 18, 2027 10:00 AM',
+    // With plain spaces: which narrow ones stand around a dash differs from one ICU to the next.
+    expect(lines.map((line) => line.text.replace(/\s+/g, ' '))).toEqual([
+      'Microscope is already booked (Jan 18, 2027, 9:00 – 10:00 AM).',
+      'Microscope: Jan 18, 2027, 9:00 – 10:00 AM, Calibration',
+      'Ana: Jan 18, 2027, 9:00 – 10:00 AM',
     ]);
   });
 

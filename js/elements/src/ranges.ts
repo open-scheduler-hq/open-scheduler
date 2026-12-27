@@ -146,3 +146,8 @@ export function resolutionFor(grid: Grid): Resolution | undefined {
       return undefined;
   }
 }
+
+/** Whether a time resolution is that of whole or half days: a time of day says nothing there, but at noon. */
+export function inDays({ unit, increment }: Resolution): boolean {
+  return unit === 'day' || (unit === 'hour' && increment === 12);
+}

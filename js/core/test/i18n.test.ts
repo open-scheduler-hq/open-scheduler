@@ -722,10 +722,68 @@ describe('quota messages', () => {
   });
 });
 
+describe('a span of time in a message', () => {
+  /** The text with plain spaces: which narrow ones stand around a dash differs from one ICU to the next. */
+  const said = (text: string) => text.replace(/\s+/g, ' ');
+  const taken = (tag: string, start: string, end: string, timeZone = 'UTC') =>
+    said(createTranslator(tag, { timeZone }).t('booking.conflict', { resource_name: 'Microscope', start, end }));
+
+  it('names the day once when it begins and ends on it', () => {
+    const [start, end] = ['2027-01-18T12:15:00Z', '2027-01-18T13:30:00Z'];
+    expect(taken('en', start, end)).toBe('Microscope is already booked (Jan 18, 2027, 12:15 – 1:30 PM).');
+    expect(taken('de', start, end)).toMatch(
+      /^Microscope ist bereits belegt \(18\.01\.2027, 12:15 ?– ?13:30( Uhr)?\)\.$/,
+    );
+  });
+
+  it('names both days when it ends on another', () => {
+    expect(taken('en', '2027-01-18T12:15:00Z', '2027-01-20T09:00:00Z')).toBe(
+      'Microscope is already booked (Jan 18, 2027, 12:15 PM – Jan 20, 2027, 9:00 AM).',
+    );
+  });
+
+  it('names whole days without a time, the last one included', () => {
+    expect(taken('en', '2027-01-18T00:00:00Z', '2027-01-21T00:00:00Z')).toBe(
+      'Microscope is already booked (Jan 18 – 20, 2027).',
+    );
+    expect(taken('en', '2027-01-18T00:00:00Z', '2027-01-19T00:00:00Z')).toBe(
+      'Microscope is already booked (Jan 18, 2027).',
+    );
+  });
+
+  it('knows whole days in the zone it shows, across a change of the clocks too', () => {
+    // Berlin's midnights: at +01:00 before March 28, 2027, at +02:00 after it.
+    expect(taken('en', '2027-03-26T23:00:00Z', '2027-03-28T22:00:00Z', 'Europe/Berlin')).toBe(
+      'Microscope is already booked (Mar 27 – 28, 2027).',
+    );
+    expect(taken('en', '2027-01-18T00:00:00Z', '2027-01-19T00:00:00Z', 'Europe/Berlin')).toBe(
+      'Microscope is already booked (Jan 18, 2027, 1:00 AM – Jan 19, 2027, 1:00 AM).',
+    );
+  });
+
+  it('is what the message was given as `when`, where it was given one', () => {
+    const { t } = createTranslator('en', { messages: [{ 'lab.busy': 'Busy: {when}' }] });
+    const span = { start: '2027-01-18T12:15:00Z', end: '2027-01-18T13:30:00Z' };
+    expect(t('lab.busy', { ...span, when: 'in the morning' })).toBe('Busy: in the morning');
+  });
+
+  it('stays in the form a plugin or a host wrote it in before', () => {
+    const { t } = createTranslator('en', {
+      timeZone: 'UTC',
+      messages: [{ 'lab.busy': 'Busy from {start, time, short} to {end, time, short}' }],
+    });
+    expect(said(t('lab.busy', { start: '2027-01-18T12:15:00Z', end: '2027-01-18T13:30:00Z' }))).toBe(
+      'Busy from 12:15 PM to 1:30 PM',
+    );
+  });
+});
+
 describe('formatProblem', () => {
+  const { resource_name, start, end } = SAMPLE_PARAMS;
+
   it('fills in the conflict params, with times in the browser time zone', () => {
     const en = createTranslator('en');
-    const conflict = problem(409, 'booking.conflict', { params: SAMPLE_PARAMS });
+    const conflict = problem(409, 'booking.conflict', { params: { resource_name, start, end } });
     const text = en.formatProblem(conflict);
     expect(text).toContain('Microscope');
     expect(text).toMatch(/9:00/);
@@ -734,7 +792,7 @@ describe('formatProblem', () => {
   });
 
   it('shows times in the zone it’s given, e.g. a timeline’s display zone', () => {
-    const conflict = problem(409, 'booking.conflict', { params: SAMPLE_PARAMS });
+    const conflict = problem(409, 'booking.conflict', { params: { resource_name, start, end } });
     const kolkata = createTranslator('de', { timeZone: 'Asia/Kolkata' });
     expect(kolkata.timeZone).toBe('Asia/Kolkata');
     expect(kolkata.formatProblem(conflict)).toMatch(/14:30.*16:30/);

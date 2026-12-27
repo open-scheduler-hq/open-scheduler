@@ -765,7 +765,8 @@ export function What(props: {
  * What the check says, in one box with the colour of the gravest: that it needs approval, the warnings, an earlier loan
  * not back, or why it would be refused; that it's free when there is none of it. "Checking…" until the first answer:
  * checked again, what it said stays, marked busy, so the buttons under it don't move with each pause in typing; but not
- * that it's free: of another time or amount nothing is known yet. A note alone isn't checked (`withoutNote`).
+ * that it's free: of another time or amount nothing is known yet. A note alone isn't checked (`withoutNote`): where the
+ * form opens with nothing to check, `hint` keeps the room of the answer, so its first one moves nothing either.
  */
 export function CheckLines(props: {
   check: Check;
@@ -774,6 +775,7 @@ export function CheckLines(props: {
   approval?: string;
   notBack: boolean;
   name: string;
+  hint?: string;
 }) {
   const { t, translator } = useI18n();
   const { answer, problem, checking } = props.check;
@@ -788,7 +790,7 @@ export function CheckLines(props: {
   if (checking && problem === null && lines.length === 0) {
     lines.push({ text: t('app.equipment.book.checking'), kind: 'info' });
   }
-  return <Lines checking={checking} free={free} lines={lines} />;
+  return <Lines checking={checking} free={free} lines={lines} hint={props.hint} />;
 }
 
 /** The same of a booking that repeats. What it says of other times is wrong at once, so "Checking…" takes its place. */
@@ -803,8 +805,8 @@ function SeriesLines(props: { check: DryRun<SeriesWrite>; notBack: boolean; name
   return <Lines checking={checking} free={lines.length === 0 ? said.free : null} lines={lines} />;
 }
 
-/** `free`: that it's free, when there is nothing else to say. */
-function Lines(props: { checking: boolean; free: string | null; lines: readonly Line[] }) {
+/** `free`: that it's free, when there is nothing else to say; `hint`: what stands there while there is nothing at all. */
+function Lines(props: { checking: boolean; free: string | null; lines: readonly Line[]; hint?: string | undefined }) {
   const { checking, free, lines } = props;
   const kind = (['error', 'warning'] as const).find((one) => lines.some((line) => line.kind === one)) ?? 'info';
   return (
@@ -817,6 +819,11 @@ function Lines(props: { checking: boolean; free: string | null; lines: readonly 
           {lines.map((line) => (
             <div key={line.text}>{line.text}</div>
           ))}
+        </Alert>
+      )}
+      {!free && lines.length === 0 && props.hint && (
+        <Alert role="none" severity="info" icon={false} sx={{ bgcolor: 'action.hover', color: 'text.secondary' }}>
+          {props.hint}
         </Alert>
       )}
     </Box>

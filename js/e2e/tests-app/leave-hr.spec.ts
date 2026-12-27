@@ -254,7 +254,12 @@ for (const run of RUNS) {
         return [inside.firstElementChild?.getBoundingClientRect().width ?? 0, room];
       });
       expect(Math.abs((form ?? 0) - (body ?? 0))).toBeLessThan(1);
+      // With the person's picture in it, the field is as high as without one.
+      const field = who.locator('xpath=ancestor::*[contains(@class, "MuiOutlinedInput-root")][1]');
+      const high = async () => (await field.boundingBox())?.height;
+      const empty = await high();
       await choose(who, 'Nora Vogt');
+      expect(await high()).toBe(empty);
       await setDay(dialog.getByLabel(t('app.leave.request.first')), mondayIn(5));
       await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();
       await expect(said(page, t('app.leave.home.requestedFor', { name: 'Nora Vogt' }))).toBeVisible();

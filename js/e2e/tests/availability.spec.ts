@@ -105,9 +105,7 @@ test('a lab booking dragged into the night snaps back, saying when the lab is cl
   const refused = nextWrite(page, 'PATCH');
   await drag(page, before, { x: before.x + 10 * HOUR, y: before.y });
   expect((await refused).status()).toBe(422);
-  await expect(toast(page)).toHaveText(
-    'Microscope 1 isn’t available from Dec 15, 2026 7:00 PM to Dec 15, 2026 10:00 PM.',
-  );
+  await expect(toast(page)).toHaveText('Microscope 1 isn’t available (Dec 15, 2026, 7:00 – 10:00 PM).');
   await expect.poll(async () => Math.round((await center(target)).x - before.x)).toBe(0);
   expect((await booking(page, 'Lab equipment', 'Cell imaging')).version).toBe(imaging.version);
 });
@@ -123,7 +121,7 @@ test('a second vacation over the same days snaps back with the reason', async ({
   await drag(page, before, { x: before.x, y: (await center(await row(page, 'Alice'))).y });
   expect((await refused).status()).toBe(422);
   await expect(toast(page)).toHaveText(
-    'Alice already has a booking of this kind from Dec 21, 2026 12:00 AM to Dec 23, 2026 12:00 PM.',
+    'Alice already has a booking of this kind (Dec 21, 2026, 12:00 AM – Dec 23, 2026, 12:00 PM).',
   );
   await expect.poll(async () => Math.round((await center(target)).y - before.y)).toBe(0);
 });
@@ -165,9 +163,7 @@ test('a vacation dropped into the year-end closing is saved, with a warning', as
   const from = await center(target);
   await drag(page, from, { x: from.x + DAY, y: from.y });
   expect((await saved).status()).toBe(200);
-  await expect(warning(page)).toHaveText(
-    '“Year-end closing” blocks bookings from Dec 28, 2026 12:00 AM to Jan 1, 2027 12:00 AM.',
-  );
+  await expect(warning(page)).toHaveText('“Year-end closing” blocks bookings (Dec 28 – 31, 2026).');
   await expect.poll(async () => Math.round((await box(target)).x - before.x)).toBe(DAY);
   expect((await booking(page, 'Vacation', 'Before the closing')).start).toBe('2026-12-27T23:00:00Z');
 });

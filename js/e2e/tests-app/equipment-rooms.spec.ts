@@ -12,7 +12,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
 import { type Api, addDays, every, invite, PEOPLE, person, signedIn } from './api';
-import { choose, dayField, expectChosen, expectDay } from './controls';
+import { choose, dayField, expectChosen, expectDay, setTime } from './controls';
 import { expect, test } from './fixtures';
 import { germanOrganization, RUNS, said, startOfDay, tagOf } from './products';
 import { signIn } from './session';
@@ -434,6 +434,16 @@ for (const show of ['calendar', 'timeline'] as const) {
     // Changed in the form: the page says so, and the entry has the new note.
     await still(entry);
     await entry.click();
+    // What the check answers has its room from the start: the buttons under it stay where they are.
+    const answer = dialog.getByRole('status');
+    const button = dialog.getByRole('button', { name: t('app.equipment.change.submit'), exact: true });
+    await expect(answer).toHaveText(/^Change the day or the time to see/);
+    await page.waitForTimeout(400); // the dialog has come up
+    const place = await button.boundingBox();
+    const until = dialog.getByLabel(t('app.equipment.book.to'), { exact: true });
+    await setTime(until, '13:00');
+    await expect(answer).toHaveText(t('app.equipment.book.free'));
+    expect(await button.boundingBox()).toEqual(place);
     await dialog.getByLabel(t('app.equipment.book.note'), { exact: true }).fill('Board');
     await dialog.getByRole('button', { name: t('app.equipment.change.submit'), exact: true }).click();
     await expect(page.getByText(t('app.equipment.change.done'))).toBeVisible();

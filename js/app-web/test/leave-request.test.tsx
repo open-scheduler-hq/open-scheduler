@@ -212,7 +212,7 @@ describe('the check', () => {
 
     it('says what the rules say when it can’t be read which it is', async () => {
       const { form } = await planned([JANUARY], { more: { 'GET /api/v1/bookings': () => refused(500, 'internal') } });
-      expect(await form.findByText(/^Already planned from Jan 11, 2027/)).toBeTruthy();
+      expect(await form.findByText(/^Already planned \(Jan 11/)).toBeTruthy();
       expect(form.queryByText(/projects/)).toBeNull();
     });
   });
@@ -221,7 +221,7 @@ describe('the check', () => {
     const blocked = { name: 'Stocktaking', start: '2027-01-10T23:00:00Z', end: '2027-01-15T23:00:00Z' };
     let reply: () => Response = () => refused(409, 'booking.blocked', { params: blocked });
     const { form, dialog } = await open({ initial: { days: WEEK }, answers: () => reply() });
-    expect(await form.findByText(/“Stocktaking”: no leave from/)).toBeTruthy();
+    expect(await form.findByText(/“Stocktaking”: no leave \(Jan 11/)).toBeTruthy();
     expectLeaveWords(dialog);
     // The server decides: the button still sends.
     expect((form.getByRole('button', { name: 'Request leave' }) as HTMLButtonElement).disabled).toBe(false);
@@ -260,11 +260,9 @@ describe('the check', () => {
           ? refused(409, 'booking.blocked', { params })
           : refused(409, 'booking.overlap', { params: { ...params, resource_name: 'Alice' } }),
     });
-    expect(await form.findByText(/no leave from Jan 11, 2027 12:00\sAM to Jan 16, 2027 12:00\sAM\.$/)).toBeTruthy();
+    expect(await form.findByText(/no leave \(Jan 11\s–\s15, 2027\)\.$/)).toBeTruthy();
     fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
-    expect((await form.findByRole('alert')).textContent).toMatch(
-      /Alice is already away from Jan 11, 2027 12:00\sAM to Jan 16, 2027 12:00\sAM\./,
-    );
+    expect((await form.findByRole('alert')).textContent).toMatch(/Alice is already away \(Jan 11\s–\s15, 2027\)\./);
   });
 
   it('names the leave years when the days fall in two', async () => {
@@ -320,7 +318,7 @@ describe('sending', () => {
     });
     await form.findByText('3 working days');
     fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
-    expect((await form.findByRole('alert')).textContent).toMatch(/Alice is already away from/);
+    expect((await form.findByRole('alert')).textContent).toMatch(/Alice is already away \(/);
     expect(saved).not.toHaveBeenCalled();
   });
 
@@ -462,8 +460,15 @@ describe('whom it is for', () => {
     const { form, posts } = await open({ held: HR, own: [], initial: { days: WEEK } });
     await form.findByRole('option', { name: 'Cleo' });
     expect((form.getByLabelText('For') as HTMLSelectElement).value).toBe('');
+    // Their days are there: it's the person that is asked for.
+    const hint = () => form.getByRole('status').textContent;
+    expect(hint()).toBe('Choose the person to see how much leave that is and what’s left.');
     fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
     expect(await form.findByText('Choose a person.')).toBeTruthy();
+    fireEvent.change(form.getByLabelText('First day'), { target: { value: '' } });
+    expect(hint()).toBe('Choose the person and the days to see how much leave that is and what’s left.');
+    fireEvent.change(form.getByLabelText('For'), { target: { value: 'p-cleo' } });
+    expect(hint()).toBe('Choose the days to see how much leave that is and what’s left.');
     expect(posts()).toHaveLength(0);
   });
 

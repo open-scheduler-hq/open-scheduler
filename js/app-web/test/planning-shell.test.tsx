@@ -300,8 +300,8 @@ describe('Planning’s words', () => {
   });
 
   it('say an allocation that meets leave finds the person away', () => {
-    expect(planningWords('en')['booking.conflict']).toMatch(/ is away from /);
-    expect(planningWords('de')['booking.conflict']).toMatch(/ abwesend\.$/);
+    expect(planningWords('en')['booking.conflict']).toMatch(/ is away \(/);
+    expect(planningWords('de')['booking.conflict']).toMatch(/ abwesend \(/);
   });
 
   it('are what an allocation says on its own page', async () => {

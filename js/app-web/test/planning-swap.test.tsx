@@ -78,21 +78,13 @@ const FAY = resourceOut({
 
 function Roles() {
   const plan = usePlanning('a', PLANNING_WORKSPACE);
-  const [swapping, setSwapping] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   // The plugins' texts: the server's refusals say their sentences.
   const plugins = usePlugins('a');
   if (!plan.data || !plugins.ready) return <p>reading</p>;
   return (
     <PlanningWords>
-      <OpenRoles
-        data={plan.data}
-        reload={plan.reload}
-        adding={adding}
-        onAdding={setAdding}
-        swapping={swapping}
-        onSwapping={setSwapping}
-      />
+      <OpenRoles data={plan.data} reload={plan.reload} adding={adding} onAdding={setAdding} />
     </PlanningWords>
   );
 }
@@ -211,8 +203,8 @@ describe('the swap dialog', () => {
       '1 allocation is on an archived project and stays with the open role.',
       'Alice is on 1 allocation already, so it stays with the open role.',
     ]);
-    expect(lines[6]).toMatch(/^Over 100% from .*: 12 h a day planned or away, 8 available\.$/);
-    expect(lines[7]).toMatch(/^Ben is away from /);
+    expect(lines[6]).toMatch(/^Over 100% \(Mar 15, 2027, .*\): 12 h a day planned or away, 8 available\.$/);
+    expect(lines[7]).toMatch(/^Ben is away \(Mar 15, 2027, /);
     expect(lines).toHaveLength(8);
   });
 
@@ -252,9 +244,7 @@ describe('the swap dialog', () => {
     await choosePerson(dialog, 'Alice');
     await dialog.findByText('1 allocation moves to Alice.');
     const lines = [...dialog.getAllByText(/./, { selector: '.planning-check-line' })].map((line) => line.textContent);
-    expect(lines[1]).toMatch(
-      /^Over 100% from Mar 15, 2027,? 12:00\sAM to Mar 20, 2027,? 12:00\sAM: 12 h a day planned or away, 8 available\.$/,
-    );
+    expect(lines[1]).toMatch(/^Over 100% \(Mar 15\s–\s19, 2027\): 12 h a day planned or away, 8 available\.$/);
   });
 
   it('sends the period’s last day as the day after it, and no first day when it is cleared', async () => {
@@ -313,7 +303,7 @@ describe('the swap dialog', () => {
     renderTree('/o/a/planning', world, <Roles />);
     const dialog = await openSwap();
     await choosePerson(dialog, 'Dan');
-    expect(await dialog.findByText(/^Over 100% from .*: 16 h a day planned or away, 8 available\.$/)).toBeTruthy();
+    expect(await dialog.findByText(/^Over 100% \(.*\): 16 h a day planned or away, 8 available\.$/)).toBeTruthy();
     expect((dialog.getByRole('button', { name: 'Swap' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -354,7 +344,7 @@ describe('the swap dialog', () => {
       renderTree('/o/a/planning', world, <Roles />);
       const dialog = await openSwap();
       await choosePerson(dialog, 'Alice');
-      await dialog.findByText(/^Over 100% from /);
+      await dialog.findByText(/^Over 100% /);
       await choosePerson(dialog, 'Ben');
       expect(lines(dialog)).toEqual([]);
       answer(NOTHING);

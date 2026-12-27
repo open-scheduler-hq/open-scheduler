@@ -255,6 +255,7 @@ function ChangeForm(props: ChangeProps) {
         approval={t('app.equipment.change.approval')}
         notBack={asks && notBack}
         name={item.name}
+        hint={t('app.equipment.change.hint', { several: several ? 'yes' : 'no' })}
       />
     </FormDialog>
   );

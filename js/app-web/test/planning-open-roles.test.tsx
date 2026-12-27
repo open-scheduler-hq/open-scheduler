@@ -37,7 +37,6 @@ const SHORT: RoleOut = { id: 'r-qa', name: 'QA tester', capacity: 6, active_unti
 /** The open roles as the Schedule shows them, under Planning's words, once the plan is read. */
 function Roles() {
   const plan = usePlanning('a', PLANNING_WORKSPACE);
-  const [swapping, setSwapping] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   // The plugins' texts: the server's refusals say their sentences.
   const plugins = usePlugins('a');
@@ -46,14 +45,7 @@ function Roles() {
     <PlanningWords>
       {/* `main`, as on the page: the focus goes to a row in it. */}
       <main>
-        <OpenRoles
-          data={plan.data}
-          reload={plan.reload}
-          adding={adding}
-          onAdding={setAdding}
-          swapping={swapping}
-          onSwapping={setSwapping}
-        />
+        <OpenRoles data={plan.data} reload={plan.reload} adding={adding} onAdding={setAdding} />
       </main>
     </PlanningWords>
   );

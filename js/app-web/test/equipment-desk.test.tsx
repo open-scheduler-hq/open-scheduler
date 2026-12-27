@@ -461,8 +461,8 @@ describe('a return', () => {
     fireEvent.click(dueBack.getByLabelText('Take it out of service'));
     fireEvent.click(dueBack.getByRole('button', { name: 'Confirm return' }));
     const alert = await dueBack.findByRole('alert');
-    expect(alert.textContent).toMatch(/5:00\s?PM/); // 17:00 in Berlin
-    expect(alert.textContent).not.toMatch(/9:00\s?AM/); // in Los Angeles
+    expect(alert.textContent).toMatch(/, 5:00\s–\s6:00\sPM\)/); // 17:00 in Berlin
+    expect(alert.textContent).not.toMatch(/9:00/); // in Los Angeles
   });
 
   it('asks how many when the loan had several, at most its own', async () => {

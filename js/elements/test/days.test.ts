@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysText, lastDay } from '../src/days';
+import { daysText, dayText, lastDay } from '../src/days';
 
 const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute);
 
@@ -12,6 +12,15 @@ describe('lastDay', () => {
 
   it('never give a last day before the first day', () => {
     expect(lastDay(at(24, 15), at(25))).toEqual(at(24));
+  });
+});
+
+describe('dayText', () => {
+  it('shows a midnight as its date, and any other time with it', () => {
+    expect(dayText(at(24), 'en')).toBe(new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(at(24)));
+    expect(dayText(at(24, 12), 'de')).toBe(
+      new Intl.DateTimeFormat('de', { dateStyle: 'medium', timeStyle: 'short' }).format(at(24, 12)),
+    );
   });
 });
 
