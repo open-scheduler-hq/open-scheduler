@@ -203,19 +203,30 @@ test('on a wide page every column has room: a request says whom it waits for, un
     description: 'List: a wide page',
   });
   expect(request.status).toBe('requested');
+  // The demo has no approval in stages: the answer gives the type two.
+  await page.route('**/timeline?*', async (route) => {
+    const response = await route.fetch();
+    const read = await response.json();
+    for (const type of read.booking_types)
+      type.approval_stages = [
+        { key: 'lead', label: 'Team lead' },
+        { key: 'hr', label: 'Human resources' },
+      ];
+    await route.fulfill({ response, json: read });
+  });
   const vacation = await workspaceId(page, 'Vacation');
   await page.goto(`${LIST}?workspace=${vacation}&locale=en&from=2027-05-17&to=2027-05-23`);
   const cells = rowOf(page, request.id).locator('.b-grid-cell');
-  await expect(cells.first()).toContainText('Waiting');
+  await expect(cells.first()).toContainText('Waiting for: Team lead (1 of 2)');
   const cut = () =>
     cells.evaluateAll((all) =>
       all.filter((cell) => cell.scrollWidth > cell.clientWidth).map((cell) => cell.textContent?.trim()),
     );
+  const width = (column: string) =>
+    header(page, column).evaluate((one) => Math.round(one.getBoundingClientRect().width));
   await expect.poll(cut).toEqual([]);
   // Narrower, the columns keep the widths their texts need most, and the names get what is left.
   await page.setViewportSize({ width: 1000, height: 800 });
-  const width = (column: string) =>
-    header(page, column).evaluate((one) => Math.round(one.getBoundingClientRect().width));
   await expect.poll(() => width('status')).toBe(150);
   expect(await width('start')).toBe(180);
 });

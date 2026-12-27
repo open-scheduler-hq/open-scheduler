@@ -598,7 +598,7 @@ export class OsList extends HTMLElement {
           id: 'status',
           field: 'status',
           text: t('status'),
-          flex: 1,
+          flex: 2, // a request says whom it waits for
           minWidth: 150,
           htmlEncode: false,
           renderer: ({ record }: { record: Model }) => this.#statusHtml(record),
