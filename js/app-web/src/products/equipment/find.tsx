@@ -58,6 +58,8 @@ import { type FoundItem, FoundList, REFUSED, Waiting } from './found';
 type FoundPage = components['schemas']['FoundPage'];
 
 const PAGE = 20;
+/** Before a page's cursor: whether the pages before it held only what is free. */
+const [FREE, ALL] = ['free ', 'all '];
 const HOUR_MS = 3_600_000;
 const DAY_MINUTES = 1440;
 /** Where a link to another day starts. */
@@ -454,8 +456,6 @@ function Finder(props: {
     item.issues.length === 0 ||
     (data.can.desk && item.qualification_required && item.issues.every((issue) => issue.code === REFUSED));
 
-  const freeOnly = useRef(true); // what the pages after the first ask: the first may fall back to everything
-  const [fellBack, setFellBack] = useState(false);
   const found = usePaged<FoundItem>(
     async (cursor, signal) => {
       if (asked === null) return { items: [], next_cursor: null };
@@ -493,21 +493,23 @@ function Finder(props: {
         }
         return { items: kept, next_cursor: next };
       };
-      if (cursor !== null) return read(freeOnly.current, cursor);
-      let free = !sent.all;
-      let page = await read(free, null);
-      if (free && page.items.length === 0 && page.next_cursor === null) {
-        free = false;
-        page = await ask(false, null);
+      // The first page may fall back to everything: its cursor tells the pages after it.
+      const marked = (free: boolean, page: FoundPage): FoundPage => ({
+        items: page.items,
+        next_cursor: page.next_cursor ? `${free ? FREE : ALL}${page.next_cursor}` : null,
+      });
+      if (cursor !== null) {
+        const free = cursor.startsWith(FREE);
+        return marked(free, await read(free, cursor.slice((free ? FREE : ALL).length)));
       }
-      if (!signal.aborted) {
-        freeOnly.current = free;
-        setFellBack(!sent.all && !free);
-      }
-      return page;
+      const page = await read(!sent.all, null);
+      const none = !sent.all && page.items.length === 0 && !page.next_cursor;
+      return none ? marked(false, await ask(false, null)) : marked(!sent.all, page);
     },
     [products, asked],
   );
+  /** Nothing is free: what shows is everything. */
+  const fellBack = !choice.all && found.items !== undefined && !found.items.some(bookable);
 
   useBookingChanged(found.again);
 
@@ -559,7 +561,7 @@ function Finder(props: {
           {found.loading && !found.items && !found.problem ? (
             <Waiting />
           ) : (
-            <Loaded loading={false} problem={found.problem} reload={found.reload}>
+            <Loaded loading={false} problem={found.problem} reload={found.again} kept={found.items !== undefined}>
               {fellBack && found.items && found.items.length > 0 && (
                 <Box sx={{ mb: 2 }}>
                   <Notice kind="info">{t('app.equipment.find.nothingFree')}</Notice>

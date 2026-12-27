@@ -141,7 +141,7 @@ export function MyBookingsPage(props: BuiltinPageProps) {
       }
     >
       <Readable>
-        <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
+        <Loaded loading={state.loading} problem={state.problem} reload={state.reload} kept={state.data !== undefined}>
           {data && state.data && (
             <>
               {said && <ChangeSaid said={said} />}

@@ -10,6 +10,8 @@ interface Hold {
   holds(): boolean;
   /** Asks; `go` does what was held, once nothing holds any more. Null: Back only closes this one, over another. */
   ask(go: (() => void) | null): void;
+  /** Whether it has an address of its own, which the step before doesn't have: Back closes it and nothing under it. */
+  addressed: boolean;
   /** The entry of the history it is on. */
   at: number | null;
 }
@@ -25,10 +27,15 @@ function entry(): number | null {
 
 function popped(event: PopStateEvent): void {
   const hold = all.at(-1);
-  // Over another on the same entry: Back would close both. One with an address of its own closes by itself.
-  const over = hold !== undefined && all.at(-2)?.at === hold.at;
+  // A form over another dialog, on the same entry: Back would close both.
+  const over = hold !== undefined && !hold.addressed && all.at(-2)?.at === hold.at;
   const to = entry();
-  if (!hold || hold.at === null || to === null || !(over || hold.holds())) return;
+  if (!hold || hold.at === null || to === null) return;
+  if (!over && !hold.holds()) {
+    // What is still drawn there goes on from there.
+    for (const each of all) each.at = to;
+    return;
+  }
   event.stopImmediatePropagation();
   const steps = to - hold.at;
   if (steps === 0) return; // back again
@@ -40,12 +47,18 @@ function popped(event: PopStateEvent): void {
 // so main.tsx imports this first; the others go by the phase.
 if (typeof window !== 'undefined') window.addEventListener('popstate', popped, true);
 
-/** While what calls it is drawn, Back asks (`ask`) as long as `holds()`. */
-export function useHoldBack(holds: () => boolean, ask: Hold['ask']): void {
+/** While what calls it is drawn, Back asks (`ask`) as long as `holds()`. `addressed` stays what it was at first. */
+export function useHoldBack(holds: () => boolean, ask: Hold['ask'], addressed = false): void {
   const now = useRef({ holds, ask });
   now.current = { holds, ask };
+  const first = useRef(addressed);
   useEffect(() => {
-    const hold: Hold = { holds: () => now.current.holds(), ask: (go) => now.current.ask(go), at: entry() };
+    const hold: Hold = {
+      holds: () => now.current.holds(),
+      ask: (go) => now.current.ask(go),
+      addressed: first.current,
+      at: entry(),
+    };
     all.push(hold);
     return () => {
       all.splice(all.indexOf(hold), 1);

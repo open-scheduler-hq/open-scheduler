@@ -86,8 +86,9 @@ differently there too: see the end of Changed, and Fixed.
   and its buttons: change, cancel, approve, check out. Closing it, or Back, leaves the page where it was, and the page
   shows what was changed. Links in emails still open the booking's own page. A repeating booking offers "Approve" and
   "Decline" only while one of its dates still waits, and the lines of a note stay apart.
-- **Equipment & rooms: an item's name opens its details in a dialog too**, on Find & book, at the desk, in Reports and
-  in a booking's details, with "Book" in it. Its QR code still opens a page.
+- **The name of an item, a room or a person opens its details in a dialog too**, in a booking's details, on Approvals
+  and in Equipment & rooms on Find & book, at the desk and in Reports. An item can be booked right there. Its QR code
+  still opens a page.
 - **What you entered in a dialog isn't lost by accident**: closing it asks first, and so does the browser's Back. That
   holds for the forms that request leave, plan someone and book a room or an item too. The buttons stay in view while a
   long form scrolls.

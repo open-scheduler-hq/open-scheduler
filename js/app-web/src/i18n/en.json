@@ -1519,7 +1519,7 @@
   "value.fixed": "This can't be changed once it's set.",
   "value.required": "This field is required.",
   "verification.sign_in_required": "Sign in to this account, then open the link again.",
-  "app.resource.title": "Resource",
+  "app.resource.title": "Details",
   "app.resource.gone": "This doesn’t exist any more.",
   "app.resource.out": "Out with {who} since {since}, due {due}",
   "app.resource.overdue": "Overdue since {due}, out with {who}",

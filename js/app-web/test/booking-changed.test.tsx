@@ -5,8 +5,8 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bookingChanged } from '../src/reads/booking-changed';
-import { DESK, EQUIPMENT_SPACE, equipmentWorld, foundItem, foundPage, ITEMS } from './equipment';
-import { type fakeApi, type Handler, json } from './fake-api';
+import { DESK, EQUIPMENT_SPACE, equipmentBooking, equipmentWorld, foundItem, foundPage, ITEMS } from './equipment';
+import { type fakeApi, type Handler, json, refused } from './fake-api';
 import { leaveWorld } from './leave';
 import { renderApp } from './render';
 
@@ -94,6 +94,32 @@ describe('a booking changed in its details', () => {
     const before = reads();
     act(() => bookingChanged(null));
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
+  // The focus goes back to what was pressed there, when the details close.
+  it.each([
+    ['the desk', '/o/a/equipment/desk', 'Nothing is overdue.', 'GET /api/v1/bookings'],
+    ['Find & book', '/o/a/equipment', 'Microscope', 'GET /api/v1/plugins/products/equipment/find'],
+    ['Equipment’s My bookings', '/o/a/equipment/bookings', 'Microscope', 'GET /api/v1/bookings'],
+    ['My bookings', '/o/a/my', 'Microscope', 'GET /api/v1/bookings'],
+  ])('leaves what %s shows when that can’t be read again', async (_, path, shown, read) => {
+    const api = equipment(DESK);
+    const [now, later] = ['2027-03-16T09:00:00Z', '2027-03-16T10:00:00Z'];
+    api.route('GET /api/v1/bookings', () =>
+      json({
+        items: path.endsWith('desk') ? [] : [equipmentBooking({ start: now, end: later, booked_for: 'u-alice' })],
+        next_cursor: null,
+        allowed: {},
+        users: [],
+      }),
+    );
+    renderApp(path, api);
+    const row = await screen.findByText(shown);
+    await quiet(api);
+    api.route(read, () => refused(503, 'server.unavailable'));
+    act(() => bookingChanged(null));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(row.isConnected).toBe(true);
   });
 
   it.each(['calendar', 'timeline'])('is read again by Rooms’ %s', async (show) => {

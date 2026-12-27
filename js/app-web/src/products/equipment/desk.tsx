@@ -253,7 +253,7 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
   return (
     <>
       <StatusLine ref={statusLine}>{said}</StatusLine>
-      <Loaded loading={read.loading && !found} problem={read.problem} reload={read.reload}>
+      <Loaded loading={read.loading} problem={read.problem} reload={read.reload} kept={found !== undefined}>
         {found && (
           <>
             <DeskList level={2} title={t('app.equipment.desk.overdue')} none={t('app.equipment.desk.noOverdue')}>

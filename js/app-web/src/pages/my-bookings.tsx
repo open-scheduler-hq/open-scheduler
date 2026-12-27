@@ -134,7 +134,7 @@ export function MyBookingsPage() {
     <Page title={t('app.my.title')}>
       <Proposals organization={org} />
       <StatusLine ref={line}>{said?.text ?? null}</StatusLine>
-      <Loaded loading={paged.loading && !paged.items} problem={paged.problem} reload={paged.reload}>
+      <Loaded loading={paged.loading} problem={paged.problem} reload={paged.again} kept={paged.items !== undefined}>
         {items.length === 0 ? (
           <Empty title={t('app.my.none')} />
         ) : (

@@ -72,6 +72,8 @@ export function useLeaving(props: {
   onClose(): void;
   /** What holds the fields: "Keep editing" gives the focus back to the one that had it, or to the first. */
   body: RefObject<HTMLElement | null>;
+  /** Whether it always has an address of its own (`useQueryDialog`), also over another dialog. */
+  addressed?: boolean;
 }): Leaving {
   const { t } = useI18n();
   const { body } = props;
@@ -123,6 +125,7 @@ export function useLeaving(props: {
   useHoldBack(
     () => props.holds() || (props.waits?.() ?? false),
     (go) => leave(go ?? props.onClose),
+    props.addressed,
   );
 
   const followed = (event: MouseEvent) => {

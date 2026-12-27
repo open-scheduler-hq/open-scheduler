@@ -11,8 +11,8 @@
  * For `useRouteDialog` the list and its dialog are one route with a last part that may be missing, so the list stays
  * drawn: `<Route path="webhooks/:webhook?" element={<WebhooksPage />} />` and `useRouteDialog('webhook')`.
  */
-import { useEffect, useRef } from 'react';
-import { type Location, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useEffect, useMemo, useRef } from 'react';
+import { type Location, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router';
 
 export interface DialogAddress {
   /** What the address opens: `new`, or the id of the one that is edited; null when it opens nothing. */
@@ -114,21 +114,41 @@ export const useSeriesDialog = (): DialogAddress => useQueryDialog('series', ['b
 /** What stands over a page of an organization in its query, whichever page it is (pages/details-over.tsx). */
 const DETAILS = ['resource', 'booking', 'series'];
 
+/** `next` with the details that stand in `now`, and no others. */
+function withDetailsOf(now: URLSearchParams, next: URLSearchParams): URLSearchParams {
+  const written = new URLSearchParams(next);
+  for (const name of DETAILS) {
+    const value = now.get(name);
+    if (value === null) written.delete(name);
+    else written.set(name, value);
+  }
+  return written;
+}
+
 /**
  * A page's own query (its view, its filters), written in place of the one before. Details that stand over the page
- * stay, whatever the page writes, and closing them still goes back the one step.
+ * stay, whatever the page writes, and closing them still goes back the one step. What was written meanwhile stands on
+ * the details' own step: it is written again on the one that is left.
  */
 export function usePageQuery(): [query: URLSearchParams, write: (next: URLSearchParams) => void] {
   const [query, setQuery] = useSearchParams();
   const { state } = useLocation();
+  const led = useNavigationType() === 'PUSH';
+  const over = DETAILS.some((name) => query.has(name));
+  /** The last that was written under details. */
+  const under = useRef<URLSearchParams | null>(null);
+  // A link led to the page anew.
+  if (led && !over) under.current = null;
+  const text = String(under.current ? withDetailsOf(query, under.current) : query);
+  const behind = text !== String(query);
+  useEffect(() => {
+    if (behind) setQuery(new URLSearchParams(text), { replace: true, state });
+    else if (!over) under.current = null;
+  });
   const write = (next: URLSearchParams) => {
-    const written = new URLSearchParams(next);
-    for (const name of DETAILS) {
-      const value = query.get(name);
-      if (value === null) written.delete(name);
-      else written.set(name, value);
-    }
+    const written = withDetailsOf(query, next);
+    under.current = over ? written : null;
     setQuery(written, { replace: true, state });
   };
-  return [query, write];
+  return [useMemo(() => new URLSearchParams(text), [text]), write];
 }

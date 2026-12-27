@@ -40,7 +40,6 @@ import type { components } from '../../api/products-schema';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
-import { useBookingChanged } from '../../reads/booking-changed';
 import { HandoverActions } from '../../reads/handover-actions';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
@@ -567,7 +566,6 @@ function AtTheDesk(props: {
     (signal) => readDeskLoans(library, props.workspace, item.id, data, signal),
     [library, props.workspace, item.id, data],
   );
-  useBookingChanged(read.reload);
   /** Returned loans whose outage is still to take: kept in the list until it's done or left, as on the desk. */
   const [kept, setKept] = useState<ReadonlyMap<string, { booking: Booking; late: boolean }>>(new Map());
   const changed = () => {

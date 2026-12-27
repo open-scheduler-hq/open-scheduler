@@ -168,6 +168,20 @@ test('an item’s details open over Find & book, and a booking’s over them', a
     await expect(link).toBeFocused();
     expect((await link.boundingBox())?.y).toBeCloseTo(place?.y ?? 0, 0);
   });
+
+  await test.step('after a reload with both open, each still closes by itself', async () => {
+    await link.click();
+    await details.getByRole('listitem').getByRole('link').first().click();
+    await expect(page).toHaveURL(/[?&]resource=[^&]+&booking=/);
+    await page.reload();
+    await expect(page.getByRole('dialog').getByRole('heading', { name: t('app.history.title') })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/[?&]resource=[^&]+$/);
+    await expect(book).toBeVisible();
+    await details.getByRole('button', { name: t('app.close'), exact: true }).click();
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+    expect(page.url()).toBe(list);
+  });
 });
 
 test('a loan’s buttons stand in a row, under the comment', async ({ page }, info) => {

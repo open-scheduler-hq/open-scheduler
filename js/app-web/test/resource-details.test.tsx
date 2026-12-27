@@ -4,7 +4,7 @@
  * equipment-item.test.tsx).
  */
 import { createRegistry } from '@open-scheduler/core';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
@@ -80,12 +80,22 @@ function world(more: Record<string, Handler> = {}, held?: EquipmentWorld['held']
 function show(path: string, api: ReturnType<typeof fakeApi>) {
   window.history.replaceState(null, '', '/before');
   window.history.pushState(null, '', path);
+  draw(api);
+  return api;
+}
+
+function draw(api: ReturnType<typeof fakeApi>) {
   render(
     <BrowserRouter>
       <App fetchImpl={api.fetch} plugins={{ registry: createRegistry() }} />
     </BrowserRouter>,
   );
-  return api;
+}
+
+/** The browser's reload: everything is drawn anew, on the step of the history it was on. */
+function reload(api: ReturnType<typeof fakeApi>) {
+  cleanup();
+  draw(api);
 }
 
 const where = () => `${window.location.pathname}${window.location.search}`;
@@ -182,22 +192,116 @@ describe('an item’s details over Find & book', () => {
   });
 });
 
+describe('a booking’s details over an item’s, both drawn on the same step of the history', () => {
+  /** The booking's dialog, which is on top, and the item's under it. */
+  const both = async () => {
+    await screen.findByRole('button', { name: 'Cancel booking' });
+    expect(dialogs()).toHaveLength(2);
+    return dialogs() as [HTMLElement, HTMLElement];
+  };
+  const close = async (way: string, dialog: HTMLElement) => {
+    if (way === 'Escape') fireEvent.keyDown(dialog, { key: 'Escape' });
+    else if (way === 'Back') await act(async () => window.history.back());
+    else fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  };
+
+  it.each(['Escape', 'its close button', 'Back'])('after a reload, each goes by itself with %s', async (way) => {
+    const { api, before, dialog } = await opened();
+    fireEvent.click(within(dialog).getByRole('link', { name: 'Instrument booking' }));
+    await both();
+    reload(api);
+    const [item, booking] = await both();
+    await close(way, booking);
+    await waitFor(() => expect(dialogs()).toEqual([item]));
+    expect(where()).toMatch(/[?&]resource=r-microscope$/);
+    await close(way, item);
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
+    expect(where()).toBe(before);
+  });
+
+  it('after a link in it was followed and Back led there again', async () => {
+    const { dialog } = await opened();
+    fireEvent.click(within(dialog).getByRole('link', { name: 'Instrument booking' }));
+    const [, first] = await both();
+    fireEvent.click(within(first).getByRole('link', { name: 'Equipment & rooms' }));
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
+    await act(async () => window.history.back());
+    const [item, booking] = await both();
+    await close('Close', booking);
+    await waitFor(() => expect(dialogs()).toEqual([item]));
+  });
+});
+
 describe('what desk staff type in an item’s details', () => {
-  it('isn’t dropped without a question, and “Keep editing” leads back to it', async () => {
-    const out = equipmentBooking({
-      id: 'b-2',
-      start: '2027-03-15T08:00:00Z',
-      end: '2027-03-15T18:00:00Z',
-      created_by: 'u-bob',
-      checked_out_at: '2027-03-15T08:00:00Z',
-    });
-    const bookings = () => json(page([out], null, { allowed: { 'b-2': ['return'] }, users: [] }));
-    show('/o/a/equipment/bookings?resource=r-microscope', world({ 'GET /api/v1/bookings': bookings }, DESK));
-    const dialog = await named('Microscope');
+  const out = equipmentBooking({
+    id: 'b-2',
+    start: '2027-03-15T08:00:00Z',
+    end: '2027-03-15T18:00:00Z',
+    created_by: 'u-bob',
+    checked_out_at: '2027-03-15T08:00:00Z',
+  });
+  const desk = () =>
+    world(
+      {
+        'GET /api/v1/bookings': () => json(page([out], null, { allowed: { 'b-2': ['return'] }, users: [] })),
+        'GET /api/v1/bookings/{booking_id}': () => json(out),
+      },
+      DESK,
+    );
+  /** What is typed at "Return" in the item's dialog. */
+  const remark = async (dialog: HTMLElement) => {
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Return' }));
-    const problem = within(dialog).getByLabelText('A problem with it (optional)') as HTMLTextAreaElement;
+    const problem = within(dialog).getByLabelText<HTMLTextAreaElement>('A problem with it (optional)');
     problem.focus();
     fireEvent.change(problem, { target: { value: 'Muddy' } });
+    return problem;
+  };
+  const loan = (dialog: HTMLElement) =>
+    within(dialog)
+      .getAllByRole('link')
+      .find((link) => link.getAttribute('href')?.endsWith('booking=b-2')) as HTMLElement;
+
+  it('stays while its booking’s details stand over it, without a question', async () => {
+    show('/o/a/equipment/bookings?resource=r-microscope', desk());
+    const dialog = await named('Microscope');
+    const problem = await remark(dialog);
+    fireEvent.click(loan(dialog));
+    await waitFor(() => expect(dialogs()).toHaveLength(2));
+    expect(within(dialog).queryByRole('group', { name: 'Discard your changes?', hidden: true })).toBeNull();
+    fireEvent.click(within(dialogs()[1] as HTMLElement).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(dialogs()).toEqual([dialog]));
+    expect(problem.isConnected).toBe(true);
+    expect(problem.value).toBe('Muddy');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(within(dialog).getByRole('group', { name: 'Discard your changes?' })).toBeTruthy();
+  });
+
+  it('is asked about by Back where the item’s step is, also after a reload with a booking over it', async () => {
+    const api = show('/o/a/equipment/bookings', desk());
+    const [row] = await screen.findAllByRole('link', { name: 'Microscope' });
+    fireEvent.click(row as HTMLElement);
+    fireEvent.click(await within(await named('Microscope')).findByRole('link', { name: 'Microscope' }));
+    await waitFor(() => expect(where()).toBe('/o/a/equipment/bookings?resource=r-microscope'));
+    await within(await named('Microscope')).findByRole('button', { name: 'Return' });
+    fireEvent.click(loan(await named('Microscope')));
+    await waitFor(() => expect(dialogs()).toHaveLength(2));
+    reload(api);
+    await waitFor(() => expect(dialogs()).toHaveLength(2));
+    const [item, booking] = dialogs() as [HTMLElement, HTMLElement];
+    fireEvent.click(within(booking).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(dialogs()).toEqual([item]));
+    const problem = await remark(item);
+    await act(async () => window.history.back());
+    expect(await within(item).findByRole('group', { name: 'Discard your changes?' })).toBeTruthy();
+    expect(dialogs()).toEqual([item]);
+    expect(problem.value).toBe('Muddy');
+    expect(where()).toBe('/o/a/equipment/bookings?resource=r-microscope');
+  });
+
+  it('isn’t dropped without a question, and “Keep editing” leads back to it', async () => {
+    show('/o/a/equipment/bookings?resource=r-microscope', desk());
+    const dialog = await named('Microscope');
+    const problem = await remark(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(within(dialog).getByRole('group', { name: 'Discard your changes?' })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
@@ -243,6 +347,24 @@ describe('an item’s details elsewhere', () => {
     await act(async () => window.history.back());
     await waitFor(() => expect(dialogs()).toHaveLength(0));
     expect(where()).toBe(before);
+  });
+
+  it('are called what everyone calls them, never “Resource”, while they are read and when that fails', async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const api = world({
+      'GET /api/v1/resources/{resource_id}': async () => {
+        await answered;
+        return refused(403, 'permission.denied');
+      },
+    });
+    show('/o/a/equipment?resource=r-microscope', api);
+    const dialog = await named('Details');
+    await act(async () => answer());
+    await within(dialog).findByRole('button', { name: 'Try again' });
+    expect(dialog.textContent).not.toMatch(/resource/i);
   });
 
   it('say so when it is gone', async () => {

@@ -3,7 +3,7 @@
  * in the history, and an address opened by itself closes to the page under it. With the browser's own history.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -15,6 +15,8 @@ import {
 } from '../src/routing/dialog-address';
 
 const drawn = vi.fn();
+/** The week of every single render. */
+const weeks = vi.fn();
 
 function Page(props: { dialog: DialogAddress }) {
   const { dialog } = props;
@@ -50,9 +52,30 @@ const Routed = () => <Page dialog={useRouteDialog('hook', ['place'])} />;
 /** A page with a view in its address, which it writes anew by itself, also while details stand over it. */
 function Views() {
   const [search, setSearch] = usePageQuery();
+  const remembered = useRef(search);
+  weeks(search.get('week'));
   return (
     <>
       <p>week: {search.get('week') ?? 'none'}</p>
+      <Link to="/views">Views</Link>
+      <button
+        type="button"
+        onClick={() => {
+          remembered.current = search;
+        }}
+      >
+        Remember
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          const next = new URLSearchParams(remembered.current);
+          next.set('week', '3');
+          setSearch(next);
+        }}
+      >
+        Write it
+      </button>
       <button type="button" onClick={() => setSearch(new URLSearchParams({ week: '2' }))}>
         Next week
       </button>
@@ -183,9 +206,47 @@ describe('a page that writes its own query', () => {
     expect(new URLSearchParams(window.location.search).get('booking')).toBe('two');
     press('Close');
     await says('none');
-    // The step of the details is gone, not another one of the page: one step back is what was before it.
+    // What it wrote meanwhile stays, though the step of the details is gone.
+    expect(screen.getByText('week: 2')).toBeTruthy();
+    expect(where()).toBe('/views?week=2');
+    // Not another step of the page: one step back is what was before it.
     await back();
     await screen.findByText('before');
+  });
+
+  it('shows what it wrote at once when they close, never what was before', async () => {
+    at('/views?week=1');
+    press('Two');
+    await says('two');
+    press('Next week');
+    await screen.findByText('week: 2');
+    weeks.mockClear();
+    press('Close');
+    await says('none');
+    await waitFor(() => expect(where()).toBe('/views?week=2'));
+    expect(weeks.mock.calls.flat()).not.toContain('1');
+  });
+
+  it('is as a link in them has it, where they lead to the page anew', async () => {
+    at('/views?week=1');
+    press('Two');
+    await says('two');
+    press('Next week');
+    await screen.findByText('week: 2');
+    follow('Views');
+    await screen.findByText('week: none');
+    expect(where()).toBe('/views');
+  });
+
+  it('writes without details that are gone', async () => {
+    at('/views?booking=one&week=1');
+    await says('one');
+    press('Remember');
+    press('Close');
+    await says('none');
+    press('Write it');
+    await screen.findByText('week: 3');
+    expect(where()).toBe('/views?week=3');
   });
 
   it('holds nothing of details that were closed', async () => {

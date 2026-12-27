@@ -5,6 +5,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bookingChanged } from '../src/reads/booking-changed';
 import { page as onePage } from './admin';
 import { choose, dayOf, mouse } from './controls';
 import {
@@ -645,6 +646,37 @@ describe('the list', () => {
     expect(finds().at(-1)?.query.get('cursor')).toBe('2');
     expect(finds().at(-1)?.query.get('free')).toBe('false');
     expect(screen.queryByText(/Room Ada/)).toBeNull();
+  });
+
+  it('says that nothing is free as long as the list shows it, also while it is read again', async () => {
+    let free = false;
+    let rest = () => {};
+    const second = new Promise<void>((resolve) => {
+      rest = resolve;
+    });
+    const { finds } = await open(
+      NEXT_WEEK,
+      world(async (request) => {
+        const onlyFree = request.query.get('free') === 'true';
+        if (!free) return foundPage(onlyFree ? [] : [ADA, { ...ADA, resource_id: 'r-b', name: 'Room B' }]);
+        if (request.query.get('cursor') === null) return foundPage([MICROSCOPE], '2');
+        await second;
+        return foundPage([LAPTOP]);
+      }),
+    );
+    expect(await items()).toHaveLength(2);
+    const note = 'Nothing is free then. Here is everything, with why.';
+    expect(screen.getByText(note)).toBeTruthy();
+    free = true;
+    act(() => bookingChanged(null));
+    await waitFor(() => expect(finds().at(-1)?.query.get('cursor')).toBe('2'));
+    // The first page has come, the second hasn't: the list is still the old one.
+    await act(() => new Promise((done) => setTimeout(done, 120)));
+    expect(screen.getByText('Room B')).toBeTruthy();
+    expect(screen.getByText(note)).toBeTruthy();
+    await act(async () => rest());
+    expect(await screen.findByText('Laptop')).toBeTruthy();
+    expect(screen.queryByText(note)).toBeNull();
   });
 
   it('falls back to everything for desk staff too when nothing is free', async () => {

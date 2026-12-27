@@ -108,14 +108,16 @@ useBookingChanged((booking) => (booking ? list.replace(booking) : list.reload())
   the answer is there (`again()` of `usePaged`, `kept` of `Loaded`): a list that begins anew loses its place, and the
   link the focus goes back to.
 - **A page that writes its own query** (its view, its filters) does it with `usePageQuery()` instead of
-  `useSearchParams()`: details that stand over it stay, and closing them still goes back.
+  `useSearchParams()`: details that stand over it stay, closing them still goes back, and what was written meanwhile
+  stays too.
 - **The booking's own page stays** (`/o/:org/bookings/:id`), for emails and links from outside. Both draw the same facts
   and buttons, `BookingDetails`, in a frame of their own (`src/reads/details.tsx`).
 - **Its buttons stand in the foot**, those of several parts in one row (`JoinedActions`). A form that one of them opens
   takes the dialog's place, and gives it back when it closes.
 - **An item, a room or a person** opens the same way (`?resource=<id>`): link to it with `useResourceLink()`. A
   booking's details opened from there stand over it. Its own page (`/o/:org/r/:resource`) is what QR codes open.
-- **The details of something else** go into a `DetailsDialog` (`src/ui/details-dialog.tsx`), with a `useQueryDialog`.
+- **The details of something else** go into a `DetailsDialog` (`src/ui/details-dialog.tsx`), with a `useQueryDialog`:
+  Back counts on the address, also where two of them stand over each other after a reload.
 
 ## What checks it
 

@@ -1519,7 +1519,7 @@
   "value.fixed": "Das lässt sich nicht mehr ändern, sobald es festgelegt ist.",
   "value.required": "Dieses Feld ist erforderlich.",
   "verification.sign_in_required": "Melden Sie sich bei diesem Konto an und öffnen Sie den Link dann noch einmal.",
-  "app.resource.title": "Ressource",
+  "app.resource.title": "Details",
   "app.resource.gone": "Das gibt es nicht mehr.",
   "app.resource.out": "Ausgeliehen von {who} seit {since}, fällig {due}",
   "app.resource.overdue": "Überfällig seit {due}, ausgeliehen von {who}",

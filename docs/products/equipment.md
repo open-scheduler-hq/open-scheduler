@@ -110,16 +110,16 @@ categories and items.
    header and approve or decline it. If the item is out of service then, the request says so.
 3. **Check out.** On the day, the loan is under "To hand over" on Today at the desk. Desk staff press "Check out".
    On a phone they can scan the item's QR code instead: its page lists what to hand over today, with the same button.
-4. **Return.** Desk staff press "Return" on Today at the desk ("Due back today") or on the item's page. "It's free
-   again from now" is ticked, so a loan that comes back early frees the rest of its time. They can note a problem, which
-   stays with the loan, and tick "Take it out of service", with a note of its own that everyone who can see the item
-   reads: "Use what you wrote above" takes the problem's words over. "Confirm return" ends the loan, and a line over
+4. **Return.** Desk staff press "Return" on Today at the desk ("Due back today") or in the item's details. "It's
+   free again from now" is ticked, so a loan that comes back early frees the rest of its time. They can note a problem,
+   which stays with the loan, and tick "Take it out of service", with a note of its own that everyone who can see the
+   item reads: "Use what you wrote above" takes the problem's words over. "Confirm return" ends the loan, and a line over
    the lists says what was returned.
 5. **Overdue.** A loan that was checked out and isn't back after its end is "Overdue" on Today at the desk and on the
    borrower's My bookings, and both the borrower and the desk get a notice.
 
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
-the times. "Book" starts with the next time the room is open, as an item's page does for its item. "Timeline" beside
+the times. "Book" starts with the next time the room is open, as an item's details do for their item. "Timeline" beside
 "Calendar" shows all rooms under each other, so you see which is free: draw a time on a room's row to book it. It
 opens in a day. In a week, a short booking's bar has no room for a name: point at it to see what it is. The browser
 remembers which of the two you used last.
@@ -211,14 +211,14 @@ Some items should be used only by people who were trained on them.
 
 ## Out of service
 
-- **Taking an item out of service.** On its page, desk staff press "Take out of service": from now or a planned start,
+- **Taking an item out of service.** In its details, desk staff press "Take out of service": from now or a planned start,
   until it's back in service or until an end; for an item of several pieces, how many; and a note, which everyone who
   can see the item reads. A return can do the same for the pieces of that loan.
 - **Bookings in the way** stay. Today at the desk lists them under the item, so the desk can contact the borrower or
   cancel the booking.
 - **Back in service.** "Back in service" on Today at the desk ends it. One planned for later is listed there under
   "Out of service later" until it begins, where "Call it off" cancels it.
-- Find & book, the booking form, an item's page and Approvals say when an item is out of service at the time asked.
+- Find & book, the booking form, an item's details and Approvals say when an item is out of service at the time asked.
 
 ## Settings
 
