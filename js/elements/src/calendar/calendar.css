@@ -269,3 +269,47 @@
       transparent 6px 12px
     );
 }
+
+/* When the one resource picked is closed or blocked (closed.ts): the timeline's layer and its colors (styles.css), top
+   to bottom. `clip` rather than `hidden`, which would keep a name from staying in view as the hours scroll. */
+.b-day-view-day-detail > .os-ranges {
+  overflow: clip;
+
+  > .os-range,
+  > .os-range-named {
+    position: absolute;
+    inset-block: auto;
+    inset-inline: 0;
+  }
+}
+
+.os-range-name {
+  --at: calc(4px + var(--os-line) * 1.7em);
+  position: sticky;
+  inset-block-start: var(--at);
+  display: block;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% - 8px);
+  margin: var(--at) 4px 0;
+  padding-inline: 4px;
+  overflow: hidden;
+  background: var(--os-surface);
+  border-radius: 3px;
+  color: var(--os-text-muted);
+  font-size: 0.85em;
+  line-height: 1.5em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A day that is closed too keeps Bryntum's gray under the stripes. */
+.b-calendar-cell.os-blocked-day {
+  --os-stripes: repeating-linear-gradient(
+    135deg,
+    var(--os-blocked-color, light-dark(rgb(179 38 30 / 25%), rgb(239 83 80 / 30%))) 0 4px,
+    transparent 4px 10px
+  );
+  --b-month-view-non-working-day-background: var(--os-stripes), var(--b-calendar-non-working-day-background);
+  background-image: var(--os-stripes);
+}

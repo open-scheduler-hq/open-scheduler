@@ -163,7 +163,7 @@ import { Toolbar } from './toolbar';
 import { isTap, watchTaps } from './touch';
 import { MIN_TEXT_WIDTH, utilizationHtml, utilizationPeriod } from './utilization';
 import { bookingMenuEntries, keepMenuPoint, putMenuEntries } from './views/booking-menu';
-import { bookingTooltip, recordWaiting, tipRecord } from './views/booking-tooltip';
+import { bookingTooltip, dayBased, recordWaiting, tipRecord } from './views/booking-tooltip';
 import { putRows, type RowStores, removeRows } from './views/bryntum-rows';
 import { type Drawn, FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
@@ -1223,10 +1223,7 @@ export class OsTimeline extends HTMLElement {
       encode: StringHelper.encodeHtml,
       // A day-based type's booking reads as the days it includes (M2 spec §10.4).
       typeOf: (typeId) => this.#typeOf(typeId),
-      dayBased: (typeId) => {
-        const granularity = this.#typeOf(typeId)?.granularity;
-        return (granularity === 'day' || granularity === 'half_day') && this.#showsWorkspaceZone();
-      },
+      dayBased: (typeId) => dayBased(this.#typeOf(typeId)?.granularity, this.#showsWorkspaceZone()),
       pluginLines: () => this.#pluginLines(record),
     });
   }

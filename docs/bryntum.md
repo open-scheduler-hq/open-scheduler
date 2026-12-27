@@ -594,6 +594,14 @@ What we use of Calendar Community, and what building the two elements found beyo
   `.b-cal-event-wrap[data-event-id=…]`, with an `aria-label` such as "Booking,10 AM to 11 AM." or
   "Allocation,Monday 30th November to Friday 11th December.". The agenda is `.b-agenda-view`. A drag past the visible
   hours scrolls the view rather than moving the entry.
+- **Closed hours** (`calendar/closed.ts`), with one resource picked: `dayCellRenderer`, a setting of each mode. In the
+  day and week views it gets the config of a day's column and returns it: we put a layer of our own before its
+  `children`, and set the class `b-non-working-day` to `false`, since Bryntum's weekend is the locale's, not the
+  resource's. In the month it changes the cell it gets: `isNonWorking` decides about that class, after the renderer ran,
+  and what the renderer returns would replace the day's number. The layer clips with `overflow: clip`; `hidden` would
+  make it the scroller that its names stick to. (`coreHours` has the same hours each week and no names.)
+- **An entry's label** starts with its record's name, whatever `eventRenderer` returns. `onEventDataGenerated`, which
+  Calendar's features chain into, gets the finished config: `<os-calendar>` wraps it and puts there what the entry says.
 - **The late scroll to 7 AM.** A day or week view scrolls to `visibleStartTime` (7 AM by default; hours are 42 px)
   once, at its first layout (`DayView.scrollToVisibleStartTime`). When the view can't scroll that far (its hours fit
   in about 714 to 1008 px), it waits up to 2 s for the event store's first refresh, then up to 500 ms for the all-day

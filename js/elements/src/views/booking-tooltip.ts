@@ -1,11 +1,11 @@
 /**
- * A booking's tooltip, shared by the views (M5 spec §2.2): a busy block says its load; a booking its name, the
- * workspace of another workspace's booking, its request and series marks, its times (a day-based type's as the days it
+ * A booking's tooltip, shared by the views (M5 spec §2.2): a busy block says its load; a booking its name, whose it is
+ * where the view doesn't say it, the workspace of another workspace's booking, its request and series marks, its times (a day-based type's as the days it
  * includes, M2 spec §10.4), its description and the plugins' lines. A private block says its label and times only.
  */
 import { dateFormat, type StagedType, waitingFor, waitingText } from '@open-scheduler/core';
 import { markerLines, workspaceLine } from '../bar';
-import { daysText } from '../days';
+import { daysText, isWholeDays } from '../days';
 
 /** What the tooltip reads of a record (an event of Scheduler's or Calendar's store). */
 export interface TipRecord {
@@ -30,12 +30,23 @@ export interface TipDeps {
   t: (code: string, params?: Record<string, unknown>) => string;
   locale: string;
   encode: (text: string) => string;
-  /** Whether the type's bookings read as days here: a day-based type, shown in the workspace's zone. */
-  dayBased: (typeId: unknown) => boolean;
+  /** Whether the type's bookings read as days here (`dayBased`); undefined for a type the view doesn't know. */
+  dayBased: (typeId: unknown) => boolean | undefined;
   /** The plugins' lines, as HTML (none for a record that isn't one of the workspace's saved bookings). */
   pluginLines: () => string[];
+  /** The resources a booking is on, where the view doesn't say them (the timeline's rows do). */
+  whose?: string;
   /** The booking type of an id, for the stage a request waits at; without it a request just waits for approval. */
   typeOf?: (typeId: unknown) => StagedType | undefined;
+}
+
+/**
+ * Whether a type's bookings read as days: a type of days or half days, shown in the workspace's zone. Undefined there
+ * without its `granularity`: another workspace's booking, or a private one, reads as days when it is whole days.
+ */
+export function dayBased(granularity: string | undefined, workspaceZone: boolean): boolean | undefined {
+  if (!workspaceZone) return false;
+  return granularity === undefined ? undefined : granularity === 'day' || granularity === 'half_day';
 }
 
 /** The tooltip's HTML. */
@@ -44,6 +55,7 @@ export function bookingTooltip(record: TipRecord, deps: TipDeps): string {
   if (record.busy) return encode(t('ui.busy_load', { load: record.load }));
   const when = dateFormat(deps.locale, { dateStyle: 'medium', timeStyle: 'short' });
   const lines = [`<strong>${encode(record.name)}</strong>`];
+  if (deps.whose) lines.push(encode(deps.whose));
   if (record.kind === 'other') lines.push(...workspaceLine(record.workspaceName, t, encode));
   const stage = typeof record.approvalStage === 'string' ? record.approvalStage : null;
   const status = typeof record.status === 'string' ? record.status : null;
@@ -58,7 +70,8 @@ export function bookingTooltip(record: TipRecord, deps: TipDeps): string {
   );
   lines.push(...marks);
   if (record.startDate instanceof Date && record.endDate instanceof Date) {
-    const text = deps.dayBased(record.bookingTypeId)
+    const inDays = deps.dayBased(record.bookingTypeId) ?? isWholeDays(record.startDate, record.endDate);
+    const text = inDays
       ? daysText(record.startDate, record.endDate, deps.locale)
       : when.formatRange(record.startDate, record.endDate);
     lines.push(encode(text));

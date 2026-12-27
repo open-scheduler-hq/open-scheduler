@@ -22,6 +22,9 @@ differently there too: see the end of Changed, and Fixed.
   day or week, so it's easy to see which is free; drawing on a room's row books it. It opens in a day. A week has days
   wide enough to see an hour and to point at it, and scrolls to those that don't fit; a booking's tooltip says whom it
   is for, to those who may see that. The browser remembers which of the two you used last.
+- **The calendar shows when a room or a person is closed.** With one picked, its day and week shade the hours it isn't
+  open, a holiday and a blocked period with their names, as the timeline does behind a row; the month marks the days it's
+  closed or blocked all day. Rooms has it for the room it shows. The weekend is no longer gray for a room that is open.
 - **Equipment & rooms has "Subscribe"**: on Rooms for a calendar feed of the room it shows or, on the timeline, of all
   its rooms; on My bookings for one of your own bookings and loans. The product's pages offered no feed.
 - **A calendar feed can be for you only.** "Only my bookings" now leaves out what you entered for others. If you may
@@ -213,6 +216,9 @@ differently there too: see the end of Changed, and Fixed.
   resource and whose rules accept the person. In Equipment & rooms it started with "Maintenance", which only the desk
   plans, and a refusal. A type that the page names stays; without one, the form asks the server which types fit before
   it shows. The app's dialog no longer says "New booking" twice.
+- **The calendar says whose a booking is**: "Anna Schmidt: Vacation", in its tooltip too, unless only one person or item
+  is picked. It said "Vacation" for everyone. Its text for screen readers now starts with what the entry says.
+- Another workspace's booking of whole days reads as days in a tooltip: "Dec 1 – 28", not from midnight to midnight.
 - **The calendar marks today, and today only, with a filled circle.** The day it's on, as the first of a week after
   Forward, had the same one; it has a thin ring now.
 - Leave's Team calendar holds one stream of changes open instead of two, and so does a workspace's page with balances;

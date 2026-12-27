@@ -6,9 +6,11 @@
  *
  * `resources` (ids, comma-separated) and the toolbar's picker choose whose bookings show; without them all of the
  * workspace's do. A booking shows once, however many of them it has. With exactly one resource picked, its busy blocks
- * and other workspaces' bookings on it show too, read-only (Decision 4), so a borrower sees whether it's free. While the
+ * and other workspaces' bookings on it show too, read-only (Decision 4), so a borrower sees whether it's free, and so do
+ * its closed hours, holidays and blocked periods, as behind its row on the timeline (`closed.ts`). While the
  * calendar shows the workspace's zone, a day type's booking is an all-day entry, and so is a half-day type's or any
- * other entry's that runs from midnight to midnight (Decision 5, `isAllDay`).
+ * other entry's that runs from midnight to midnight (Decision 5, `isAllDay`). An entry says whose it is before its name,
+ * as the timeline's row does, unless the one resource picked says it: "Anna Schmidt: Vacation".
  *
  * Every change goes through the API, as on the timeline (spec §2.2): a drag or a resize waits for the server and keeps
  * the change only when it agrees, else the entry goes back with the message; drawing, or a double click on an empty spot,
@@ -23,7 +25,7 @@
  * Bryntum's texts follow one locale per page (its `LocaleManager` is global, Decision 14); our own follow `locale`.
  */
 
-import type { AssignmentModel, Calendar, EventModel } from '@bryntum/calendar-community';
+import type { AssignmentModel, Calendar, EventModel, ResourceModel } from '@bryntum/calendar-community';
 import CalendarWidget from '@bryntum/calendar-community/lib/Calendar/view/Calendar.js';
 import { type MenuItemEntry, type Model, StringHelper } from '@bryntum/core-community';
 // Bryntum's German texts (Calendar's, with the Scheduler's and Grid's they build on); English is built in.
@@ -52,6 +54,7 @@ import {
   localProblem,
   openTypes,
   ProblemError,
+  type RangeRow,
   type Registry,
   type SchedulerData,
   type SessionHost,
@@ -89,13 +92,14 @@ import { parseTheme, showTheme } from '../theme';
 import { Toolbar } from '../toolbar';
 import { isTap, watchTaps } from '../touch'; // under it, without a `view`, the calendar starts as the agenda (§11.1)
 import { bookingMenuEntries, keepMenuPoint, putMenuEntries } from '../views/booking-menu';
-import { bookingTooltip, recordWaiting, tipRecord } from '../views/booking-tooltip';
+import { bookingTooltip, dayBased, recordWaiting, tipRecord } from '../views/booking-tooltip';
 import { putRows, type RowStores, removeRows } from '../views/bryntum-rows';
 import { FormSheet, type SheetHost } from '../views/form-sheet';
 import { ViewMessages } from '../views/messages';
 import { type PluginsHost, ViewPlugins } from '../views/view-plugins';
 import { isAllDay } from './all-day';
 import { calendarSheets } from './assets';
+import { dayRangesHtml, wholeDay } from './closed';
 
 const RANGE_DEBOUNCE_MS = 200;
 /** Live changes that ask for it load the calendar again, at most once a second (M3 spec §6.6). */
@@ -112,6 +116,25 @@ interface DragInfo {
 
 /** Calendar's `drag.newName`: the name of an entry it's about to draw, before it's in a store. */
 type DrawnName = (record: EventModel) => string;
+
+/** A day of a view, as Calendar hands it to `dayCellRenderer` with the config of its element. */
+interface DayCell {
+  /** Its midnight. */
+  date: Date;
+  /** 0 (Sunday) to 6. */
+  day: number;
+  /** In the month: whether the day is drawn as non-working; what the renderer sets here holds. */
+  isNonWorking: boolean;
+}
+
+interface DayConfig {
+  className: Record<string, unknown>;
+  title?: string | null;
+  children: Record<string, unknown>;
+}
+
+/** What Calendar calls with each entry's config, for its features to add to. */
+type EntryGenerated = (renderData: { eventRecord: EventModel }, config: Record<string, unknown>) => void;
 
 /** What `beforeEventDelete` gives: `finalize(true)` takes the entries out of the store, `finalize(false)` keeps them. */
 interface DeleteContext {
@@ -165,6 +188,9 @@ export class OsCalendar extends HTMLElement {
   #filterWorkspace: string | undefined;
   /** The resources whose bookings show (Decision 4); none: all of them. */
   #picked: string[] = [];
+  /** When each resource is closed or blocked, from the last load; and the resource whose ranges the days show. */
+  #ranges: Record<string, RangeRow[]> = {};
+  #rangesOf: string | undefined;
   /** The hold on the entry the user drags or resizes, and its end. */
   #dragHold: (() => void) | undefined;
   #refilterPending = false;
@@ -553,7 +579,12 @@ export class OsCalendar extends HTMLElement {
       weekStartDay: this.#weekStart(),
       // The agenda shows a month (Decision 3; Bryntum's default is a year), without its own menu of ranges, which would
       // leave our toolbar stepping by months through a year.
-      modes: { agenda: { range: 'month', listRangeMenu: null } },
+      modes: {
+        agenda: { range: 'month', listRangeMenu: null },
+        day: { dayCellRenderer: this.#dayColumn },
+        week: { dayCellRenderer: this.#dayColumn },
+        month: { dayCellRenderer: this.#monthDay },
+      },
       // An entry says what the timeline's bar says: the name (a plugin's for the booking, else the type's), a repeat
       // marker, and the plugins' line (M4 spec §10.2). A DomConfig, since Calendar would encode a string whose record's
       // name holds no HTML.
@@ -609,7 +640,21 @@ export class OsCalendar extends HTMLElement {
     calendar.eventStore.on('change', this.#refilterSoon);
     calendar.assignmentStore.on('change', this.#refilterSoon);
     this.#guardLateScroll(calendar);
+    this.#labelEntries(calendar);
     return calendar;
+  }
+
+  /** An entry's label (`Vacation,Monday 14th December …`) starts with what the entry says, not with its record's name. */
+  #labelEntries(calendar: Calendar): void {
+    const chained = calendar as unknown as { onEventDataGenerated?: EntryGenerated };
+    const generated = chained.onEventDataGenerated;
+    chained.onEventDataGenerated = (renderData, config) => {
+      generated?.call(calendar, renderData, config);
+      const { eventRecord } = renderData;
+      const [label, name] = [config['aria-label'], `${eventRecord.name},`];
+      if (typeof label !== 'string' || !label.startsWith(name)) return;
+      config['aria-label'] = `${this.#entryName(eventRecord)},${label.slice(name.length)}`;
+    };
   }
 
   /**
@@ -657,10 +702,54 @@ export class OsCalendar extends HTMLElement {
     };
   }
 
-  /** What an entry says: its name, a repeat marker and the plugins' line. */
+  /** The ranges of the one resource picked, as its busy blocks (Decision 4); undefined with none or several. */
+  #pickedRanges(): readonly RangeRow[] | undefined {
+    const [picked, ...more] = this.#picked;
+    return picked === undefined || more.length > 0 ? undefined : (this.#ranges[picked] ?? []);
+  }
+
+  /** A day's column: the picked resource's ranges, instead of Calendar's weekend, under the entries. */
+  #dayColumn = ({ date }: DayCell, config: DayConfig): DayConfig => {
+    const ranges = this.#pickedRanges();
+    if (!ranges) return config;
+    config.className['b-non-working-day'] = false;
+    config.children = {
+      ranges: { className: 'os-ranges', html: dayRangesHtml(ranges, date) },
+      ...config.children,
+    };
+    return config;
+  };
+
+  /** A month's day: drawn as non-working when the picked resource is closed all day, not on every weekend. */
+  #monthDay = (cell: DayCell, config: DayConfig): void => {
+    const ranges = this.#pickedRanges();
+    if (!ranges) return;
+    const { closed, blocked, names } = wholeDay(ranges, cell.date);
+    cell.isNonWorking = closed;
+    config.className['os-blocked-day'] = blocked;
+    if (names.length > 0) config.title = names.join(', ');
+  };
+
+  /** The resources of an entry, as the resources' order has them; '' when the one resource picked says it. */
+  #whose(record: EventModel): string {
+    if (this.#picked.length === 1 || record.isCreating) return '';
+    const places = new Map((this.#controller?.timeline?.resources ?? []).map(({ id }, index) => [id, index]));
+    const place = (resource: Model) => places.get(String(resource.id)) ?? places.size;
+    const resources = [...(record.resources as unknown as ResourceModel[])].sort((a, b) => place(a) - place(b));
+    return resources.map(({ name }) => name).join(', ');
+  }
+
+  /** What an entry is called: its name (a plugin's for the booking, else the type's), after whose it is. */
+  #entryName(record: EventModel): string {
+    const name = this.#plugins.barName(() => this.#bookingContext(record)) || (record.name ?? '');
+    const whose = this.#whose(record);
+    return whose ? `${whose}: ${name}` : name;
+  }
+
+  /** What an entry says: what it's called, a repeat marker and the plugins' line. */
   #entryHtml(record: EventModel): string {
     return barHtml(
-      this.#plugins.barName(() => this.#bookingContext(record)) || (record.name ?? ''),
+      this.#entryName(record),
       record.get('seriesId'),
       StringHelper.encodeHtml,
       this.#plugins.barLine(() => this.#bookingContext(record)),
@@ -716,7 +805,6 @@ export class OsCalendar extends HTMLElement {
     return true;
   };
 
-  /** An entry's tooltip (the views' shared one, M5 spec §2.2). */
   /** The entries again, e.g. with a plugin's lines; after an edit on its way, which a repaint would disturb. */
   #repaintEntries(): void {
     if (!this.#calendar || this.#repaintPending) return;
@@ -733,16 +821,15 @@ export class OsCalendar extends HTMLElement {
     });
   }
 
+  /** An entry's tooltip (the views' shared one, M5 spec §2.2). */
   #tooltip(record: EventModel): string {
     return bookingTooltip(tipRecord(record), {
+      whose: this.#whose(record),
       t: this.#words,
       locale: this.#plugins.translator.locale,
       encode: StringHelper.encodeHtml,
       typeOf: (typeId) => this.#typeOf(typeId),
-      dayBased: (typeId) => {
-        const granularity = this.#typeOf(typeId)?.granularity;
-        return (granularity === 'day' || granularity === 'half_day') && this.#showsWorkspaceZone();
-      },
+      dayBased: (typeId) => dayBased(this.#typeOf(typeId)?.granularity, this.#showsWorkspaceZone()),
       pluginLines: () => this.#plugins.tooltipLines(() => this.#bookingContext(record)),
     });
   }
@@ -816,6 +903,8 @@ export class OsCalendar extends HTMLElement {
         // Without a type to name it by, a drawn entry keeps Bryntum's "New event".
         drag.newName = this.#drawnType() ? this.#nameDrawn : null;
       }
+      this.#ranges = data.ranges;
+      this.#rangesOf = undefined; // drawn again below, with the filter
       const project = calendar.project as unknown as ProjectModelCommunity;
       await project.loadInlineData(this.#storeData(data));
       this.#loaded = window;
@@ -1048,6 +1137,12 @@ export class OsCalendar extends HTMLElement {
       id: FILTER_ID,
       filterBy: (record: Model) => this.#shows(record, resourcesOf.get(String(record.id)) ?? [], picked, matches),
     });
+    // The days show the ranges of the one resource picked, and the entries say whose they are without one.
+    const rangesOf = this.#picked.length === 1 ? (this.#picked[0] as string) : '';
+    if (rangesOf !== this.#rangesOf) {
+      this.#rangesOf = rangesOf;
+      this.#repaintEntries();
+    }
   }
 
   #shows(

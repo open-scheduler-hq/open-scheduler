@@ -18,6 +18,11 @@ function atMidnight(date: Date): boolean {
   return date.getTime() === startOfDay(date).getTime();
 }
 
+/** Whether a booking runs from midnight to midnight. */
+export function isWholeDays(start: Date, end: Date): boolean {
+  return atMidnight(start) && atMidnight(end);
+}
+
 /** The last day a booking includes, at its midnight: the day before an end at midnight, never before the first day. */
 export function lastDay(start: Date, end: Date): Date {
   const last = atMidnight(end) ? addDays(end, -1) : startOfDay(end);
@@ -36,7 +41,7 @@ export function dayText(at: Date, locale: string): string {
 export function daysText(start: Date, end: Date, locale: string): string {
   const date = dateFormat(locale, { dateStyle: 'medium' });
   const dateTime = dateFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-  if (atMidnight(start) && atMidnight(end)) return date.formatRange(start, lastDay(start, end));
+  if (isWholeDays(start, end)) return date.formatRange(start, lastDay(start, end));
   if (!atMidnight(end)) return dateTime.formatRange(start, end);
   return `${dateTime.format(start)} – ${date.format(lastDay(start, end))}`;
 }

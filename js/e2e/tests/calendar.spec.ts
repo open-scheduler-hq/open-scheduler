@@ -152,12 +152,127 @@ test('with one person picked, another workspace’s booking shows read-only, and
   await expect(entry(page, away.id)).toHaveCount(0);
 });
 
+/** Where a day's column has its ranges of `kind`, or its names: from and to, in hours, and what each says. */
+async function closedOn(page: Page, date: string, kind: string): Promise<{ from: number; to: number; name: string }[]> {
+  return page.locator(`os-calendar .b-day-view-day-detail[data-date="${date}"]`).evaluate((day, wanted) => {
+    const all = day.getBoundingClientRect();
+    const hour = (y: number) => Math.round(((y - all.y) / all.height) * 24 * 10) / 10;
+    return [...day.querySelectorAll(`.os-ranges > .os-range-${wanted}`)].map((range) => {
+      const box = range.getBoundingClientRect();
+      return { from: hour(box.top), to: hour(box.bottom), name: range.textContent ?? '' };
+    });
+  }, kind);
+}
+
+test('with one resource picked, its closed hours, holidays and their names show under its entries; with all, none', async ({
+  page,
+}) => {
+  // Lab hours: Monday to Friday, 8:00 to 18:00; from 9:00 to noon on Christmas Eve; closed on Christmas Day.
+  await openPage(page, CALENDAR, 'locale=en&view=week&date=2026-12-21', 'Bob', 'os-calendar');
+  await expect
+    .poll(() => closedOn(page, '2026-12-22', 'off'))
+    .toEqual([
+      { from: 0, to: 8, name: '' },
+      { from: 18, to: 24, name: '' },
+    ]);
+  expect(await closedOn(page, '2026-12-24', 'exception')).toHaveLength(2);
+  expect(await closedOn(page, '2026-12-24', 'named')).toEqual([
+    { from: 0, to: 9, name: 'Christmas Eve' },
+    { from: 12, to: 24, name: 'Christmas Eve' },
+  ]);
+  expect(await closedOn(page, '2026-12-25', 'holiday')).toEqual([{ from: 0, to: 24, name: '' }]);
+  expect(await closedOn(page, '2026-12-25', 'named')).toEqual([{ from: 0, to: 24, name: 'Christmas Day' }]);
+  // The name stays in view, though the day starts above what shows.
+  await expect(page.locator('os-calendar .os-range-name', { hasText: 'Christmas Day' })).toBeInViewport();
+  // The weekend is the lab's own, not Bryntum's.
+  const sunday = page.locator('os-calendar .b-day-view-day-detail[data-date="2026-12-20"]');
+  await expect(sunday).not.toHaveClass(/b-non-working-day/);
+  expect(await closedOn(page, '2026-12-20', 'off')).toEqual([{ from: 0, to: 24, name: '' }]);
+
+  // The lab's resources needn't share their hours: with all of them, only Bryntum's weekend.
+  await control(page, 'resources').click();
+  await picker(page).locator('[name="resource-all"]').check();
+  await expect.poll(() => closedOn(page, '2026-12-22', 'off')).toEqual([]);
+  await expect(sunday).toHaveClass(/b-non-working-day/);
+});
+
+test('in the month, a day the picked resource is closed all of is marked, a night isn’t', async ({ page }) => {
+  await openPage(page, CALENDAR, 'locale=en&view=month&date=2026-12-21', 'Bob', 'os-calendar');
+  const day = (date: string) => page.locator(`os-calendar .b-calendar-cell[data-date="${date}"]`);
+  await expect(day('2026-12-25')).toHaveClass(/b-non-working-day/);
+  await expect(day('2026-12-25')).toHaveAttribute('title', 'Christmas Day');
+  await expect(day('2026-12-24')).not.toHaveClass(/b-non-working-day/);
+  await expect(day('2026-12-24')).toHaveAttribute('title', 'Christmas Eve');
+  await expect(day('2026-12-22')).not.toHaveClass(/b-non-working-day/);
+  await expect(day('2026-12-26')).toHaveClass(/b-non-working-day/);
+});
+
+test('a blocked period is striped, over a closed day too, and its name has a line of its own beside a holiday’s', async ({
+  page,
+}) => {
+  await openPage(page, CALENDAR, 'locale=en', 'Alice', 'os-calendar');
+  const lab = await workspaceId(page, 'Lab equipment');
+  // Thursday 2027-05-06 (Ascension Day) to Sunday the 9th.
+  const made = await page.request.post('/scheduler/v1/blocked-periods', {
+    data: { workspace_id: lab, name: 'Moving the lab', start: '2027-05-05T22:00:00Z', end: '2027-05-09T22:00:00Z' },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const period = (await made.json()) as { id: string };
+  try {
+    const microscope = await resourceId(page, 'Microscope 1');
+    const query = `workspace=${lab}&locale=en&date=2027-05-06&resources=${microscope}`;
+    await page.goto(`${CALENDAR}?${query}&view=week`);
+    const day = page.locator('os-calendar .b-day-view-day-detail[data-date="2027-05-06"]');
+    const names = day.locator('.os-range-name');
+    await expect(names).toHaveCount(2);
+    const [first, second] = [await box(names.nth(0)), await box(names.nth(1))];
+    expect(Math.abs(first.y - second.y)).toBeGreaterThanOrEqual(Math.min(first.height, second.height));
+
+    await page.goto(`${CALENDAR}?${query}&view=month`);
+    const cell = (date: string) => page.locator(`os-calendar .b-calendar-cell[data-date="${date}"]`);
+    const look = (date: string) =>
+      cell(date).evaluate((node) => {
+        const { backgroundImage, backgroundColor } = getComputedStyle(node);
+        return { striped: backgroundImage.includes('gradient'), color: backgroundColor };
+      });
+    await expect(cell('2027-05-07')).toHaveAttribute('title', 'Moving the lab');
+    const [open, both, closed] = [await look('2027-05-07'), await look('2027-05-08'), await look('2027-05-15')];
+    expect([open.striped, both.striped, closed.striped]).toEqual([true, true, false]);
+    expect(both.color).toBe(closed.color);
+    expect(open.color).not.toBe(closed.color);
+  } finally {
+    await page.request.delete(`/scheduler/v1/blocked-periods/${period.id}`);
+  }
+});
+
+test('with all resources, an entry says whose it is, and so do its tooltip and its label; with one picked, its name does', async ({
+  page,
+}) => {
+  await openPage(page, CALENDAR, 'locale=en&view=week&date=2026-12-14', 'Bob', 'os-calendar');
+  const kit = await booking(page, 'Lab equipment', 'Microscope kit: Microscope 1 with 2 laptops');
+  const text = entry(page, kit.id).locator('.os-entry');
+  const name = (await text.textContent()) ?? '';
+  expect(name).not.toBe('');
+  expect(name).not.toContain('Microscope 1');
+  await expect(entry(page, kit.id)).toHaveAttribute('aria-label', new RegExp(`^${name},`));
+
+  await control(page, 'resources').click();
+  await picker(page).locator('[name="resource-all"]').check();
+  await page.keyboard.press('Escape');
+  await expect(text).toHaveText(`Microscope 1, Laptops: ${name}`);
+  await expect(entry(page, kit.id)).toHaveAttribute('aria-label', new RegExp(`^Microscope 1, Laptops: ${name},`));
+  await entry(page, kit.id).hover();
+  await expect(page.locator('os-calendar .b-cal-event-tooltip, os-calendar .b-tooltip').first()).toContainText(
+    'Microscope 1, Laptops',
+  );
+});
+
 test('a private booking shows its label only', async ({ page }) => {
   await openPage(page, CALENDAR, 'locale=en', 'Chris', 'os-calendar');
   const vacation = await workspaceId(page, 'Vacation');
   await page.goto(`${CALENDAR}?workspace=${vacation}&locale=en&view=week&date=2026-12-14`);
   const absent = page.locator('os-calendar .b-cal-event-wrap.os-private').first();
-  await expect(absent).toHaveText('Absent');
+  await expect(absent).toHaveText('Bob: Absent'); // whose it is, as the timeline's row says
   await absent.click({ button: 'right' });
   await expect(page.locator('os-calendar').getByRole('menuitem')).toHaveCount(0);
 });
@@ -353,7 +468,7 @@ test('a drawn entry shows the name and colour of the type its form starts with, 
     await expect(form.locator('select[name="type"] option:checked')).toHaveText('Sick leave');
     if (!(await pick(form, 'Alice').isChecked())) await pick(form, 'Alice').check();
     const saved = await saveForm(form, 'POST');
-    await expect(entry(page, saved.id).locator('.os-entry')).toHaveText('Sick leave');
+    await expect(entry(page, saved.id).locator('.os-entry')).toHaveText('Alice: Sick leave'); // nobody is picked
     await page.mouse.move(0, 0);
     const red = 'rgb(185, 28, 28)';
     expect([...seen.slice(2), await colour(entry(page, saved.id))]).toEqual([red, red, red]);
