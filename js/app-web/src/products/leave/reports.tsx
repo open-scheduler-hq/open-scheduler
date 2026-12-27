@@ -281,7 +281,7 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
           name="year"
           label={t('app.leave.reports.year')}
           value={chosen}
-          onChange={(value) => write(withChosen(query, { year: value === 'this' ? '' : value }))}
+          onChange={(value) => write((now) => withChosen(now, { year: value === 'this' ? '' : value }))}
           options={
             today
               ? Object.entries(YEARS).map(([value, from]) => {
@@ -295,7 +295,7 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
           name="team"
           label={t('app.leave.reports.filterTeam')}
           value={team}
-          onChange={(value) => write(withChosen(query, { team: value }))}
+          onChange={(value) => write((now) => withChosen(now, { team: value }))}
           options={[
             { value: '', label: t('app.leave.reports.everyTeam') },
             ...[...teams]

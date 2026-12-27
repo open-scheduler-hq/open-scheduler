@@ -49,10 +49,11 @@ export function periodOf(choice: PeriodChoice, today: string): Period {
   }
 }
 
-/** Whether `value` is a day there is: an address can say anything. */
+/** Whether `value` is a day a report can have, with one after it: an address can say anything. */
 function isDay(value: string): boolean {
-  const at = DAY.test(value) ? new Date(`${value}T00:00:00Z`) : null;
-  return at !== null && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
+  if (!DAY.test(value) || value < '1000' || value >= '9999-12-31') return false;
+  const at = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
 }
 
 export type Bounds = { from: string; to: string } | { field: 'first' | 'last'; code: string };
@@ -98,7 +99,11 @@ export function useChosenPeriod<Choice extends string>(props: {
   const asked = query.get('period');
   const named = choices.find((item) => item === asked) ?? (choices[0] as Choice);
   const choice = asked === CUSTOM ? CUSTOM : named;
-  const custom = { first: query.get('first') ?? '', last: query.get('last') ?? '' };
+  const dayOfQuery = (which: keyof Period) => {
+    const day = query.get(which) ?? '';
+    return isDay(day) ? day : '';
+  };
+  const custom = { first: dayOfQuery('first'), last: dayOfQuery('last') };
   const period = choice === CUSTOM ? custom : today ? props.days(named, today) : null;
   return {
     choices,
@@ -108,9 +113,10 @@ export function useChosenPeriod<Choice extends string>(props: {
     choose(next) {
       // Other dates start at the period chosen before.
       const days = next === CUSTOM ? period : null;
-      write(withChosen(query, { period: next === choices[0] ? '' : next, first: days?.first, last: days?.last }));
+      const said = { period: next === choices[0] ? '' : next, first: days?.first, last: days?.last };
+      write((now) => withChosen(now, said));
     },
-    setDay: (which, day) => write(withChosen(query, { [which]: day })),
+    setDay: (which, day) => write((now) => withChosen(now, { [which]: day })),
   };
 }
 

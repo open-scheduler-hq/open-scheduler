@@ -205,6 +205,23 @@ describe('Reports', () => {
     expect(screen.queryByRole('link', { name: 'Ben' })).toBeNull();
   });
 
+  it('starts as ever with an address that says nothing', async () => {
+    const api = world();
+    const { location } = renderApp('/o/a/leave/reports?year=toString&team=gone', api);
+    expect(await screen.findByRole('link', { name: 'Dan' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Ben' })).toBeTruthy();
+    expect((screen.getByLabelText('Leave year') as HTMLSelectElement).value).toBe('this');
+    expect((screen.getByLabelText('Team') as HTMLSelectElement).value).toBe('');
+    // What the page starts with isn't written.
+    fireEvent.change(screen.getByLabelText('Leave year'), { target: { value: 'next' } });
+    await waitFor(() => expect(location()).toBe('/o/a/leave/reports?year=next&team=gone'));
+    fireEvent.change(screen.getByLabelText('Leave year'), { target: { value: 'this' } });
+    await screen.findByRole('link', { name: 'Dan' });
+    fireEvent.change(screen.getByLabelText('Team'), { target: { value: 'none' } });
+    fireEvent.change(screen.getByLabelText('Team'), { target: { value: '' } });
+    await waitFor(() => expect(location()).toBe('/o/a/leave/reports'));
+  });
+
   it('keeps who left in the year they worked in', async () => {
     const olga = { ...RESOURCES[0], id: 'p-olga', name: 'Olga', user_id: null, active_until: '2026-05-31' };
     const more: LeaveWorld['more'] = {

@@ -125,7 +125,11 @@ function withDetailsOf(now: URLSearchParams, next: URLSearchParams): URLSearchPa
   return written;
 }
 
-export type PageQuery = readonly [query: URLSearchParams, write: (next: URLSearchParams) => void];
+export type PageQuery = readonly [
+  query: URLSearchParams,
+  /** With a function, the next one is made from what was written last, which may not be drawn yet. */
+  write: (next: URLSearchParams | ((now: URLSearchParams) => URLSearchParams)) => void,
+];
 
 /** `query` with what was chosen: a name without a value goes. */
 export function withChosen(query: URLSearchParams, chosen: Readonly<Record<string, string | undefined>>) {
@@ -157,9 +161,18 @@ export function usePageQuery(): PageQuery {
     if (behind) setQuery(new URLSearchParams(text), { replace: true, state });
     else if (!over) under.current = null;
   });
-  const write = (next: URLSearchParams) => {
-    const written = withDetailsOf(query, next);
+  /** What was written and isn't drawn yet: the router draws a new address when it has the time. */
+  const pending = useRef<string[]>([]);
+  useEffect(() => {
+    const drawn = pending.current.indexOf(text);
+    // Any other address came from elsewhere: nothing written before it counts.
+    pending.current = drawn < 0 ? [] : pending.current.slice(drawn + 1);
+  }, [text]);
+  const write: PageQuery[1] = (next) => {
+    const made = typeof next === 'function' ? next(new URLSearchParams(pending.current.at(-1) ?? text)) : next;
+    const written = withDetailsOf(query, made);
     under.current = over ? written : null;
+    pending.current.push(String(written));
     setQuery(written, { replace: true, state });
   };
   return [useMemo(() => new URLSearchParams(text), [text]), write];

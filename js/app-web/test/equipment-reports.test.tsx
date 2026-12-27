@@ -370,24 +370,27 @@ describe('Reports', () => {
     await waitFor(() => expect(later()).toBe('/o/a/equipment/reports'));
   });
 
-  it.each(['?period=someday&category=gone', '?period=custom&first=2026-99-99&last=2026-02-30'])(
-    'makes nothing of an address that says nothing: %s',
-    async (search) => {
-      const api = world();
-      renderApp(`/o/a/equipment/reports${search}`, api);
-      const period = (await screen.findByLabelText('Period')) as HTMLSelectElement;
-      if (search.includes('custom')) {
-        expect(period.value).toBe('custom');
-        expect(screen.getAllByText('Enter a day.').length).toBeGreaterThan(0);
-        expect(reads(api)).toHaveLength(0);
-        return;
-      }
-      await shown();
-      expect(period.value).toBe('lastMonth');
-      expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('');
-      expect(rows().length).toBeGreaterThan(3);
-    },
-  );
+  it.each([
+    '?period=someday&category=gone',
+    '?period=custom&first=2026-99-99&last=2026-02-30',
+    '?period=custom&first=2026-01-01&last=9999-12-31',
+    '?period=custom&first=0001-01-01&last=0001-01-02',
+  ])('makes nothing of an address that says nothing: %s', async (search) => {
+    const api = world();
+    renderApp(`/o/a/equipment/reports${search}`, api);
+    const period = (await screen.findByLabelText('Period')) as HTMLSelectElement;
+    if (search.includes('custom')) {
+      expect(period.value).toBe('custom');
+      expect(screen.getByText('Enter a day.')).toBeTruthy();
+      expect((screen.getByLabelText('Last day') as HTMLInputElement).value).toBe('');
+      expect(reads(api)).toHaveLength(0);
+      return;
+    }
+    await shown();
+    expect(period.value).toBe('lastMonth');
+    expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('');
+    expect(rows().length).toBeGreaterThan(3);
+  });
 
   it('exports the rows it shows as a CSV file', async () => {
     renderApp('/o/a/equipment/reports', world());

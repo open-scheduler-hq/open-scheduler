@@ -12,6 +12,7 @@ import {
   usePageQuery,
   useQueryDialog,
   useRouteDialog,
+  withChosen,
 } from '../src/routing/dialog-address';
 
 const drawn = vi.fn();
@@ -78,6 +79,19 @@ function Views() {
       </button>
       <button type="button" onClick={() => setSearch(new URLSearchParams({ week: '2' }))}>
         Next week
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          // Before the first of them is drawn.
+          setSearch((now) => withChosen(now, { week: '4' }));
+          setSearch((now) => withChosen(now, { view: 'day' }));
+        }}
+      >
+        Both at once
+      </button>
+      <button type="button" onClick={() => setSearch((now) => withChosen(now, { view: 'month' }))}>
+        Month
       </button>
       <Page dialog={useBookingDialog()} />
     </>
@@ -236,6 +250,19 @@ describe('a page that writes its own query', () => {
     follow('Views');
     await screen.findByText('week: none');
     expect(where()).toBe('/views');
+  });
+
+  it('keeps each of two choices made before the first is drawn, and nothing of a page that was left', async () => {
+    at('/views?team=a');
+    press('Both at once');
+    await screen.findByText('week: 4');
+    expect(where()).toBe('/views?team=a&week=4&view=day');
+    press('Month');
+    await waitFor(() => expect(where()).toBe('/views?team=a&week=4&view=month'));
+    follow('Views');
+    await screen.findByText('week: none');
+    press('Month');
+    await waitFor(() => expect(where()).toBe('/views?view=month'));
   });
 
   it('leaves the steps before the page as they were', async () => {

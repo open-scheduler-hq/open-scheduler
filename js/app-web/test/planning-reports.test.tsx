@@ -536,6 +536,24 @@ describe('the Reports page', () => {
     expect((screen.getByLabelText('Utilization per') as HTMLSelectElement).value).toBe('teams');
   });
 
+  it('starts as ever with an address that says nothing', async () => {
+    const api = world();
+    const { location } = renderApp('/o/a/planning/reports?grouping=gone&period=lastYear', api);
+    expect(rowsOf(await table('Utilization per person')).map(([name]) => name)).toEqual([
+      'Alice',
+      'Ben',
+      'Cleo',
+      'Dan',
+    ]);
+    expect((screen.getByLabelText('Period') as HTMLSelectElement).value).toBe('thisMonth');
+    // What the page starts with isn't written.
+    fireEvent.change(screen.getByLabelText('Utilization per'), { target: { value: 'teams' } });
+    fireEvent.change(screen.getByLabelText('Utilization per'), { target: { value: 'people' } });
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'nextMonth' } });
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'thisMonth' } });
+    await waitFor(() => expect(location()).toBe('/o/a/planning/reports'));
+  });
+
   it('lists planned hours per project and per client, and says leave isn’t subtracted', async () => {
     renderApp('/o/a/planning/reports', world());
     expect(rowsOf(await table('Planned hours per project'))).toEqual([

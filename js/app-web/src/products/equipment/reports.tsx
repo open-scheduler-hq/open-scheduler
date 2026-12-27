@@ -409,7 +409,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
             ...categories.map((item) => ({ value: item.id, label: item.name })),
           ]}
           value={category}
-          onChange={(value) => write(withChosen(query, { category: value }))}
+          onChange={(value) => write((now) => withChosen(now, { category: value }))}
         />
         <Button startIcon={<FileDownloadOutlined />} disabled={loading || shown.length === 0} onClick={download}>
           {t('app.equipment.reports.export')}

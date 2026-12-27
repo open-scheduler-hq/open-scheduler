@@ -508,7 +508,7 @@ function Report(props: { organization: string; data: PlanningData }) {
           label={t('app.planning.reports.per')}
           options={GROUPINGS.map((value) => ({ value, label: t(`app.planning.reports.grouping.${value}`) }))}
           value={grouping}
-          onChange={(value) => write(withChosen(query, { grouping: value === 'people' ? '' : value }))}
+          onChange={(value) => write((now) => withChosen(now, { grouping: value === 'people' ? '' : value }))}
         />
       </Filters>
       {read && (

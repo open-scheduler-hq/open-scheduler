@@ -5,7 +5,7 @@
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DayField, DayTimeField, TimeField } from '../src/ui/day-field';
 import { dayFormat, fieldLocale, timeFormat } from '../src/ui/day-format';
@@ -38,6 +38,23 @@ function FallsBack(props: { told(value: string): void }) {
       onChange={(next) => {
         props.told(next);
         setValue(next);
+      }}
+    />
+  );
+}
+
+/** A page that shows what it was told only when the test says so, as one that keeps it in its address. */
+function Slow(props: { page: { answer(): void } }) {
+  const [value, setValue] = useState('2027-03-04');
+  const heard = useRef(value);
+  props.page.answer = () => setValue(heard.current);
+  return (
+    <DayField
+      name="day"
+      label="First day"
+      value={value}
+      onChange={(next) => {
+        heard.current = next;
       }}
     />
   );
@@ -408,6 +425,20 @@ describe('typing with a mouse’s browser', () => {
     renderForm(<Follows />, { tag: 'en-GB' });
     await typed(screen.getByLabelText('First day'), '03042027');
     expect(screen.getByRole('status').textContent).toBe('2027-04-03');
+  });
+
+  it('keeps what is being typed when the page catches up with the day before it', async () => {
+    const page = { answer: () => {} };
+    renderForm(<Slow page={page} />);
+    const field = screen.getByLabelText<HTMLInputElement>('First day');
+    fireEvent.change(field, { target: { value: '2027-03-15' } });
+    // The year is typed anew.
+    fireEvent.change(field, { target: { value: '0002-03-15' } });
+    act(() => page.answer());
+    expect(field.value).toBe('0002-03-15');
+    fireEvent.change(field, { target: { value: '2028-03-15' } });
+    act(() => page.answer());
+    expect(field.value).toBe('2028-03-15');
   });
 
   it('tells the page nothing of a day on its way, so a page with a day of its own for none doesn’t put that in', async () => {

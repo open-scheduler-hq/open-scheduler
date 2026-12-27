@@ -106,8 +106,11 @@ function IsoField(props: TimeFieldProps & { kind: Kind }) {
   const told = useRef(iso);
   if (props.value !== given) {
     setGiven(props.value);
-    if (props.value !== undefined && props.value !== iso) setIso(props.value);
-    if (props.value !== undefined) told.current = props.value;
+    // It has only caught up with what it heard: what has been typed since stays.
+    if (props.value !== undefined && props.value !== told.current) {
+      if (props.value !== iso) setIso(props.value);
+      told.current = props.value;
+    }
   }
   const [wrong, setWrong] = useState(false);
   const tell = (next: string) => {
