@@ -46,6 +46,9 @@ export function useFieldParts(name: string, hint: string | undefined, own?: stri
 /** Where a checkbox's label begins: 20 px of box and its room, 11 px of which MUI lets hang out at the left. */
 const UNDER_LABEL = { ml: '23px', [TOUCH]: { ml: '33px' } };
 
+/** A refusal that says more than one thing. */
+export const EACH_ON_ITS_LINE = { whiteSpace: 'pre-line' } as const;
+
 /** The refusal and the hint, which stays readable beside it. */
 export function FieldTexts(props: { parts: FieldParts; indent?: boolean; group?: boolean }) {
   const { id, error, errorId, hint } = props.parts;
@@ -53,7 +56,7 @@ export function FieldTexts(props: { parts: FieldParts; indent?: boolean; group?:
   return (
     <>
       {error && (
-        <FormHelperText id={errorId} className="field-error" sx={sx}>
+        <FormHelperText id={errorId} className="field-error" sx={{ ...sx, ...EACH_ON_ITS_LINE }}>
           {error}
         </FormHelperText>
       )}

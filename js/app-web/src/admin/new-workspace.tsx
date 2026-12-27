@@ -202,7 +202,7 @@ function TemplateWorkspace(props: {
             const where = inDocument(item.path);
             return where ? t('app.adminWorkspaces.atPath', { where: where.join('.'), text }) : text;
           })
-          .join(' ')
+          .join('\n')
       : translator.formatProblem(problem);
   const fileTrouble = fileProblem === null || typeof fileProblem === 'string' ? fileProblem : placed(fileProblem);
 

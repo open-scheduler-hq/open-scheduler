@@ -338,6 +338,19 @@ describe('a workspace from a template file', () => {
     expect(screen.getByText('“name” is required. (workspace.name)')).toBeTruthy();
   });
 
+  it('gives each thing wrong with the file a line of its own', async () => {
+    const wrong = (...path: string[]) => ({ path: ['body', 'template', ...path], code: 'field.required', params: {} });
+    const fake = api({
+      'POST /api/v1/templates/describe': () =>
+        refused(422, 'validation_failed', { errors: [wrong('version'), wrong('workspace', 'name')] }),
+    });
+    await fromFile(fake);
+    pick(JSON.stringify(DOCUMENT));
+    const said = await screen.findByText(/“version” is required/);
+    expect(said.textContent).toBe('“version” is required. (version)\n“name” is required. (workspace.name)');
+    expect(getComputedStyle(said).whiteSpace).toBe('pre-line');
+  });
+
   it('refuses a file that isn’t JSON, or isn’t an object, before asking the server', async () => {
     const fake = api();
     await fromFile(fake);

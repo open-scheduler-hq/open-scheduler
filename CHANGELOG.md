@@ -247,7 +247,8 @@ differently there too: see the end of Changed, and Fixed.
 - **A new workspace's list of templates** no longer names Leave, Equipment & rooms and Resource planning twice each:
   a product is added under Products, which makes its workspace. The API says which product a template is for: `product`
   of `GET /v1/templates`. A template that finds a resource here as another resource type names it now, and what
-  refused one template is gone when you choose another.
+  refused one template is gone when you choose another. Each thing wrong with a template's file has
+  a line of its own.
 - **"New booking" asks before it drops what was entered** (its "Close", Escape, the browser's Back), as every other form
   does, and Back over a resource's details closes the form alone. While a booking is being saved, its form stays open.
   `<os-booking-form>` tells a page of your own the same: its properties `edited` and `saving`. The form that the

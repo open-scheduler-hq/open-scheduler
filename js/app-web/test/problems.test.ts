@@ -49,7 +49,7 @@ describe('fieldErrors', () => {
       translator,
     );
     expect(result.fields).toEqual({
-      email: 'text of email.invalid text of email.taken',
+      email: 'text of email.invalid\ntext of email.taken',
       'fields.serial': 'text of value.too_long',
     });
     expect(result.summary).toBe('text of value.missing\ntext of value.invalid');
