@@ -681,9 +681,10 @@ its roles stay, and it can be added again. **People**:
   and the old one stops.
 - **Groups**: each group's members and where they come from ("Set here" or a provider's name). A group's page adds
   members, several at once, and removes them, gives it roles and deletes it; "Edit" changes its name and description.
-  A group a provider syncs shows its members and name, but only its description and roles change here. Disabled
-  members leave the group with the next change to its members, since only active members can be put in one: the page
-  says so before. Only people with an account can be in a group; "Add members" leads to where you invite the others.
+  A group a provider syncs shows its members and name, but only its description and roles change here.
+  Disabled members leave the group with the next change to its members, since only active members can be put in one:
+  the page says so before. Only people with an account can be in a group; "Add members" leads to where you invite the
+  others.
 - **Roles**: "Add missing preset roles" creates the six presets the organization doesn't have yet and brings the
   others up to date. A role opens over the list, with its permissions: core's, then each plugin's, named by the
   plugin's text `<plugin>.permission.<rest>` (else by the permission's own name). There it also says where the role is
