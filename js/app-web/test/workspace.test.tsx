@@ -138,6 +138,63 @@ describe('a workspace', () => {
     expect(props('timeline')).toMatchObject({ view: 'week', date: '2026-12-14' });
   });
 
+  it('keeps whose bookings the calendar shows in the address, over its moves and another view', async () => {
+    const app = renderApp('/o/a/w/w-1?view=calendar&resources=r-1', api());
+    await screen.findByTestId('calendar');
+    expect(props('calendar').resources).toEqual(['r-1']);
+    fire('calendar', 'onResourcesChange', { resources: ['r-2', 'r-3'] });
+    await waitFor(() => expect(props('calendar').resources).toEqual(['r-2', 'r-3']));
+    expect(app.how()).toBe('REPLACE');
+    fire('calendar', 'onViewChange', { view: 'week', date: '2026-12-14' });
+    const asked = () => new URL(app.location(), 'http://app.test').searchParams;
+    await waitFor(() => expect(asked().get('date')).toBe('2026-12-14'));
+    expect(asked().get('resources')).toBe('r-2,r-3');
+
+    const views = within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(views.getByRole('button', { name: 'List' }));
+    await screen.findByTestId('list');
+    expect(asked().has('resources')).toBe(false);
+    fireEvent.click(views.getByRole('button', { name: 'Calendar' }));
+    await screen.findByTestId('calendar');
+    expect(asked().get('resources')).toBe('r-2,r-3');
+    fire('calendar', 'onResourcesChange', { resources: [] });
+    await waitFor(() => expect(asked().has('resources')).toBe(false));
+    expect(props('calendar').resources).toBeUndefined();
+  });
+
+  it('does not bring back a pick that was given up, after Back and Forward either', async () => {
+    const app = renderApp('/o/a/w/w-1?view=calendar&resources=r-1', api());
+    await screen.findByTestId('calendar');
+    const views = within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(views.getByRole('button', { name: 'List' }));
+    await screen.findByTestId('list');
+    await app.go(-1);
+    await screen.findByTestId('calendar');
+    expect(props('calendar').resources).toEqual(['r-1']);
+    fire('calendar', 'onResourcesChange', { resources: [] });
+    await waitFor(() => expect(app.location()).not.toContain('resources'));
+    await app.go(1);
+    await screen.findByTestId('list');
+    fireEvent.click(views.getByRole('button', { name: 'Calendar' }));
+    await screen.findByTestId('calendar');
+    expect(app.location()).not.toContain('resources');
+  });
+
+  it('keeps both of two changes the calendar reports before the address is drawn again', async () => {
+    const app = renderApp('/o/a/w/w-1?view=calendar&scale=month', api());
+    await screen.findByTestId('calendar');
+    const told = props('calendar') as Record<string, (event: { detail: unknown }) => void>;
+    act(() => {
+      told.onResourcesChange?.({ detail: { resources: ['r-1'] } });
+      told.onViewChange?.({ detail: { view: 'week', date: '2026-12-14' } });
+      told.onResourcesChange?.({ detail: { resources: ['r-2'] } });
+    });
+    const asked = () => new URL(app.location(), 'http://app.test').searchParams;
+    await waitFor(() => expect(asked().get('resources')).toBe('r-2'));
+    expect(asked().get('scale')).toBe('week');
+    expect(asked().get('date')).toBe('2026-12-14');
+  });
+
   it('starts at the workspace’s own view, and the address wins', async () => {
     const views = { default: 'list', range: 'month' };
     const fake = apiFor(sessionOut(), undefined, {

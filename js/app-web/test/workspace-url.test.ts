@@ -48,6 +48,17 @@ describe('the workspace page’s address', () => {
     expect(writeWorkspaceUrl({ view: 'list', scale: 'week', date: '2026-12-14' }).toString()).toBe('view=list');
   });
 
+  it('keeps whose bookings the calendar shows, and only the calendar', () => {
+    expect(read('view=calendar&resources=r-1,r-2').resources).toEqual(['r-1', 'r-2']);
+    expect(read('view=calendar&resources=,r-1,,r-1').resources).toEqual(['r-1']);
+    for (const query of ['view=calendar', 'view=calendar&resources=', 'view=timeline&resources=r-1', 'view=list'])
+      expect(read(query)).not.toHaveProperty('resources');
+    expect(writeWorkspaceUrl(read('view=calendar&scale=week&resources=r-1,r-2')).get('resources')).toBe('r-1,r-2');
+    const state = { view: 'timeline', scale: null, date: null, resources: ['r-1'] } as const;
+    expect(writeWorkspaceUrl(state).toString()).toBe('view=timeline');
+    expect(writeWorkspaceUrl({ ...state, view: 'calendar', resources: [] }).toString()).toBe('view=calendar');
+  });
+
   it('knows Today only where the workspace offers it, and a narrow screen starts there', () => {
     const today: readonly WorkspaceView[] = [...WORKSPACE_VIEWS, 'today'];
     const at = (query: string, narrow: boolean, offered: readonly WorkspaceView[]) =>

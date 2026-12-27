@@ -223,6 +223,8 @@ differently there too: see the end of Changed, and Fixed.
 - **The calendar says whose a booking is**: "Anna Schmidt: Vacation", in its tooltip too, unless only one person or item
   is picked. It said "Vacation" for everyone. Its text for screen readers now starts with what the entry says.
 - Another workspace's booking of whole days reads as days in a tooltip: "Dec 1 – 28", not from midnight to midnight.
+- **A workspace's calendar keeps whose bookings it shows** when the page is read again, when you come back from the list
+  or the timeline, and in a link you copy: the address names them. It showed everyone's again.
 - **The calendar's agenda writes days and times as your language does**: "3:00 – 4:30 PM" and "Until Dec 28" in English,
   where it said "15:00 - 16:30" and "Ends 28 Dec" to everyone, and "Morning" or "Afternoon" for half a day.
 - **A list uses a wide page.** Its columns share the width, so that a status such as "Requested · Waiting for: Manager

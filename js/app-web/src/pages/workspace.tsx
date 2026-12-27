@@ -49,6 +49,7 @@ import {
   offeredViews,
   readWorkspaceUrl,
   TIMELINE_SCALES,
+  type WorkspaceUrl,
   type WorkspaceView,
   writeWorkspaceUrl,
 } from './workspace-url';
@@ -108,7 +109,14 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const views = state.data?.views;
   const offered = props.view ? [props.view] : offeredViews(views?.host?.today === true);
   const remembered = readRememberedView(browserStorage(), user, id, offered);
-  const url = readWorkspaceUrl(search, narrow, props.view ?? views?.default ?? null, offered, remembered);
+  const read = (query: URLSearchParams) =>
+    readWorkspaceUrl(query, narrow, props.view ?? views?.default ?? null, offered, remembered);
+  const url = read(search);
+  // Whose bookings the calendar showed last, for when the person comes back to it from another view.
+  const lastPicked = useRef<readonly string[]>([]);
+  useEffect(() => {
+    if (url.view === 'calendar') lastPicked.current = url.resources ?? [];
+  });
   const askedView = search.get('view');
   const today = useWorkspaceToday(state.data?.time_zone ?? null);
 
@@ -126,16 +134,21 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     },
     [connection],
   );
+  /** Writes what changed in the view into the address, beside what was written last: that may not be drawn yet. */
+  const moved = (change: Partial<WorkspaceUrl>) =>
+    setSearch((now) => {
+      const next = writeWorkspaceUrl({ ...read(now), ...change });
+      // What the open form was opened for stays: the view behind it moves as it loads, and the form would start over.
+      for (const name of ['book', 'proposal']) {
+        const value = now.get(name);
+        if (value !== null) next.set(name, value);
+      }
+      return next;
+    });
   const viewChanged = (event: ViewChanged) => {
     const { view, date } = event.detail;
     if (url.view === 'list' || (view === url.scale && date === url.date)) return;
-    const next = writeWorkspaceUrl({ ...url, scale: view, date });
-    // What the open form was opened for stays: the view behind it moves as it loads, and the form would start over.
-    for (const name of ['book', 'proposal']) {
-      const value = search.get(name);
-      if (value !== null) next.set(name, value);
-    }
-    setSearch(next);
+    moved({ scale: view, date });
   };
   /** Drops `book` and `proposal` from the address, those it has. */
   const dropParameters = () => {
@@ -181,7 +194,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const cancelling = found?.kind === 'cancel' && found.workspace_id === id && proposalId === found.id ? found : null;
   const show = (view: WorkspaceView) => {
     setMessage(null);
-    goTo(writeWorkspaceUrl({ ...url, view }), { replace: false });
+    goTo(writeWorkspaceUrl({ ...url, view, resources: lastPicked.current }), { replace: false });
   };
 
   if (state.problem?.status === 404) return <NotFound />;
@@ -278,7 +291,13 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
             />
           )}
           {url.view === 'calendar' && (
-            <Calendar {...common} {...scaleAndDate(url, CALENDAR_SCALES)} onViewChange={viewChanged} />
+            <Calendar
+              {...common}
+              {...scaleAndDate(url, CALENDAR_SCALES)}
+              {...(url.resources ? { resources: url.resources } : {})}
+              onViewChange={viewChanged}
+              onResourcesChange={(event) => moved({ resources: event.detail.resources })}
+            />
           )}
           {url.view === 'list' && <BookingList {...common} />}
           {url.view === 'today' && today && <TodayList common={common} today={today} />}

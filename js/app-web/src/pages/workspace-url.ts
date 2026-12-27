@@ -1,8 +1,8 @@
 /**
  * A workspace page's address: `?view=timeline|calendar|list`, or `today` where the workspace
  * offers it, and for the timeline and the calendar the scale (`scale=week`) and the date
- * (`date=2026-12-14`) the view shows, so a link or a reload opens the same place. What it can't read it drops. The
- * scales are the elements' (a test pins them).
+ * (`date=2026-12-14`) the view shows, and for the calendar whose bookings (`resources=<id>,<id>`), so a link or a
+ * reload opens the same place. What it can't read it drops. The scales are the elements' (a test pins them).
  */
 export type WorkspaceView = 'timeline' | 'calendar' | 'list' | 'today';
 
@@ -10,6 +10,8 @@ export interface WorkspaceUrl {
   view: WorkspaceView;
   scale: string | null;
   date: string | null;
+  /** The resources picked in the calendar; absent for all of them. */
+  resources?: readonly string[];
 }
 
 /** The views every workspace has; `today` joins them where `views.host.today` is on (`offeredViews`). */
@@ -62,18 +64,21 @@ export function readWorkspaceUrl(
   if (view === 'list' || view === 'today') return { view, scale: null, date: null };
   const scale = search.get('scale');
   const date = search.get('date');
+  const picked = view === 'calendar' ? [...new Set((search.get('resources') ?? '').split(',').filter(Boolean))] : [];
   return {
     view,
     scale: scale && scalesOf(view).includes(scale) ? scale : null,
     date: date && realDate(date) ? date : null,
+    ...(picked.length > 0 ? { resources: picked } : {}),
   };
 }
 
-/** The query for `state`: the view always, the scale and the date when set, neither for the list or Today. */
+/** The query for `state`: the view always; the scale, the date and the resources when set and of that view. */
 export function writeWorkspaceUrl(state: WorkspaceUrl): URLSearchParams {
   const search = new URLSearchParams({ view: state.view });
   if (state.view === 'list' || state.view === 'today') return search;
   if (state.scale) search.set('scale', state.scale);
   if (state.date) search.set('date', state.date);
+  if (state.view === 'calendar' && state.resources?.length) search.set('resources', state.resources.join(','));
   return search;
 }

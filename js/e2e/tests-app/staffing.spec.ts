@@ -136,6 +136,13 @@ test('a tentative allocation is hatched, counted apart and fed as tentative; an 
   await expect(their.locator(`os-calendar .b-cal-event-wrap[data-event-id="${booking.id}"]`).first()).toHaveClass(
     /os-tentative/,
   );
+  // Whose bookings it shows stays over a reload: the address has them.
+  await their.locator('os-calendar [name="resources"]').click();
+  await their.locator('os-calendar .os-resource-picker').getByLabel(who.name, { exact: true }).check();
+  await expect(their).toHaveURL(/[?&]resources=[0-9a-f-]{36}(&|$)/);
+  await their.reload();
+  await expect(their.locator('os-calendar [name="resources"]')).toContainText('(1)');
+  await expect(their).toHaveURL(/[?&]resources=[0-9a-f-]{36}(&|$)/);
 
   // A calendar feed of the workspace says it's tentative.
   const planner = await signedIn(who);
