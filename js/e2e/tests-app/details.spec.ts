@@ -178,7 +178,9 @@ test('an item’s details open over Find & book, and a booking’s over them', a
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/[?&]resource=[^&]+$/);
     await expect(book).toBeVisible();
-    await details.getByRole('button', { name: t('app.close'), exact: true }).click();
+    // The keyboard is in it, not on the page behind: Escape closes it too.
+    await expect(page.getByRole('dialog').locator(':focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
     expect(page.url()).toBe(list);
   });
@@ -234,4 +236,38 @@ test('a loan’s buttons stand in a row, under the comment', async ({ page }, in
     expect(cancel.y).toBeCloseTo(main.y, 0);
     expect(cancel.x).toBeLessThan(change.x);
   } else expect(cancel.y).toBeGreaterThanOrEqual(main.y + main.height);
+
+  await test.step('a remark in the item’s details is asked about from the loan’s over them', async () => {
+    await library('POST', `/bookings/${made.id}/check-out`, {});
+    // What is lent too, not only what is free.
+    await page.goto(`/o/${organization}/equipment?all=1`);
+    await page.getByRole('main').getByRole('link', { name: 'Laptop', exact: true }).click();
+    const item = page.getByRole('dialog').first();
+    await item.getByRole('button', { name: t('app.handover.return'), exact: true }).click();
+    const remark = item.getByLabel(t('app.equipment.return.problem'), { exact: true });
+    await remark.fill('Scratched');
+    const steps = () => page.evaluate(() => window.history.go(-2));
+    await item.locator(`a[href*="booking=${made.id}"]`).last().click();
+    const address = new RegExp(`resource=${laptop.id}&booking=${made.id}$`);
+    await expect(page).toHaveURL(address);
+    const history = page.getByRole('dialog').getByRole('heading', { name: t('app.history.title') });
+    await expect(history).toBeVisible();
+    const question = page.getByRole('group', { name: t('app.discard.question') });
+    await steps();
+    await expect(question).toBeVisible();
+    await expect(page).toHaveURL(address);
+    await question.getByRole('button', { name: t('app.discard.no') }).click();
+    await page.goBack();
+    await expect(remark).toBeVisible();
+    await expect(remark).toHaveValue('Scratched');
+    await page.goForward();
+    await expect(page).toHaveURL(address);
+    await expect(history).toBeVisible();
+    await expect(question).toHaveCount(0);
+    await steps();
+    await question.getByRole('button', { name: t('app.discard.yes') }).click();
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/equipment\?[^/]*$/);
+    await expect(page).not.toHaveURL(/resource=/);
+  });
 });

@@ -67,6 +67,40 @@ async function opened(children?: ReactNode) {
   return { opener, dialog };
 }
 
+function Both() {
+  const [open, setOpen] = useState(true);
+  return (
+    <main>
+      <h1 tabIndex={-1}>Behind</h1>
+      <Dialog title="Under" onClose={() => {}}>
+        <button type="button">First</button>
+      </Dialog>
+      {open && (
+        <Dialog title="Over" onClose={() => setOpen(false)}>
+          <p>Details</p>
+        </Dialog>
+      )}
+    </main>
+  );
+}
+
+it('gives the focus to the dialog under it when nothing opened it, not to the page behind both', async () => {
+  // As after a reload: what is hidden under another dialog takes no focus.
+  const focus = HTMLElement.prototype.focus;
+  const hidden = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) {
+    if (!this.closest('[aria-hidden="true"]')) focus.call(this);
+  });
+  try {
+    renderPart(<Both />);
+    const over = screen.getByRole('dialog', { name: 'Over' });
+    expect(document.activeElement).toBe(over);
+    fireEvent.keyDown(over, { key: 'Escape' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }));
+  } finally {
+    hidden.mockRestore();
+  }
+});
+
 describe('Dialog', () => {
   it('is a modal dialog with its name, and starts at the first field, not at the way out', async () => {
     const { dialog } = await opened();
