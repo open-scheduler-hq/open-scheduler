@@ -468,7 +468,8 @@ describe('Form', () => {
     form.save();
     const summary = await screen.findByRole('alert');
     expect(summary.textContent).toContain(REFUSED);
-    expect(document.activeElement).toBe(summary);
+    // A moment after it is drawn.
+    await waitFor(() => expect(document.activeElement).toBe(summary));
   });
 
   it('waits while it’s sent: its button is off, says so, and keeps its name', async () => {
