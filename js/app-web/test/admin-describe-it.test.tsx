@@ -405,7 +405,7 @@ describe('Describe it', () => {
     await started();
     await tick();
     expect(await screen.findByText('The AI couldn’t write a valid template.')).toBeTruthy();
-    expect(screen.getByText('resources.0.name: “name” is required.')).toBeTruthy();
+    expect(screen.getByText('“name” is required. (resources.0.name)')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Download what it wrote' }));
     expect(name).toBe('template.json');
   });
