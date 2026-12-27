@@ -63,6 +63,7 @@ function fieldsShown(form: HTMLFormElement | null): ReadonlySet<string> {
 /** What refused the form, where its texts go: the one field `codeFields` names for it, else those shown then. */
 interface Refused {
   problem: Problem;
+  about: string | undefined;
   field: string | null;
   shown: ReadonlySet<string>;
 }
@@ -138,6 +139,8 @@ export function Form(props: {
   onProblem?(problem: Problem): void;
   /** A sentence after a refusal's text, by its code (`forbidden` → "You can only give … yourself."). */
   notes?: Readonly<Record<string, string>>;
+  /** What it is about, when that can change under it (a template chosen in it): a refusal shows for that alone. */
+  about?: string;
   /** The form's name, when a page has more than one. */
   label?: string;
   /** Whether its submit button is off (the page disables its fields itself: what the person may not change). */
@@ -155,7 +158,8 @@ export function Form(props: {
   const form = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
 
-  const words = refused && wordsOf(refused, props.notes?.[refused.problem.code], translator);
+  const words =
+    refused && refused.about === props.about ? wordsOf(refused, props.notes?.[refused.problem.code], translator) : null;
   const errors = words?.fields ?? {};
   const summary = words?.summary ?? null;
 
@@ -209,7 +213,7 @@ export function Form(props: {
       const named = found.problem.errors?.length ? undefined : props.codeFields?.[found.problem.code];
       const shown = fieldsShown(form.current);
       const field = (typeof named === 'string' ? [named] : (named ?? [])).find((name) => shown.has(name));
-      setRefused({ problem: found.problem, field: field ?? null, shown });
+      setRefused({ problem: found.problem, about: props.about, field: field ?? null, shown });
       props.onProblem?.(found.problem);
       setRound((value) => value + 1);
     } finally {

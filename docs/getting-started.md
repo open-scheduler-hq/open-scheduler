@@ -2708,7 +2708,8 @@ document as a dict or as a `Path` to a JSON file. Startup checks each one's stru
 pack fails there; the rest is checked when it's applied.
 
 **Applying.** `GET /v1/templates` lists the packs' templates for any signed-in user, with their `id`, `name`,
-`description` and `parameters` in the `locale` asked for, and `GET /v1/templates/{id}` gives one. `POST /v1/templates/apply` takes
+`description` and `parameters` in the `locale` asked for, and the `product` whose workspace a template makes (null for
+the others); `GET /v1/templates/{id}` gives one. `POST /v1/templates/apply` takes
 `template` (a pack's id, or a whole document), `parameters`, `locale`, `dry_run` and `samples`:
 
 - It needs `tenant.admin`, and every permission doing the same by hand would, such as giving the roles.

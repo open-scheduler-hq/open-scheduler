@@ -6043,6 +6043,11 @@ export interface components {
             name: string;
             /** Description */
             description: string | null;
+            /**
+             * Product
+             * @description The product whose workspace it makes, which the organization adds as a product; null for a template to start any workspace from.
+             */
+            product?: string | null;
             /** Parameters */
             parameters: components["schemas"]["FieldDef"][];
             /**

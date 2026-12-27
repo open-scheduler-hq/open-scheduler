@@ -311,6 +311,7 @@ function TemplateWorkspace(props: {
     <Form
       onSubmit={apply}
       submit={t('app.adminWorkspaces.create')}
+      about={props.from === 'installed' ? chosen : String(picks.current)}
       actions={
         <Button type="submit" data-check="true">
           {t('app.adminWorkspaces.check')}
@@ -402,10 +403,11 @@ export function NewWorkspacePage() {
     (signal) => unwrap(library.GET('/v1/templates', { params: { query: { locale: tag } }, signal })),
     [library, tag],
   );
-  const installed = templates.data ?? [];
+  // A product's own make its workspace when the product is added (Products), not here.
+  const installed = (templates.data ?? []).filter((template) => !template.product);
   const noTemplates = templates.problem
     ? translator.formatProblem(templates.problem)
-    : templates.data?.length === 0 && t('app.adminWorkspaces.noTemplates');
+    : templates.data && installed.length === 0 && t('app.adminWorkspaces.noTemplates');
   const choices: StartFrom[] = setupOn ? ['empty', 'installed', 'file', 'describe'] : ['empty', 'installed', 'file'];
 
   return (

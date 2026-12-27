@@ -1099,6 +1099,13 @@ describe('value.invalid by its reason', () => {
     // M8 part D: a handover's `at`
     'future',
     'before_check_out',
+    // A template that names what the organization has
+    'match_conflict',
+    // Fields and rules
+    'unique_type',
+    'resource_types_only_for_resource',
+    'unique_on_resource_types',
+    'overlapping_resources',
   ];
 
   it.each(['en', 'de'])('gives each reason its own sentence in %s, and the generic one otherwise', (tag) => {
@@ -1122,6 +1129,31 @@ describe('value.invalid by its reason', () => {
       'approval',
     );
     expect(formatProblem(problem(409, 'booking.checked_out'))).toBe('This booking is checked out: return it first.');
+  });
+
+  it('names the resource a template finds here as something else', () => {
+    const other = problem(422, 'validation_failed', {
+      errors: [
+        {
+          code: 'value.invalid',
+          path: ['body', 'template', 'resources', 0, 'type'],
+          params: { reason: 'matched_type_differs', name: 'Confocal microscope' },
+        },
+      ],
+    });
+    expect(createTranslator('en').formatProblem(other)).toBe(
+      '“Confocal microscope” already exists here with another resource type.',
+    );
+    expect(createTranslator('de').formatProblem(other)).toBe(
+      '„Confocal microscope“ gibt es hier schon mit einem anderen Ressourcentyp.',
+    );
+  });
+
+  it('says that a substitute’s last day comes before the first', () => {
+    const early = problem(422, 'validation_failed', {
+      errors: [{ code: 'value.invalid', path: ['body', 'end'], params: { reason: 'end_before_start' } }],
+    });
+    expect(createTranslator('en').formatProblem(early)).toBe('The last day can’t be before the first day.');
   });
 
   it('says how long a list may be, not a number of days', () => {

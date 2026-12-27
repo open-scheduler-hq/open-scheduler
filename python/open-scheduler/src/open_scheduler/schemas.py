@@ -2742,6 +2742,11 @@ class TemplateSummaryOut(_Out):
     id: str
     name: str
     description: str | None
+    product: str | None = Field(
+        default=None,
+        description="The product whose workspace it makes, which the organization adds as a product; null for a "
+        "template to start any workspace from.",
+    )
     parameters: list[FieldDef]
     defaults: dict[str, Any] = Field(
         default_factory=dict[str, Any],

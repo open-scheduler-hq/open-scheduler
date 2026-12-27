@@ -34,7 +34,9 @@ class Templates:
 
     def list(self, locale: str = "en") -> list[TemplateSummaryOut]:
         """The packs' templates by id, their names, descriptions and parameters in `locale` (falling back to English,
-        then to the first text given)."""
+        then to the first text given), and the product each is for."""
+        products = self._ctx.plugins.products.values()
+        makes = {name: product.id for product in products for name in (product.template, product.samples) if name}
         listed: list[TemplateSummaryOut] = []
         for name, document in sorted(self._ctx.plugins.templates.items()):
             description = localized(document.get("description"), locale)
@@ -43,6 +45,7 @@ class Templates:
                     id=name,
                     name=str(localized(document["name"], locale)),
                     description=description if isinstance(description, str) else None,
+                    product=makes.get(name),
                     parameters=parameter_defs(document, locale),
                     defaults=parameter_defaults(document),
                 )

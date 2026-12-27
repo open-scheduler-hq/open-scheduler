@@ -12,6 +12,7 @@ from open_scheduler.api import create_app
 from open_scheduler.plugins import Template, hookimpl
 from open_scheduler.storage import Database
 
+from ..plugins.product_plugin import TEMPLATE, Shelf
 from .build import call, create, problem
 from .conftest import HeaderHooks
 
@@ -65,11 +66,19 @@ def test_plugins_lists_each_plugins_templates(alice: TestClient) -> None:
 
 def test_templates_are_summarized_in_english_by_id(alice: TestClient) -> None:
     assert call(alice, "GET", "/templates", status=200) == [
-        {"id": "rooms.desks", "name": "Desks", "description": None, "parameters": [], "defaults": {}},
+        {
+            "id": "rooms.desks",
+            "name": "Desks",
+            "description": None,
+            "product": None,
+            "parameters": [],
+            "defaults": {},
+        },
         {
             "id": "rooms.meeting",
             "name": "Meeting rooms",
             "description": "Rooms by building.",
+            "product": None,
             "parameters": [
                 {
                     "key": "seats",
@@ -101,6 +110,25 @@ def test_templates_are_summarized_in_english_by_id(alice: TestClient) -> None:
             "defaults": {},
         },
     ]
+
+
+def test_a_products_own_templates_name_it(db: Database, hooks: HeaderHooks) -> None:
+    """Its workspace is made by adding the product: a list to start a workspace from leaves them out."""
+
+    class Shelves(Shelf):
+        @hookimpl
+        def templates(self) -> list[Template]:
+            return [Template(name, TEMPLATE) for name in ("shelf.desk", "shelf.filled", "shelf.loose")]
+
+    plugins = [Shelves(samples="shelf.filled")]
+    app = create_app(db, hooks, plugins=plugins, load_entry_points=False, run_jobs=False)
+    with TestClient(app, headers={"X-User": "alice"}) as client:
+        listed = call(client, "GET", "/templates", status=200)
+    assert {item["id"]: item["product"] for item in listed} == {
+        "shelf.desk": "shelf.desk",
+        "shelf.filled": "shelf.desk",
+        "shelf.loose": None,
+    }
 
 
 @pytest.mark.parametrize("locale", ["de", "de-AT", "DE", "de_AT"])

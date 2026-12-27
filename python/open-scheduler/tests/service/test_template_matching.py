@@ -132,6 +132,7 @@ def test_a_resource_matched_with_another_type_is_refused(s: SchedulerSession) ->
     with pytest.raises(ValidationFailed) as caught:
         apply(s, team(calendars=[], resource_types=[device], resources=resources, tree=[]))
     assert reasons(caught) == [("template.resources.0.type", "matched_type_differs")]
+    assert caught.value.issues[0].params["name"] == "Ann"  # a person finds it by its name
     same = [{"ref": "ann", "id": str(ann.id), "type": {"$ref": "person"}, "name": "Ann"}]
     types = [{"ref": "person", "id": str(person.id), "name": "Person"}]
     applied = apply(s, team(calendars=[], resource_types=types, resources=same, tree=[]))

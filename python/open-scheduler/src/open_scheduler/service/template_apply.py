@@ -433,8 +433,8 @@ class Loader:
     def _match(self, section: str, item: Mapping[str, object], path: Path_) -> uuid.UUID | None:
         """The tenant's record the item names by `id` or `external_id`, read through the services, so with the tenant
         filter: another tenant's is never found. 422 when the two name different records (`match_conflict`), when the
-        `id` isn't a UUID (`uuid_parsing`), and for a resource of another type than the item's (`matched_type_differs`).
-        Nothing else of the item is checked against the match."""
+        `id` isn't a UUID (`uuid_parsing`), and for a resource of another type than the item's (`matched_type_differs`,
+        with its `name`). Nothing else of the item is checked against the match."""
         if "id" not in item and "external_id" not in item:
             return None
         made = self._sub.item({k: v for k, v in item.items() if k in ("id", "external_id", "type")}, path)
@@ -456,7 +456,8 @@ class Loader:
         if matched is None:
             return None
         if isinstance(matched, ResourceOut) and "type" in made and made["type"] != str(matched.resource_type_id):
-            raise ValidationFailed([Issue("value.invalid", (*path, "type"), {"reason": "matched_type_differs"})])
+            params = {"reason": "matched_type_differs", "name": matched.name}
+            raise ValidationFailed([Issue("value.invalid", (*path, "type"), params)])
         return matched.id
 
     def _found(self, section: str, id: uuid.UUID) -> _Shared | None:

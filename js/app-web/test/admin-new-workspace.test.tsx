@@ -142,6 +142,31 @@ describe('a workspace from an installed template', () => {
     expect(screen.queryByLabelText('Team name')).toBeNull();
   });
 
+  it('leaves out a product’s own templates: the product adds its workspace itself', async () => {
+    const own = (id: string) => ({ ...LAB, id, name: 'Leave', product: 'products.leave' });
+    const all = [VACATION, own('products.leave_product'), own('products.leave_samples'), { ...LAB, product: null }];
+    await installed(api({ 'GET /api/v1/templates': () => json(all) }));
+    const select = screen.getByLabelText('Template') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.text)).toEqual(['Vacation planner', 'Lab equipment']);
+  });
+
+  it('shows a refusal only for the template it was about', async () => {
+    const fake = api({
+      'POST /api/v1/templates/apply': () =>
+        refused(422, 'validation_failed', {
+          errors: [{ path: ['body', 'template', 'resources', 0, 'name'], code: 'field.required', params: {} }],
+        }),
+    });
+    await installed(fake);
+    const samples = screen.getByLabelText('Add the template’s sample bookings') as HTMLInputElement;
+    fireEvent.click(samples);
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await screen.findByRole('alert');
+    fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'equipment.lab' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(samples.checked).toBe(false); // what else was entered stays
+  });
+
   it('says none are installed and offers no such choice', async () => {
     renderApp('/o/a/admin/advanced/workspaces/new', api({ 'GET /api/v1/templates': () => json([]) }));
     expect(await screen.findByText('No templates are installed.')).toBeTruthy();

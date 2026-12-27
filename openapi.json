@@ -10318,6 +10318,18 @@
             ],
             "title": "Description"
           },
+          "product": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product",
+            "description": "The product whose workspace it makes, which the organization adds as a product; null for a template to start any workspace from."
+          },
           "parameters": {
             "items": {
               "$ref": "#/components/schemas/FieldDef"

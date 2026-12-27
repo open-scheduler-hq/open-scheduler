@@ -244,6 +244,12 @@ differently there too: see the end of Changed, and Fixed.
   "For" list with nothing to choose. The dialog now also says when the people are still loading, and why when they
   can't be read, with "Try again".
 - Leave: the dialog that "Record leave" opens is called that too, no longer "Request leave".
+- **A new workspace's list of templates** no longer names Leave, Equipment & rooms and Resource planning twice each:
+  a product is added under Products, which makes its workspace. The API says which product a template is for: `product`
+  of `GET /v1/templates`. A template that finds a resource here as another resource type names it now, and what
+  refused one template is gone when you choose another.
+- **Some refusals say why**, not only that a value isn't valid: a field that can't be unique, a second rule of the same
+  kind for a resource, a substitute whose last day comes before the first.
 - Leave: **HR can record leave for someone who is leaving**, up to their last day. As soon as a person had a "Left"
   date, even one months away, the form no longer offered them.
 - **"Export CSV" saves the whole period that the toolbar names**, as the guide says. In a week or a month
