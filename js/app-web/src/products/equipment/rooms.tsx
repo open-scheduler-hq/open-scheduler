@@ -68,7 +68,7 @@ import { BookDialog, type BookItem, InEquipmentZone, type SeriesMade } from './b
 import { Booked } from './booked';
 import { ChangeDialog, categoryOf, changeable } from './change';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
-import { openHoursOf, openingTimes } from './find';
+import { firstFree, freeHoursOf, openHoursOf, openingTimes } from './find';
 import { ofRooms, type RoomsFeed, SUBSCRIBE } from './rooms-feed';
 import { type EquipmentTree, useEquipmentTree } from './tree';
 import { catalogueHref } from './view';
@@ -323,7 +323,8 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     latest.current = moved;
     setSearch(moved);
   };
-  const step = (room: Room) => data.categories.find((item) => item.id === room.category)?.minuteStep ?? 1;
+  const categoryOfRoom = (room: Room) => data.categories.find((item) => item.id === room.category);
+  const step = (room: Room) => categoryOfRoom(room)?.minuteStep ?? 1;
   const reload = () => {
     shown.current?.reload?.().catch(() => undefined);
   };
@@ -368,14 +369,18 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     if (own(stored) && !openOwn(event)) shown.current?.openBooking?.(stored.id);
   };
   const opening = useRef(false);
-  /** “Book”: at the next time the room is open, from the day shown on, or from now. */
+  /** “Book”: at the first hour the room is free, on the day shown or from now on; else at the next time it is open. */
   const bookNow = async () => {
     if (opening.current) return;
     opening.current = true;
     const later = date > today ? date : null;
     const open = await openHoursOf(library, room.calendar, data.zone, later);
+    const opens = openingTimes(data.zone, step(room), later, Date.now(), open, true);
+    const bookingType = categoryOfRoom(room)?.bookingType;
+    const asked = bookingType && { workspace: props.workspace, id: room.id, bookingType, step: step(room) };
+    const free = asked ? await freeHoursOf(library, asked, opens, data.zone, later !== null) : [];
     opening.current = false;
-    const first = openingTimes(data.zone, step(room), later, Date.now(), open, true);
+    const first = firstFree(free, data.zone, Date.now()) ?? opens;
     const start = instantOf(first.startDay, first.startTime, data.zone);
     // The dialog picks one day: an hour past midnight ends at it.
     const end =

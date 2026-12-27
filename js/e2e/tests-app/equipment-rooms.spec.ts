@@ -7,11 +7,12 @@
  * calendar feed of the rooms it shows, in an organization that has no other product to make one in; what the person
  * booked for someone else is in a feed only when they ask for it, there and on My bookings. One's own booking opens in
  * Equipment's own form with one click or tap, and moving it opens nothing. A room booked every week says which weeks
- * aren't free and takes the others; My bookings cancels one of them, or all that are still to come.
+ * aren't free and takes the others; My bookings cancels one of them, or all that are still to come. "Book" starts with
+ * the first hour the room is free.
  */
 import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
-import { type Api, addDays, every, invite, PEOPLE, person, signedIn } from './api';
+import { type Api, addDays, every, invite, mondayIn, PEOPLE, person, signedIn } from './api';
 import { choose, dayField, expectChosen, expectDay, setTime } from './controls';
 import { expect, test } from './fixtures';
 import { germanOrganization, RUNS, said, startOfDay, tagOf } from './products';
@@ -549,6 +550,37 @@ for (const run of RUNS) {
     });
   });
 }
+
+test('"Book" and a room’s details start with the first hour that is free on the day shown', async ({ page }, info) => {
+  test.skip(info.project.name !== 'chromium', 'the desktop runs in Chromium');
+  const alice = await signedIn(PEOPLE.alice);
+  const { organization, rooms } = await shop(alice, `Free ${tagOf('en', info)}`, 'en');
+  const t = textsOf('en');
+  const day = mondayIn(1);
+  const at = (hours: number) => new Date(Date.parse(startOfDay(day, ZONE)) + hours * 3_600_000).toISOString();
+  // Open day and night, a day to come starts at 9:00, which is booked.
+  await alice.library(
+    'POST',
+    '/bookings',
+    {
+      booking_type_id: rooms[0].type,
+      start: at(9),
+      end: at(10.5),
+      resources: [{ resource_id: rooms[0].id }],
+    },
+    organization,
+  );
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/equipment/calendar?show=timeline&view=day&date=${day}`);
+  await page.getByRole('button', { name: t('app.equipment.rooms.book'), exact: true }).click();
+  const form = page.getByRole('dialog', { name: `Book ${ROOMS[0]}`, exact: true });
+  await expectDay(dayField(form, t('app.equipment.book.from')), '10:30');
+  await form.getByRole('button', { name: t('app.cancel'), exact: true }).click();
+  await page.locator('os-timeline .os-open-resource').getByText(ROOMS[0], { exact: true }).click();
+  const details = page.getByRole('dialog', { name: ROOMS[0], exact: true });
+  await expectDay(dayField(details, t('app.equipment.find.startDay')), day);
+  await expectDay(dayField(details, t('app.equipment.find.startTime')), '10:30');
+});
 
 test('"Book" on the workspace’s page starts with a type the person can book, under one heading', async ({
   page,

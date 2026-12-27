@@ -598,6 +598,84 @@ describe("Equipment's section on an item's page", () => {
     expect(await times()).toEqual(['2027-03-22', '13:00', '2027-03-22', '14:00']);
   });
 
+  describe('at the first hour that is free', () => {
+    const FREE = 'GET /api/v1/availability/free';
+    const slots = (...starts: string[]) =>
+      json({
+        slots: starts.map((start) => ({ start, end: new Date(Date.parse(start) + 3_600_000).toISOString() })),
+        cut: false,
+        refused: [],
+      });
+    const times = () =>
+      ['Start day', 'Start time', 'End day', 'End time'].map(
+        (label) => (screen.getByLabelText(label) as HTMLInputElement).value,
+      );
+    const asked = (api: ReturnType<typeof world>) =>
+      api.requests.filter(({ path }) => path === '/api/v1/availability/free');
+
+    it('starts there when the first open one is booked, and asks as a booking of the category would be', async () => {
+      const api = world({ more: { [FREE]: () => slots('2027-03-15T13:00:00Z', '2027-03-15T13:30:00Z') } });
+      renderApp('/o/a/r/r-tripods', api);
+      await screen.findByRole('button', { name: 'Book' });
+      expect(times()).toEqual(['2027-03-15', '14:00', '2027-03-15', '15:00']);
+      const [request] = asked(api);
+      expect(Object.fromEntries(request?.query ?? [])).toEqual({
+        workspace_id: EQUIPMENT_WORKSPACE,
+        resource_id: 'r-tripods',
+        booking_type_id: LOANS.id,
+        from: '2027-03-15T09:30:00.000Z',
+        to: '2027-04-15T09:30:00.000Z',
+        length: 'PT60M',
+        step: 'PT30M',
+      });
+    });
+
+    it('stays on the day the address names, at its first open hour when none is free then', async () => {
+      const api = world({ more: { [FREE]: () => slots() } });
+      renderApp('/o/a/r/r-tripods?date=2027-03-22', api);
+      await screen.findByRole('button', { name: 'Book' });
+      expect(times()).toEqual(['2027-03-22', '09:00', '2027-03-22', '10:00']);
+      const [request] = asked(api);
+      expect([request?.query.get('from'), request?.query.get('to')]).toEqual([
+        '2027-03-22T08:00:00.000Z',
+        '2027-03-22T23:00:00.000Z',
+      ]);
+    });
+
+    it('keeps to the first open hour when the free ones can’t be read', async () => {
+      renderApp('/o/a/r/r-tripods', world({ more: { [FREE]: () => refused(503, 'server.busy') } }));
+      await screen.findByRole('button', { name: 'Book' });
+      expect(times()).toEqual(['2027-03-15', '10:30', '2027-03-15', '11:30']);
+    });
+
+    it('moves on to the next free one once it passes', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+        now: NOW,
+        shouldAdvanceTime: true,
+      });
+      const free = () => slots('2027-03-15T09:30:00Z', '2027-03-15T13:00:00Z');
+      renderApp('/o/a/r/r-tripods', world({ more: { [FREE]: free } }));
+      await screen.findByRole('button', { name: 'Book' });
+      expect(times()[1]).toBe('10:30');
+      await act(() => vi.advanceTimersByTimeAsync(24 * 60_000)); // 10:31 in Berlin
+      await waitFor(() => expect(times()[1]).toBe('14:00'));
+    });
+
+    it('is asked for again once the item was booked', async () => {
+      let first = '2027-03-15T13:00:00Z';
+      const made = () => json(equipmentBooking({ id: 'b-made' }), 201);
+      renderApp('/o/a/r/r-tripods', world({ more: { [FREE]: () => slots(first), 'POST /api/v1/bookings': made } }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Book' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      first = '2027-03-15T14:00:00Z';
+      fireEvent.click(dialog.getByRole('button', { name: 'Book' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(times()[1]).toBe('15:00'));
+      expect(screen.getByText(/^Booked: /)).toBeTruthy();
+    });
+  });
+
   it('starts at the opening of the day the address names, however far ahead', async () => {
     const more = {
       'GET /api/v1/resource-types': () => onePage(RESOURCE_TYPES.map((type) => ({ ...type, calendar_id: 'c-office' }))),

@@ -867,6 +867,39 @@ describe('booking a room', () => {
     });
   });
 
+  it('“Book” starts with the first hour the room is free, on the day shown when that is a later one', async () => {
+    const asked: string[] = [];
+    const free = (start: string): Handler => {
+      return ({ query }) => {
+        asked.push(['resource_id', 'booking_type_id', 'from', 'to', 'step'].map((name) => query.get(name)).join(' '));
+        const end = new Date(Date.parse(start) + 3_600_000).toISOString();
+        return json({ slots: [{ start, end }], cut: true, refused: [] });
+      };
+    };
+    const proposed = async (address: string, start: string) => {
+      const view = renderApp(
+        `/o/a/equipment/calendar${address}`,
+        world({ more: { 'GET /api/v1/availability/free': free(start) } }),
+      );
+      await calendar();
+      fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      const times = ['Day', 'From', 'To'].map((label) => (dialog.getByLabelText(label) as HTMLInputElement).value);
+      view.unmount();
+      return times;
+    };
+    expect(await proposed('', '2027-03-16T12:15:00Z')).toEqual(['2027-03-16', '13:15', '14:15']);
+    expect(await proposed('?view=day&date=2027-03-22', '2027-03-22T14:00:00Z')).toEqual([
+      '2027-03-22',
+      '15:00',
+      '16:00',
+    ]);
+    expect(asked).toEqual([
+      `r-ada ${ROOMS.id} 2027-03-15T09:15:00.000Z 2027-04-15T09:15:00.000Z PT15M`,
+      `r-ada ${ROOMS.id} 2027-03-22T08:00:00.000Z 2027-03-22T23:00:00.000Z PT15M`,
+    ]);
+  });
+
   it('“Book” starts on the day shown when that is later than today', async () => {
     renderApp('/o/a/equipment/calendar?view=day&date=2027-03-22', world());
     await calendar();

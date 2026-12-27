@@ -55,7 +55,15 @@ import { BookDialog, InEquipmentZone, type SeriesMade, spanOf, startMoved, type 
 import { Booked } from './booked';
 import { type EquipmentCategory, type EquipmentData, linkedDay, readEquipment } from './data';
 import { DeskList, LoanLine } from './desk-rows';
-import { type OpenHours, openHoursOf, openingTimes, searchedTimes, useWhenPassed } from './find';
+import {
+  firstFree,
+  freeHoursOf,
+  type OpenHours,
+  openHoursOf,
+  openingTimes,
+  searchedTimes,
+  useWhenPassed,
+} from './find';
 import { shortSpan } from './find-form';
 import { DayAndTime, TakeOutOfService } from './out-of-service';
 import { IconLine, ItemHead } from './parts';
@@ -263,6 +271,7 @@ function ItemNow(props: Parameters<typeof ItemPage>[0] & { read: ItemRead }) {
       )}
       {mayBook && category && !retired && (
         <BookWhenOpen
+          workspace={props.workspace}
           data={data}
           category={category}
           calendar={resource.calendar_id ?? category.calendarId}
@@ -307,27 +316,42 @@ function OutOfServiceLines(props: { entries: readonly OutOfService[]; capacity: 
   );
 }
 
-/** `BookIt` once the item's opening hours are read: the time it starts at keeps to them. */
-function BookWhenOpen(props: Omit<Parameters<typeof BookIt>[0], 'hours' | 'day'> & { calendar: string | null }) {
-  const { calendar, ...rest } = props;
+/** `BookIt` once the item's opening hours and its free ones are read: the time it starts at keeps to them. */
+function BookWhenOpen(
+  props: Omit<Parameters<typeof BookIt>[0], 'hours' | 'free' | 'day'> & { workspace: string; calendar: string | null },
+) {
+  const { workspace, calendar, onBooked, ...rest } = props;
   const { library } = useClients();
   const { zone } = props.data;
+  const { id } = props.item;
+  const { bookingType, minuteStep: step } = props.category;
   const [search] = useSearchParams();
   const [day] = useState(() => {
     const named = linkedDay(`?${search.toString()}`);
     return named !== null && named > localOf(new Date().toISOString(), zone).day ? named : null;
   });
   const read = useApi(
-    async (signal) => ({ hours: await openHoursOf(library, calendar, zone, day, signal) }),
-    [library, calendar, zone, day],
+    async (signal) => {
+      const hours = await openHoursOf(library, calendar, zone, day, signal);
+      const first = openingTimes(zone, step, day, Date.now(), hours);
+      const item = { workspace, id, bookingType, step };
+      return { hours, free: await freeHoursOf(library, item, first, zone, day !== null, signal) };
+    },
+    [library, workspace, id, bookingType, step, calendar, zone, day],
   );
-  return read.data ? <BookIt {...rest} day={day} hours={read.data.hours} /> : <Waiting />;
+  if (!read.data) return <Waiting />;
+  const booked = () => {
+    onBooked();
+    read.reload();
+  };
+  return <BookIt {...rest} day={day} {...read.data} onBooked={booked} />;
 }
 
 /**
  * A time to book it, in Equipment's zone, and "Book", which opens Equipment's dialog at that time. It starts with the
- * time searched for on Find & book, or on the day Rooms shows, when the page under it has one. On a phone the time
- * is in short words, as on Find & book, and pressing it shows its days and times: so "Book" is in view.
+ * time searched for on Find & book, or on the day Rooms shows, when the page under it has one; else, or then, with the
+ * first hour that is free. On a phone the time is in short words, as on Find & book, and pressing it shows its days and
+ * times: so "Book" is in view.
  */
 function BookIt(props: {
   data: EquipmentData;
@@ -337,17 +361,23 @@ function BookIt(props: {
   day: string | null;
   /** The item's opening hours, from that day or now on. */
   hours: OpenHours;
+  /** When an hour of it is free, from then on (`freeHoursOf`). */
+  free: readonly string[];
   onBooked(): void;
 }) {
   const { t, tag } = useI18n();
   const phone = usePhone();
-  const { data, category, day, hours } = props;
+  const { data, category, day, hours, free } = props;
   const zone = data.zone;
   const [search] = useSearchParams();
   /** The time the person picked here; null: the one searched for, else the default. Those move on when they pass. */
   const [picked, setPicked] = useState<Times | null>(null);
   const now = Date.now();
-  const times = picked ?? searchedTimes(search, zone, now) ?? openingTimes(zone, category.minuteStep, day, now, hours);
+  const times =
+    picked ??
+    searchedTimes(search, zone, now) ??
+    firstFree(free, zone, now) ??
+    openingTimes(zone, category.minuteStep, day, now, hours);
   const [, setPassed] = useState(0);
   /** Whether a phone shows the days and times. */
   const [changing, setChanging] = useState(false);

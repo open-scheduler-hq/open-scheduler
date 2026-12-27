@@ -178,9 +178,7 @@ export function openingTimes(
     const first = open ? firstOpen(open, Date.parse(plain), Number.POSITIVE_INFINITY, step, zone) : null;
     start = first === null ? plain : iso(first);
   }
-  const from = localOf(start, zone);
-  const to = localOf(iso(Date.parse(start) + HOUR_MS), zone);
-  return { startDay: from.day, startTime: from.time, endDay: to.day, endTime: to.time };
+  return hourFrom(start, zone);
 }
 
 /** How far ahead a page's first time looks for opening hours. */
@@ -232,6 +230,56 @@ export async function openHoursOf(
   if (calendar === null) return null;
   const read = await readOpeningHours(library, new Set([calendar]), lookingFrom(linked, zone), signal);
   return read.size > 0 ? [...read.values()] : null;
+}
+
+/** An hour from `start`, as the fields of a time in `zone` hold it. */
+function hourFrom(start: string, zone: string): Times {
+  const from = localOf(start, zone);
+  const to = localOf(iso(Date.parse(start) + HOUR_MS), zone);
+  return { startDay: from.day, startTime: from.time, endDay: to.day, endTime: to.time };
+}
+
+/**
+ * When an hour of an item's is free, as a booking of its category would find it: the starts from `first`, the first
+ * time it is open, on; those of that day only where the page is about one (`thatDay`). None when it can't be read.
+ */
+export async function freeHoursOf(
+  library: ApiClient,
+  item: { workspace: string; id: string; bookingType: string; step: number },
+  first: Times,
+  zone: string,
+  thatDay: boolean,
+  signal?: AbortSignal,
+): Promise<readonly string[]> {
+  const from = instantOf(first.startDay, first.startTime, zone);
+  const to = thatDay ? instantOf(nextDay(first.startDay), '00:00', zone) : iso(Date.parse(from) + LOOK_AHEAD_MS);
+  try {
+    const found = await unwrap(
+      library.GET('/v1/availability/free', {
+        params: {
+          query: {
+            workspace_id: item.workspace,
+            resource_id: [item.id],
+            booking_type_id: item.bookingType,
+            from: iso(Date.parse(from)),
+            to: iso(Date.parse(to)),
+            length: 'PT60M',
+            step: `PT${item.step}M`,
+          },
+        },
+        ...(signal ? { signal } : {}),
+      }),
+    );
+    return found.slots.map((slot) => slot.start);
+  } catch {
+    return []; // Not read: the first time it is open stays.
+  }
+}
+
+/** The first of the `free` hours (`freeHoursOf`) still to come; null without one. */
+export function firstFree(free: readonly string[], zone: string, now: number): Times | null {
+  const start = free.find((at) => Date.parse(at) > now);
+  return start === undefined ? null : hourFrom(start, zone);
 }
 
 /**

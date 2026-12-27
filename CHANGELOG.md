@@ -150,7 +150,8 @@ differently there too: see the end of Changed, and Fixed.
 - **For those who run a product or the organization**, a row or an entry with more than two actions has them in one
   "Actions" menu, as in the Catalogue, where a category's CSV files are there too. The import in People shows the code
   of a refused row's reason that the app has no words for.
-- **"Book" on Rooms and on an item's page starts with the next time it's open**, not with the next hour of the night.
+- **"Book" on Rooms and in an item's details starts with the first hour that is free** and within its opening hours, not
+  with the next hour of the night or one that is booked already.
 - **Notification settings are saved as soon as a box is pressed**; there is no "Save" to forget.
 - **Leave's request form names the days you are planned on projects**, or already have leave, instead of hours. "How
   this comes about", on My leave, leads to where your allowance is explained.
