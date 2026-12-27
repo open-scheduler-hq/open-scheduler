@@ -16,6 +16,7 @@ import type { AiProposalSummary } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
+import { readAround } from '../reads/around';
 import { useBookingChanged } from '../reads/booking-changed';
 import { CancelRepeated } from '../reads/cancel-repeated';
 import { decideBooking, stale } from '../reads/decide';
@@ -106,11 +107,22 @@ export function MyBookingsPage() {
     ({ booking }) => booking.id,
   );
   const items = paged.items ?? [];
-  useBookingChanged((booking) => {
-    const row = items.find((item) => item.booking.id === booking?.id);
-    // In its place, whichever page it is on; read again, the list would begin anew under the dialog.
-    if (booking && row) paged.replace({ ...row, booking });
-    else paged.reload();
+  const changes = useRef(0);
+  useBookingChanged(async ({ booking, id }) => {
+    const row = items.find((item) => item.booking.id === id);
+    if (!row) return paged.again();
+    changes.current += 1;
+    const change = changes.current;
+    // In its place at once, then with what the person may still do with it.
+    if (booking) paged.replace({ ...row, booking });
+    try {
+      const path = { booking_id: row.booking.id };
+      const now = booking ?? (await unwrap(library.GET('/v1/bookings/{booking_id}', { params: { path } })));
+      const { allowed } = await readAround(library, now);
+      if (change === changes.current) paged.replace({ ...row, booking: now, allowed: allowed ?? row.allowed });
+    } catch {
+      paged.again();
+    }
   });
   const [said, setSaid] = useState<{ text: string } | null>(null);
   const line = useRef<HTMLParagraphElement>(null);

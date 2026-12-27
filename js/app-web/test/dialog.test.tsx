@@ -39,6 +39,25 @@ function Opens(props: { children?: ReactNode }) {
   );
 }
 
+it('gives the focus back to what had it inside an element of its own, as a bar of a calendar', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const bar = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('button'));
+  const onClose = vi.fn();
+  try {
+    bar.focus();
+    const { unmount } = renderPart(
+      <Dialog title="Change it" onClose={onClose}>
+        <Field name="note" label="Note" />
+      </Dialog>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Note')));
+    unmount();
+    expect(host.shadowRoot?.activeElement).toBe(bar);
+  } finally {
+    host.remove();
+  }
+});
+
 async function opened(children?: ReactNode) {
   renderPart(<Opens>{children}</Opens>);
   const opener = screen.getByRole('button', { name: 'Open' });

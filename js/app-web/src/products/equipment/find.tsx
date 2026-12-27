@@ -42,6 +42,7 @@ import { useI18n } from '../../i18n/provider';
 import { BookIt } from '../../pages/book-it';
 import { useBookingChanged } from '../../reads/booking-changed';
 import { MAX_PAGES } from '../../reads/pages';
+import { usePageQuery } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
@@ -391,7 +392,7 @@ function Finder(props: {
   const { t, tag } = useI18n();
   const { products } = useClients();
   const { data, linked } = props;
-  const [search, setSearch] = useSearchParams();
+  const [search, setSearch] = usePageQuery();
   const [defaults, setDefaults] = useState(() => {
     const category = data.categories.find((item) => item.id === search.get('category'));
     const step = category?.minuteStep ?? coarsest(data);
@@ -413,7 +414,7 @@ function Finder(props: {
     if (TIME_KEYS.some(([name]) => search.has(name))) {
       const moved = new URLSearchParams(search);
       for (const [name, key] of TIME_KEYS) moved.set(name, next[key]);
-      setSearch(moved, { replace: true });
+      setSearch(moved);
     }
   });
   const errors: { start?: string; end?: string } = {};
@@ -446,7 +447,7 @@ function Finder(props: {
         merged.endTime = to.time;
       }
     }
-    setSearch(addressOf(merged), { replace: true });
+    setSearch(addressOf(merged));
   };
 
   const bookable = (item: FoundItem) =>
@@ -508,7 +509,7 @@ function Finder(props: {
     [products, asked],
   );
 
-  useBookingChanged(found.reload);
+  useBookingChanged(found.again);
 
   // The server's clock says it is over though the browser's doesn't yet: said as the field's own sentence.
   const over = saysOver(found.problem);
@@ -524,7 +525,7 @@ function Finder(props: {
   latest.current = { choice, setSearch };
   const write = (next: Partial<Choice>): Choice => {
     const merged = { ...latest.current.choice, ...next };
-    latest.current.setSearch(addressOf(merged), { replace: true });
+    latest.current.setSearch(addressOf(merged));
     return merged;
   };
 

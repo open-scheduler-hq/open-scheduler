@@ -142,9 +142,14 @@ describe('an item’s details over Find & book', () => {
   });
 
   it('book it in their place, say so, and the list under them is read again', async () => {
-    const { api, dialog } = await opened();
+    const { api, dialog, link } = await opened();
     const finds = () => api.requests.filter((request) => request.path.endsWith('/equipment/find')).length;
     const before = finds();
+    // The list's next answer takes a moment.
+    api.route('GET /api/v1/plugins/products/equipment/find', async () => {
+      await new Promise((done) => setTimeout(done, 50));
+      return foundPage([foundItem({ resource_id: 'r-microscope' })]);
+    });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Book' }));
     const form = await named('Book Microscope');
     fireEvent.click(within(form).getByRole('button', { name: 'Book' }));
@@ -152,6 +157,11 @@ describe('an item’s details over Find & book', () => {
     expect(api.requests.some((request) => request.method === 'POST' && !isDryRun(request))).toBe(true);
     await waitFor(() => expect(finds()).toBeGreaterThan(before));
     expect(dialogs()).toEqual([dialog]);
+    // The same list still, where the focus goes back to the item.
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(dialogs()).toHaveLength(0));
+    expect(document.activeElement).toBe(link);
   });
 
   it('open a booking of it in their place, and are back when that closes', async () => {

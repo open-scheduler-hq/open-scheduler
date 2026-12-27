@@ -782,8 +782,10 @@ describe('a span of time in a message', () => {
   });
 
   it('leaves a message that doesn’t name it alone, where a time can’t be read', () => {
-    const { t } = createTranslator('en', { messages: [{ 'lab.plain': 'Plain {name}' }] });
-    expect(t('lab.plain', { name: 'x', start: '2027-01-18T12:15:00Z', end: '2027-01-18T25:15:00Z' })).toBe('Plain x');
+    for (const zone of [{}, { timeZone: 'UTC' }, { timeZone: 'Europe/Berlin' }]) {
+      const { t } = createTranslator('en', { ...zone, messages: [{ 'lab.plain': 'Plain {name}' }] });
+      expect(t('lab.plain', { name: 'x', start: '2027-01-18T12:15:00Z', end: '2027-01-18T25:15:00Z' })).toBe('Plain x');
+    }
   });
 
   it('is what the message was given as `when`, where it was given one', () => {

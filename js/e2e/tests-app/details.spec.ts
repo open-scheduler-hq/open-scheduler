@@ -155,9 +155,7 @@ test('an item’s details open over Find & book, and a booking’s over them', a
   });
 
   await test.step('a booking of it opens over them, and Back leads through both to the list', async () => {
-    const [agenda] = await details.getByRole('listitem').getByRole('link').all();
-    if (!agenda) throw new Error('nothing booked');
-    await agenda.click();
+    await details.getByRole('listitem').getByRole('link').first().click();
     await expect(page).toHaveURL(/[?&]resource=[^&]+&booking=/);
     await expect(page.getByRole('dialog').getByRole('heading', { name: t('app.history.title') })).toBeVisible();
     await expect(shown).toHaveCount(1);

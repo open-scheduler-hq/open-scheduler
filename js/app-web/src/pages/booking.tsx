@@ -9,7 +9,7 @@
 import Box from '@mui/material/Box';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import type { ApiClient, Booking, BookingAction, BookingType, Messages, User } from '@open-scheduler/core';
+import type { ApiClient, Booking, BookingType, Messages, User } from '@open-scheduler/core';
 import { type ReactNode, useId, useState } from 'react';
 import { useParams } from 'react-router';
 import { unwrap } from '../api/problems';
@@ -17,6 +17,7 @@ import { type ApiState, useApi } from '../api/use-api';
 import { useI18n, WordsProvider } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
 import { productChangeButton, productWords, useProductOf } from '../products/words';
+import { readAround } from '../reads/around';
 import { bookingChanged } from '../reads/booking-changed';
 import { decideBooking } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
@@ -33,7 +34,6 @@ import { Quote } from '../ui/quote';
 import { Tag } from '../ui/tag';
 
 export const HISTORY_PAGE = 200;
-const NEIGHBOURS = 1000;
 
 /**
  * The people of a series, for their names: the library names people only on a list (`include=users`). Nothing when
@@ -51,30 +51,6 @@ export async function peopleAround(
     return page.users ?? [];
   } catch {
     return [];
-  }
-}
-
-/**
- * The list around a booking (its workspace, its time): the people's names, and what the person may do with the
- * booking; null when that's unknown (the read refused, or the booking past the page).
- */
-async function around(
-  library: ApiClient,
-  booking: Booking,
-  signal: AbortSignal,
-): Promise<{ users: User[]; allowed: readonly BookingAction[] | null }> {
-  try {
-    const query = {
-      workspace_id: booking.workspace_id,
-      from: booking.start,
-      to: booking.end,
-      include: 'allowed,users',
-      limit: NEIGHBOURS,
-    };
-    const page = await unwrap(library.GET('/v1/bookings', { params: { query }, signal }));
-    return { users: page.users ?? [], allowed: page.allowed?.[booking.id] ?? null };
-  } catch {
-    return { users: [], allowed: null };
   }
 }
 
@@ -98,7 +74,7 @@ async function readBooking(library: ApiClient, id: string, signal: AbortSignal) 
       actors.push(...(page.users ?? []));
       return page;
     }),
-    around(library, booking, signal),
+    readAround(library, booking, signal),
   ]);
   const names = await readNames(library, { workspaces: [booking.workspace_id], users: [...users, ...actors] }, signal);
   return { booking, history, names, allowed };
@@ -179,7 +155,7 @@ function BookingView(props: {
     setChanged(result);
     setNote(result ? said : t('app.booking.changed'));
     state.reload();
-    bookingChanged(result);
+    bookingChanged(result, id);
   };
   // One's own leave that has started is HR's to cancel, as on My leave: it would give back days already taken.
   const forHr =

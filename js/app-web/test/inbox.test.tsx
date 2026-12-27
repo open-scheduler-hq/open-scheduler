@@ -114,6 +114,16 @@ describe('the inbox', () => {
     expect((read as FakeRequest | null)?.body).toEqual({ ids: ['n-1'] });
   });
 
+  it('opens the series of a notice about one', async () => {
+    const about = notice({ subject_kind: 'series', subject_id: 's-1' });
+    const app = renderApp(
+      '/o/a/inbox',
+      api({ 'GET /api/v1/notices': () => json({ items: [about], next_cursor: null }) }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Your vacation was approved/ }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/inbox?series=s-1'));
+  });
+
   it('only marks a private notice read, staying on the inbox', async () => {
     let read: FakeRequest | null = null;
     const app = renderApp(

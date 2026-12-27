@@ -45,7 +45,7 @@ import {
 import { Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link } from 'react-router';
 import { nextDay } from '../../admin/zoned';
 import { useI18n } from '../../i18n/provider';
 import { browserStorage, readRemembered, remember } from '../../pages/remembered-view';
@@ -53,7 +53,7 @@ import { API_BASE } from '../../pages/workspace';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
 import { useBookingChanged } from '../../reads/booking-changed';
-import { useBookingDialog } from '../../routing/dialog-address';
+import { useBookingDialog, usePageQuery } from '../../routing/dialog-address';
 import { useClients, useSession } from '../../session/session';
 import { useNarrow } from '../../shell/narrow';
 import { Empty } from '../../ui/empty';
@@ -282,7 +282,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   const { registry } = usePlugins(props.organization);
   const narrow = useNarrow();
   const { data, rooms, today } = props;
-  const [search, setSearch] = useSearchParams();
+  const [search, setSearch] = usePageQuery();
   const room = rooms.find((item) => item.id === search.get('room')) ?? (rooms[0] as Room);
   const date = linkedDay(`?${search.toString()}`) ?? today;
   const user = session?.user.id ?? '';
@@ -321,7 +321,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     const moved = new URLSearchParams(latest.current);
     for (const [name, value] of Object.entries(next)) if (value !== undefined) moved.set(name, value);
     latest.current = moved;
-    setSearch(moved, { replace: true });
+    setSearch(moved);
   };
   const step = (room: Room) => data.categories.find((item) => item.id === room.category)?.minuteStep ?? 1;
   const reload = () => {

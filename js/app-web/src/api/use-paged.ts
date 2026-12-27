@@ -1,8 +1,8 @@
 /**
  * A paged read (the library's `{items, next_cursor}`): the first page, then "Show more" appends the next one. A
- * change of `deps` or `reload` starts again from the first page; `add`, `replace` and `remove` change one row, by
- * `rowKey`, and keep the pages already shown. What was read for other `deps` is never handed out, not even for one
- * render.
+ * change of `deps` or `reload` starts again from the first page; `again` reads the pages shown once more, and `add`,
+ * `replace` and `remove` change one row, by `rowKey`: these keep what is shown. What was read for other `deps` is never
+ * handed out, not even for one render.
  */
 import type { Problem } from '@open-scheduler/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +21,8 @@ export interface PagedState<T> {
   more: boolean;
   showMore(): void;
   reload(): void;
+  /** Read the pages shown once more, which stay until the answer is there: a list with a dialog over it. */
+  again(): void;
   /** Put a new `row` on top, where it's seen, whichever page it will be on (needs `rowKey`). */
   add(row: T): void;
   /** Put `row` in place of the row with its key (needs `rowKey`). */
@@ -55,13 +57,22 @@ export function usePaged<T>(
   keyOf.current = rowKey;
   const controller = useRef<AbortController | null>(null);
 
-  const load = useCallback((from: string | null, append: boolean) => {
+  const load = useCallback((from: string | null, append: boolean, atLeast = 0) => {
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
     setLoading(true);
     setProblem(null);
-    latest.current(from, current.signal).then(
+    const pages = async (): Promise<Paged<T>> => {
+      let page = await latest.current(from, current.signal);
+      const rows = [...page.items];
+      while (page.next_cursor && rows.length < atLeast) {
+        page = await latest.current(page.next_cursor, current.signal);
+        rows.push(...page.items);
+      }
+      return { ...page, items: rows };
+    };
+    pages().then(
       (page) => {
         if (current.signal.aborted) return;
         setItems((before) => {
@@ -102,6 +113,10 @@ export function usePaged<T>(
       if (cursor !== null && !loading) load(cursor, true);
     },
     reload,
+    again: () => {
+      if (items === undefined || other) return reload();
+      load(null, false, items.length);
+    },
     add: (row: T) => {
       if (!rowKey) throw new Error('usePaged needs rowKey to add a row');
       // The first page is still on its way, asked for before there was this row.

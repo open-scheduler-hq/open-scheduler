@@ -12,7 +12,7 @@
  * drawn: `<Route path="webhooks/:webhook?" element={<WebhooksPage />} />` and `useRouteDialog('webhook')`.
  */
 import { useEffect, useRef } from 'react';
-import { type Location, useLocation, useNavigate, useParams } from 'react-router';
+import { type Location, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 export interface DialogAddress {
   /** What the address opens: `new`, or the id of the one that is edited; null when it opens nothing. */
@@ -110,3 +110,25 @@ export const useResourceDialog = (): DialogAddress => useQueryDialog('resource',
 
 /** Those of a series. */
 export const useSeriesDialog = (): DialogAddress => useQueryDialog('series', ['booking']);
+
+/** What stands over a page of an organization in its query, whichever page it is (pages/details-over.tsx). */
+const DETAILS = ['resource', 'booking', 'series'];
+
+/**
+ * A page's own query (its view, its filters), written in place of the one before. Details that stand over the page
+ * stay, whatever the page writes, and closing them still goes back the one step.
+ */
+export function usePageQuery(): [query: URLSearchParams, write: (next: URLSearchParams) => void] {
+  const [query, setQuery] = useSearchParams();
+  const { state } = useLocation();
+  const write = (next: URLSearchParams) => {
+    const written = new URLSearchParams(next);
+    for (const name of DETAILS) {
+      const value = query.get(name);
+      if (value === null) written.delete(name);
+      else written.set(name, value);
+    }
+    setQuery(written, { replace: true, state });
+  };
+  return [query, write];
+}

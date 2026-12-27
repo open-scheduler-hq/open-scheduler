@@ -36,7 +36,12 @@ if (typeof document !== 'undefined') {
 
 /** What opens something now: the element with the focus, or the button pressed where the click gave it none. */
 export function openerNow(): HTMLElement | null {
-  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  let active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  // A bar of a calendar or a timeline is inside its element, which can't take the focus itself.
+  for (let inner = active?.shadowRoot?.activeElement; inner instanceof HTMLElement; ) {
+    active = inner;
+    inner = inner.shadowRoot?.activeElement;
+  }
   if (pressed?.isConnected && pressed !== active && (!active || active.contains(pressed))) return pressed;
   return active === document.body ? null : active;
 }

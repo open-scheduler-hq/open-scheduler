@@ -184,6 +184,13 @@ test('the link at a form’s foot is in view with the buttons, and asks before i
   await page.goBack();
   await expect(details).toHaveCount(0);
   await expect(barOf(page, made.id).first()).toBeVisible();
+  // So does the focus, into the element that draws the timeline.
+  const focused = () =>
+    page.evaluate(() => {
+      const inside = document.activeElement?.shadowRoot?.activeElement;
+      return inside?.closest('[data-event-id]')?.getAttribute('data-event-id') ?? null;
+    });
+  await expect.poll(focused).toContain(made.id);
 });
 
 test('a button at a form’s foot asks in the place of all of them', async ({ page }, info) => {

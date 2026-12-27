@@ -145,6 +145,38 @@ describe('a booking’s details, over the list it is in', () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it('decide it there, and its row offers only what is still allowed', async () => {
+    const { dialog, link } = await opened(world(['approve', 'cancel']));
+    const row = within(link.closest('li') as HTMLElement);
+    expect(row.getByRole('button', { name: 'Cancel booking', hidden: true })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(await within(dialog).findByText('Confirmed')).toBeTruthy();
+    await waitFor(() => expect(row.queryByRole('button', { name: 'Cancel booking', hidden: true })).toBeNull());
+    expect(row.getByText('Confirmed')).toBeTruthy();
+  });
+
+  it('say that somebody else changed it, and its row stays in its place with how it is now', async () => {
+    let now = booking();
+    const { dialog, link } = await opened(
+      world(['cancel'], {
+        'GET /api/v1/bookings/{booking_id}': () => json(now),
+        'POST /api/v1/bookings/{booking_id}/cancel': () => {
+          now = booking({ status: 'confirmed', version: 5 });
+          return refused(412, 'booking.stale');
+        },
+      }),
+    );
+    const row = link.closest('li') as HTMLElement;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel booking' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, cancel it' }));
+    expect(await within(dialog).findByText('Confirmed')).toBeTruthy();
+    await waitFor(() => expect(within(row).getByText('Confirmed')).toBeTruthy());
+    expect(row.isConnected).toBe(true);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(link);
+  });
+
   it('ask before they drop a comment that was typed, on Escape and on Back', async () => {
     const { dialog } = await opened(world(['approve', 'cancel']));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add a comment' }));
@@ -289,6 +321,8 @@ describe('Equipment’s My bookings', () => {
       const form = await screen.findByRole('dialog', { name: 'Change booking' });
       // One dialog at a time: the details wait, out of sight and out of reach.
       expect(screen.getAllByRole('dialog')).toEqual([form]);
+      const aside = details.closest('[aria-hidden="true"]');
+      expect(aside && getComputedStyle(aside).visibility).toBe('hidden');
       fireEvent.change(within(form).getByLabelText('Day'), { target: { value: '2027-03-23' } });
       fireEvent.click(within(form).getByRole('button', { name: 'Save changes' }));
       await waitFor(() => expect(screen.getAllByRole('dialog')).toEqual([details]));

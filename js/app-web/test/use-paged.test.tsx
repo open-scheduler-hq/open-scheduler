@@ -116,3 +116,33 @@ it('reads the list again for a new row that comes before the list has', async ()
   await act(async () => answers[1]?.({ items: ['ana', 'zoe'] }));
   expect(result.current.items).toEqual(['ana', 'zoe']);
 });
+
+it('reads again as many pages as it shows, and keeps them until the answer is there', async () => {
+  const world = { round: 1, asked: [] as (string | null)[], answer: Promise.resolve() };
+  const seen: (string[] | undefined)[] = [];
+  const read = async (cursor: string | null): Promise<Paged<string>> => {
+    world.asked.push(cursor);
+    await world.answer;
+    const page = Number(cursor ?? 1);
+    return { items: [`row ${page}, read ${world.round}`], next_cursor: page < 3 ? String(page + 1) : null };
+  };
+  const { result } = renderHook(() => {
+    const paged = usePaged(read, []);
+    seen.push(paged.items);
+    return paged;
+  });
+  await act(async () => undefined);
+  await act(async () => result.current.showMore());
+  expect(result.current.items).toEqual(['row 1, read 1', 'row 2, read 1']);
+
+  seen.length = 0;
+  world.asked = [];
+  world.round = 2;
+  await act(async () => result.current.again());
+  expect(world.asked).toEqual([null, '2']);
+  expect(result.current.items).toEqual(['row 1, read 2', 'row 2, read 2']);
+  expect(result.current.more).toBe(true);
+  expect(seen).not.toContain(undefined);
+  await act(async () => result.current.showMore());
+  expect(result.current.items?.at(-1)).toBe('row 3, read 2');
+});

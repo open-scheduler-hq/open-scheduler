@@ -104,8 +104,11 @@ useBookingChanged((booking) => (booking ? list.replace(booking) : list.reload())
 <RowText title={title} link={details.link(booking.id)}>…</RowText>
 ```
 
-- **The page under it stays as it is.** Show the changed booking in its row, or read the list again with `kept`: a list
-  that begins anew loses its place, and the link the focus goes back to.
+- **The page under it stays as it is.** Show the changed booking in its row, or read the list again and keep it until
+  the answer is there (`again()` of `usePaged`, `kept` of `Loaded`): a list that begins anew loses its place, and the
+  link the focus goes back to.
+- **A page that writes its own query** (its view, its filters) does it with `usePageQuery()` instead of
+  `useSearchParams()`: details that stand over it stay, and closing them still goes back.
 - **The booking's own page stays** (`/o/:org/bookings/:id`), for emails and links from outside. Both draw the same facts
   and buttons, `BookingDetails`, in a frame of their own (`src/reads/details.tsx`).
 - **Its buttons stand in the foot**, those of several parts in one row (`JoinedActions`). A form that one of them opens

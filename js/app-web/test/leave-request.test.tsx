@@ -568,7 +568,7 @@ describe('whom it is for', () => {
     fireEvent.click(again);
     expect(await form.findByRole('option', { name: 'Cleo' })).toBeTruthy();
     expect(form.queryByRole('alert')).toBeNull();
-    expect(document.activeElement).toBe(form.getByLabelText('For'));
+    await waitFor(() => expect(document.activeElement).toBe(form.getByLabelText('For')));
   });
 
   it('still records HR’s own leave when the others can’t be read, and says so at the list', async () => {

@@ -205,7 +205,8 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     else if (AMOUNT_PARAMS.get(code)?.includes(key)) values[key] = amountText(value, params.unit, context);
     else if (typeof value === 'string' && TIMESTAMP.test(value)) {
       // ICU formats a Date in the browser's zone, so another zone's times go in as its wall clock.
-      values[key] = timeZone === undefined ? new Date(value) : wallClock(new Date(value), timeZone);
+      const time = instant(value);
+      values[key] = time === null ? value : timeZone === undefined ? time : wallClock(time, timeZone);
     } else if (Array.isArray(value)) values[key] = listText(code, key, value, context);
     else if (value === null || value === undefined) values[key] = '';
     else values[key] = value;
