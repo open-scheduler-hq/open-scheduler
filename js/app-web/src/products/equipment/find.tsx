@@ -56,7 +56,9 @@ import {
   InEquipmentZone,
   type ItemLook,
   type SeriesMade,
+  spanOf,
   startMoved,
+  type Times,
 } from './book';
 import { Booked } from './booked';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
@@ -346,6 +348,17 @@ const TIME_KEYS = [
   ['until', 'endDay'],
   ['to', 'endTime'],
 ] as const;
+
+/**
+ * The time an address asks for, as Find & book writes it, when it is a whole one that isn't over; else null. What
+ * stands over that page starts with it.
+ */
+export function searchedTimes(search: URLSearchParams, zone: string, now: number): Times | null {
+  const [startDay = '', startTime = '', endDay = '', endTime = ''] = TIME_KEYS.map(([name]) => search.get(name) ?? '');
+  const times = { startDay, startTime, endDay, endTime };
+  const { start, end, errors } = spanOf(times, zone, now);
+  return start !== null && end !== null && !errors.start && !errors.end ? times : null;
+}
 
 /** The coarsest step of the categories, in minutes. */
 const coarsest = (data: EquipmentData) => Math.max(1, ...data.categories.map((item) => item.minuteStep));

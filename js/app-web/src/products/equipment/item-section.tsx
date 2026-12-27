@@ -32,6 +32,7 @@ import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { type ApiClient, type Booking, CHECK_OUT_AHEAD_MS, type Resource, type Schemas } from '@open-scheduler/core';
 import { type ReactNode, useId, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { formatDay } from '../../admin/numbers';
 import { nextDay } from '../../admin/zoned';
 import type { ProductsClient } from '../../api/clients';
@@ -52,9 +53,9 @@ import type { Shell } from '../shell-data';
 import { instantOf, localOf } from '../times';
 import { BookDialog, InEquipmentZone, type SeriesMade, spanOf, startMoved, type Times } from './book';
 import { Booked } from './booked';
-import { type EquipmentCategory, type EquipmentData, readEquipment } from './data';
+import { type EquipmentCategory, type EquipmentData, linkedDay, readEquipment } from './data';
 import { DeskList, LoanLine } from './desk-rows';
-import { type OpenHours, openHoursOf, openingTimes, useWhenPassed } from './find';
+import { type OpenHours, openHoursOf, openingTimes, searchedTimes, useWhenPassed } from './find';
 import { shortSpan } from './find-form';
 import { DayAndTime, TakeOutOfService } from './out-of-service';
 import { IconLine, ItemHead } from './parts';
@@ -307,37 +308,47 @@ function OutOfServiceLines(props: { entries: readonly OutOfService[]; capacity: 
 }
 
 /** `BookIt` once the item's opening hours are read: the time it starts at keeps to them. */
-function BookWhenOpen(props: Omit<Parameters<typeof BookIt>[0], 'hours'> & { calendar: string | null }) {
+function BookWhenOpen(props: Omit<Parameters<typeof BookIt>[0], 'hours' | 'day'> & { calendar: string | null }) {
   const { calendar, ...rest } = props;
   const { library } = useClients();
   const { zone } = props.data;
+  const [search] = useSearchParams();
+  const [day] = useState(() => {
+    const named = linkedDay(`?${search.toString()}`);
+    return named !== null && named > localOf(new Date().toISOString(), zone).day ? named : null;
+  });
   const read = useApi(
-    async (signal) => ({ hours: await openHoursOf(library, calendar, zone, null, signal) }),
-    [library, calendar, zone],
+    async (signal) => ({ hours: await openHoursOf(library, calendar, zone, day, signal) }),
+    [library, calendar, zone, day],
   );
-  return read.data ? <BookIt {...rest} hours={read.data.hours} /> : <Waiting />;
+  return read.data ? <BookIt {...rest} day={day} hours={read.data.hours} /> : <Waiting />;
 }
 
 /**
- * A time to book it, in Equipment's zone, and "Book", which opens Equipment's dialog at that time. On a phone the time
+ * A time to book it, in Equipment's zone, and "Book", which opens Equipment's dialog at that time. It starts with the
+ * time searched for on Find & book, or on the day Rooms shows, when the page under it has one. On a phone the time
  * is in short words, as on Find & book, and pressing it shows its days and times: so "Book" is in view.
  */
 function BookIt(props: {
   data: EquipmentData;
   category: EquipmentCategory;
   item: { id: string; name: string; category: string; capacity: number };
-  /** The item's opening hours from now on. */
+  /** The day the address names, when it is one to come; else null. */
+  day: string | null;
+  /** The item's opening hours, from that day or now on. */
   hours: OpenHours;
   onBooked(): void;
 }) {
   const { t, tag } = useI18n();
   const phone = usePhone();
-  const { data, category, hours } = props;
+  const { data, category, day, hours } = props;
   const zone = data.zone;
-  const first = () => openingTimes(zone, category.minuteStep, null, Date.now(), hours);
-  const [times, setTimes] = useState<Times>(first);
+  const [search] = useSearchParams();
+  const first = () => openingTimes(zone, category.minuteStep, day, Date.now(), hours);
+  const [searched] = useState(() => searchedTimes(search, zone, Date.now()));
+  const [times, setTimes] = useState<Times>(() => searched ?? first());
   /** Whether the person picked a time: until then it is the default, which moves on when it passes. */
-  const [picked, setPicked] = useState(false);
+  const [picked, setPicked] = useState(searched !== null);
   const [, setPassed] = useState(0);
   /** Whether a phone shows the days and times. */
   const [changing, setChanging] = useState(false);

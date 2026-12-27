@@ -483,6 +483,24 @@ describe("Equipment's section on an item's page", () => {
     expect(link.getAttribute('href')).toMatch(/[?&]booking=b-made$/);
   });
 
+  it.each([
+    // A day alone, as Rooms has it: from its opening on.
+    ['?date=2027-03-22', ['2027-03-22', '09:00', '2027-03-22', '10:00']],
+    ['?date=2027-03-22&from=14:00&until=2027-03-22', ['2027-03-22', '09:00', '2027-03-22', '10:00']],
+    // Over, turned round, or no time at all: the next half hour.
+    ['?date=2027-03-08&from=14:00&until=2027-03-08&to=15:00', ['2027-03-15', '10:30', '2027-03-15', '11:30']],
+    ['?date=2027-03-08', ['2027-03-15', '10:30', '2027-03-15', '11:30']],
+    ['?date=2027-02-30&from=14:00&until=2027-02-30&to=15:00', ['2027-03-15', '10:30', '2027-03-15', '11:30']],
+    ['?date=2027-03-22&from=14:00&until=2027-03-21&to=15:00', ['2027-03-22', '09:00', '2027-03-22', '10:00']],
+  ])('starts with what the address says of a time: %s', async (search, times) => {
+    renderApp(`/o/a/r/r-tripods${search}`, world());
+    await screen.findByRole('button', { name: 'Book' });
+    const shown = ['Start day', 'Start time', 'End day', 'End time'].map(
+      (label) => (screen.getByLabelText(label) as HTMLInputElement).value,
+    );
+    expect(shown).toEqual(times);
+  });
+
   it('with a mouse, books it at a day and a time typed key by key', async () => {
     mouse();
     hours24();
@@ -560,6 +578,17 @@ describe("Equipment's section on an item's page", () => {
     byCategory.unmount();
     renderApp('/o/a/r/r-tripods', world({ item: { ...TRIPODS, calendar_id: 'c-own' }, more: hours }));
     expect(await times()).toEqual(['2027-03-22', '13:00', '2027-03-22', '14:00']);
+  });
+
+  it('starts at the opening of the day the address names, however far ahead', async () => {
+    const more = {
+      'GET /api/v1/resource-types': () => onePage(RESOURCE_TYPES.map((type) => ({ ...type, calendar_id: 'c-office' }))),
+      'GET /api/v1/calendars/{calendar_id}/working-time': weekdays('07:30', '17:00'),
+    };
+    renderApp('/o/a/r/r-tripods?date=2027-06-07', world({ more }));
+    await screen.findByRole('button', { name: 'Book' });
+    expect((screen.getByLabelText('Start day') as HTMLInputElement).value).toBe('2027-06-07');
+    expect((screen.getByLabelText('Start time') as HTMLInputElement).value).toBe('07:30');
   });
 
   it('starts at the next step when its opening hours can’t be read', async () => {

@@ -163,6 +163,17 @@ describe('an item’s details over Find & book', () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it('offer to book it at the time searched for on Find & book', async () => {
+    show('/o/a/equipment?date=2027-03-22&from=14:00&until=2027-03-23&to=11:00', world());
+    fireEvent.click(await screen.findByRole('link', { name: 'Microscope' }));
+    const dialog = within(await named('Microscope'));
+    await dialog.findByRole('button', { name: 'Book' });
+    const shown = ['Start day', 'Start time', 'End day', 'End time'].map(
+      (label) => (dialog.getByLabelText(label) as HTMLInputElement).value,
+    );
+    expect(shown).toEqual(['2027-03-22', '14:00', '2027-03-23', '11:00']);
+  });
+
   it('book it in their place, say so, and the list under them is read again', async () => {
     const { api, dialog, link } = await opened();
     const finds = () => api.requests.filter((request) => request.path.endsWith('/equipment/find')).length;
