@@ -10,6 +10,7 @@ import { adminApi, sent, workspaceOut } from './admin';
 import { wayBack } from './back';
 import { choose, chosen, mouse } from './controls';
 import { type Handler, json, refused } from './fake-api';
+import { timelineOut } from './leave';
 import { renderApp } from './render';
 
 const TEAM = { ...workspaceOut('w-team', 'Team'), description: 'The whole team' };
@@ -150,6 +151,107 @@ describe('the workspaces in the admin area', () => {
       views: { default: 'calendar', group_by: 'department', utilization: 'left', host },
     });
     expect(await within(views).findByText('Saved.')).toBeTruthy();
+  });
+
+  describe('Group by', () => {
+    const select = (key: string, label: string, more: object = {}) => ({
+      key,
+      label,
+      type: 'select',
+      options: [{ value: 'a', label: 'A' }],
+      ...more,
+    });
+    /** What the workspace's timeline says of its people: one department each, several skills, a private grade. */
+    const timeline = (
+      fields: object[] = [
+        select('department', 'Department'),
+        select('skills', 'Skills', { multiple: true }),
+        select('grade', 'Grade', { private: true }),
+      ],
+    ) =>
+      json(
+        timelineOut({
+          nodes: [{ id: 'n-1', parent_id: null, resource_id: 'r-1', label: null, position: 0 }],
+          resources: [{ id: 'r-1', name: 'Ann', resource_type_id: 'rt-1', fields: {} }],
+          resource_types: [{ id: 'rt-1', field_defs: fields }],
+        } as unknown as Parameters<typeof timelineOut>[0]),
+      );
+    const open = async (views: object, read: Handler = () => timeline()) => {
+      let stored = { ...TEAM, views };
+      const fake = api({
+        'GET /api/v1/workspaces/{workspace_id}': () => json(stored),
+        'GET /api/v1/workspaces/{workspace_id}/timeline': read,
+        'PATCH /api/v1/workspaces/{workspace_id}': (request) => {
+          stored = { ...stored, ...(request.body as object) };
+          return json(stored);
+        },
+      });
+      renderApp('/o/a/admin/advanced/workspaces/w-team', fake);
+      const part = within(await screen.findByRole('region', { name: 'Views' }));
+      const field = () => part.getByLabelText('Group by') as HTMLSelectElement;
+      const names = () => [...field().options].map((option) => option.text);
+      const save = async () => {
+        fireEvent.click(part.getByRole('button', { name: 'Save views' }));
+        await waitFor(() => expect(sent(fake.requests, 'PATCH', '/api/v1/workspaces/w-team')).toHaveLength(1));
+        return sent(fake.requests, 'PATCH', '/api/v1/workspaces/w-team')[0]?.body;
+      };
+      return { part, field, names, save, requests: fake.requests };
+    };
+
+    it('offers what the timeline’s own offers, by name', async () => {
+      const { part, field, names, save, requests } = await open({});
+      await waitFor(() => expect(names()).toEqual(['Default', 'Workspace tree', 'Department', 'None']));
+      fireEvent.change(field(), { target: { value: 'department' } });
+      expect(await save()).toEqual({ views: { group_by: 'department' } });
+      expect(await part.findByText('Saved.')).toBeTruthy();
+      // The form starts anew after a save; the names are there still, not read again.
+      expect(field().selectedOptions[0]?.text).toBe('Department');
+      expect(sent(requests, 'GET', '/api/v1/workspaces/w-team/timeline')).toHaveLength(1);
+    });
+
+    it('keeps the saved field while its name is being read', async () => {
+      const { field, names, save } = await open(
+        { group_by: 'department' },
+        () => new Promise<Response>(() => undefined),
+      );
+      expect(names()).toEqual(['Default', 'Workspace tree', 'department', 'None']);
+      expect(field().value).toBe('department');
+      expect(await save()).toEqual({ views: { group_by: 'department' } });
+    });
+
+    // Gone, of several values, private: the timeline shows the tree for each.
+    it.each(['floor', 'skills', 'grade'])('keeps a saved field that can’t group, and says so: %s', async (key) => {
+      const { field, names } = await open({ group_by: key });
+      const label = `${key} (can’t be used for grouping)`;
+      await waitFor(() => expect(names()).toEqual(['Default', 'Workspace tree', 'Department', label, 'None']));
+      expect(field().value).toBe(key);
+    });
+
+    it('knows a field saved with spaces around its key', async () => {
+      const { field, names } = await open({ group_by: ' department ' });
+      await waitFor(() => expect(names()).toEqual(['Default', 'Workspace tree', 'Department', 'None']));
+      expect(field().value).toBe('department');
+    });
+
+    it('has a saved “None” once', async () => {
+      const { field, names } = await open({ group_by: 'none' });
+      await waitFor(() => expect(names()).toEqual(['Default', 'Workspace tree', 'Department', 'None']));
+      expect(field().selectedOptions[0]?.text).toBe('None');
+    });
+
+    it('leaves out a field whose key is the word for the tree or for none', async () => {
+      const { field, names } = await open({ group_by: 'none' }, () =>
+        timeline([select('tree', 'Kind of tree'), select('none', 'Nothing'), select('department', 'Department')]),
+      );
+      await waitFor(() => expect(names()).toEqual(['Default', 'Workspace tree', 'Department', 'None']));
+      expect(field().selectedOptions[0]?.text).toBe('None');
+    });
+
+    it('says when the fields can’t be read, and still offers the rest', async () => {
+      const { part, names } = await open({}, () => refused(500, 'internal_error'));
+      expect(await part.findByText('The fields couldn’t be loaded. Reload the page to choose one.')).toBeTruthy();
+      expect(names()).toEqual(['Default', 'Workspace tree', 'None']);
+    });
   });
 
   it('takes its time zone and its views from their lists with a mouse', async () => {

@@ -231,6 +231,8 @@ differently there too: see the end of Changed, and Fixed.
   (1 of 2)" is there in full; it was cut off beside an empty half of a page.
 - **The main button of every page is the last one beside its name**, at the right end where there's room: "Give a
   qualification" was below the text, "New allocation" on Planning's Schedule and "Add a person" on People came first.
+- **"Group by" in a workspace's settings is a choice by name**: the workspace's tree, each field with choices, or none, as
+  on the timeline. It wanted the field's key typed in.
 - **The names in the lists of Organization admin have no line under them**, as in every other list: it comes under the
   pointer.
 - **The calendar marks today, and today only, with a filled circle.** The day it's on, as the first of a week after

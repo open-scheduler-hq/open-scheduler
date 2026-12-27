@@ -6,11 +6,12 @@
  */
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
-import type { Problem } from '@open-scheduler/core';
+import { groupingFields, type Problem } from '@open-scheduler/core';
 import { saveDownload } from '@open-scheduler/elements/plugins';
 import { useRef, useState } from 'react';
 import { problemOf, unwrap } from '../api/problems';
 import type { WorkspaceOut } from '../api/types';
+import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { Field, SelectField, TextAreaField } from '../ui/field';
@@ -77,6 +78,60 @@ function TemplateExport(props: { workspace: WorkspaceOut; disabled: boolean }) {
 
 type Views = NonNullable<WorkspaceOut['views']>;
 
+/** The fields the workspace's timeline can be grouped by, as its own "Group by" has them. */
+function useGroupingFields(workspace: string) {
+  const { library } = useClients();
+  return useApi(
+    async (signal) => {
+      const now = Date.now(); // the fields don't hang on the days: an hour is enough
+      const [from, to] = [new Date(now).toISOString(), new Date(now + 3_600_000).toISOString()];
+      return groupingFields(
+        await unwrap(
+          library.GET('/v1/workspaces/{workspace_id}/timeline', {
+            params: { path: { workspace_id: workspace }, query: { from, to } },
+            signal,
+          }),
+        ),
+      );
+    },
+    [library, workspace],
+  );
+}
+
+/**
+ * What the timeline is grouped by: the workspace's tree, a field with choices, nothing. The saved one is always among
+ * them, so that saving something else can't lose it: by its key until the fields are read, and with a word on it when
+ * it's none of them (gone, private, of several values), as the timeline shows the tree then. A field whose key is
+ * `tree` or `none` can't be meant by it.
+ */
+function GroupByField(props: { fields: ReturnType<typeof useGroupingFields>; saved: string; disabled: boolean }) {
+  const { t } = useI18n();
+  const { fields, saved } = props;
+  const named = [
+    { value: '', label: t('app.adminWorkspaces.viewsDefault') },
+    { value: 'tree', label: t('ui.group.tree') },
+    ...(fields.data ?? [])
+      .filter((field) => field.key !== 'tree' && field.key !== 'none')
+      .map((field) => ({ value: field.key, label: field.label })),
+  ];
+  const known = saved === 'none' || named.some((choice) => choice.value === saved);
+  const unknown = fields.data ? t('app.adminWorkspaces.groupByUnusable', { field: saved }) : saved;
+  return (
+    <SelectField
+      name="group_by"
+      label={t('app.adminWorkspaces.groupBy')}
+      hint={t(fields.problem ? 'app.adminWorkspaces.groupByUnread' : 'app.adminWorkspaces.groupByHint')}
+      options={[
+        ...named,
+        ...(known ? [] : [{ value: saved, label: unknown }]),
+        { value: 'none', label: t('ui.group.none') },
+      ]}
+      defaultValue={saved}
+      disabled={props.disabled}
+    />
+  );
+}
+
 /**
  * Where the workspace's pages start: the view, its range, the timeline's grouping and its
  * utilization strip. Saved as one object, which replaces the stored one: the host's own part goes back as it was, and
@@ -92,6 +147,7 @@ function ViewsSection(props: {
   const { library } = useClients();
   const [note, setNote] = useState<string | null>(null);
   const views: Views = props.workspace.views ?? {};
+  const fields = useGroupingFields(props.workspace.id);
   const choices = (prefix: string, values: readonly string[]) => [
     { value: '', label: t('app.adminWorkspaces.viewsDefault') },
     ...values.map((value) => ({ value, label: t(`${prefix}.${value}`) })),
@@ -153,15 +209,7 @@ function ViewsSection(props: {
           defaultValue={views.range ?? ''}
           disabled={props.disabled}
         />
-        <Field
-          name="group_by"
-          label={t('app.adminWorkspaces.groupBy')}
-          hint={t('app.adminWorkspaces.groupByHint')}
-          maxLength={200}
-          autoComplete="off"
-          defaultValue={views.group_by ?? ''}
-          disabled={props.disabled}
-        />
+        <GroupByField fields={fields} saved={views.group_by?.trim() ?? ''} disabled={props.disabled} />
         <SelectField
           name="utilization"
           label={t('app.adminWorkspaces.utilization')}
