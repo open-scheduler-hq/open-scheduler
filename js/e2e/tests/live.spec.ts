@@ -14,6 +14,7 @@ import {
   closeWindows,
   create,
   DAY,
+  discardChanges,
   drag,
   formField,
   HOUR,
@@ -260,6 +261,7 @@ test('a change elsewhere leaves a new booking Alice is typing alone, and loads o
   expect(loads.sent).toBe(0);
 
   await formField(form, 'close').click();
+  await discardChanges(page);
   await expect(sheet(page)).toHaveCount(0);
   await expect.poll(() => loads.sent, { timeout: SOON }).toBe(1); // the load that waited
 });

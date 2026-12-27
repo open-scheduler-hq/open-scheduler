@@ -120,9 +120,7 @@ test('a second vacation over the same days snaps back with the reason', async ({
   const refused = nextWrite(page, 'PATCH');
   await drag(page, before, { x: before.x, y: (await center(await row(page, 'Alice'))).y });
   expect((await refused).status()).toBe(422);
-  await expect(toast(page)).toHaveText(
-    'Alice already has a booking of this kind (Dec 21, 2026, 12:00 AM – Dec 23, 2026, 12:00 PM).',
-  );
+  await expect(toast(page)).toHaveText('Alice already has a booking of this kind (Dec 21 – 23, 2026, to midday).');
   await expect.poll(async () => Math.round((await center(target)).y - before.y)).toBe(0);
 });
 

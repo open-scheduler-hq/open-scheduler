@@ -10,6 +10,7 @@ import {
   bar,
   center,
   dayStart,
+  discardChanges,
   drag,
   formField,
   formLines,
@@ -503,6 +504,7 @@ test.describe('in a browser east of UTC', () => {
     await choice.kind.selectOption('monthly');
     await expect(formField(form, 'repeat-month-day')).toHaveValue('12');
     await formField(form, 'close').click();
+    await discardChanges(page);
     await expect(sheet(page)).toHaveCount(0);
   });
 });

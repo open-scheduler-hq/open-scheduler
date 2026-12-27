@@ -13,6 +13,7 @@ import {
   closeWindows,
   create,
   DAY,
+  discardChanges,
   formField,
   HOUR,
   newWindow,
@@ -116,6 +117,7 @@ test('a new booking Alice is typing stays open through restarts, and the timelin
   expect(loads.sent).toBe(0); // the restart's load waits
 
   await formField(form, 'close').click();
+  await discardChanges(page);
   await expect(sheet(page)).toHaveCount(0);
   await expect.poll(() => loads.sent, { timeout: SOON }).toBeGreaterThanOrEqual(1);
   await expect.poll(() => streams.sent, { timeout: SOON }).toBeGreaterThanOrEqual(1); // and the stream goes on

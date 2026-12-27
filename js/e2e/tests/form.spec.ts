@@ -516,14 +516,14 @@ test('a refusal names whole and half days as the form does: the workspace’s, w
 test('the form over a view asks before what was entered goes, and Escape in its lists and dialogs is theirs', async ({
   page,
 }) => {
-  await open(page, week('2027-04-26'));
+  await open(page, week('2028-02-07'));
   await showWorkspace(page, 'Vacation', VACATION_ROWS);
   const booked = {
     workspace: 'Vacation',
     type: 'Vacation',
     resource: 'Alice',
-    start: '2027-04-25T22:00:00Z', // Monday in Berlin
-    end: '2027-04-27T22:00:00Z',
+    start: '2028-02-06T23:00:00Z', // Monday in Berlin
+    end: '2028-02-08T23:00:00Z',
     description: 'A long weekend',
   };
   const vacation = await create(page, { ...booked, status: 'confirmed' });

@@ -11,6 +11,7 @@ import {
   center,
   create,
   DAY,
+  discardChanges,
   drag,
   formField,
   open,
@@ -128,6 +129,7 @@ test('Edit in the menu opens the form too, and Escape closes it without saving',
   await expect(formField(form, 'description')).toHaveValue('Opened from the menu');
   await formField(form, 'description').fill('Not saved');
   await page.keyboard.press('Escape');
+  await discardChanges(page);
   await expect(sheet(page)).toHaveCount(0);
   const reread = await page.request.get(`/scheduler/v1/bookings/${imaging.id}`);
   expect(((await reread.json()) as Booking).description).toBe('Opened from the menu');

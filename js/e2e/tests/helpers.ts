@@ -302,6 +302,14 @@ export async function openForm(page: Page, target: Locator): Promise<Locator> {
   return form;
 }
 
+/** Says that what was entered in the form over the view may go, which it asks before it closes. */
+export async function discardChanges(page: Page): Promise<void> {
+  await page
+    .getByRole('dialog', { name: 'Discard your changes?' })
+    .getByRole('button', { name: 'Discard', exact: true })
+    .click();
+}
+
 /** One of the form's controls by its name: `type`, `booked-for`, `confirm`, `description`, `amount`, `save`, … */
 export function formField(form: Locator, name: string): Locator {
   return form.locator(`[name="${name}"]`);
