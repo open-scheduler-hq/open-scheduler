@@ -12,7 +12,6 @@ import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import type { Schemas } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
-import { useState } from 'react';
 import { Link } from 'react-router';
 import { AdminList, type Column } from '../../admin/list';
 import { formatAmount } from '../../admin/numbers';
@@ -25,6 +24,7 @@ import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
 import { canWritePeople, useDirectory } from '../../people/directory';
 import { readAll } from '../../reads/pages';
+import { usePageQuery, withChosen } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { CONTROL_TOUCH, TOUCH } from '../../theme/theme';
 import { AddButton } from '../../ui/add-button';
@@ -151,15 +151,19 @@ export function ReportsPage(props: BuiltinPageProps) {
   );
 }
 
-const OFFSETS = [-1, 0, 1] as const;
+/** The leave years offered, by where they are from today's: `?year=last`. */
+const YEARS = { last: -1, this: 0, next: 1 } as const;
+const isYear = (value: string | null): value is keyof typeof YEARS => value !== null && Object.hasOwn(YEARS, value);
 const NO_TEAM = 'none';
 
 function Report(props: BuiltinPageProps & { data: LeaveData }) {
   const { t, tag } = useI18n();
   const { library, products } = useClients();
   const { data, workspace } = props;
-  const [offset, setOffset] = useState<number>(0);
-  const [team, setTeam] = useState('');
+  const [query, write] = usePageQuery();
+  const asked = query.get('year');
+  const chosen = isYear(asked) ? asked : 'this';
+  const offset = YEARS[chosen];
   const today = useWorkspaceToday(data.zone);
   const people = useApi(
     async (signal) => {
@@ -208,6 +212,8 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
       person.teamNode ? [[person.teamNode, person.team ?? ''] as const] : [],
     ),
   );
+  const askedTeam = query.get('team') ?? '';
+  const team = askedTeam === NO_TEAM || teams.has(askedTeam) ? askedTeam : '';
   const rows = (people.data?.listed ?? [])
     .filter((person) => team === '' || (person.teamNode ?? NO_TEAM) === team)
     .flatMap((person) =>
@@ -274,13 +280,13 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
         <SelectField
           name="year"
           label={t('app.leave.reports.year')}
-          value={String(offset)}
-          onChange={(value) => setOffset(Number(value))}
+          value={chosen}
+          onChange={(value) => write(withChosen(query, { year: value === 'this' ? '' : value }))}
           options={
             today
-              ? OFFSETS.map((item) => {
-                  const { first, last } = leaveYear(today, month, item);
-                  return { value: String(item), label: yearName(first, last) };
+              ? Object.entries(YEARS).map(([value, from]) => {
+                  const { first, last } = leaveYear(today, month, from);
+                  return { value, label: yearName(first, last) };
                 })
               : []
           }
@@ -289,7 +295,7 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
           name="team"
           label={t('app.leave.reports.filterTeam')}
           value={team}
-          onChange={setTeam}
+          onChange={(value) => write(withChosen(query, { team: value }))}
           options={[
             { value: '', label: t('app.leave.reports.everyTeam') },
             ...[...teams]

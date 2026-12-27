@@ -125,12 +125,24 @@ function withDetailsOf(now: URLSearchParams, next: URLSearchParams): URLSearchPa
   return written;
 }
 
+export type PageQuery = readonly [query: URLSearchParams, write: (next: URLSearchParams) => void];
+
+/** `query` with what was chosen: a name without a value goes. */
+export function withChosen(query: URLSearchParams, chosen: Readonly<Record<string, string | undefined>>) {
+  const next = new URLSearchParams(query);
+  for (const [name, value] of Object.entries(chosen)) {
+    if (value) next.set(name, value);
+    else next.delete(name);
+  }
+  return next;
+}
+
 /**
  * A page's own query (its view, its filters), written in place of the one before. Details that stand over the page
  * stay, whatever the page writes, and closing them still goes back the one step. What was written meanwhile stands on
  * the details' own step: it is written again on the one that is left.
  */
-export function usePageQuery(): [query: URLSearchParams, write: (next: URLSearchParams) => void] {
+export function usePageQuery(): PageQuery {
   const [query, setQuery] = useSearchParams();
   const { state } = useLocation();
   const led = useNavigationType() === 'PUSH';

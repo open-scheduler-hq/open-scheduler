@@ -3,7 +3,7 @@
  * utilization by month, weighted by capacity; out of service and closed said in words; and the CSV file of it.
  */
 import type { Schemas } from '@open-scheduler/core';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dayIn, dayStart, nextDay } from '../src/admin/zoned';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
@@ -336,6 +336,58 @@ describe('Reports', () => {
     expect(rows().map((cells) => cells[1])).toEqual(['All items', 'Laptop', 'Projector']);
     expect(reads(api)).toHaveLength(1);
   });
+
+  it('keeps what was chosen in its address, so a reload or a link shows the same report', async () => {
+    const api = world();
+    const { location } = renderApp('/o/a/equipment/reports', api);
+    await shown();
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'thisYear' } });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'rt-loan' } });
+    await waitFor(() => expect(location()).toBe('/o/a/equipment/reports?period=thisYear&category=rt-loan'));
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'custom' } });
+    fireEvent.change(await screen.findByLabelText('First day'), { target: { value: '2026-02-01' } });
+    await waitFor(() =>
+      expect(Object.fromEntries(new URL(location(), 'http://x').searchParams)).toMatchObject({
+        period: 'custom',
+        first: '2026-02-01',
+        category: 'rt-loan',
+      }),
+    );
+    const address = location();
+    const last = reads(api).at(-1);
+    cleanup();
+
+    const again = world();
+    const { location: later } = renderApp(address, again);
+    await shown();
+    expect((screen.getByLabelText('Period') as HTMLSelectElement).value).toBe('custom');
+    expect((screen.getByLabelText('First day') as HTMLInputElement).value).toBe('2026-02-01');
+    expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('rt-loan');
+    expect(reads(again)).toEqual([last]);
+    // What the page starts with isn't in the address.
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'lastMonth' } });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: '' } });
+    await waitFor(() => expect(later()).toBe('/o/a/equipment/reports'));
+  });
+
+  it.each(['?period=someday&category=gone', '?period=custom&first=2026-99-99&last=2026-02-30'])(
+    'makes nothing of an address that says nothing: %s',
+    async (search) => {
+      const api = world();
+      renderApp(`/o/a/equipment/reports${search}`, api);
+      const period = (await screen.findByLabelText('Period')) as HTMLSelectElement;
+      if (search.includes('custom')) {
+        expect(period.value).toBe('custom');
+        expect(screen.getAllByText('Enter a day.').length).toBeGreaterThan(0);
+        expect(reads(api)).toHaveLength(0);
+        return;
+      }
+      await shown();
+      expect(period.value).toBe('lastMonth');
+      expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('');
+      expect(rows().length).toBeGreaterThan(3);
+    },
+  );
 
   it('exports the rows it shows as a CSV file', async () => {
     renderApp('/o/a/equipment/reports', world());

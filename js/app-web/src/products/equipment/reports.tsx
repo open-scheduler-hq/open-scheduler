@@ -20,7 +20,7 @@ import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import type { Schemas } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router';
 import { AdminList, type Column } from '../../admin/list';
 import { dayIn, dayStart, nextDay } from '../../admin/zoned';
@@ -31,6 +31,7 @@ import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
 import { type PeriodChoice, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
 import { useResourceLink } from '../../reads/resource-link';
+import { usePageQuery, withChosen } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
 import { Filters } from '../../ui/filters';
@@ -45,7 +46,7 @@ type UtilizationOut = Schemas['UtilizationOut'];
 type UtilizationValue = Schemas['UtilizationValueOut'];
 type Span = Schemas['UtilizationBucketOut'];
 
-/** The periods offered, beside any two days. */
+/** The periods offered, beside any two days; the page starts with the first. */
 const CHOICES: readonly PeriodChoice[] = [
   'lastMonth',
   'thisMonth',
@@ -296,8 +297,10 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   const { library } = useClients();
   const { data, workspace } = props;
   const today = useWorkspaceToday(data.zone);
-  const chosen = useChosenPeriod<PeriodChoice>({ first: 'lastMonth', days: periodOf, today, zone: data.zone });
-  const [category, setCategory] = useState('');
+  const address = usePageQuery();
+  const [query, write] = address;
+  const chosen = useChosenPeriod({ address, choices: CHOICES, days: periodOf, today, zone: data.zone });
+  const category = data.allCategories.find((item) => item.id === query.get('category'))?.id ?? '';
   const tree = useEquipmentTree(workspace, data);
 
   const { period, bounds } = chosen;
@@ -397,7 +400,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   return (
     <>
       <Filters>
-        <ReportPeriodFields chosen={chosen} choices={CHOICES} words="app.equipment.reports" />
+        <ReportPeriodFields chosen={chosen} words="app.equipment.reports" />
         <SelectField
           name="category"
           label={t('app.equipment.reports.category')}
@@ -406,7 +409,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
             ...categories.map((item) => ({ value: item.id, label: item.name })),
           ]}
           value={category}
-          onChange={setCategory}
+          onChange={(value) => write(withChosen(query, { category: value }))}
         />
         <Button startIcon={<FileDownloadOutlined />} disabled={loading || shown.length === 0} onClick={download}>
           {t('app.equipment.reports.export')}

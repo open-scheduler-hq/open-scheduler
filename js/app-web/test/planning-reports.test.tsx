@@ -4,7 +4,7 @@
  * hours per project and per client, counted as budgets count them; and a CSV file of each.
  */
 import type { Schemas, Utilization } from '@open-scheduler/core';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '../src/api/products-schema';
 import { type PlanRow, planningOf } from '../src/products/planning/data';
@@ -518,6 +518,22 @@ describe('the Reports page', () => {
       'Engineer',
       'Sales lead',
     ]);
+  });
+
+  it('keeps the period and the grouping in its address', async () => {
+    const { location } = renderApp('/o/a/planning/reports', world());
+    await table('Utilization per person');
+    fireEvent.change(screen.getByLabelText('Utilization per'), { target: { value: 'teams' } });
+    await waitFor(() => expect(location()).toBe('/o/a/planning/reports?grouping=teams'));
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'nextQuarter' } });
+    await waitFor(() => expect(location()).toBe('/o/a/planning/reports?grouping=teams&period=nextQuarter'));
+    cleanup();
+    const api = world();
+    renderApp('/o/a/planning/reports?grouping=teams&period=nextQuarter', api);
+    await waitFor(() =>
+      expect(reads(api, '/planning/hours')).toEqual([{ from: '2027-04-01', to: '2027-07-01', step: 'week' }]),
+    );
+    expect((screen.getByLabelText('Utilization per') as HTMLSelectElement).value).toBe('teams');
   });
 
   it('lists planned hours per project and per client, and says leave isn’t subtracted', async () => {

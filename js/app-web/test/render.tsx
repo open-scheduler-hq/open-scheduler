@@ -85,10 +85,11 @@ export function apiFor(
 /** Reports the router's location to `seen`, and its `navigate` to `steer`. */
 function Probe(props: {
   seen(location: Location, how: NavigationType): void;
-  steer(to: (path: string) => void): void;
+  steer(to: (path: string | number) => void): void;
 }) {
   props.seen(useLocation(), useNavigationType());
-  props.steer(useNavigate());
+  const navigate = useNavigate();
+  props.steer((to) => (typeof to === 'number' ? navigate(to) : navigate(to)));
   return null;
 }
 
@@ -96,7 +97,7 @@ function Probe(props: {
 function tracker() {
   let current: Location | null = null;
   let navigation: NavigationType | null = null;
-  let navigate: (path: string) => void = () => undefined;
+  let navigate: (path: string | number) => void = () => undefined;
   const visited: string[] = [];
   return {
     probe: (
@@ -112,8 +113,8 @@ function tracker() {
       />
     ),
     visited: () => [...visited],
-    /** Moves the router to `path`, as a link inside the app would. */
-    go: (path: string) => act(() => navigate(path)),
+    /** Moves the router to `path`, as a link inside the app would, or by so many steps: `-1` is Back. */
+    go: (path: string | number) => act(() => navigate(path)),
     location: () => (current ? `${current.pathname}${current.search}` : ''),
     current: () => current,
     how: () => navigation,

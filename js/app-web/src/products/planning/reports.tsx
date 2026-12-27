@@ -23,7 +23,7 @@ import {
   utilizationPercent,
 } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
-import { type ReactNode, useId, useMemo, useState } from 'react';
+import { type ReactNode, useId, useMemo } from 'react';
 import { Link } from 'react-router';
 import { AdminList, type Column } from '../../admin/list';
 import { nextDay } from '../../admin/zoned';
@@ -34,6 +34,7 @@ import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
 import { type Period, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
+import { usePageQuery, withChosen } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
 import { Filters } from '../../ui/filters';
@@ -441,13 +442,10 @@ function Report(props: { organization: string; data: PlanningData }) {
   const { data } = props;
   const id = useId();
   const today = useWorkspaceToday(data.zone);
-  const chosen = useChosenPeriod<PlanningChoice>({
-    first: 'thisMonth',
-    days: planningPeriod,
-    today,
-    zone: data.zone,
-  });
-  const [grouping, setGrouping] = useState<Grouping>('people');
+  const address = usePageQuery();
+  const [query, write] = address;
+  const chosen = useChosenPeriod({ address, choices: CHOICES, days: planningPeriod, today, zone: data.zone });
+  const grouping = GROUPINGS.find((item) => item === query.get('grouping')) ?? 'people';
   const people = usePlanPeople(data);
 
   const { period, bounds } = chosen;
@@ -504,13 +502,13 @@ function Report(props: { organization: string; data: PlanningData }) {
   return (
     <>
       <Filters>
-        <ReportPeriodFields chosen={chosen} choices={CHOICES} words="app.planning.reports" />
+        <ReportPeriodFields chosen={chosen} words="app.planning.reports" />
         <SelectField
           name="grouping"
           label={t('app.planning.reports.per')}
           options={GROUPINGS.map((value) => ({ value, label: t(`app.planning.reports.grouping.${value}`) }))}
           value={grouping}
-          onChange={(value) => setGrouping(GROUPINGS.find((item) => item === value) ?? 'people')}
+          onChange={(value) => write(withChosen(query, { grouping: value === 'people' ? '' : value }))}
         />
       </Filters>
       {read && (

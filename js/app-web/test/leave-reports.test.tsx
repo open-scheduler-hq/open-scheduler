@@ -169,9 +169,9 @@ describe('Reports', () => {
       'Mar 2027 – Feb 2028',
       'Mar 2028 – Feb 2029',
     ]);
-    fireEvent.change(year, { target: { value: '-1' } });
+    fireEvent.change(year, { target: { value: 'last' } });
     await waitFor(() => expect(dates(api).at(-1)).toBe('2027-02-28'));
-    fireEvent.change(year, { target: { value: '1' } });
+    fireEvent.change(year, { target: { value: 'next' } });
     await waitFor(() => expect(dates(api).at(-1)).toBe('2028-03-01'));
   });
 
@@ -189,6 +189,22 @@ describe('Reports', () => {
     expect(screen.getByRole('link', { name: 'Ben' })).toBeTruthy();
   });
 
+  it('keeps the year and the team in its address: Back from a person leads to the same report', async () => {
+    const { location, go } = renderApp('/o/a/leave/reports', world());
+    await screen.findByRole('link', { name: 'Dan' });
+    fireEvent.change(screen.getByLabelText('Leave year'), { target: { value: 'last' } });
+    await screen.findByRole('link', { name: 'Dan' });
+    fireEvent.change(screen.getByLabelText('Team'), { target: { value: 'none' } });
+    await waitFor(() => expect(location()).toBe('/o/a/leave/reports?year=last&team=none'));
+    fireEvent.click(await screen.findByRole('link', { name: 'Dan' }));
+    await waitFor(() => expect(location()).toBe('/o/a/people/p-dan'));
+    await go(-1);
+    await screen.findByRole('link', { name: 'Dan' });
+    expect((screen.getByLabelText('Leave year') as HTMLSelectElement).value).toBe('last');
+    expect((screen.getByLabelText('Team') as HTMLSelectElement).value).toBe('none');
+    expect(screen.queryByRole('link', { name: 'Ben' })).toBeNull();
+  });
+
   it('keeps who left in the year they worked in', async () => {
     const olga = { ...RESOURCES[0], id: 'p-olga', name: 'Olga', user_id: null, active_until: '2026-05-31' };
     const more: LeaveWorld['more'] = {
@@ -200,7 +216,7 @@ describe('Reports', () => {
     renderApp('/o/a/leave/reports', world([ALICE, balanceOut('p-olga', { allowance: 13 })], { more }));
     await screen.findByRole('link', { name: 'Alice' });
     expect(screen.queryByRole('link', { name: 'Olga' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Leave year'), { target: { value: '-1' } });
+    fireEvent.change(screen.getByLabelText('Leave year'), { target: { value: 'last' } });
     expect(await screen.findByRole('link', { name: 'Olga' })).toBeTruthy();
   });
 

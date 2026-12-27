@@ -92,6 +92,8 @@ differently there too: see the end of Changed, and Fixed.
 - **What you entered in a dialog isn't lost by accident**: closing it asks first, and so does the browser's Back. That
   holds for the forms that request leave, plan someone and book a room or an item too. The buttons stay in view while a
   long form scrolls.
+- **A report keeps its period and its filters** when the page is reloaded, on the way back from a person or an item, and
+  in a bookmark or a link you send. That holds for the reports of Leave, Equipment & rooms and Resource planning.
 - **Some things take fewer steps**: several people are added to a group at once, and several resources to a workspace's
   tree. A category can be added while you add an item, and an item's last day is in its form. A booking type's budget
   and a calendar's working hours open from their rows. The pages of a quota and of a webhook say what it is set to.

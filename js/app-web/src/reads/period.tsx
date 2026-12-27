@@ -3,9 +3,9 @@
  * they read in a workspace's zone. The products' reports share the fields; each has its own choices and words.
  */
 import { dateFormat } from '@open-scheduler/core';
-import { type Dispatch, type SetStateAction, useState } from 'react';
 import { dayStart, nextDay } from '../admin/zoned';
 import { useI18n } from '../i18n/provider';
+import { type PageQuery, withChosen } from '../routing/dialog-address';
 import { DayField } from '../ui/day-field';
 import { SelectField } from '../ui/field';
 
@@ -49,7 +49,11 @@ export function periodOf(choice: PeriodChoice, today: string): Period {
   }
 }
 
-const isDay = (value: string) => DAY.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+/** Whether `value` is a day there is: an address can say anything. */
+function isDay(value: string): boolean {
+  const at = DAY.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+  return at !== null && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
+}
 
 export type Bounds = { from: string; to: string } | { field: 'first' | 'last'; code: string };
 
@@ -67,48 +71,55 @@ export function boundsOf(period: Period, zone: string): Bounds {
 
 /** What a report's person has chosen. */
 interface ChosenPeriod<Choice extends string> {
+  choices: readonly Choice[];
   choice: Choice | typeof CUSTOM;
   /** Null until it is known what day it is. */
   period: Period | null;
   /** What `period` reads, or why it can't be read. */
   bounds: Bounds | null;
   choose(choice: Choice | typeof CUSTOM): void;
-  setCustom: Dispatch<SetStateAction<Period>>;
+  /** One of the two days of `CUSTOM`. */
+  setDay(which: keyof Period, day: string): void;
 }
 
-/** A report's period, starting with the choice `first`; `days` gives a choice's days when it is `today`. */
+/**
+ * A report's period, which its page's address keeps: `?period=lastYear`, or `?period=custom&first=…&last=…`. It starts
+ * with the first of `choices`, which the address doesn't say; `days` gives a choice's days when it is `today`.
+ */
 export function useChosenPeriod<Choice extends string>(props: {
-  first: Choice;
+  address: PageQuery;
+  choices: readonly Choice[];
   days(choice: Choice, today: string): Period;
   today: string | null;
   zone: string;
 }): ChosenPeriod<Choice> {
-  const [choice, setChoice] = useState<Choice | typeof CUSTOM>(props.first);
-  const [custom, setCustom] = useState<Period>({ first: '', last: '' });
-  const period = choice === CUSTOM ? custom : props.today ? props.days(choice as Choice, props.today) : null;
+  const { choices, today } = props;
+  const [query, write] = props.address;
+  const asked = query.get('period');
+  const named = choices.find((item) => item === asked) ?? (choices[0] as Choice);
+  const choice = asked === CUSTOM ? CUSTOM : named;
+  const custom = { first: query.get('first') ?? '', last: query.get('last') ?? '' };
+  const period = choice === CUSTOM ? custom : today ? props.days(named, today) : null;
   return {
+    choices,
     choice,
     period,
     bounds: period ? boundsOf(period, props.zone) : null,
     choose(next) {
       // Other dates start at the period chosen before.
-      if (next === CUSTOM && period) setCustom(period);
-      setChoice(next);
+      const days = next === CUSTOM ? period : null;
+      write(withChosen(query, { period: next === choices[0] ? '' : next, first: days?.first, last: days?.last }));
     },
-    setCustom,
+    setDay: (which, day) => write(withChosen(query, { [which]: day })),
   };
 }
 
 /** The period's fields; their words are under `words` (`<words>.period`, `.lastMonth`, `.dayNeeded`, …). */
-export function ReportPeriodFields<Choice extends string>(props: {
-  chosen: ChosenPeriod<Choice>;
-  choices: readonly Choice[];
-  words: string;
-}) {
+export function ReportPeriodFields<Choice extends string>(props: { chosen: ChosenPeriod<Choice>; words: string }) {
   const { t, tag } = useI18n();
-  const { choice, period, bounds, choose, setCustom } = props.chosen;
+  const { choice, period, bounds, choose, setDay } = props.chosen;
   const said = (code: string, params?: Record<string, unknown>) => t(`${props.words}.${code}`, params);
-  const choices = [...props.choices, CUSTOM];
+  const choices = [...props.chosen.choices, CUSTOM];
   const span =
     choice !== CUSTOM && period
       ? dateFormat(tag, { dateStyle: 'medium', timeZone: 'UTC' }).formatRange(
@@ -127,7 +138,7 @@ export function ReportPeriodFields<Choice extends string>(props: {
         options={choices.map((value) => ({ value, label: said(value) }))}
         value={choice}
         onChange={(value) => {
-          const next = value === CUSTOM ? CUSTOM : props.choices.find((item) => item === value);
+          const next = value === CUSTOM ? CUSTOM : props.chosen.choices.find((item) => item === value);
           if (next) choose(next);
         }}
       />
@@ -138,14 +149,14 @@ export function ReportPeriodFields<Choice extends string>(props: {
             label={said('first')}
             value={period.first}
             error={refusal('first')}
-            onChange={(value) => setCustom((was) => ({ ...was, first: value }))}
+            onChange={(value) => setDay('first', value)}
           />
           <DayField
             name="last"
             label={said('last')}
             value={period.last}
             error={refusal('last')}
-            onChange={(value) => setCustom((was) => ({ ...was, last: value }))}
+            onChange={(value) => setDay('last', value)}
           />
         </>
       )}
