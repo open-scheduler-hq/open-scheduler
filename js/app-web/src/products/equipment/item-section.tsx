@@ -344,11 +344,10 @@ function BookIt(props: {
   const { data, category, day, hours } = props;
   const zone = data.zone;
   const [search] = useSearchParams();
-  const first = () => openingTimes(zone, category.minuteStep, day, Date.now(), hours);
-  const [searched] = useState(() => searchedTimes(search, zone, Date.now()));
-  const [times, setTimes] = useState<Times>(() => searched ?? first());
-  /** Whether the person picked a time: until then it is the default, which moves on when it passes. */
-  const [picked, setPicked] = useState(searched !== null);
+  /** The time the person picked here; null: the one searched for, else the default. Those move on when they pass. */
+  const [picked, setPicked] = useState<Times | null>(null);
+  const now = Date.now();
+  const times = picked ?? searchedTimes(search, zone, now) ?? openingTimes(zone, category.minuteStep, day, now, hours);
   const [, setPassed] = useState(0);
   /** Whether a phone shows the days and times. */
   const [changing, setChanging] = useState(false);
@@ -356,20 +355,12 @@ function BookIt(props: {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<{ booking: Booking; series?: SeriesMade | undefined } | null>(null);
 
-  const { start, end, errors } = spanOf(times, zone, Date.now());
+  const { start, end, errors } = spanOf(times, zone, now);
   const startError = errors.start && t(errors.start);
   const endError = errors.end && t(errors.end);
   const wrong = startError ?? endError;
   const ready = start !== null && end !== null && !wrong;
-  useWhenPassed(start, () => {
-    setPassed((count) => count + 1);
-    if (!picked) setTimes(first());
-  });
-
-  const moveStart = (next: { day: string; time: string }) => {
-    setTimes(startMoved(times, next, zone));
-    setPicked(true);
-  };
+  useWhenPassed(start, () => setPassed((count) => count + 1));
 
   return (
     <Card variant="outlined" sx={{ display: 'grid', gap: { xs: 1.5, sm: 2 }, maxWidth: '46rem', p: 2 }}>
@@ -411,7 +402,7 @@ function BookIt(props: {
             step={category.minuteStep}
             error={startError}
             required
-            onChange={moveStart}
+            onChange={(next) => setPicked(startMoved(times, next, zone))}
           />
           <DayAndTime
             name="end"
@@ -422,10 +413,7 @@ function BookIt(props: {
             step={category.minuteStep}
             error={endError}
             required
-            onChange={(next) => {
-              setTimes({ ...times, endDay: next.day, endTime: next.time });
-              setPicked(true);
-            }}
+            onChange={(next) => setPicked({ ...times, endDay: next.day, endTime: next.time })}
           />
         </Box>
       </FieldGroup>

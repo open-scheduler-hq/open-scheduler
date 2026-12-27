@@ -558,6 +558,24 @@ describe("Equipment's section on an item's page", () => {
     expect((screen.getByRole('button', { name: 'Book' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('moves on also from a time of the address, such as Find & book’s own first one, once that passes', async () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      now: NOW,
+      shouldAdvanceTime: true,
+    });
+    const later = (minutes: number) => act(() => vi.advanceTimersByTimeAsync(minutes * 60_000));
+    const times = () =>
+      ['Start time', 'End time'].map((label) => (screen.getByLabelText(label) as HTMLInputElement).value);
+    renderApp('/o/a/r/r-tripods?date=2027-03-15&from=10:30&until=2027-03-15&to=12:30', world());
+    await screen.findByRole('button', { name: 'Book' });
+    expect(times()).toEqual(['10:30', '12:30']);
+    await later(24); // 10:31 in Berlin
+    await waitFor(() => expect(times()).toEqual(['11:00', '12:00']));
+    expect(screen.queryByText('This time is over. Pick a later one.')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Book' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('starts at the next time the item is open, by its own hours or its category’s', async () => {
     vi.setSystemTime(new Date('2027-03-19T17:05:00Z')); // Friday, 18:05
     const hours = {
