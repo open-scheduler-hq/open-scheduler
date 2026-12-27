@@ -28,11 +28,16 @@
  * - `maxWidth="md"` for a long form, with `FormColumns` and `FormPart` (form-columns.tsx) for two columns.
  * - Changes are noticed in every field that is sent with the form, and in `CustomFields`. An editor that holds its
  *   value elsewhere (a picture, a list in a state) calls `useFormState().edited()`.
+ * - A second way to act ("Remove", a link to the page of what it edits) is `more`: in the foot too, at the other end from
+ *   the saving button.
  * - What it does by itself besides saving (deleting the item) ends with `useDialogDone()`, which closes it without a
- *   question.
- * - An address can name what is gone: `gone` says so in the place of the form.
+ *   question. A button in it that leads to something else in its place goes through `useDialogLeave()`, which asks first;
+ *   links do by themselves.
+ * - An address can name what is gone: `gone` says so in the place of the form. Where there can be no form yet (nobody to
+ *   choose), `instead` says why, with its own buttons.
  * - A dialog over it only for what is needed to go on (a new category for a new item): beside it, not in its children.
  */
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
@@ -56,10 +61,17 @@ import { Form, useFormState } from './form';
 import { LongForm } from './form-columns';
 import { Loaded } from './loaded';
 
-const Done = createContext<() => void>(() => undefined);
+/** The ways out of the dialog for a part of it. */
+const Ways = createContext<{ done(): void; leave(go: () => void): void }>({
+  done: () => undefined,
+  leave: (go) => go(),
+});
 
 /** Closes the dialog around what calls it, without a question: what it did leaves nothing to save. */
-export const useDialogDone = (): (() => void) => useContext(Done);
+export const useDialogDone = (): (() => void) => useContext(Ways).done;
+
+/** For what leads away from the form in the dialog around it: runs `go`, after the question when something was entered. */
+export const useDialogLeave = (): ((go: () => void) => void) => useContext(Ways).leave;
 
 /** In the place of the buttons while it asks: the question at the left, or over its answers on a phone. */
 const Question = styled('div')({
@@ -83,6 +95,20 @@ function Cancel(props: { onClick(): void }) {
   );
 }
 
+/** At the other end of the buttons' row, away from what is pressed most; off while the form is sent, a link too. */
+function More(props: { children: ReactNode; onClickCapture(event: MouseEvent): void }) {
+  const { busy } = useFormState();
+  return (
+    <Box
+      inert={busy}
+      onClickCapture={props.onClickCapture}
+      sx={{ marginInlineEnd: 'auto', opacity: busy ? 'var(--mui-palette-action-disabledOpacity)' : 1 }}
+    >
+      {props.children}
+    </Box>
+  );
+}
+
 export function FormDialog(
   props: {
     title: string;
@@ -96,10 +122,14 @@ export function FormDialog(
     reading?: { loading: boolean; problem: Problem | null; reload(): void };
     /** Said in the place of the form: there is no such thing (any more). */
     gone?: string | false | undefined;
+    /** In the place of the form and its buttons: why there can be none yet, with the ways on. */
+    instead?: ReactNode;
+    /** A second way to act, in the foot at the other end from the saving button. */
+    more?: ReactNode;
     children: ReactNode;
   } & Pick<ComponentProps<typeof Form>, 'submit' | 'disabled' | 'codeFields' | 'notes' | 'onProblem' | 'className'>,
 ) {
-  const { title, onClose, onSubmit, maxWidth, reading, gone, children, ...form } = props;
+  const { title, onClose, onSubmit, maxWidth, reading, gone, instead, more, children, ...form } = props;
   const { t } = useI18n();
   const questionId = useId();
   const body = useRef<HTMLDivElement>(null);
@@ -138,19 +168,19 @@ export function FormDialog(
   };
 
   // What it had to read is there: the reader starts at the first field, as in a form that was there at once.
-  const ready = !gone && (!reading || (!reading.loading && !reading.problem));
-  const started = useRef(ready);
+  const ready = !gone && !instead && (!reading || (!reading.loading && !reading.problem));
+  const here = ready || Boolean(instead);
+  const started = useRef(here);
   useEffect(() => {
     if (!ready) {
       // Without its form (what it edits is gone) nothing entered is left to ask about.
       changed.current = false;
       setAsked(null);
-      return;
     }
-    if (started.current) return;
+    if (!here || started.current) return;
     started.current = true;
     if (body.current && !body.current.contains(document.activeElement)) firstControl(body.current)?.focus();
-  }, [ready]);
+  }, [ready, here]);
 
   /** A link in it leads away from the form, unless it opens a tab of its own. */
   const followed = (event: MouseEvent) => {
@@ -162,29 +192,33 @@ export function FormDialog(
     leave(() => link.click());
   };
 
-  const buttons = (row: ReactNode) =>
-    asked ? (
-      <Question role="group" aria-labelledby={questionId}>
-        <p id={questionId}>{t('app.discard.question')}</p>
-        <Actions>
-          <Button
-            variant="contained"
-            color="error"
-            onClick={() => {
-              changed.current = false;
-              asked.go();
-            }}
-          >
-            {t('app.discard.yes')}
-          </Button>
-          <Button ref={keep} onClick={stay}>
-            {t('app.discard.no')}
-          </Button>
-        </Actions>
-      </Question>
-    ) : (
-      row
-    );
+  const ways = { done, leave };
+  const buttons = (row: ReactNode) => (
+    <>
+      {/* Only hidden while it asks: a link in it is followed after "Discard". */}
+      <div hidden={asked !== null}>{row}</div>
+      {asked && (
+        <Question role="group" aria-labelledby={questionId}>
+          <p id={questionId}>{t('app.discard.question')}</p>
+          <Actions>
+            <Button
+              variant="contained"
+              color="error"
+              onClick={() => {
+                changed.current = false;
+                asked.go();
+              }}
+            >
+              {t('app.discard.yes')}
+            </Button>
+            <Button ref={keep} onClick={stay}>
+              {t('app.discard.no')}
+            </Button>
+          </Actions>
+        </Question>
+      )}
+    </>
+  );
 
   return (
     <Dialog
@@ -211,7 +245,16 @@ export function FormDialog(
             }
             onClose();
           }}
-          actions={<Cancel onClick={() => leave(onClose)} />}
+          actions={
+            <>
+              <Cancel onClick={() => leave(onClose)} />
+              {more && (
+                <More onClickCapture={followed}>
+                  <Ways value={ways}>{more}</Ways>
+                </More>
+              )}
+            </>
+          }
           frame={(fields, row) => (
             <>
               <DialogBody foot>
@@ -224,8 +267,12 @@ export function FormDialog(
             </>
           )}
         >
-          <Done value={done}>{children}</Done>
+          <Ways value={ways}>{children}</Ways>
         </Form>
+      ) : instead ? (
+        <DialogBody>
+          <div ref={body}>{instead}</div>
+        </DialogBody>
       ) : (
         <>
           <DialogBody foot>

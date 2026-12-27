@@ -12,7 +12,7 @@ import { AppTheme } from '../src/theme/provider';
 import { DayField } from '../src/ui/day-field';
 import { CheckboxField, Field, SelectField } from '../src/ui/field';
 import { useFormState } from '../src/ui/form';
-import { FormDialog, useDialogDone } from '../src/ui/form-dialog';
+import { FormDialog, useDialogDone, useDialogLeave } from '../src/ui/form-dialog';
 import { Loaded } from '../src/ui/loaded';
 import { choose, mouse, setDay } from './controls';
 import { REFUSED, refusal, renderPart } from './part';
@@ -76,13 +76,31 @@ function Own() {
 }
 
 /** A part of a dialog that does something by itself. */
-function Deletes() {
+function DeleteIt() {
   const done = useDialogDone();
+  return (
+    <button type="button" onClick={done}>
+      Delete it
+    </button>
+  );
+}
+function Deletes() {
   return (
     <>
       <Field name="note" label="Note" />
-      <button type="button" onClick={done}>
-        Delete it
+      <DeleteIt />
+    </>
+  );
+}
+
+/** A part of a dialog that leads to something else in its place. */
+function LeadsAway(props: { go(): void }) {
+  const leave = useDialogLeave();
+  return (
+    <>
+      <Field name="note" label="Note" />
+      <button type="button" onClick={() => leave(props.go)}>
+        Swap it
       </button>
     </>
   );
@@ -119,6 +137,33 @@ function Reads() {
       reading={{ loading, problem: null, reload: () => undefined }}
     >
       {!loading && <Field name="note" label="Note" />}
+    </FormDialog>
+  );
+}
+
+/** A dialog that finds, once it has read, that there can be no form yet. */
+function NothingYet(props: { onClose(): void }) {
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    ready = () => setLoading(false);
+  }, []);
+  return (
+    <FormDialog
+      title="Change it"
+      submit="Save"
+      onSubmit={async () => undefined}
+      onClose={props.onClose}
+      reading={{ loading, problem: null, reload: () => undefined }}
+      instead={
+        !loading && (
+          <>
+            <p>There is nobody yet.</p>
+            <button type="button">Add somebody</button>
+          </>
+        )
+      }
+    >
+      <Field name="note" label="Note" />
     </FormDialog>
   );
 }
@@ -281,6 +326,84 @@ describe('FormDialog', () => {
     expect(seen).toHaveBeenCalledTimes(1);
     press('Discard');
     expect(seen).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a second way to act in a FormDialog’s foot', () => {
+  const link = (seen: (event: MouseEvent) => void) => (
+    <a href="/elsewhere" onClick={(event) => seen(event.nativeEvent)}>
+      Its page
+    </a>
+  );
+
+  it('stands with the buttons under what scrolls, last for the keyboard, and goes while the question is asked', async () => {
+    const { dialog } = await opened({ more: <button type="button">Remove</button> });
+    const body = dialog.querySelector('.dialog-body') as HTMLElement;
+    expect(within(body).queryAllByRole('button')).toEqual([]);
+    const names = () =>
+      within(dialog)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+    expect(names()).toEqual(['Save', 'Cancel', 'Remove', 'Close']);
+    write('half a sentence');
+    press('Cancel');
+    expect(names()).toEqual(['Discard', 'Keep editing', 'Close']);
+    press('Keep editing');
+    expect(names()).toEqual(['Save', 'Cancel', 'Remove', 'Close']);
+  });
+
+  it('is off while the form is sent, a link too, and on again after a refusal', async () => {
+    let refuse = (): void => undefined;
+    const onSubmit = () =>
+      new Promise((_, no) => {
+        refuse = () => no(refusal('note'));
+      });
+    await opened({ onSubmit, more: link(() => undefined) });
+    const off = () => screen.getByRole('link', { name: 'Its page' }).closest('[inert]') !== null;
+    expect(off()).toBe(false);
+    press('Save');
+    expect(off()).toBe(true);
+    await act(async () => refuse());
+    expect(off()).toBe(false);
+  });
+
+  it('asks before a link there leads away with something entered', async () => {
+    const seen = vi.fn((event: MouseEvent) => event.preventDefault());
+    await opened({ more: link(seen) });
+    fireEvent.click(screen.getByRole('link', { name: 'Its page' }));
+    expect(seen).toHaveBeenCalledTimes(1);
+    write('half a sentence');
+    fireEvent.click(screen.getByRole('link', { name: 'Its page' }));
+    expect(question()).toBeTruthy();
+    expect(seen).toHaveBeenCalledTimes(1);
+    press('Discard');
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes without a question for what it did by itself', async () => {
+    const { closed } = await opened({ more: <DeleteIt /> });
+    write('half a sentence');
+    press('Delete it');
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a button in a FormDialog that leads to something else', () => {
+  it('goes there at once, and asks first when something was entered', async () => {
+    const go = vi.fn();
+    await opened({ children: <LeadsAway go={go} /> });
+    press('Swap it');
+    expect(go).toHaveBeenCalledTimes(1);
+    write('half a sentence');
+    press('Swap it');
+    expect(question()).toBeTruthy();
+    expect(go).toHaveBeenCalledTimes(1);
+    press('Keep editing');
+    expect(note()).toBe('half a sentence');
+    press('Swap it');
+    press('Discard');
+    expect(go).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -462,6 +585,22 @@ describe('a FormDialog that reads first', () => {
     expect(screen.queryByLabelText('Note')).toBeNull();
     press('Cancel');
     await waitFor(() => expect(isOpen()).toBe(false));
+  });
+});
+
+describe('a FormDialog without its form', () => {
+  it('says why in its place, with the ways on that it is given, and takes the focus once it was read', async () => {
+    const closed = vi.fn();
+    renderPart(<NothingYet onClose={closed} />);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelector('[aria-busy="true"]')).toBeTruthy();
+    act(() => ready());
+    expect(within(dialog).getByText('There is nobody yet.')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add somebody' })));
+    expect(screen.queryByLabelText('Note')).toBeNull();
+    for (const name of ['Save', 'Cancel']) expect(screen.queryByRole('button', { name })).toBeNull();
+    pressEscape();
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 });
 
