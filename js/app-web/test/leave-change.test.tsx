@@ -6,6 +6,7 @@ import { choose } from './controls';
 import { type FakeRequest, json, refused } from './fake-api';
 import { expectLeaveWords, HR, isDryRun, type LeaveWorld, leave, leaveWorld, RESOURCES, SICK, TYPES } from './leave';
 import { renderApp } from './render';
+import { ALL_WAYS, expectAsks, expectCloses, expectInFoot } from './ways-out';
 
 const NOW = new Date('2027-01-11T09:00:00Z');
 /** Monday to Wednesday midday, waiting for HR. */
@@ -179,6 +180,22 @@ describe('on My leave', () => {
     expect(changes(api)[0]?.body).toEqual({ end: '2027-01-13T23:00:00.000Z' });
   });
 
+  it.each(ALL_WAYS)('closes by %s at once as long as nothing was changed, back at the row’s button', async (way) => {
+    renderApp('/o/a/leave', world());
+    const form = await open();
+    expect(await form.findByText('2 working days')).toBeTruthy();
+    await expectCloses(screen.getByRole('dialog'), way);
+    expect(document.activeElement?.textContent).toBe('Change');
+  });
+
+  it('asks before it drops a change, also only of a half', async () => {
+    renderApp('/o/a/leave', world());
+    const form = await open();
+    expectInFoot(screen.getByRole('dialog'), FORM_EN.save, 'Cancel');
+    fireEvent.click(form.getByRole('button', { name: 'To the evening' }));
+    await expectAsks(screen.getByRole('dialog'));
+  });
+
   it('sends nothing when nothing was changed', async () => {
     const api = world();
     renderApp('/o/a/leave', api);
@@ -327,6 +344,11 @@ describe('on the leave’s own page', () => {
     const button = await screen.findByRole('button', { name: 'Change' });
     api.route('GET /api/v1/quotas', () => refused(500, 'internal'));
     fireEvent.click(button);
-    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    const dialog = await screen.findByRole('dialog', { name: 'Change leave' });
+    expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expectInFoot(dialog, 'Cancel');
+    api.route('GET /api/v1/quotas', () => onePage([]));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByLabelText(FORM_EN.first)).toBeTruthy();
   });
 });

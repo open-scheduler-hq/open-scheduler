@@ -23,6 +23,7 @@ import {
   TYPES,
 } from './leave';
 import { renderTree } from './render';
+import { ALL_WAYS, expectAsks, expectCloses, expectInFoot } from './ways-out';
 
 const ZONE = process.env.TZ;
 
@@ -544,7 +545,7 @@ describe('whom it is for', () => {
 
   it('shows the read of the people that failed, with a way to try again', async () => {
     let fails = true;
-    const { form } = await open({
+    const { form, dialog } = await open({
       held: HR,
       own: [],
       more: {
@@ -555,15 +556,14 @@ describe('whom it is for', () => {
       },
     });
     const again = await form.findByRole('button', { name: 'Try again' });
-    // Both ways on stand on one line.
-    expect(again.parentElement).toBe(form.getByRole('button', { name: 'Cancel' }).parentElement);
     expect(form.getByRole('alert').textContent).not.toBe('');
-    expect(form.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expectInFoot(dialog, 'Cancel');
     expect(form.queryByText(/No one who works here/)).toBeNull();
     fails = false;
     fireEvent.click(again);
     expect(await form.findByRole('option', { name: 'Cleo' })).toBeTruthy();
     expect(form.queryByRole('alert')).toBeNull();
+    expect(document.activeElement).toBe(form.getByLabelText('For'));
   });
 
   it('still records HR’s own leave when the others can’t be read, and says so at the list', async () => {
@@ -636,6 +636,47 @@ describe('halves and types', () => {
     fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
     await waitFor(() => expect(saved).toHaveBeenCalled());
     expect(posts().at(-1)?.body).toMatchObject({ fields: { cover: 'Ben' } });
+  });
+});
+
+describe('what was entered', () => {
+  const HALF_DAY = { ...WEEK, last: '2027-01-11' };
+
+  it.each(ALL_WAYS)('is nothing yet for the days and the person it was opened with: %s closes it', async (way) => {
+    const { form, dialog } = await open({ held: HR, initial: { days: WEEK, personId: 'p-cleo', note: 'Porto' } });
+    await form.findByRole('option', { name: 'Ben' });
+    expect(await form.findByText('3 working days')).toBeTruthy();
+    await expectCloses(dialog, way);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a note', () => pick('Note', 'Porto')],
+    ['a day', () => pick('Last day', '2027-01-12')],
+    ['a half', () => press('How much of the day', 'The morning')],
+    ['a type', () => pick('Leave type', 't-sick')],
+  ])('isn’t dropped without a question: %s', async (_, enter) => {
+    const { dialog } = await open({ initial: { days: HALF_DAY } });
+    enter();
+    await expectAsks(dialog);
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('stays after a refusal, and is still asked about', async () => {
+    const { form, dialog } = await open({
+      initial: { days: WEEK },
+      answers: (request) => (isDryRun(request) ? json(answer(), 201) : refused(409, 'booking.overlap')),
+    });
+    pick('Note', 'Porto');
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    expect(await form.findByRole('alert')).toBeTruthy();
+    expect((form.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('Porto');
+    await expectAsks(dialog);
+  });
+
+  it('scrolls under the title while the buttons stay', async () => {
+    const { dialog } = await open();
+    expectInFoot(dialog, 'Request leave', 'Cancel');
   });
 });
 

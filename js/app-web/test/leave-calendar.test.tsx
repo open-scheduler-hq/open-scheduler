@@ -6,6 +6,7 @@ import { type FakeRequest, json, refused } from './fake-api';
 import { expectLeaveWords, HR, isDryRun, type LeaveWorld, leave, leaveWorld, liveStream, NODES } from './leave';
 import { locationOut } from './people';
 import { renderApp } from './render';
+import { expectAsks, expectInFoot } from './ways-out';
 
 const seen: { props: Record<string, unknown> } = { props: {} };
 vi.mock('@open-scheduler/react', () => {
@@ -319,6 +320,23 @@ describe('opening leave on the timeline', () => {
     expect(sent.map((request) => [request.path, request.headers.get('if-match'), request.body])).toEqual([
       ['/api/v1/bookings/b-own', '"3"', { end: '2027-01-21T23:00:00.000Z' }],
     ]);
+  });
+
+  it('asks before the way to its page drops what was entered, and keeps that way at the foot', async () => {
+    await page();
+    tell('onBookingClick', OWN, ['update']);
+    const dialog = await screen.findByRole('dialog', { name: 'Change leave' });
+    expectInFoot(dialog, 'Save changes', 'Cancel', 'All about this leave');
+    const form = within(dialog);
+    fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Lisbon' } });
+    fireEvent.click(form.getByRole('link', { name: 'All about this leave' }));
+    expect(form.getByText('Discard your changes?')).toBeTruthy();
+    fireEvent.click(form.getByRole('button', { name: 'Keep editing' }));
+    expect((form.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('Lisbon');
+    await expectAsks(dialog);
+    fireEvent.click(form.getByRole('link', { name: 'All about this leave' }));
+    fireEvent.click(form.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByTestId('timeline')).toBeNull());
   });
 
   it('gives the focus back to the leave on the timeline', async () => {

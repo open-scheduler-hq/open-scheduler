@@ -4,10 +4,9 @@
  */
 import Button from '@mui/material/Button';
 import type { Booking } from '@open-scheduler/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useI18n } from '../../i18n/provider';
-import { Dialog } from '../../ui/dialog';
-import { Loaded } from '../../ui/loaded';
+import { FormDialog } from '../../ui/form-dialog';
 import type { ChangeButtonProps } from '../words';
 import { useLeave } from './data';
 import { ChangeDialog, changedText } from './request';
@@ -29,16 +28,22 @@ function Changing(props: ChangeButtonProps & { onClose(): void }) {
   const leave = useLeave(booking.workspace_id);
   // The leave as it was when the form opened: a change made meanwhile is found by its version.
   const [opened] = useState(booking);
-  if (leave.problem) {
-    return (
-      <Dialog title={t('app.leave.change.title')} onClose={onClose}>
-        <Loaded loading={false} problem={leave.problem} reload={leave.reload}>
-          {null}
-        </Loaded>
-      </Dialog>
-    );
+  // Once that failed, a dialog says so, and stays while it is read again.
+  const failed = useRef(false);
+  if (leave.problem) failed.current = true;
+  if (!leave.data) {
+    return failed.current ? (
+      <FormDialog
+        title={t('app.leave.change.title')}
+        submit={t('app.leave.change.submit')}
+        onClose={onClose}
+        onSubmit={async () => undefined}
+        reading={leave}
+      >
+        {null}
+      </FormDialog>
+    ) : null;
   }
-  if (!leave.data) return null;
   return (
     <ChangeDialog
       organization={props.organization}

@@ -28,7 +28,7 @@ import {
   storedDraft,
   type Translator,
 } from '@open-scheduler/core';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { CustomFields, type CustomFieldsHandle } from '../../admin/custom-fields';
 import { formProblem } from '../../admin/refusal';
@@ -40,10 +40,8 @@ import { stale } from '../../reads/decide';
 import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
 import { DayField } from '../../ui/day-field';
-import { Dialog } from '../../ui/dialog';
 import { TextAreaField } from '../../ui/field';
-import { firstControl } from '../../ui/focus';
-import { Form } from '../../ui/form';
+import { FormDialog } from '../../ui/form-dialog';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { PersonAvatar } from '../../ui/person-avatar';
@@ -181,7 +179,7 @@ const storedIn = (booking: Booking, zone: string): RequestInitial => ({
 });
 
 function RequestForm(props: RequestProps & { change?: Change }) {
-  const { t, translator } = useI18n();
+  const { t } = useI18n();
   const { library } = useClients();
   const { data, workspace, change: changing } = props;
   const before = changing?.booking;
@@ -206,14 +204,6 @@ function RequestForm(props: RequestProps & { change?: Change }) {
   const [values, setValues] = useState<Record<string, unknown>>(initial.fields ?? {});
   const [touched, setTouched] = useState(false);
   const fields = useRef<CustomFieldsHandle>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const waited = useRef(waits);
-
-  // What takes the waiting line's place takes the focus too, as a form that is there from the start does.
-  useEffect(() => {
-    if (waited.current && !waits && content.current) firstControl(content.current)?.focus();
-    waited.current = waits;
-  }, [waits]);
 
   const theirName = everyone.data?.find((item) => item.id === whose)?.name;
   const theirs = theirName ?? (everyone.loading ? undefined : t('app.names.unknown'));
@@ -273,7 +263,7 @@ function RequestForm(props: RequestProps & { change?: Change }) {
   async function save(changed: Change) {
     const body = changesWith(retyped || fields.current?.changed() ? readFields() : null);
     if (!body) throw formProblem([{ path: ['start'], code: 'app.leave.request.chooseDays' }]);
-    if (Object.keys(body).length === 0) return props.onClose();
+    if (Object.keys(body).length === 0) return;
     const { id, version } = changed.booking;
     try {
       const params = { path: { booking_id: id }, header: { 'If-Match': `"${version}"` } };
@@ -296,10 +286,6 @@ function RequestForm(props: RequestProps & { change?: Change }) {
     props.onSaved(await unwrap(library.POST('/v1/bookings', { body })), person);
   }
 
-  // The way to try again stays while it does: it has the focus.
-  const failed = useRef(false);
-  if (everyone.problem) failed.current = true;
-
   // What the button that opens it says, on My leave and in the Team calendar.
   const named = typeId === initial.typeId ? initial.title : undefined;
   const title = changing
@@ -308,155 +294,133 @@ function RequestForm(props: RequestProps & { change?: Change }) {
   const submitLabel = changing
     ? t('app.leave.change.submit')
     : (named ?? t(status === 'requested' ? 'app.leave.request.submit' : 'app.save'));
-  const cancel = <Button onClick={props.onClose}>{t('app.cancel')}</Button>;
   return (
-    <Dialog title={title} onClose={props.onClose}>
-      <div ref={content}>
-        {types.length === 0 ? (
-          <Instead text={t('app.leave.request.noTypes')}>{cancel}</Instead>
-        ) : waits ? (
-          <Box sx={{ display: 'grid', gap: 2 }}>
-            {everyone.problem ? (
-              <Notice kind="error">{translator.formatProblem(everyone.problem)}</Notice>
-            ) : (
-              <Loaded loading problem={null} reload={everyone.reload}>
-                {null}
-              </Loaded>
-            )}
-            <Actions>
-              {failed.current && (
-                <Button key="again" variant="contained" color="primary" onClick={everyone.reload}>
-                  {t('app.retry')}
-                </Button>
-              )}
-              <Button key="cancel" onClick={props.onClose}>
-                {t('app.cancel')}
-              </Button>
-            </Actions>
-          </Box>
-        ) : nobody ? (
-          <Nobody organization={props.organization} onClose={props.onClose} />
+    <FormDialog
+      title={title}
+      submit={submitLabel}
+      onClose={props.onClose}
+      onSubmit={submit}
+      {...(waits ? { reading: everyone } : {})}
+      instead={
+        types.length === 0 ? (
+          <Instead text={t('app.leave.request.noTypes')}>
+            <Button onClick={props.onClose}>{t('app.cancel')}</Button>
+          </Instead>
         ) : (
-          <Form
-            onSubmit={submit}
-            submit={submitLabel}
-            actions={
-              <>
-                {cancel}
-                {changing?.page && (
-                  <Button variant="text" component={Link} to={changing.page}>
-                    {t('app.leave.change.page')}
-                  </Button>
-                )}
-              </>
-            }
-          >
-            {initial.intro && <Notice kind="info">{initial.intro}</Notice>}
-            {someoneElses && (
-              // As high before the name is read, so that it moves nothing under it.
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 28, fontWeight: 600 }}>
-                {theirName && (
-                  <>
-                    <PersonAvatar name={theirName} size={28} />
-                    <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{theirName}</Box>
-                  </>
-                )}
-              </Box>
-            )}
-            <Pair>
-              {picksPerson && (
-                <PersonField
-                  label={t('app.leave.request.for')}
-                  people={people.length > 0 || !data.own ? people : [data.own]}
-                  value={person ? personId : ''}
-                  onChange={setPersonId}
-                />
-              )}
-              <TypeField label={t('app.leave.request.type')} types={types} value={typeId} onChange={setTypeId} />
-            </Pair>
-            {(picksPerson || someoneElses) && (
-              <Loaded loading={false} problem={everyone.problem} reload={everyone.reload}>
-                {null}
-              </Loaded>
-            )}
-            <Pair beside>
-              <DayField
-                name="start"
-                label={t('app.leave.request.first')}
-                value={days.first}
-                onChange={(value) => change({ first: value })}
-              />
-              <DayField
-                name="end"
-                label={t('app.leave.request.last')}
-                value={days.last}
-                min={days.first || undefined}
-                onChange={(value) => change({ last: value })}
-              />
-            </Pair>
-            {halves && span !== null && days.first === days.last && (
-              <PartField
-                name="part"
-                label={t('app.leave.request.part')}
-                value={days.firstPart}
-                onChange={(firstPart) => change({ firstPart })}
-                options={parts('part', ['day', 'am', 'pm'])}
-              />
-            )}
-            {halves && span !== null && days.first !== days.last && (
-              <Pair>
-                <PartField
-                  name="first_part"
-                  label={t('app.leave.request.firstPart')}
-                  value={days.firstPart}
-                  onChange={(firstPart) => change({ firstPart })}
-                  options={parts('firstPart', ['day', 'pm'])}
-                />
-                <PartField
-                  name="last_part"
-                  label={t('app.leave.request.lastPart')}
-                  value={days.lastPart}
-                  onChange={(lastPart) => change({ lastPart })}
-                  options={parts('lastPart', ['day', 'am'])}
-                />
-              </Pair>
-            )}
-            {defs.length > 0 && (
-              // The editors keep their own values: what they hold is read again after each change.
-              <CustomFields
-                key={typeId}
-                defs={defs}
-                values={initial.fields ?? {}}
-                name="fields"
-                handle={fields}
-                onChange={() => {
-                  setTouched(true);
-                  setValues(readFields());
-                }}
-              />
-            )}
-            <TextAreaField
-              name="description"
-              label={t('app.leave.request.note')}
-              rows={2}
-              maxLength={MAX_NOTE}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              {...(type?.privacy === 'private' ? {} : { hint: t('app.leave.request.notePublic') })}
-            />
-            <Summary
-              check={check}
-              data={data}
-              chosen={span !== null && (person !== null || before !== undefined)}
-              workspace={workspace}
-              name={someoneElses ? theirs : person && person.id !== data.own?.id ? person.name : null}
-              except={before?.id}
-              again={before !== undefined && check.answer !== null && waitsAgain(before, check.answer)}
-            />
-          </Form>
+          nobody && <Nobody organization={props.organization} onClose={props.onClose} />
+        )
+      }
+      more={
+        changing?.page && (
+          <Button variant="text" component={Link} to={changing.page}>
+            {t('app.leave.change.page')}
+          </Button>
+        )
+      }
+    >
+      {initial.intro && <Notice kind="info">{initial.intro}</Notice>}
+      {someoneElses && (
+        // As high before the name is read, so that it moves nothing under it.
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 28, fontWeight: 600 }}>
+          {theirName && (
+            <>
+              <PersonAvatar name={theirName} size={28} />
+              <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{theirName}</Box>
+            </>
+          )}
+        </Box>
+      )}
+      <Pair>
+        {picksPerson && (
+          <PersonField
+            label={t('app.leave.request.for')}
+            people={people.length > 0 || !data.own ? people : [data.own]}
+            value={person ? personId : ''}
+            onChange={setPersonId}
+          />
         )}
-      </div>
-    </Dialog>
+        <TypeField label={t('app.leave.request.type')} types={types} value={typeId} onChange={setTypeId} />
+      </Pair>
+      {(picksPerson || someoneElses) && (
+        <Loaded loading={false} problem={everyone.problem} reload={everyone.reload}>
+          {null}
+        </Loaded>
+      )}
+      <Pair beside>
+        <DayField
+          name="start"
+          label={t('app.leave.request.first')}
+          value={days.first}
+          onChange={(value) => change({ first: value })}
+        />
+        <DayField
+          name="end"
+          label={t('app.leave.request.last')}
+          value={days.last}
+          min={days.first || undefined}
+          onChange={(value) => change({ last: value })}
+        />
+      </Pair>
+      {halves && span !== null && days.first === days.last && (
+        <PartField
+          name="part"
+          label={t('app.leave.request.part')}
+          value={days.firstPart}
+          onChange={(firstPart) => change({ firstPart })}
+          options={parts('part', ['day', 'am', 'pm'])}
+        />
+      )}
+      {halves && span !== null && days.first !== days.last && (
+        <Pair>
+          <PartField
+            name="first_part"
+            label={t('app.leave.request.firstPart')}
+            value={days.firstPart}
+            onChange={(firstPart) => change({ firstPart })}
+            options={parts('firstPart', ['day', 'pm'])}
+          />
+          <PartField
+            name="last_part"
+            label={t('app.leave.request.lastPart')}
+            value={days.lastPart}
+            onChange={(lastPart) => change({ lastPart })}
+            options={parts('lastPart', ['day', 'am'])}
+          />
+        </Pair>
+      )}
+      {defs.length > 0 && (
+        // The editors keep their own values: what they hold is read again after each change.
+        <CustomFields
+          key={typeId}
+          defs={defs}
+          values={initial.fields ?? {}}
+          name="fields"
+          handle={fields}
+          onChange={() => {
+            setTouched(true);
+            setValues(readFields());
+          }}
+        />
+      )}
+      <TextAreaField
+        name="description"
+        label={t('app.leave.request.note')}
+        rows={2}
+        maxLength={MAX_NOTE}
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+        {...(type?.privacy === 'private' ? {} : { hint: t('app.leave.request.notePublic') })}
+      />
+      <Summary
+        check={check}
+        data={data}
+        chosen={span !== null && (person !== null || before !== undefined)}
+        workspace={workspace}
+        name={someoneElses ? theirs : person && person.id !== data.own?.id ? person.name : null}
+        except={before?.id}
+        again={before !== undefined && check.answer !== null && waitsAgain(before, check.answer)}
+      />
+    </FormDialog>
   );
 }
 

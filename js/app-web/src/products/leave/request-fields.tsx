@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/provider';
 import { SelectField } from '../../ui/field';
 import { FieldShell, useFieldParts } from '../../ui/field-shell';
 import { firstControl } from '../../ui/focus';
+import { useFormState } from '../../ui/form';
 import { PersonAvatar } from '../../ui/person-avatar';
 import { SearchField } from '../../ui/search-field';
 import type { LeaveData, LeavePerson } from './data';
@@ -109,6 +110,7 @@ export function PartField(props: {
   onChange(value: Part): void;
 }) {
   const parts = useFieldParts(props.name, undefined);
+  const { edited } = useFormState();
   const group = useRef<HTMLDivElement>(null);
   return (
     <FieldShell
@@ -123,8 +125,11 @@ export function PartField(props: {
         size="small"
         fullWidth
         value={props.value}
-        // Pressing the pressed one again would leave none.
-        onChange={(_, next: Part | null) => next && props.onChange(next)}
+        onChange={(_, next: Part | null) => {
+          if (!next) return; // the pressed one again, which would leave none
+          edited();
+          props.onChange(next);
+        }}
         aria-labelledby={parts.labelId}
         aria-describedby={parts.described}
       >
