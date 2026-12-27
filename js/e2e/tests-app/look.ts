@@ -30,6 +30,8 @@ interface Look {
   twins(): string[];
   /** Parts beyond the window's sides, but for what scrolls in a box of its own. */
   tooWide(): string[];
+  /** A dialog that scrolls itself, beside the part of it that is meant to: two scrollbars, and buttons that move. */
+  twoScrolls(): string[];
   /** Null when the focus is on no control. */
   stop(): Stop | null;
   /** Has Tab begin at the page's beginning, or its end. */
@@ -337,6 +339,18 @@ export async function measured(page: Page): Promise<void> {
           ids.add(element.id);
           return [];
         });
+      },
+      twoScrolls() {
+        const found = new Set<string>();
+        for (const body of document.querySelectorAll('.dialog-body')) {
+          for (let at = body.parentElement; at && at !== document.body; at = at.parentElement) {
+            const more = at.scrollHeight - at.clientHeight;
+            if (more > 1 && ['auto', 'scroll'].includes(getComputedStyle(at).overflowY)) {
+              found.add(`the dialog itself scrolls, by ${more} px`);
+            }
+          }
+        }
+        return [...found];
       },
       tooWide() {
         const width = document.documentElement.clientWidth;

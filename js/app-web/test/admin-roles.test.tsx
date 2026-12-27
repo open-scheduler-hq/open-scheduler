@@ -154,7 +154,7 @@ describe('the roles', () => {
     });
     const rendered = renderApp('/o/a/admin/roles', app);
     const table = await screen.findByRole('table', { name: 'Roles' });
-    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'New role' }));
     const dialog = await screen.findByRole('dialog', { name: 'New role' });
     fireEvent.change(await within(dialog).findByLabelText('Name'), { target: { value: 'Desk' } });
     fireEvent.change(within(dialog).getByLabelText('Description'), { target: { value: 'The front desk' } });
@@ -180,6 +180,10 @@ describe('the roles', () => {
     expect(table.isConnected).toBe(true);
     const link = await within(table).findByRole('link', { name: 'Desk' });
     await waitFor(() => expect(document.activeElement).toBe(link));
+    // What was said is over once a dialog opens again.
+    fireEvent.click(screen.getByRole('link', { name: 'New role' }));
+    await screen.findByRole('dialog', { name: 'New role' });
+    expect(screen.queryByText('Desk was created.')).toBeNull();
   });
 
   it('show a taken name at the field and a refused permission at the permissions', async () => {
@@ -200,7 +204,7 @@ describe('the roles', () => {
         },
       }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'New role' }));
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Admin' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create role' }));
     await waitFor(() => expect(screen.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true'));
@@ -209,9 +213,18 @@ describe('the roles', () => {
     await waitFor(() => expect(permissions.getAttribute('aria-invalid')).toBe('true'));
   });
 
+  it('have an address for a new one, which closes to the list', async () => {
+    const rendered = renderApp('/o/a/admin/roles/new', api());
+    const dialog = await screen.findByRole('dialog', { name: 'New role' });
+    await within(dialog).findByLabelText('Name');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(rendered.location()).toBe('/o/a/admin/roles');
+  });
+
   it("show a refusal to give a permission the admin doesn't hold", async () => {
     renderApp('/o/a/admin/roles', api({ 'POST /api/v1/roles': () => refused(403, 'forbidden') }));
-    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'New role' }));
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Desk' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create role' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/only give or take away what you hold/);

@@ -52,6 +52,8 @@ export function DialogBody(props: { children: ReactNode; foot?: boolean }) {
     <DialogContent
       className="dialog-body"
       sx={{
+        // What is there for a screen reader alone scrolls with the rest, instead of making the dialog itself longer.
+        position: 'relative',
         px: 3,
         // Filling a phone's screen it ends under the line an iPhone is swiped home with: its last button doesn't.
         pb: narrow && !props.foot ? 'calc(20px + env(safe-area-inset-bottom, 0px))' : 2.5,

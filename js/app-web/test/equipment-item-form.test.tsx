@@ -591,6 +591,13 @@ it('an address that names an item and a category opens the item alone', async ()
   expect(screen.getByRole('dialog', { name: 'Edit Laptop' })).toBeTruthy();
 });
 
+it('and closes to the list, not to the category’s dialog', async () => {
+  const view = await open('?item=r-laptop&category=new');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(view.location()).toBe(CATALOGUE));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 describe('a category added from a new item’s dialog', () => {
   /** A world whose new categories are there from then on. */
   function growing() {

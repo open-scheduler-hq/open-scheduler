@@ -127,7 +127,7 @@ const PAGES: Record<string, Record<string, readonly Visit[]>> = {
     ...own(ADMIN, ['organization', 'ai', 'members', 'groups', 'groups/:group', 'assignments']),
     ...own(ADMIN, ['products', 'plugins', 'data', '*']),
     // A list and the dialog over it; a webhook has a page of its own.
-    [`${ADMIN}/roles/:role?`]: [`${ADMIN}/roles`, `${ADMIN}/roles/:role`],
+    [`${ADMIN}/roles/:role?`]: ['', '/new', '/:role'].map((rest) => `${ADMIN}/roles${rest}`),
     [`${ADMIN}/webhooks/:webhook?`]: ['', '/new', '/:webhook'].map((rest) => `${ADMIN}/webhooks${rest}`),
     [ADMIN]: [ADMIN],
     [`${ADMIN}/plugins/panels/:panel`]: [`${ADMIN}/plugins/panels/none`],
@@ -445,6 +445,18 @@ test('over an open dialog, the measures are the dialog’s', async ({ page, brow
     return window.__osLook.stop()?.problems;
   });
   expect(cut).toContain('9 px of it are under the bottom');
+  // A text for a screen reader alone, far down in the part that scrolls, but hung up on the dialog. (An iPhone lays this
+  // page out 1960 px high.)
+  const twoScrolls = () => page.evaluate(() => window.__osLook.twoScrolls());
+  expect(await twoScrolls()).toEqual([]);
+  await page.evaluate(() => {
+    const [dialog, body] = [document.querySelector('.dialog'), document.querySelector('.dialog-body')];
+    if (dialog instanceof HTMLElement) dialog.style.overflow = 'auto';
+    body?.insertAdjacentHTML('beforeend', '<span style="position: absolute; top: 3000px">Delete</span>');
+  });
+  expect(await twoScrolls()).toEqual([expect.stringMatching(/^the dialog itself scrolls, by \d+ px$/)]);
+  await page.evaluate(() => document.querySelector('.dialog-body')?.setAttribute('style', 'position: relative'));
+  expect(await twoScrolls()).toEqual([]);
 });
 
 const DESKTOP = { width: 1280, height: 800 };
@@ -520,6 +532,8 @@ async function checked(page: Page, open: Set<unknown>, visit: Address): Promise<
   if (lost > 0 && !/\/(nowhere|none)$/.test(path)) add('page', ['there is nothing at this address']);
   add('page', await structure(page));
   add('page', await page.evaluate(() => window.__osLook.twins()));
+  const twoScrolls = () => page.evaluate(() => window.__osLook.twoScrolls());
+  add('page', await twoScrolls());
   add('language', await page.evaluate(() => window.__osLook.german()));
   add('light', await tabbed(page, 'Tab'));
   await mode(page, 'dark');
@@ -527,6 +541,7 @@ async function checked(page: Page, open: Set<unknown>, visit: Address): Promise<
   await page.setViewportSize(PHONE);
   await settled(page, open);
   add('phone', await page.evaluate(() => window.__osLook.tooWide()));
+  add('phone', await twoScrolls());
   add('phone, dark', await contrast());
   add('phone', await structure(page));
   add('phone, dark', await tabbed(page, 'Shift+Tab'));

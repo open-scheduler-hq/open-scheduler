@@ -5,7 +5,7 @@
  */
 import Button from '@mui/material/Button';
 import type { Problem } from '@open-scheduler/core';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
@@ -40,9 +40,12 @@ export function RolesPage() {
   const dialog = useRouteDialog('role');
   const names = useApi((signal) => readAdminNames(clients, signal, { roles: true }), [clients]);
   useRereadOnForbidden(names.problem);
-  const [making, setMaking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<Problem | null>(null);
+  // What was said before the dialog is over: the same said again after it is news.
+  useEffect(() => {
+    if (dialog.value) setNote(null);
+  }, [dialog.value]);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const focusRow = useFocusRow(names.data, statusLine);
 
@@ -75,14 +78,7 @@ export function RolesPage() {
   const holds = useHolds(names.data?.roles);
   const start = (
     <>
-      <AddButton
-        onClick={() => {
-          setMaking(true);
-          setNote(null);
-        }}
-      >
-        {t('app.roles.new')}
-      </AddButton>
+      <AddButton {...dialog.link('new')}>{t('app.roles.new')}</AddButton>
       <Button onClick={() => void addPresets()}>{t('app.roles.presets')}</Button>
     </>
   );
@@ -107,9 +103,7 @@ export function RolesPage() {
               label: t('app.roles.name'),
               cell: (role) => (
                 <Named>
-                  <Link {...dialog.link(role.id)} onClick={() => setNote(null)}>
-                    {roleName(t, role, names.data?.roles ?? [])}
-                  </Link>
+                  <Link {...dialog.link(role.id)}>{roleName(t, role, names.data?.roles ?? [])}</Link>
                   {role.preset && <Tag>{t('app.roles.preset', { preset: presetName(t, role.preset) })}</Tag>}
                 </Named>
               ),
@@ -123,16 +117,16 @@ export function RolesPage() {
           ]}
         />
       </Loaded>
-      {making && (
+      {dialog.value === 'new' && (
         <NewRole
-          onClose={() => setMaking(false)}
+          onClose={dialog.close}
           onMade={(role) => {
             setNote(t('app.roles.created', { name: role.name }));
             changed(role.id);
           }}
         />
       )}
-      {dialog.value && (
+      {dialog.value && dialog.value !== 'new' && (
         <EditRole
           key={dialog.value}
           id={dialog.value}

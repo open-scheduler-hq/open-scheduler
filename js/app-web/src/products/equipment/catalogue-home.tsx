@@ -50,7 +50,8 @@ export function CatalogueHome(props: CatalogueViewProps) {
   const tree = useEquipmentTree(props.workspace, props.data);
   const itemsId = useId();
   const place = useSearchParams()[0].get('place');
-  const item = useQueryDialog('item', ['place']);
+  // A category in the same address goes with the item: one dialog at a time, and its end is the list.
+  const item = useQueryDialog('item', ['place', 'category']);
   const category = useQueryDialog('category');
   const items = useSaid();
   const categories = useSaid();
