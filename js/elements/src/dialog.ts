@@ -149,7 +149,7 @@ export function openSheet(
   // The key goes to the page while nothing has the focus: a button that had it is disabled, as "Save" while it saves.
   const pressedOnPage = (event: KeyboardEvent): void => {
     const nowhere = event.target === document.body || event.target === document.documentElement;
-    if (!nowhere || !isEscape(event)) return;
+    if (!nowhere || !dialog.isConnected || !isEscape(event)) return;
     const over = [host, element, element.shadowRoot].flatMap((root) => [...(root?.querySelectorAll('dialog') ?? [])]);
     if (!over.some((other) => other !== dialog && other.open)) left(event);
   };

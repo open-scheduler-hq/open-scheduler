@@ -110,11 +110,22 @@ describe('leaving a view’s form', () => {
     expect(question()).toBeNull();
   });
 
-  it('no longer takes the page’s Escape once it is gone', async () => {
+  it('no longer takes the page’s Escape once it is gone, also when it went with its view', async () => {
     const { sheet } = open();
     sheet.close();
     await sheet.closed;
     expect(pressOnPage().defaultPrevented).toBe(false);
+    open().form.edited = true;
+    document.body.replaceChildren();
+    expect(pressOnPage().defaultPrevented).toBe(false);
+  });
+
+  it('leaves an Escape alone that is for something else on the page', () => {
+    open();
+    const other = document.body.appendChild(document.createElement('input'));
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    other.dispatchEvent(event);
+    expect([event.defaultPrevented, isOpen()]).toEqual([false, true]);
   });
 
   it('leaves an Escape alone that ends what an IME composes', () => {
