@@ -400,6 +400,24 @@ def test_a_host_that_only_looks_people_up_may_not_know_an_admin_yet(db: Database
         s.role_assignments.delete(alices.id)
 
 
+def test_a_host_that_knows_its_groups_but_looks_no_one_up_takes_a_user_for_somebody(db: Database) -> None:
+    class Groups(Recorder):
+        def group_members(self, tenant_id: str, group: str) -> Iterable[str]:
+            return []
+
+        def all_users(self, tenant_id: str) -> Iterable[str]:
+            return []
+
+    with Scheduler(db, Groups(), load_entry_points=False).session("acme", ALICE) as s:
+        owner = next(r for r in s.roles.presets() if r.preset == "owner")
+        alices, bobs = give(s, owner, "user", "alice"), give(s, owner, "user", "bob")
+        give(s, owner, "group", "board")
+        s.role_assignments.delete(alices.id)
+        with pytest.raises(SchedulerError) as refused:
+            s.role_assignments.delete(bobs.id)
+        assert code_of(refused) == (409, "role_assignment.last_admin")
+
+
 def test_everyone_counts_as_admins_only_where_there_is_anyone(known: SchedulerSession, directory: Directory) -> None:
     owner = next(r for r in known.roles.presets() if r.preset == "owner")
     alices = give(known, owner, "user", "alice")
