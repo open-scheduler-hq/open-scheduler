@@ -82,6 +82,10 @@ differently there too: see the end of Changed, and Fixed.
   sites, people and locations, leave types and allowances, projects, clients and open roles, groups, roles, invitations
   and webhooks, sign-in providers, and everything under Advanced. The list stays where it was, says what was done and
   goes to what you saved. The addresses are the same as before. Imports, QR codes and a new workspace are still pages.
+- **A booking's details open in a dialog over the list, calendar or timeline they were pressed in**, with its history
+  and its buttons: change, cancel, approve, check out. Closing it, or Back, leaves the page where it was, and the page
+  shows what was changed. Links in emails still open the booking's own page. A repeating booking offers "Approve" and
+  "Decline" only while one of its dates still waits, and the lines of a note stay apart.
 - **What you entered in a dialog isn't lost by accident**: closing it asks first, and so does the browser's Back. That
   holds for the forms that request leave, plan someone and book a room or an item too. The buttons stay in view while a
   long form scrolls.

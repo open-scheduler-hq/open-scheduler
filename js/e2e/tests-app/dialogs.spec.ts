@@ -7,7 +7,7 @@
  */
 import { addDays, asPerson, mondayIn, PEOPLE } from './api';
 import { expect, test } from './fixtures';
-import { filled, germanOrganization, leaveOrganization, said, startOfDay, tagOf, todayIn } from './products';
+import { filled, germanOrganization, leaveOrganization, said, startOfDay, tagOf } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
 import { barOf } from './timeline';
@@ -147,7 +147,7 @@ test('the link at a form’s foot is in view with the buttons, and asks before i
     name: 'Ada',
     capacity: 1,
   });
-  const day = addDays(todayIn('Europe/Berlin'), 1);
+  const day = mondayIn(1); // not tomorrow: rooms are closed on a weekend
   const made = await library<{ id: string }>('POST', '/bookings', {
     booking_type_id: rooms?.booking_type_id,
     start: `${day}T09:00:00Z`,
@@ -176,8 +176,14 @@ test('the link at a form’s foot is in view with the buttons, and asks before i
   await expect(note).toHaveValue('Porto');
   await link.click();
   await button('app.discard.yes').click();
-  await expect(page).toHaveURL(`/o/${organization}/bookings/${made.id}`);
+  // The booking's details take the form's place, over the same timeline; Back leads to it.
+  const details = page.getByRole('dialog', { name: 'Ada', exact: true });
+  await expect(details.getByRole('button', { name: t('app.booking.cancel'), exact: true })).toBeVisible();
   await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/equipment/calendar\\?.*booking=${made.id}$`));
+  await page.goBack();
+  await expect(details).toHaveCount(0);
+  await expect(barOf(page, made.id).first()).toBeVisible();
 });
 
 test('a button at a form’s foot asks in the place of all of them', async ({ page }, info) => {

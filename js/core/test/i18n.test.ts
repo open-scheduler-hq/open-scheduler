@@ -761,6 +761,31 @@ describe('a span of time in a message', () => {
     );
   });
 
+  it('knows them where a day begins at one, as the clocks change at midnight', () => {
+    // Santiago, September 5, 2027: the clock goes from 0:00 to 1:00.
+    expect(taken('en', '2027-09-05T04:00:00Z', '2027-09-06T03:00:00Z', 'America/Santiago')).toBe(
+      'Microscope is already booked (Sep 5, 2027).',
+    );
+  });
+
+  it('takes no day off where the end isn’t after the start', () => {
+    expect(taken('en', '2027-01-20T00:00:00Z', '2027-01-20T00:00:00Z')).toBe(
+      'Microscope is already booked (Jan 20, 2027, 12:00 AM).',
+    );
+  });
+
+  it('takes a host’s dates as they are, too', () => {
+    const [start, end] = [new Date('2027-01-18T12:15:00Z'), new Date('2027-01-18T13:30:00Z')];
+    expect(
+      said(createTranslator('en', { timeZone: 'UTC' }).t('booking.conflict', { resource_name: 'M', start, end })),
+    ).toBe('M is already booked (Jan 18, 2027, 12:15 – 1:30 PM).');
+  });
+
+  it('leaves a message that doesn’t name it alone, where a time can’t be read', () => {
+    const { t } = createTranslator('en', { messages: [{ 'lab.plain': 'Plain {name}' }] });
+    expect(t('lab.plain', { name: 'x', start: '2027-01-18T12:15:00Z', end: '2027-01-18T25:15:00Z' })).toBe('Plain x');
+  });
+
   it('is what the message was given as `when`, where it was given one', () => {
     const { t } = createTranslator('en', { messages: [{ 'lab.busy': 'Busy: {when}' }] });
     const span = { start: '2027-01-18T12:15:00Z', end: '2027-01-18T13:30:00Z' };

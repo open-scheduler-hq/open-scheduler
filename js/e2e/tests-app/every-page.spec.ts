@@ -116,7 +116,9 @@ const PAGES: Record<string, Record<string, readonly Visit[]>> = {
     ...own('/o/:org', ['workspaces', 'start', 'people/import', 'people/lists']),
     // The list, a dialog over it, and a person's page.
     '/o/:org/people/:person?': ['', '/new', '/:person'].map((rest) => `/o/:org/people${rest}`),
-    ...own('/o/:org', ['locations', 'approvals', 'my', 'inbox', 'bookings/:booking', '*']),
+    ...own('/o/:org', ['locations', 'approvals', 'inbox', 'bookings/:booking', '*']),
+    // The list, and what is over it: a booking's details, and a series'.
+    '/o/:org/my': ['', '?booking=:booking', '?series=:series'].map((rest) => `/o/:org/my${rest}`),
     '/o/:org/w/:workspace': ['timeline', 'calendar', 'list'].map((view) => `/o/:org/w/:workspace?view=${view}`),
     '/o/:org/r/:resource': ['/o/:org/r/:resource', '/o/:org/r/:item'],
     '/o/:org/series/:series': ['/o/:org/series/:series'],

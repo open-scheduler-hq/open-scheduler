@@ -480,7 +480,7 @@ describe("Equipment's section on an item's page", () => {
     });
     // Behind the dialog until that is gone.
     const link = await screen.findByRole('link', { name: 'Open the booking' });
-    expect(link.getAttribute('href')).toBe('/o/a/bookings/b-made');
+    expect(link.getAttribute('href')).toMatch(/[?&]booking=b-made$/);
   });
 
   it('with a mouse, books it at a day and a time typed key by key', async () => {
@@ -1008,7 +1008,7 @@ describe('for desk staff', () => {
     expect(posted?.params.resource_id).toBe('r-tripods');
     expect(posted?.body).toEqual({ amount: 2, note: 'Legs broken' });
     const inTheWay = within(await screen.findByRole('list', { name: 'Bookings in the way' }));
-    expect(inTheWay.getByRole('link').getAttribute('href')).toBe('/o/a/bookings/b-carol');
+    expect(inTheWay.getByRole('link').getAttribute('href')).toMatch(/[?&]booking=b-carol$/);
     expect(screen.getByText('and 2 more')).toBeTruthy();
     expect(await screen.findByText('2 of 5 out of service until reopened')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();

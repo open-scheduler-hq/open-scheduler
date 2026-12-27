@@ -26,10 +26,12 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { BookIt, draftLine } from '../../pages/book-it';
 import { dateIn } from '../../pages/workspace-today';
+import { useBookingChanged } from '../../reads/booking-changed';
 import { decideBooking, stale } from '../../reads/decide';
 import { useChanges } from '../../reads/live';
 import { readAll } from '../../reads/pages';
 import { StatusChip } from '../../reads/rows';
+import { useBookingDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { TOUCH } from '../../theme/theme';
 import { ConfirmButton } from '../../ui/confirm-button';
@@ -121,6 +123,8 @@ export function HomePage(props: BuiltinPageProps) {
     refresh();
   };
 
+  useBookingChanged(changed);
+
   const drafted = ({ draft, labels }: AiProposeOut) => {
     if (!data || !draft) return;
     const line = draftLine({ draft, labels }, t, tag, data.zone, zone);
@@ -206,7 +210,6 @@ export function HomePage(props: BuiltinPageProps) {
                       <Upcoming
                         rows={mine.data ?? []}
                         data={data}
-                        organization={props.organization}
                         today={off.today}
                         ask={<Button onClick={() => setAsking({})}>{askLabel}</Button>}
                         onChange={setChanging}
@@ -431,7 +434,6 @@ const Entry = styled('div')(({ theme }) => ({
 function Upcoming(props: {
   rows: readonly Mine[];
   data: LeaveData;
-  organization: string;
   /** The company's day it is; null until it's known. */
   today: string | null;
   /** The way to ask, shown when there's nothing in the list. */
@@ -449,6 +451,7 @@ function Upcoming(props: {
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
+  const details = useBookingDialog();
   const list = useRef<HTMLUListElement>(null);
   const later = useFocusLater();
   const rows = props.rows.filter((row) => !gone.has(row.booking.id));
@@ -517,7 +520,7 @@ function Upcoming(props: {
               <Box sx={{ minWidth: 0 }}>
                 <MuiLink
                   component={Link}
-                  to={`/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(booking.id)}`}
+                  {...details.link(booking.id)}
                   variant="subtitle1"
                   underline="hover"
                   sx={{

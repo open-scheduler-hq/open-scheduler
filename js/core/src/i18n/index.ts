@@ -103,6 +103,12 @@ function dateText(text: string, locale: string): string {
   return dateFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(day);
 }
 
+/** An instant the API sent, or a host's own `Date`; null for anything else. */
+function instant(value: unknown): Date | null {
+  const time = value instanceof Date || (typeof value === 'string' && TIMESTAMP.test(value)) ? new Date(value) : null;
+  return time === null || Number.isNaN(time.getTime()) ? null : time;
+}
+
 /**
  * The time from `start` to `end` as a reader says it: the day once when both are on it ("Jan 18, 2027, 12:15 – 1:30 PM"),
  * whole days without a time, the last one included ("Jan 18 – 20, 2027"). In `timeZone`, by default the browser's.
@@ -187,10 +193,8 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     hasBookings: Array.isArray(params.bookings) && params.bookings.length > 0 ? 'yes' : 'no',
   };
   // What runs from `start` to `end` as one span, the way it's said; a message may still name the two on their own.
-  const { start, end } = params;
-  if (typeof start === 'string' && typeof end === 'string' && TIMESTAMP.test(start) && TIMESTAMP.test(end)) {
-    values.when = spanText(new Date(start), new Date(end), locale, timeZone);
-  }
+  const [start, end] = [instant(params.start), instant(params.end)];
+  if (start && end) values.when = spanText(start, end, locale, timeZone);
   // A message that selects its sentence by a param takes the generic sentence without it: `value.invalid` by the
   // item's reason, a handover refusal by the booking's state or why it's refused (M8 spec §5.1).
   for (const key of SELECTED_BY.get(code) ?? []) values[key] = '';

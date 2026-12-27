@@ -16,12 +16,14 @@ import type { AiProposalSummary } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
+import { useBookingChanged } from '../reads/booking-changed';
 import { CancelRepeated } from '../reads/cancel-repeated';
 import { decideBooking, stale } from '../reads/decide';
 import { workspaceLink } from '../reads/describe';
 import { type Names, readNames } from '../reads/names';
 import { Rows, RowText, StatusChip } from '../reads/rows';
 import { myBookingTitle } from '../reads/title';
+import { useBookingDialog } from '../routing/dialog-address';
 import { useClients, useSignedIn } from '../session/session';
 import { Actions } from '../ui/actions';
 import { ConfirmButton } from '../ui/confirm-button';
@@ -101,8 +103,15 @@ export function MyBookingsPage() {
       return { items, next_cursor: page.next_cursor };
     },
     [library, org, zone],
+    ({ booking }) => booking.id,
   );
   const items = paged.items ?? [];
+  useBookingChanged((booking) => {
+    const row = items.find((item) => item.booking.id === booking?.id);
+    // In its place, whichever page it is on; read again, the list would begin anew under the dialog.
+    if (booking && row) paged.replace({ ...row, booking });
+    else paged.reload();
+  });
   const [said, setSaid] = useState<{ text: string } | null>(null);
   const line = useRef<HTMLParagraphElement>(null);
   // The row is drawn anew: the line that says why takes the focus.
@@ -120,8 +129,7 @@ export function MyBookingsPage() {
           <Rows>
             {items.map((row) => (
               <MyBookingRow
-                // Changed, it is a new row: a row keeps the booking it began with.
-                key={`${row.booking.id} ${row.booking.version}`}
+                key={row.booking.id}
                 row={row}
                 organization={org}
                 onOutdated={(text) => {
@@ -139,7 +147,7 @@ export function MyBookingsPage() {
 }
 
 /**
- * A row of the person's bookings: what is booked, linked to its page, and its type, or the type alone for the person's
+ * A row of the person's bookings: what is booked, which opens its details, and its type, or the type alone for the person's
  * own time; its time, its status and its workspace, and "Cancel booking" where the server allows it, saying a refusal
  * under it. A product's page names its own `title` and `when`, puts a `picture` before them, adds a `note`, leaves out
  * the workspace, offers a `change` before Cancel, or no Cancel (`cancel: false`). One of a series says "Repeats", and
@@ -165,17 +173,19 @@ export function MyBookingRow(props: {
   const { t, translator, zone } = useI18n();
   const { library } = useClients();
   const { session } = useSignedIn();
-  const [booking, setBooking] = useState(props.row.booking);
+  /** As it was answered here, until the list has it as new. */
+  const [answered, setAnswered] = useState<Booking | null>(null);
+  const booking = answered && answered.version > props.row.booking.version ? answered : props.row.booking;
+  const details = useBookingDialog();
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const { names, allowed } = props.row;
-  const org = encodeURIComponent(props.organization);
   const cancel = async () => {
     setBusy(true);
     setRefusal(null);
     try {
-      setBooking(await decideBooking(library, booking.id, 'cancel', booking.version));
+      setAnswered(await decideBooking(library, booking.id, 'cancel', booking.version));
     } catch (error) {
       const found = problemOf(error);
       if (stale(found.problem)) props.onOutdated(t('app.booking.changed'));
@@ -192,7 +202,7 @@ export function MyBookingRow(props: {
   const when = props.when ?? <When start={booking.start} end={booking.end} dayZone={names.dayZone(booking)} />;
   const line = (
     <>
-      <RowText title={title} to={`/o/${org}/bookings/${encodeURIComponent(booking.id)}`}>
+      <RowText title={title} link={details.link(booking.id)}>
         {subtitle && <span>{subtitle}</span>}
         {when}
         {props.workspace !== false && (
@@ -227,7 +237,7 @@ export function MyBookingRow(props: {
           when={when}
           onOne={(cancelled) => {
             setAsking(false);
-            setBooking(cancelled);
+            setAnswered(cancelled);
           }}
           onAll={() => {
             setAsking(false);

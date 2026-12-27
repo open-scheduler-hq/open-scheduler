@@ -13,7 +13,6 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { type Booking, changedPatch, storedDraft, type Translator } from '@open-scheduler/core';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { formProblem } from '../../admin/refusal';
 import { ApiProblem, unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
@@ -23,6 +22,7 @@ import { useClients } from '../../session/session';
 import { FieldGroup, TextAreaField } from '../../ui/field';
 import { FormDialog } from '../../ui/form-dialog';
 import { FirstRead } from '../parts/first-read';
+import { ToDetails } from '../parts/to-details';
 import { withoutNote } from '../parts/use-check';
 import { localOf } from '../times';
 import type { ChangeButtonProps } from '../words';
@@ -69,8 +69,8 @@ interface ChangeProps {
   data: EquipmentData;
   item: BookItem;
   booking: Booking;
-  /** The booking's page, linked from the form where the page around it doesn't. */
-  page?: string;
+  /** The booking's details, linked from the form where the page around it doesn't lead to them. */
+  page?: ToDetails;
   /** The booking as it's saved, and what to say of it. */
   onChanged(booking: Booking, said: string): void;
   /** Somebody else changed it meanwhile. */
@@ -189,9 +189,9 @@ function ChangeForm(props: ChangeProps) {
       onSubmit={submit}
       more={
         props.page && (
-          <Button variant="text" component={Link} to={props.page}>
+          <ToDetails to={props.page} onLeave={props.onClose}>
             {t('app.equipment.change.page')}
-          </Button>
+          </ToDetails>
         )
       }
     >

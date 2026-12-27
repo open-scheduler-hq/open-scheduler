@@ -666,8 +666,8 @@ describe('a booking on Rooms', () => {
       press('onBookingClick', MINE);
       const form = within(await dialog());
       expect((form.getByLabelText('Note') as HTMLInputElement).value).toBe('Team sync');
-      expect(form.getByRole('link', { name: 'All about this booking' }).getAttribute('href')).toBe(
-        '/o/a/bookings/b-mine',
+      expect(form.getByRole('link', { name: 'All about this booking' }).getAttribute('href')).toMatch(
+        /[?&]booking=b-mine$/,
       );
       fireEvent.click(form.getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -718,7 +718,7 @@ describe('a booking on Rooms', () => {
     fireEvent.change(form.getByLabelText('To'), { target: { value: '12:00' } });
     fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText(/^Changed\./)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open the booking' }).getAttribute('href')).toBe('/o/a/bookings/b-mine');
+    expect(screen.getByRole('link', { name: 'Open the booking' }).getAttribute('href')).toMatch(/[?&]booking=b-mine$/);
     expect(seen.reloads).toBe(1);
   });
 

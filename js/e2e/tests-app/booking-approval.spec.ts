@@ -125,7 +125,7 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
 
   // Alice's open page shows it confirmed without a reload.
   await expect(shown).not.toHaveClass(/os-pending/);
-  // Her bell (read again when she comes back to the tab) went up by one; her inbox opens the booking's page.
+  // Her bell (read again when she comes back to the tab) went up by one; her inbox opens the booking's details, over it.
   const said = t('app.shell.notifications');
   const bell = page.getByRole('banner').getByRole('link', { name: new RegExp(`^${said}`) });
   const more = t('app.shell.notificationsUnread', { count: unreadBefore + 1 });
@@ -136,9 +136,10 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
   await bell.click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.inbox.title'));
   await page.getByRole('main').getByRole('button', { name: APPROVED_NOTICE[language] }).first().click();
-  await expect(page).toHaveURL(new RegExp(`/o/${org}/bookings/${booking.id}$`));
-  await expect(page.getByRole('main').getByText(t('app.status.confirmed'), { exact: true })).toBeVisible();
-  if (language === 'de') await expect(page.getByRole('main').getByText('Bestätigt', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/o/${org}/inbox\\?booking=${booking.id}$`));
+  const details = page.getByRole('dialog');
+  await expect(details.getByText(t('app.status.confirmed'), { exact: true })).toBeVisible();
+  if (language === 'de') await expect(details.getByText('Bestätigt', { exact: true })).toBeVisible();
 
   if (project === 'chromium') {
     // The list view shows it confirmed too.

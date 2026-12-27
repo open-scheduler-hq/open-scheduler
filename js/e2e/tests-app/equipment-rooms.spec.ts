@@ -523,8 +523,8 @@ for (const run of RUNS) {
       await expect(said(page, '7')).toContainText(ROOMS[0]);
       expect(await stored()).toHaveLength(7);
       await page.getByRole('link', { name: t('app.equipment.repeat.open') }).click();
-      await expect(page).toHaveURL(/\/series\//);
-      await expect(page.getByRole('button', { name: t('app.series.cancel') })).toBeVisible();
+      await expect(page).toHaveURL(/[?&]series=/);
+      await expect(dialog.getByRole('button', { name: t('app.series.cancel') })).toBeVisible();
 
       await page.goto(`/o/${organization}/equipment/bookings`);
       const repeating = page.getByRole('listitem').filter({ hasText: t('app.my.repeats') });

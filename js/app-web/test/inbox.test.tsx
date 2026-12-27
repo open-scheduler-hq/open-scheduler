@@ -107,7 +107,10 @@ describe('the inbox', () => {
       }),
     );
     fireEvent.click(await screen.findByRole('button', { name: /Your vacation was approved/ }));
-    await waitFor(() => expect(app.location()).toBe('/o/a/bookings/b-1'));
+    await waitFor(() => expect(app.location()).toBe('/o/a/inbox?booking=b-1'));
+    // The list stays, with the booking's details over it.
+    expect(await screen.findByRole('dialog', { name: 'Alice' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Notifications', hidden: true })).toBeTruthy();
     expect((read as FakeRequest | null)?.body).toEqual({ ids: ['n-1'] });
   });
 

@@ -7,6 +7,7 @@ import { Fragment, useEffect, useRef } from 'react';
 import { Navigate, Outlet, useLocation, useParams, useSearchParams } from 'react-router';
 import { unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
+import { DetailsOver } from '../pages/details-over';
 import { NotFound } from '../pages/not-found';
 import { usePlugins } from '../plugins/load';
 import { ShellProvider } from '../products/shell-data';
@@ -86,6 +87,7 @@ export function OrganizationLayout() {
     <Fragment key={org}>
       <ShellProvider organization={org}>
         <OrganizationFrame organization={org} />
+        <DetailsOver organization={org} />
       </ShellProvider>
     </Fragment>
   );

@@ -20,7 +20,9 @@ import { API_BASE } from '../../pages/workspace';
 import { readWorkspaceUrl } from '../../pages/workspace-url';
 import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';
+import { useBookingChanged } from '../../reads/booking-changed';
 import { useSettled } from '../../reads/use-settled';
+import { useBookingDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
@@ -148,12 +150,22 @@ function Calendar(
   const viewChanged = (event: CustomEvent<{ view: string; date: string }>) => {
     const { view, date } = event.detail;
     if (view === url.scale && date === url.date) return;
-    setSearch({ scale: view, date }, { replace: true });
+    setSearch(
+      (before) => {
+        const next = new URLSearchParams(before);
+        next.set('scale', view);
+        next.set('date', date);
+        return next;
+      },
+      { replace: true },
+    );
   };
   const changed = () => {
     setRefusal(null);
     readOff();
   };
+  useBookingChanged(changed);
+  const details = useBookingDialog();
   const saved = (booking: Booking, person: LeavePerson) => {
     onAsk(null);
     setNote(savedText(t, booking, person, data.own));
@@ -227,7 +239,7 @@ function Calendar(
             workspace={workspace}
             data={data}
             booking={changing.booking}
-            page={`/o/${encodeURIComponent(props.organization)}/bookings/${changing.booking.id}`}
+            page={details.link(changing.booking.id)}
             onClose={() => setChanging(null)}
             onChanged={(booking) => {
               setChanging(null);

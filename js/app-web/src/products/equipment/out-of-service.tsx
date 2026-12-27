@@ -94,7 +94,7 @@ export function DayAndTime(props: {
 }
 
 /** "Take out of service", its dialog, and after it what it says: done, and the bookings in the way. */
-export function TakeOutOfService(props: { organization: string; data: EquipmentData; item: OutItem; onTaken(): void }) {
+export function TakeOutOfService(props: { data: EquipmentData; item: OutItem; onTaken(): void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [taken, setTaken] = useState<Booking | null>(null);
@@ -110,7 +110,7 @@ export function TakeOutOfService(props: { organization: string; data: EquipmentD
           <Notice kind="success" role="status" tabIndex={-1} ref={status}>
             {t('app.equipment.item.takenOut', { name: props.item.name })}
           </Notice>
-          <InTheWay key={taken.id} organization={props.organization} zone={props.data.zone} outage={taken.id} />
+          <InTheWay key={taken.id} zone={props.data.zone} outage={taken.id} />
         </>
       )}
       {open && (
@@ -314,7 +314,7 @@ async function findOutage(products: ProductsClient, id: string, signal: AbortSig
 }
 
 /** The bookings that can't take place as booked now that it is out of service, each a link to the booking. */
-function InTheWay(props: { organization: string; zone: string; outage: string }) {
+function InTheWay(props: { zone: string; outage: string }) {
   const { t } = useI18n();
   const { products } = useClients();
   const read = useApi((signal) => findOutage(products, props.outage, signal), [products, props.outage]);
@@ -326,7 +326,6 @@ function InTheWay(props: { organization: string; zone: string; outage: string })
   }
   return (
     <Overlapping
-      organization={props.organization}
       zone={props.zone}
       overlapping={outage.overlapping}
       more={outage.overlapping_count - outage.overlapping.length}

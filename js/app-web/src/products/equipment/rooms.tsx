@@ -52,6 +52,8 @@ import { browserStorage, readRemembered, remember } from '../../pages/remembered
 import { API_BASE } from '../../pages/workspace';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
+import { useBookingChanged } from '../../reads/booking-changed';
+import { useBookingDialog } from '../../routing/dialog-address';
 import { useClients, useSession } from '../../session/session';
 import { useNarrow } from '../../shell/narrow';
 import { Empty } from '../../ui/empty';
@@ -66,7 +68,6 @@ import { BookDialog, type BookItem, InEquipmentZone, type SeriesMade } from './b
 import { Booked } from './booked';
 import { ChangeDialog, categoryOf, changeable } from './change';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
-import { bookingHref } from './desk-rows';
 import { openHoursOf, openingTimes } from './find';
 import { ofRooms, type RoomsFeed, SUBSCRIBE } from './rooms-feed';
 import { type EquipmentTree, useEquipmentTree } from './tree';
@@ -326,6 +327,8 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   const reload = () => {
     shown.current?.reload?.().catch(() => undefined);
   };
+  useBookingChanged(reload);
+  const details = useBookingDialog();
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
@@ -444,7 +447,6 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
       </Box>
       {done && (
         <Booked
-          organization={props.organization}
           booking={done.booking}
           name={done.name}
           series={done.series}
@@ -569,7 +571,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
             data={data}
             item={changing.room}
             booking={changing.booking}
-            page={bookingHref(props.organization, changing.booking.id)}
+            page={details.link(changing.booking.id)}
             onChanged={(changed, said) => {
               setDone({ booking: changed, name: changing.room.name, said });
               setChanging(null);

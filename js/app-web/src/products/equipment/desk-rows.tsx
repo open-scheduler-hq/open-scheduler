@@ -11,11 +11,9 @@ import { type ReactNode, useId } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '../../i18n/provider';
 import { Rows, RowText } from '../../reads/rows';
+import { useBookingDialog } from '../../routing/dialog-address';
 import { Folded } from '../../ui/folded';
 import { formatWhen } from '../../ui/when';
-
-export const bookingHref = (organization: string, booking: string) =>
-  `/o/${encodeURIComponent(organization)}/bookings/${encodeURIComponent(booking)}`;
 
 /** The part of a page that is one list; `level`: 2 on the desk's page, 3 under an item's "At the desk". */
 export function DeskList(props: {
@@ -82,7 +80,6 @@ export function LineWords(props: { tile?: ReactNode; children: ReactNode }) {
 
 /** A loan: what of, for whom and when, `late` in red, since the desk has to act; `children`: Return or Check out. */
 export function LoanLine(props: {
-  organization: string;
   booking: Booking;
   title: string;
   person: string;
@@ -94,10 +91,11 @@ export function LoanLine(props: {
   children: ReactNode;
 }) {
   const { t } = useI18n();
+  const details = useBookingDialog();
   return (
     <li>
       <LineWords tile={props.tile}>
-        <RowText title={props.title} to={bookingHref(props.organization, props.booking.id)}>
+        <RowText title={props.title} link={details.link(props.booking.id)}>
           <span>{t('app.equipment.desk.for', { name: props.person })}</span>
           <Box component="span" sx={props.late ? { color: 'error.main', fontWeight: 600 } : {}}>
             {props.when}
@@ -111,8 +109,9 @@ export function LoanLine(props: {
 }
 
 /** The bookings that can't take place as booked while an item is out of service; `more`: how many aren't listed. */
-export function InTheWay(props: { organization: string; zone: string; overlapping: readonly Booking[]; more: number }) {
+export function InTheWay(props: { zone: string; overlapping: readonly Booking[]; more: number }) {
   const { t, tag } = useI18n();
+  const details = useBookingDialog();
   const id = useId();
   return (
     <Box sx={{ typography: 'body2' }}>
@@ -124,7 +123,7 @@ export function InTheWay(props: { organization: string; zone: string; overlappin
           <li key={other.id}>
             <MuiLink
               component={Link}
-              to={bookingHref(props.organization, other.id)}
+              {...details.link(other.id)}
               // A finger's way to a line of a list: the lines keep a distance instead of growing.
               sx={{ display: 'inline-block', py: { xs: 1, sm: 0.25 } }}
             >

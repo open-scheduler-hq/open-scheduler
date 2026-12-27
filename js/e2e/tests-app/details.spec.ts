@@ -1,0 +1,156 @@
+/**
+ * What a booking is, over the list it was pressed in (src/ui/details-dialog.tsx, src/pages/details-over.tsx), on
+ * Equipment's My bookings: the list keeps its place, the buttons stay in view while the facts scroll, "Change" takes the
+ * dialog's place and gives it back, and Back closes it. On a desktop and on phones.
+ */
+import { asPerson, mondayIn, PEOPLE } from './api';
+import { expect, test } from './fixtures';
+import { germanOrganization, tagOf } from './products';
+import { signIn } from './session';
+import { textsOf } from './texts';
+
+const t = textsOf('en');
+const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+test('a booking’s details open over the list it is in', async ({ page }, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `Details ${tagOf('en', info)}`, 'en', 'Europe/Berlin');
+  await alice.app('POST', '/products/products.equipment', { answers: {} }, organization);
+  const library = <R>(method: string, path: string, body?: unknown) =>
+    alice.library<R>(method, path, body, organization);
+  const { categories } = await library<{
+    categories: { resource_type_id: string; booking_type_id: string; preset: string }[];
+  }>('GET', '/plugins/products/equipment');
+  const rooms = categories.find(({ preset }) => preset === 'room');
+  const room = await library<{ id: string }>('POST', '/plugins/products/equipment/items', {
+    category_id: rooms?.resource_type_id,
+    name: 'Ada',
+    capacity: 1,
+  });
+  // More of them than the window shows, so that the list has a place to keep.
+  const made: string[] = [];
+  const opens = Date.parse(`${mondayIn(1)}T08:00:00Z`);
+  for (const each of Array.from({ length: 14 }, (_, index) => index)) {
+    const { id } = await library<{ id: string }>('POST', '/bookings', {
+      booking_type_id: rooms?.booking_type_id,
+      start: new Date(opens + each * 30 * 60_000).toISOString(),
+      end: new Date(opens + (each + 1) * 30 * 60_000).toISOString(),
+      resources: [{ resource_id: room.id }],
+      description: Array.from({ length: 30 }, (_, line) => `Point ${line + 1} of the agenda`).join('\n'),
+    });
+    made.push(id);
+  }
+  const list = `/o/${organization}/equipment/bookings`;
+  await page.goto(list);
+  const rows = page.getByRole('main').getByRole('listitem');
+  await expect(rows).toHaveCount(14);
+  const link = rows.nth(9).getByRole('link', { name: 'Ada', exact: true });
+  await link.scrollIntoViewIfNeeded();
+  const place = await link.boundingBox();
+  await link.click();
+
+  const details = page.getByRole('dialog', { name: 'Ada', exact: true });
+  const button = (key: string) => details.getByRole('button', { name: t(key), exact: true });
+  await expect(page).toHaveURL(`${list}?booking=${made[9]}`);
+  await expect(details.getByRole('heading', { name: t('app.history.title') })).toBeAttached();
+  for (const to of ['start', 'end'] as const) {
+    await details.locator('.dialog-body').evaluate((body, where) => {
+      if (body.scrollHeight <= body.clientHeight) throw new Error('nothing to scroll');
+      body.scrollTop = where === 'start' ? 0 : body.scrollHeight;
+    }, to);
+    for (const key of ['app.booking.cancel', 'app.equipment.change.button', 'app.close']) {
+      await expect(button(key)).toBeInViewport({ ratio: 1 });
+    }
+  }
+
+  await test.step('“Change” takes its place, and gives it back with what was changed', async () => {
+    const shown = page.locator('[role="dialog"]').filter({ visible: true });
+    await button('app.equipment.change.button').click();
+    const form = page.getByRole('dialog', { name: t('app.equipment.change.title') });
+    const note = form.getByLabel(t('app.equipment.book.note'), { exact: true });
+    await note.fill('Porto');
+    await expect(shown).toHaveCount(1);
+    // Back is the form's first, and asks; then the details are there again.
+    await page.goBack();
+    await expect(form).toContainText(t('app.discard.question'));
+    await form.getByRole('button', { name: t('app.discard.yes'), exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await expect(shown).toHaveCount(1);
+    await expect(button('app.equipment.change.button')).toBeFocused();
+    await expect(page).toHaveURL(`${list}?booking=${made[9]}`);
+    await button('app.equipment.change.button').click();
+    await note.fill('Porto');
+    await form.getByRole('button', { name: t('app.equipment.change.submit'), exact: true }).click();
+    await expect(details.getByText(t('app.equipment.change.done'))).toBeVisible();
+    await expect(details.getByText('Porto', { exact: true })).toBeVisible();
+  });
+
+  await test.step('Back closes it, and the list is where it was', async () => {
+    await page.goBack();
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+    await expect(page).toHaveURL(list);
+    await expect(link).toBeFocused();
+    expect((await link.boundingBox())?.y).toBeCloseTo(place?.y ?? 0, 0);
+  });
+
+  await test.step('cancelled there, it goes from the list', async () => {
+    await link.click();
+    await button('app.booking.cancel').click();
+    await button('app.booking.cancelConfirm').click();
+    await expect(details.getByText(t('app.status.cancelled'), { exact: true })).toBeVisible();
+    await button('app.close').click();
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+    await expect(rows.nth(9)).not.toContainText(t('app.status.confirmed'));
+  });
+});
+
+test('a loan’s buttons stand in a row, under the comment', async ({ page }, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `Loan ${tagOf('en', info)}`, 'en', 'Europe/Berlin');
+  await alice.app('POST', '/products/products.equipment', { answers: {} }, organization);
+  const library = <R>(method: string, path: string, body?: unknown) =>
+    alice.library<R>(method, path, body, organization);
+  const { categories } = await library<{
+    categories: { resource_type_id: string; booking_type_id: string; preset: string }[];
+  }>('GET', '/plugins/products/equipment');
+  const loans = categories.find(({ preset }) => preset === 'loan');
+  // Lent now, whenever this runs: open around the clock, holidays too.
+  const { calendar_id } = await library<{ calendar_id: string }>('PUT', '/plugins/products/equipment/hours', {
+    weeks: [{ days: Object.fromEntries(DAYS.map((day) => [day, [{ start: '00:00', end: '24:00' }]])) }],
+  });
+  await library('PATCH', `/calendars/${calendar_id}`, { holidays: [] });
+  const laptop = await library<{ id: string }>('POST', '/plugins/products/equipment/items', {
+    category_id: loans?.resource_type_id,
+    name: 'Laptop',
+    capacity: 1,
+  });
+  const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+  const made = await library<{ id: string }>('POST', '/bookings', {
+    booking_type_id: loans?.booking_type_id,
+    start: new Date(hour).toISOString(),
+    end: new Date(hour + 48 * 3_600_000).toISOString(),
+    resources: [{ resource_id: laptop.id }],
+  });
+  await page.goto(`/o/${organization}/equipment/bookings?booking=${made.id}`);
+  const details = page.getByRole('dialog', { name: 'Laptop', exact: true });
+  const boxOf = async (key: string) => {
+    const box = await details.getByRole('button', { name: t(key), exact: true }).boundingBox();
+    if (!box) throw new Error(`${key} isn’t there`);
+    return box;
+  };
+  await expect(details.getByRole('button', { name: t('app.handover.checkOut'), exact: true })).toBeVisible();
+  const [comment, main, change] = [
+    await boxOf('app.approvals.addComment'),
+    await boxOf('app.handover.checkOut'),
+    await boxOf('app.equipment.change.button'),
+  ];
+  expect(comment.y + comment.height).toBeLessThanOrEqual(main.y);
+  expect(change.y).toBeCloseTo(main.y, 0);
+  expect(change.x).toBeLessThan(main.x);
+  // A phone has no room for the third, which goes under them.
+  const cancel = await boxOf('app.booking.cancel');
+  if ((page.viewportSize()?.width ?? 0) < 500) expect(cancel.y).toBeGreaterThan(main.y);
+  else expect(cancel.y).toBeCloseTo(main.y, 0);
+});

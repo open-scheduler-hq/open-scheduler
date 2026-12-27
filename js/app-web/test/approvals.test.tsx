@@ -333,7 +333,7 @@ describe('my bookings', () => {
     const link = (id: string) =>
       within(screen.getByRole('main'))
         .getAllByRole('link')
-        .find((item) => item.getAttribute('href') === `/o/a/bookings/${id}`);
+        .find((item) => item.getAttribute('href') === `/o/a/my?booking=${id}`);
     await waitFor(() => expect(link('b-room')?.textContent).toBe(ROOM.name));
     expect(link('b-room')?.closest('li')?.textContent).toContain('Vacation');
     for (const id of ['b-own', 'b-gone']) expect(link(id)?.textContent, id).toBe('Vacation');

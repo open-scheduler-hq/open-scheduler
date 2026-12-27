@@ -1,39 +1,36 @@
 /**
- * A booking's page (`/o/:org/bookings/:id`): the booking, its history, a link to its
- * workspace at its date, and approve, decline and cancel as `include=allowed` says on the list around it (* the server
- * still decides, and a refusal shows). A private booking answers 403: the page says the person can't see it. A loan
- * shows its handover, and "Check out" / "Return" when allowed. A product's booking is said in the product's words, and
- * its times are in the product's zone (M10 spec §6.3), not the viewer's: named at the top when it isn't the viewer's,
- * as an item's page does.
+ * What a booking is, in a dialog over the list it's in or on its page (`/o/:org/bookings/:id`), where emails lead: the
+ * booking, its history, a link to its workspace at its date, and approve, decline and cancel as `include=allowed` says
+ * on the list around it (the server still decides, and a refusal shows). A private booking answers 403: the person
+ * reads that they can't see it. A loan shows its handover, and "Check out" / "Return" when allowed. A product's booking
+ * is said in the product's words, and its times are in the product's zone (M10 spec §6.3), not the viewer's: named at
+ * the top when it isn't the viewer's, as an item's page does.
  */
 import Box from '@mui/material/Box';
-import Card from '@mui/material/Card';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { ApiClient, Booking, BookingAction, BookingType, Messages, User } from '@open-scheduler/core';
-import { useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { useParams } from 'react-router';
-import { StatusLine } from '../admin/status-line';
 import { unwrap } from '../api/problems';
 import { type ApiState, useApi } from '../api/use-api';
 import { useI18n, WordsProvider } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
 import { productChangeButton, productWords, useProductOf } from '../products/words';
+import { bookingChanged } from '../reads/booking-changed';
 import { decideBooking } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
+import { type Details, noneOf, OnPage } from '../reads/details';
 import { HandoverActions, HandoverState } from '../reads/handover-actions';
 import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
 import { StatusChip } from '../reads/rows';
 import { bookingTitle } from '../reads/title';
 import { useClients, useSignedIn } from '../session/session';
-import { Empty } from '../ui/empty';
-import { Loaded } from '../ui/loaded';
-import { Page } from '../ui/page';
+import { approvalsChanged } from '../shell/approvals-count';
 import { Quote } from '../ui/quote';
 import { Tag } from '../ui/tag';
-import { NotFound } from './not-found';
 
 export const HISTORY_PAGE = 200;
 const NEIGHBOURS = 1000;
@@ -124,6 +121,11 @@ async function zoneOf(library: ApiClient, workspace: string, signal: AbortSignal
 
 export function BookingPage() {
   const { org = '', booking: id = '' } = useParams();
+  return <BookingDetails id={id} organization={org} frame={(details) => <OnPage {...details} />} />;
+}
+
+export function BookingDetails(props: { id: string; organization: string; frame(details: Details): ReactNode }) {
+  const { id } = props;
   const { library } = useClients();
   const { language, zone: own } = useI18n();
   const state = useApi((signal) => readBooking(library, id, signal), [library, id]);
@@ -137,12 +139,10 @@ export function BookingPage() {
   );
   const known = zone.data?.workspace === zoned && !zone.loading;
   const shown = (known && zone.data?.zone) || undefined;
-  if (state.problem?.status === 404) return <NotFound />;
   return (
     <WordsProvider messages={product ? productWords(product, language) : NO_WORDS} timeZone={shown}>
       <BookingView
-        id={id}
-        organization={org}
+        {...props}
         state={state}
         zoneless={zoned !== null && !known}
         {...(shown !== undefined && shown !== own ? { zone: shown } : {})}
@@ -154,6 +154,7 @@ export function BookingPage() {
 function BookingView(props: {
   id: string;
   organization: string;
+  frame(details: Details): ReactNode;
   state: ApiState<Awaited<ReturnType<typeof readBooking>>>;
   /** Its product's zone isn't read yet, so its times can't be shown. */
   zoneless: boolean;
@@ -169,19 +170,17 @@ function BookingView(props: {
   const { library } = useClients();
   const [changed, setChanged] = useState<Booking | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  if (state.problem?.status === 403) {
-    return (
-      <Page title={t('app.booking.title')}>
-        <Empty title={t('app.booking.private')} />
-      </Page>
-    );
-  }
   const data = state.data;
   // The decision's answer until a reread brings a version as new (the history comes with the reread).
   const read = data?.booking;
   const booking = changed?.id === id && (!read || changed.version > read.version) ? changed : read;
-  // While it's read again it stays: what was pressed keeps the focus.
-  const loading = props.zoneless || (state.loading && read?.id !== id);
+  /** `result`: as it is now; null: somebody else changed it meanwhile. */
+  const now = (result: Booking | null, said: string | null) => {
+    setChanged(result);
+    setNote(result ? said : t('app.booking.changed'));
+    state.reload();
+    bookingChanged(result);
+  };
   // One's own leave that has started is HR's to cancel, as on My leave: it would give back days already taken.
   const forHr =
     personless &&
@@ -189,104 +188,89 @@ function BookingView(props: {
     booking.booked_for === session.user.id &&
     Date.parse(booking.start) <= Date.now() &&
     shell?.shown.some((item) => item.workspace === booking.workspace_id && item.bookOthers) !== true;
-  return (
-    <Page {...bookingTitle(booking, data?.names, t, t('app.booking.title'))}>
-      <StatusLine>{note}</StatusLine>
-      <Loaded loading={loading} problem={state.problem} reload={state.reload}>
-        {booking && data && (
-          <Beside>
-            <BookingCard>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-                <StatusChip status={booking.status} returned={Boolean(booking.returned_at)} />
-                {booking.tentative === true && <Tag tone="warning">{t('app.booking.tentative')}</Tag>}
-                {props.zone && (
-                  <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-                    {t('app.booking.zone', { zone: props.zone })}
-                  </Typography>
-                )}
-              </Box>
-              <HandoverState
-                booking={booking}
-                who={(person) =>
-                  !person
-                    ? t('app.history.someone')
-                    : person === session.user.id
-                      ? session.user.display_name || session.user.email
-                      : (data.names.user(person) ?? t('app.history.someone'))
-                }
-              />
-              <Described item={booking} names={data.names} organization={org} personless={personless} />
-              <DecisionActions
-                // The answer's version is newer than what was read: the next stage may be the reader's too, or not.
-                waits={booking !== read}
-                canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
-                canCancel={
-                  (booking.status === 'requested' || booking.status === 'confirmed') &&
-                  !booking.returned_at &&
-                  !forHr &&
-                  (data.allowed === null || data.allowed.includes('cancel'))
-                }
-                change={productChangeButton(product, data.allowed, zone, {
-                  organization: org,
-                  booking,
-                  nameOf: data.names.resource,
-                  onChanged: (result, said) => {
-                    setNote(said);
-                    setChanged(result);
-                    state.reload();
-                  },
-                  onStale: () => {
-                    setChanged(null);
-                    setNote(t('app.booking.changed'));
-                    state.reload();
-                  },
-                })}
-                decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
-                onDecided={(_, result) => {
-                  setNote(null);
-                  setChanged(result as Booking);
-                  state.reload();
-                }}
-                onStale={() => {
-                  setChanged(null);
-                  setNote(t('app.booking.changed'));
-                  state.reload();
-                }}
-              />
-              <HandoverActions
-                library={library}
-                booking={booking}
-                // The read's actions once the reread shows the answer's version or a newer one.
-                allowed={booking === read ? data.allowed : null}
-                onDone={(result) => {
-                  setNote(null);
-                  setChanged(result);
-                  state.reload();
-                }}
-                onStale={() => {
-                  setChanged(null);
-                  setNote(t('app.booking.changed'));
-                  state.reload();
-                }}
-              />
-            </BookingCard>
-            <History history={data.history} names={data.names} type={data.names.bookingType(booking.booking_type_id)} />
-          </Beside>
+  const facts = booking && data && (
+    <>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+        <StatusChip status={booking.status} returned={Boolean(booking.returned_at)} />
+        {booking.tentative === true && <Tag tone="warning">{t('app.booking.tentative')}</Tag>}
+        {props.zone && (
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {t('app.booking.zone', { zone: props.zone })}
+          </Typography>
         )}
-      </Loaded>
-    </Page>
+      </Box>
+      <HandoverState
+        booking={booking}
+        who={(person) =>
+          !person
+            ? t('app.history.someone')
+            : person === session.user.id
+              ? session.user.display_name || session.user.email
+              : (data.names.user(person) ?? t('app.history.someone'))
+        }
+      />
+      <Described item={booking} names={data.names} organization={org} personless={personless} />
+    </>
   );
+  const actions = booking && data && (
+    <>
+      <HandoverActions
+        library={library}
+        booking={booking}
+        // The read's actions once the reread shows the answer's version or a newer one.
+        allowed={booking === read ? data.allowed : null}
+        onDone={(result) => now(result, null)}
+        onStale={() => now(null, null)}
+      />
+      <DecisionActions
+        // The answer's version is newer than what was read: the next stage may be the reader's too, or not.
+        waits={booking !== read}
+        canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
+        canCancel={
+          (booking.status === 'requested' || booking.status === 'confirmed') &&
+          !booking.returned_at &&
+          !forHr &&
+          (data.allowed === null || data.allowed.includes('cancel'))
+        }
+        change={productChangeButton(product, data.allowed, zone, {
+          organization: org,
+          booking,
+          nameOf: data.names.resource,
+          onChanged: now,
+          onStale: () => now(null, null),
+        })}
+        decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
+        onDecided={(_, result) => {
+          now(result as Booking, null);
+          approvalsChanged();
+        }}
+        onStale={() => now(null, null)}
+      />
+    </>
+  );
+  return props.frame({
+    title: bookingTitle(booking, data?.names, t, t('app.booking.title')),
+    note,
+    // While it's read again it stays: what was pressed keeps the focus.
+    read: { ...state, loading: props.zoneless || (state.loading && read?.id !== id) },
+    none: noneOf(state.problem, { private: t('app.booking.private'), gone: t('app.booking.gone') }),
+    shown:
+      booking && data
+        ? {
+            facts,
+            actions,
+            history: (heading) => (
+              <History
+                heading={heading}
+                history={data.history}
+                names={data.names}
+                type={data.names.bookingType(booking.booking_type_id)}
+              />
+            ),
+          }
+        : null,
+  });
 }
-
-/** What it is and what may be done with it; the history stands beside it where the window has the room. */
-export const BookingCard = styled(Card)({ display: 'grid', gap: 18, maxWidth: '46rem', padding: 20 });
-
-const Beside = styled('div')(({ theme }) => ({
-  display: 'grid',
-  gap: 24,
-  alignItems: 'start',
-  [theme.breakpoints.up('lg')]: { gridTemplateColumns: 'minmax(0, 46rem) minmax(0, 1fr)' },
-}));
 
 /** One line down the entries' left, a dot on it for each. */
 const Entries = styled('ol')({
@@ -334,7 +318,8 @@ interface HistoryEntry {
  * The booking's history, oldest first. An approval or decline at a stage of the type's says which ("Carol approved
  * Team lead"), and a substitute's says for whom ("for Dana").
  */
-function History(props: { history: HistoryEntry[]; names: Names; type: BookingType | null }) {
+function History(props: { history: HistoryEntry[]; names: Names; type: BookingType | null; heading: 'h2' | 'h3' }) {
+  const titleId = useId();
   const { t, tag, zone } = useI18n();
   const { session } = useSignedIn();
   if (props.history.length === 0) return null;
@@ -359,8 +344,8 @@ function History(props: { history: HistoryEntry[]; names: Names; type: BookingTy
     return entry.on_behalf_of ? `${what} ${t('app.history.on_behalf_of', { name: who(entry.on_behalf_of) })}` : what;
   };
   return (
-    <section aria-labelledby="history-title">
-      <Typography variant="h2" id="history-title" sx={{ mb: 1.5 }}>
+    <section aria-labelledby={titleId}>
+      <Typography variant={props.heading} component={props.heading} id={titleId} sx={{ mb: 1.5 }}>
         {t('app.history.title')}
       </Typography>
       {/* Safari reads a list without its numbers as one only when it says so. */}

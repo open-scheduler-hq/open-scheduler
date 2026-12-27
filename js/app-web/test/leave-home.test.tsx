@@ -91,7 +91,7 @@ describe('My leave', () => {
       within(second as HTMLElement)
         .getByRole('link', { name: 'Vacation' })
         .getAttribute('href'),
-    ).toBe('/o/a/bookings/b-jan');
+    ).toBe('/o/a/leave?booking=b-jan');
     expect(within(await card('Vacation days')).getByText('30')).toBeTruthy();
     const asked = api.requests.filter((request) => request.path.endsWith('/balances'));
     expect(asked[0]?.path).toBe('/api/v1/quotas/q-vacation/balances');

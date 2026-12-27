@@ -41,7 +41,10 @@ const changed = vi.fn();
 const stale = vi.fn();
 const closed = vi.fn();
 
-function Harness(props: { booking: Booking; item: typeof ROOM; page?: string }) {
+/** The way to the booking's details, as the page around the form gives it. */
+const DETAILS = { to: '/o/a/equipment/calendar?booking=b-1', state: { over: true as const } };
+
+function Harness(props: { booking: Booking; item: typeof ROOM; page?: typeof DETAILS }) {
   const state = useEquipment(EQUIPMENT_WORKSPACE);
   const plugins = usePlugins('a');
   if (!state.data || !plugins.ready) return null;
@@ -66,7 +69,7 @@ async function open(
     item?: typeof ROOM;
     language?: 'en' | 'de';
     answer?: Handler;
-    page?: string;
+    page?: typeof DETAILS;
     more?: Record<string, Handler>;
   } = {},
 ) {
@@ -223,10 +226,10 @@ describe('changing a booking', () => {
   });
 
   it('draws in German', async () => {
-    const { dialog, form } = await open(MEETING, { language: 'de', page: '/o/a/bookings/b-1' });
+    const { dialog, form } = await open(MEETING, { language: 'de', page: DETAILS });
     expect(form.getByRole('heading', { name: 'Buchung ändern' })).toBeTruthy();
     expect(form.getByRole('button', { name: 'Änderungen speichern' })).toBeTruthy();
-    expect(form.getByRole('link', { name: 'Alles zu dieser Buchung' }).getAttribute('href')).toBe('/o/a/bookings/b-1');
+    expect(form.getByRole('link', { name: 'Alles zu dieser Buchung' }).getAttribute('href')).toBe(DETAILS.to);
     expect(ENGINE_WORDS.test(dialog.textContent ?? '')).toBe(false);
   });
 });
@@ -251,14 +254,19 @@ describe('what was changed', () => {
     expect(closed).not.toHaveBeenCalled();
   });
 
-  it('isn’t dropped by the way to its page either, which stands at the foot with the buttons', async () => {
-    const { dialog, form } = await open(MEETING, { page: '/o/a/bookings/b-1' });
+  it('isn’t dropped by the way to its details either, which stands at the foot with the buttons', async () => {
+    const { dialog, form } = await open(MEETING, { page: DETAILS });
     expectInFoot(dialog, 'Save changes', 'Cancel', 'All about this booking');
     fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Board meeting' } });
     fireEvent.click(form.getByRole('link', { name: 'All about this booking' }));
     expect(form.getByText('Discard your changes?')).toBeTruthy();
     fireEvent.click(form.getByRole('button', { name: 'Keep editing' }));
     expect(value(form, 'Note')).toBe('Board meeting');
+    expect(closed).not.toHaveBeenCalled();
+    // Then the form goes: the details open over the same page.
+    fireEvent.click(form.getByRole('link', { name: 'All about this booking' }));
+    fireEvent.click(form.getByRole('button', { name: 'Discard' }));
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 });
 

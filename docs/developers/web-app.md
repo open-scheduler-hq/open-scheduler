@@ -92,6 +92,26 @@ const focusRow = useFocusRow(webhooks.data, statusLine);
 - **Titles and texts:** "New item" when adding, "Edit Laptop" when editing (`app.editNamed`), "Cancel" (`app.cancel`).
   An address that names something gone says so in the dialog (`gone`).
 
+## A booking's details over any page
+
+What a booking or a series is opens over whichever page of the organization shows it: `src/pages/details-over.tsx`,
+drawn once beside the page. A page only links to it, and hears when something was done there.
+
+```tsx
+const details = useBookingDialog(); // ?booking=<id>; useSeriesDialog() for ?series=<id>
+useBookingChanged((booking) => (booking ? list.replace(booking) : list.reload()));
+
+<RowText title={title} link={details.link(booking.id)}>…</RowText>
+```
+
+- **The page under it stays as it is.** Show the changed booking in its row, or read the list again with `kept`: a list
+  that begins anew loses its place, and the link the focus goes back to.
+- **The booking's own page stays** (`/o/:org/bookings/:id`), for emails and links from outside. Both draw the same facts
+  and buttons, `BookingDetails`, in a frame of their own (`src/reads/details.tsx`).
+- **Its buttons stand in the foot**, those of several parts in one row (`JoinedActions`). A form that one of them opens
+  takes the dialog's place, and gives it back when it closes.
+- **The details of something else** go into a `DetailsDialog` (`src/ui/details-dialog.tsx`), with a `useQueryDialog`.
+
 ## What checks it
 
 | Check | What it refuses | Runs with |
@@ -101,6 +121,7 @@ const focusRow = useFocusRow(webhooks.data, statusLine);
 | `js/app-web/test/theme.test.tsx`, `elements-css.test.ts` | Text and edges that are too faint, in light or dark; a property the guide doesn't name | `just test` |
 | `js/app-web/check-size.ts` | A first page of more than 560 KB, compressed | `just app-web`, at the end of the build |
 | `js/e2e/tests-app/dialogs.spec.ts` | Back dropping what was entered in a dialog without asking, in Chromium, WebKit and Firefox | `just e2e-app` |
+| `js/e2e/tests-app/details.spec.ts` | A list that lost its place under a booking's details, or their buttons out of view, on a desktop and on phones | `just e2e-app` |
 | `js/e2e/tests-app/every-page.spec.ts` | On every page, in light and dark, on a desktop and 320 px wide: faint text, a control without a name, a page wider than the screen, Tab in the wrong order | `just e2e-app` |
 
 A new page needs an entry in `every-page.spec.ts`: its list is held against the app's routes and the products' pages, so

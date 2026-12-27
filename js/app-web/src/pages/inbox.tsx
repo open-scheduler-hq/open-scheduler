@@ -18,6 +18,7 @@ import { useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
+import { useBookingDialog, useSeriesDialog } from '../routing/dialog-address';
 import { useClients } from '../session/session';
 import { noticesRead } from '../shell/bell';
 import { Empty } from '../ui/empty';
@@ -57,6 +58,8 @@ export function InboxPage() {
     [library, org, tag, zone],
   );
 
+  const booking = useBookingDialog();
+  const series = useSeriesDialog();
   const isUnread = (notice: NoticeItem) => !notice.read_at && !allRead && !read.has(notice.id);
   const mark = async (body: { ids: string[] } | { all: true }): Promise<boolean> => {
     setRefusal(null);
@@ -77,7 +80,7 @@ export function InboxPage() {
     const id = encodeURIComponent(notice.subject_id);
     if (notice.subject_kind === 'workspace') return navigate(`${base}/w/${id}`); // it has no subject to show
     if (!notice.subject) return;
-    navigate(notice.subject_kind === 'series' ? `${base}/series/${id}` : `${base}/bookings/${id}`);
+    (notice.subject_kind === 'series' ? series : booking).open(notice.subject_id);
   };
   const markAll = async () => {
     if (await mark({ all: true })) setAllRead(true);

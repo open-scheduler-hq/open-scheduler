@@ -132,11 +132,12 @@ without one; the form says so. A booking over several days doesn't repeat, and a
 days ahead repeats no further than that. On My bookings each date says "Repeats", and "Cancel booking" asks whether to
 cancel only this one or all that are still to come.
 
-**Changing a booking.** Press "Change" beside "Cancel booking", on My bookings or on the booking's own page. On Rooms,
-click or tap your own booking. Its day, times, note and how many can change; for another item, make another booking.
-The form says whether it's possible as you change it, and whether the booking then waits for approval again. Of a loan
-that is out, listed under "On loan", only when it's due back can change. Dragging a booking on Rooms still moves it. A
-booking that repeats has no "Change" on My bookings: click it on Rooms, or change its series in Advanced.
+**Changing a booking.** Press "Change" beside "Cancel booking", on My bookings or in the booking's details, which a
+click on its name opens. On Rooms, click or tap your own booking. Its day, times, note and how many can change; for
+another item, make another booking. The form says whether it's possible as you change it, and whether the booking then
+waits for approval again. Of a loan that is out, listed under "On loan", only when it's due back can change. Dragging a
+booking on Rooms still moves it. A booking that repeats has no "Change" on My bookings: click it on Rooms, or change its
+series in Advanced.
 
 ## Pages
 
@@ -152,9 +153,9 @@ booking that repeats has no "Change" on My bookings: click it on Rooms, or chang
 | Settings | equipment admins | opening hours, sites, each category's and item's rules and hours |
 
 **An item's page** opens from its name and from its QR code. It shows the picture and details, whether it's out of
-service, what someone needs to book it, and a day and times to "Book" it for. For desk staff it adds "At the desk":
-what of it is on loan, what to hand over today, and "Take out of service". Times on it, and on a booking's own page,
-are in Equipment's time zone (the company's); the item's page names it when yours differs.
+service, what someone needs to book it, and a day and times to "Book" it for. For desk staff it adds "At the desk": what
+of it is on loan, what to hand over today, and "Take out of service". Times on it, and in a booking's details, are in
+Equipment's time zone (the company's); the item's page names it when yours differs.
 
 **Reports** show, per category and item, the open hours (open and in service), the booked hours of all units (two of
 five laptops booked for an hour make 2), and the use: the share of the open hours that was booked, or "Out of service"

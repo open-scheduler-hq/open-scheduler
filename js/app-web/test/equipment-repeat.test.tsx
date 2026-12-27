@@ -612,17 +612,17 @@ describe('what the page says afterwards', () => {
     renderTree(
       '/o/a/equipment',
       equipmentWorld(language ? { language } : {}),
-      <Booked organization="a" booking={equipmentBooking({ status })} name="Microscope" series={series} />,
+      <Booked booking={equipmentBooking({ status })} name="Microscope" series={series} />,
     );
     const found = await screen.findByRole('status');
     return { text: found.textContent, link: within(found).getByRole('link') };
   };
 
-  it('says how many were booked, and links to the series’ page', async () => {
+  it('says how many were booked, and links to the series', async () => {
     const { text, link } = await note({ id: 's-1', times: 6 }, 'confirmed');
     expect(text).toContain('Booked 6 times: Microscope.');
     expect(link.textContent).toBe('Open the series');
-    expect(link.getAttribute('href')).toBe('/o/a/series/s-1');
+    expect(link.getAttribute('href')).toMatch(/[?&]series=s-1$/);
   });
 
   it('says which were left out', async () => {

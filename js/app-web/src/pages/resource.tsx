@@ -36,9 +36,11 @@ import { useImages } from '../api/use-images';
 import { useI18n } from '../i18n/provider';
 import { equipmentWorkspaceOf, ItemPage, placeIn, useItem } from '../products/equipment/item-section';
 import { useShell } from '../products/shell-data';
+import { useBookingChanged } from '../reads/booking-changed';
 import { Facts } from '../reads/describe';
 import { dayZoneOf } from '../reads/names';
 import { Rows } from '../reads/rows';
+import { useBookingDialog } from '../routing/dialog-address';
 import { useClients } from '../session/session';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
@@ -279,10 +281,9 @@ function detailsOf(resource: Resource, type: ResourceType | null, tag: string): 
 }
 
 /** Who has it now and until when, or since when it's overdue; nothing when it's in its place. */
-function Handover(props: { organization: string; out: Loan | null; overdue: Loan | null; failed: boolean }) {
+function Handover(props: { out: Loan | null; overdue: Loan | null; failed: boolean }) {
   const { t, tag, zone } = useI18n();
-  const page = (booking: string) =>
-    `/o/${encodeURIComponent(props.organization)}/bookings/${encodeURIComponent(booking)}`;
+  const details = useBookingDialog();
   const when = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' });
   const someone = t('app.history.someone');
   if (props.failed && !props.overdue) return <Notice kind="error">{t('app.resource.loansFailed')}</Notice>;
@@ -290,7 +291,12 @@ function Handover(props: { organization: string; out: Loan | null; overdue: Loan
     const { booking, who } = props.overdue;
     return (
       <Notice kind="warning" role="status">
-        <MuiLink component={Link} to={page(booking.id)} sx={{ color: 'inherit', fontWeight: 600 }} underline="always">
+        <MuiLink
+          component={Link}
+          {...details.link(booking.id)}
+          sx={{ color: 'inherit', fontWeight: 600 }}
+          underline="always"
+        >
           {t('app.resource.overdue', { due: when.format(new Date(booking.end)), who: who ?? someone })}
         </MuiLink>
       </Notice>
@@ -301,7 +307,7 @@ function Handover(props: { organization: string; out: Loan | null; overdue: Loan
     const since = booking.checked_out_at ?? booking.start;
     return (
       <Notice kind="info" role="status">
-        <MuiLink component={Link} to={page(booking.id)} sx={{ color: 'inherit' }} underline="always">
+        <MuiLink component={Link} {...details.link(booking.id)} sx={{ color: 'inherit' }} underline="always">
           {t('app.resource.out', {
             who: who ?? someone,
             since: when.format(new Date(since)),
@@ -318,6 +324,7 @@ function Handover(props: { organization: string; out: Loan | null; overdue: Loan
 function AgendaSection(props: { organization: string; resource: string; agenda: Agenda; title?: string }) {
   const { t, tag, zone } = useI18n();
   const { agenda, organization, resource } = props;
+  const details = useBookingDialog();
   const base = `/o/${encodeURIComponent(organization)}`;
   return (
     <AgendaPart className="resource-agenda">
@@ -348,7 +355,7 @@ function AgendaSection(props: { organization: string; resource: string; agenda: 
                 {formatWhen(entry.start, entry.end, tag, zone, entry.dayZone)}
               </Box>
               {entry.booking ? (
-                <MuiLink component={Link} to={`${base}/bookings/${encodeURIComponent(entry.booking)}`}>
+                <MuiLink component={Link} {...details.link(entry.booking)}>
                   {entry.what ?? t('app.resource.busy')}
                 </MuiLink>
               ) : (
@@ -394,15 +401,18 @@ function OneResource(props: { organization: string; id: string }) {
   const data = state.data;
   const own = data?.agendas.find((agenda) => agenda.id === equipment);
   const item = useItem(own?.id ?? null, id);
+  const again = () => {
+    if (item.is === 'item') item.reload();
+    state.reload();
+  };
+  useBookingChanged(again);
   if (state.problem?.status === 404 || state.problem?.status === 422) return <NotFound />;
   // Whose page it is, nobody knows before the organization's products are read.
   const asking = equipment === null && shell !== null && shell.loading && !shell.settled;
   const others = data?.agendas.filter((agenda) => item.is === 'not' || agenda !== own) ?? [];
   const details = data ? detailsOf(data.resource, data.type, tag) : null;
   const picture = data ? pictureOf(data.resource, data.type) : null;
-  const handover = data && (
-    <Handover organization={organization} out={data.out} overdue={data.overdue} failed={data.loansFailed} />
-  );
+  const handover = data && <Handover out={data.out} overdue={data.overdue} failed={data.loansFailed} />;
   const agendas = others.map((agenda) => (
     <AgendaSection key={agenda.id} organization={organization} resource={id} agenda={agenda} />
   ));
@@ -429,7 +439,6 @@ function OneResource(props: { organization: string; id: string }) {
         {data && own && item.is !== 'not' && (
           <>
             <ItemPage
-              organization={organization}
               workspace={own.id}
               resource={data.resource}
               category={data.type?.name ?? null}
@@ -447,10 +456,7 @@ function OneResource(props: { organization: string; id: string }) {
                   title={t('app.equipment.item.agenda', { days: AGENDA_DAYS })}
                 />
               )}
-              onChanged={() => {
-                if (item.is === 'item') item.reload();
-                state.reload();
-              }}
+              onChanged={again}
             />
             {item.is === 'item' && agendas}
           </>

@@ -40,7 +40,8 @@ export const Facts = styled('dl')(({ theme }) => ({
   gap: '6px 20px',
   margin: 0,
   '& > dt': { color: (theme.vars ?? theme).palette.text.secondary },
-  '& > dd': { gridColumn: 2, margin: 0, overflowWrap: 'anywhere' },
+  // A note's lines stay apart.
+  '& > dd': { gridColumn: 2, margin: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-line' },
 }));
 
 export function Described(props: {

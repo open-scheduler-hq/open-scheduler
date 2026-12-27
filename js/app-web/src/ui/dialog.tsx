@@ -86,6 +86,8 @@ export function Dialog(props: {
   maxWidth?: 'xs' | 'sm' | 'md' | 'lg';
   /** While it holds what this selector finds, it's a form's width after all (a part beside the form that hid itself). */
   narrowWith?: string;
+  /** Another dialog over it takes its place: it is out of sight until that one has gone. */
+  yields?: boolean;
 }) {
   const { t } = useI18n();
   const titleId = useId();
@@ -112,6 +114,8 @@ export function Dialog(props: {
       disableRestoreFocus
       aria-labelledby={titleId}
       className={props.className ? `dialog ${props.className}` : 'dialog'}
+      // MUI hides from a screen reader what isn't on top.
+      sx={props.yields ? { '&[aria-hidden="true"]': { visibility: 'hidden' } } : {}}
       slotProps={{
         container: { sx: { alignItems: 'flex-start' } },
         paper: {

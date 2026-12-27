@@ -40,6 +40,7 @@ import type { components } from '../../api/products-schema';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
+import { useBookingChanged } from '../../reads/booking-changed';
 import { HandoverActions } from '../../reads/handover-actions';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
@@ -150,7 +151,6 @@ const Top = styled('div')(({ theme }) => ({
 const usePhone = () => useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'), { noSsr: true });
 
 export function ItemPage(props: {
-  organization: string;
   /** Equipment's workspace. */
   workspace: string;
   resource: Resource;
@@ -210,7 +210,6 @@ export function ItemPage(props: {
           {props.agenda(read.data.maintenanceType)}
           {read.data.can.desk && (
             <AtTheDesk
-              organization={props.organization}
               workspace={props.workspace}
               data={read.data}
               item={{ id: resource.id, name: resource.name, capacity: Number(resource.capacity) }}
@@ -263,7 +262,6 @@ function ItemNow(props: Parameters<typeof ItemPage>[0] & { read: ItemRead }) {
       )}
       {mayBook && category && !retired && (
         <BookWhenOpen
-          organization={props.organization}
           data={data}
           category={category}
           calendar={resource.calendar_id ?? category.calendarId}
@@ -325,7 +323,6 @@ function BookWhenOpen(props: Omit<Parameters<typeof BookIt>[0], 'hours'> & { cal
  * is in short words, as on Find & book, and pressing it shows its days and times: so "Book" is in view.
  */
 function BookIt(props: {
-  organization: string;
   data: EquipmentData;
   category: EquipmentCategory;
   item: { id: string; name: string; category: string; capacity: number };
@@ -432,7 +429,7 @@ function BookIt(props: {
           {t('app.equipment.item.book')}
         </Button>
       </Actions>
-      {done && <Booked organization={props.organization} {...done} name={props.item.name} />}
+      {done && <Booked {...done} name={props.item.name} />}
       {open && start !== null && end !== null && (
         <BookDialog
           data={data}
@@ -555,7 +552,6 @@ async function readDeskLoans(
 }
 
 function AtTheDesk(props: {
-  organization: string;
   workspace: string;
   data: EquipmentData;
   item: { id: string; name: string; capacity: number };
@@ -569,6 +565,7 @@ function AtTheDesk(props: {
     (signal) => readDeskLoans(library, props.workspace, item.id, data, signal),
     [library, props.workspace, item.id, data],
   );
+  useBookingChanged(read.reload);
   /** Returned loans whose outage is still to take: kept in the list until it's done or left, as on the desk. */
   const [kept, setKept] = useState<ReadonlyMap<string, { booking: Booking; late: boolean }>>(new Map());
   const changed = () => {
@@ -606,15 +603,7 @@ function AtTheDesk(props: {
         <>
           <DeskList level={3} title={t('app.equipment.item.onLoan')} none={t('app.equipment.item.noneOnLoan')}>
             {out.map(({ booking, late }) => (
-              <LoanRow
-                key={booking.id}
-                organization={props.organization}
-                zone={data.zone}
-                item={item}
-                booking={booking}
-                late={late}
-                read={found}
-              >
+              <LoanRow key={booking.id} zone={data.zone} item={item} booking={booking} late={late} read={found}>
                 <ReturnLoan
                   library={library}
                   products={products}
@@ -630,15 +619,7 @@ function AtTheDesk(props: {
           </DeskList>
           <DeskList level={3} title={t('app.equipment.item.handOver')} none={t('app.equipment.item.noHandOver')}>
             {found.handOver.map((booking) => (
-              <LoanRow
-                key={booking.id}
-                organization={props.organization}
-                zone={data.zone}
-                item={item}
-                booking={booking}
-                late={false}
-                read={found}
-              >
+              <LoanRow key={booking.id} zone={data.zone} item={item} booking={booking} late={false} read={found}>
                 <HandoverActions
                   aside
                   library={library}
@@ -652,16 +633,13 @@ function AtTheDesk(props: {
           </DeskList>
         </>
       )}
-      {data.maintenanceType !== null && (
-        <TakeOutOfService organization={props.organization} data={data} item={item} onTaken={props.onChanged} />
-      )}
+      {data.maintenanceType !== null && <TakeOutOfService data={data} item={item} onTaken={props.onChanged} />}
     </Box>
   );
 }
 
 /** A loan of the item with its person and when, and its button (`children`): Return or Check out. */
 function LoanRow(props: {
-  organization: string;
   zone: string;
   item: { id: string; name: string };
   booking: Booking;
@@ -676,7 +654,6 @@ function LoanRow(props: {
     new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(instant));
   return (
     <LoanLine
-      organization={props.organization}
       booking={booking}
       title={
         amount !== null && amount !== 1

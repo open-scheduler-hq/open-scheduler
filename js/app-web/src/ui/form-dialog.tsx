@@ -39,7 +39,6 @@
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import { styled } from '@mui/material/styles';
 import type { Problem } from '@open-scheduler/core';
 import {
   type ComponentProps,
@@ -48,18 +47,16 @@ import {
   type ReactNode,
   useContext,
   useEffect,
-  useId,
   useRef,
-  useState,
 } from 'react';
 import { useI18n } from '../i18n/provider';
-import { useHoldBack } from '../routing/hold-back';
 import { Actions } from './actions';
-import { AskElsewhere, type Confirmation } from './confirm-button';
+import { AskElsewhere } from './confirm-button';
 import { Dialog, DialogBody, DialogFoot } from './dialog';
 import { firstControl } from './focus';
 import { Form, useFormState } from './form';
 import { LongForm } from './form-columns';
+import { useLeaving } from './leaving';
 import { Loaded } from './loaded';
 
 /** The ways out of the dialog for a part of it. */
@@ -73,30 +70,6 @@ export const useDialogDone = (): (() => void) => useContext(Ways).done;
 
 /** For what leads away from the form in the dialog around it: runs `go`, after the question when something was entered. */
 export const useDialogLeave = (): ((go: () => void) => void) => useContext(Ways).leave;
-
-/** What it asks in the place of its buttons. */
-interface Asked {
-  question: string;
-  yes: string;
-  no: string;
-  onYes(): void;
-  /** Where the focus goes after "no". */
-  back(): void;
-  /** Whether it is about what was entered: that question comes before any other. */
-  discards: boolean;
-}
-
-/** In the place of the buttons while it asks: the question at the left, or over its answers on a phone. */
-const Question = styled('div')({
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '8px 16px',
-  // A longer one takes two lines beside its answers before it goes over them.
-  '& > p': { margin: 0, fontWeight: 550, flex: '1 1 12rem', minWidth: 0, overflowWrap: 'anywhere' },
-  '& > div': { marginLeft: 'auto' },
-});
 
 /** "Cancel"; off while the form is sent, as what was sent can't be taken back. */
 function Cancel(props: { onClick(): void }) {
@@ -145,61 +118,20 @@ export function FormDialog(
 ) {
   const { title, onClose, onSubmit, maxWidth, reading, gone, instead, more, children, ...form } = props;
   const { t } = useI18n();
-  const questionId = useId();
   const body = useRef<HTMLDivElement>(null);
-  const keep = useRef<HTMLButtonElement>(null);
   const changed = useRef(false);
   const sending = useRef(false);
   /** It is saved, and closes once the browser has gone back: pressed again meanwhile, it sends nothing. */
   const saved = useRef(false);
-  /** The question that stands in the place of the buttons, one at a time. */
-  const [asked, setAsked] = useState<Asked | null>(null);
-  /** The question was answered with "no": where the focus goes once the buttons are back. */
-  const back = useRef<(() => void) | null>(null);
-
-  const leave = (go: () => void) => {
-    if (sending.current) return;
-    if (!changed.current) return go();
-    if (asked?.discards) return setAsked({ ...asked, onYes: go });
-    const field = body.current?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
-    setAsked({
-      question: t('app.discard.question'),
-      yes: t('app.discard.yes'),
-      no: t('app.discard.no'),
-      onYes: go,
-      back: () => (field?.isConnected ? field : body.current && firstControl(body.current))?.focus(),
-      discards: true,
-    });
-  };
-  const stay = () => {
-    back.current = asked?.back ?? null;
-    setAsked(null);
-  };
-  /** The question of a button in the foot. */
-  const askInFoot = ({ onConfirm, focus, ...words }: Confirmation) => {
-    const question: Asked = {
-      ...words,
-      onYes: () => {
-        back.current = focus;
-        setAsked(null);
-        onConfirm();
-      },
-      back: focus,
-      discards: false,
-    };
-    setAsked(question);
-    return () => setAsked((now) => (now === question ? null : now));
-  };
-  useEffect(() => {
-    if (asked) keep.current?.focus();
-    else back.current?.();
-    back.current = null;
-  }, [asked]);
-
-  useHoldBack(
-    () => changed.current || sending.current,
-    (go) => leave(go ?? onClose),
-  );
+  const { asked, leave, stay, followed, askInFoot, withdraw, buttons } = useLeaving({
+    holds: () => changed.current,
+    waits: () => sending.current,
+    onDiscard: () => {
+      changed.current = false;
+    },
+    onClose,
+    body,
+  });
   const done = () => {
     changed.current = false;
     onClose();
@@ -213,50 +145,14 @@ export function FormDialog(
     if (!ready) {
       // Without its form (what it edits is gone) nothing entered is left to ask about.
       changed.current = false;
-      setAsked(null);
+      withdraw();
     }
     if (!here || started.current) return;
     started.current = true;
     if (body.current && !body.current.contains(document.activeElement)) firstControl(body.current)?.focus();
-  }, [ready, here]);
-
-  /** A link in it leads away from the form, unless it opens a tab of its own. */
-  const followed = (event: MouseEvent) => {
-    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
-    const apart = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link?.target === '_blank';
-    if (!link || apart || !changed.current) return;
-    event.preventDefault();
-    event.stopPropagation();
-    leave(() => link.click());
-  };
+  }, [ready, here, withdraw]);
 
   const ways = { done, leave };
-  const buttons = (row: ReactNode) => (
-    <>
-      {/* Only hidden while it asks: a link in it is followed after "Discard". */}
-      <div hidden={asked !== null}>{row}</div>
-      {asked && (
-        <Question role="group" aria-labelledby={questionId}>
-          <p id={questionId}>{asked.question}</p>
-          <Actions>
-            <Button
-              variant="contained"
-              color="error"
-              onClick={() => {
-                if (asked.discards) changed.current = false;
-                asked.onYes();
-              }}
-            >
-              {asked.yes}
-            </Button>
-            <Button ref={keep} onClick={stay}>
-              {asked.no}
-            </Button>
-          </Actions>
-        </Question>
-      )}
-    </>
-  );
 
   return (
     <Dialog
@@ -300,7 +196,7 @@ export function FormDialog(
             <>
               <DialogBody foot>
                 {/* Back in the fields, the reader has answered. */}
-                <LongForm ref={body} onClickCapture={followed} onFocusCapture={() => asked && setAsked(null)}>
+                <LongForm ref={body} onClickCapture={followed} onFocusCapture={() => asked && withdraw()}>
                   {fields}
                 </LongForm>
               </DialogBody>

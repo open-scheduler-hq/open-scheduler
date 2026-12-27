@@ -198,7 +198,7 @@ describe('the timeline', () => {
         new CustomEvent('os-view-change', { detail: { view: 'year', date: '2027-05-01' } }),
       ),
     );
-    await waitFor(() => expect(view.location()).toBe('/o/a/leave/calendar?scale=year&date=2027-05-01'));
+    await waitFor(() => expect(view.location()).toBe('/o/a/leave/calendar?date=2027-05-01&scale=year'));
   });
 
   it('offers no Utilization in its toolbar: that is Planning’s (its strip stays off too)', async () => {
@@ -286,6 +286,7 @@ describe('opening leave on the timeline', () => {
     act(() => void element.dispatchEvent(event));
     return { taken: event.defaultPrevented, openBooking };
   }
+  let view: ReturnType<typeof renderApp>;
   const page = async (options: LeaveWorld = {}) => {
     const api = world({
       ...options,
@@ -295,7 +296,7 @@ describe('opening leave on the timeline', () => {
         ...options.more,
       },
     });
-    renderApp('/o/a/leave/calendar', api);
+    view = renderApp('/o/a/leave/calendar', api);
     await screen.findByTestId('timeline');
     return api;
   };
@@ -308,8 +309,10 @@ describe('opening leave on the timeline', () => {
     expect(tell('onBookingClick', OWN, ['update', 'cancel']).openBooking).not.toHaveBeenCalled();
     const dialog = within(await screen.findByRole('dialog', { name: 'Change leave' }));
     expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-01-19');
-    // Withdrawing, and what else there is to do with it, is on its own page.
-    expect(dialog.getByRole('link', { name: 'All about this leave' }).getAttribute('href')).toBe('/o/a/bookings/b-own');
+    // Withdrawing, and what else there is to do with it, is in its details.
+    expect(dialog.getByRole('link', { name: 'All about this leave' }).getAttribute('href')).toMatch(
+      /[?&]booking=b-own$/,
+    );
     const reads = () => api.requests.filter((request) => request.path.endsWith('/timeline')).length;
     const before = reads();
     fireEvent.change(dialog.getByLabelText('Last day'), { target: { value: '2027-01-21' } });
@@ -322,7 +325,7 @@ describe('opening leave on the timeline', () => {
     ]);
   });
 
-  it('asks before the way to its page drops what was entered, and keeps that way at the foot', async () => {
+  it('asks before the way to its details drops what was entered, and keeps that way at the foot', async () => {
     await page();
     tell('onBookingClick', OWN, ['update']);
     const dialog = await screen.findByRole('dialog', { name: 'Change leave' });
@@ -336,7 +339,10 @@ describe('opening leave on the timeline', () => {
     await expectAsks(dialog);
     fireEvent.click(form.getByRole('link', { name: 'All about this leave' }));
     fireEvent.click(form.getByRole('button', { name: 'Discard' }));
-    await waitFor(() => expect(screen.queryByTestId('timeline')).toBeNull());
+    // Its details take the form's place, over the same timeline.
+    await waitFor(() => expect(view.location()).toBe('/o/a/leave/calendar?booking=b-own'));
+    expect(dialog.isConnected).toBe(false);
+    expect(screen.getByTestId('timeline')).toBeTruthy();
   });
 
   it('gives the focus back to the leave on the timeline', async () => {

@@ -19,6 +19,7 @@ import type { components } from '../../api/products-schema';
 import { type ApiState, useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { type MinePage, MyBookingRow, type MyRow, readMine } from '../../pages/my-bookings';
+import { useBookingChanged } from '../../reads/booking-changed';
 import { type Names, readNames } from '../../reads/names';
 import { readAll } from '../../reads/pages';
 import { Rows } from '../../reads/rows';
@@ -121,6 +122,7 @@ export function MyBookingsPage(props: BuiltinPageProps) {
     problem: equipment.problem ?? mine.problem,
     reload: () => (equipment.problem ? equipment.reload() : mine.reload()),
   };
+  useBookingChanged(state.reload);
   const changed = (next: Said) => {
     setSaid(next);
     state.reload();
@@ -142,7 +144,7 @@ export function MyBookingsPage(props: BuiltinPageProps) {
         <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>
           {data && state.data && (
             <>
-              {said && <ChangeSaid organization={props.organization} said={said} />}
+              {said && <ChangeSaid said={said} />}
               {state.data.out.length > 0 && (
                 <Section title={t('app.equipment.bookings.out')}>
                   <BookingRows
@@ -197,7 +199,7 @@ function Section(props: { title: string; children: ReactNode }) {
   );
 }
 
-function ChangeSaid(props: { organization: string; said: Said }) {
+function ChangeSaid(props: { said: Said }) {
   const { changed, text } = props.said;
   const notice = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: said again, it is read out again.
@@ -207,7 +209,7 @@ function ChangeSaid(props: { organization: string; said: Said }) {
   return (
     <Box sx={{ mb: 3 }}>
       {changed ? (
-        <Booked organization={props.organization} booking={changed} name="" said={text} />
+        <Booked booking={changed} name="" said={text} />
       ) : (
         <Notice kind="info" role="status" tabIndex={-1} ref={notice}>
           {text}
@@ -262,8 +264,7 @@ function BookingRows(props: { rows: MyRow[]; data: EquipmentData; organization: 
         const kept = out ? keptAt(row, props.data) : null;
         return (
           <MyBookingRow
-            // Changed, it is a new row: a row keeps the booking it began with.
-            key={`${booking.id} ${booking.version}`}
+            key={booking.id}
             row={row}
             organization={props.organization}
             title={title}

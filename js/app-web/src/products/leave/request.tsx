@@ -45,6 +45,7 @@ import { FormDialog } from '../../ui/form-dialog';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { PersonAvatar } from '../../ui/person-avatar';
+import { ToDetails } from '../parts/to-details';
 import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import { type LeaveData, type LeavePerson, readPeople } from './data';
 import { type Days, daysOf, type Part, spanOf } from './dates';
@@ -142,8 +143,8 @@ interface Change {
   onChanged(booking: Booking): void;
   /** Somebody changed it since it was read: what the form shows isn't so any more. */
   onStale(): void;
-  /** The leave's own page, for a caller that isn't there: what else can be done with it. */
-  page?: string;
+  /** The leave's details, for a caller that isn't there: what else can be done with it. */
+  page?: ToDetails;
 }
 
 /** Leave's form for leave that is there: its type, days, halves and note. For what `fitsForm` says it can show. */
@@ -313,9 +314,9 @@ function RequestForm(props: RequestProps & { change?: Change }) {
       }
       more={
         changing?.page && (
-          <Button variant="text" component={Link} to={changing.page}>
+          <ToDetails to={changing.page} onLeave={props.onClose}>
             {t('app.leave.change.page')}
-          </Button>
+          </ToDetails>
         )
       }
     >

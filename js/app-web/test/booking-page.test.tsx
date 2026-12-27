@@ -295,6 +295,21 @@ describe("a series' page", () => {
     await waitFor(() => expect((seen as FakeRequest | null)?.headers.get('If-Match')).toBe('"2"'));
   });
 
+  it.each([
+    ['a date still waits', 'approval', ['Cancel series', 'Decline', 'Approve']],
+    ['none waits', null, ['Cancel series']],
+  ])('offers to decide it while %s', async (_, approval_stage, offered) => {
+    renderApp(
+      '/o/a/series/s-1',
+      api({
+        'GET /api/v1/series/{series_id}': () => json(series({ allowed: ['approve', 'cancel'], approval_stage })),
+      }),
+    );
+    await screen.findByRole('button', { name: 'Cancel series' });
+    const shown = ['Cancel series', 'Decline', 'Approve'].filter((name) => screen.queryByRole('button', { name }));
+    expect(shown).toEqual(offered);
+  });
+
   it('shows a rule it has no words for as the rule', async () => {
     renderApp(
       '/o/a/series/s-1',

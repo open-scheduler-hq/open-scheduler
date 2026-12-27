@@ -170,9 +170,9 @@ describe('the lists', () => {
     ]);
     for (const read of windows) expect(read.query.getAll('status')).toEqual(['confirmed']);
     const all = within(screen.getByRole('main'));
-    expect(all.getAllByRole('link').some((link) => link.getAttribute('href') === '/o/a/bookings/b-waiting')).toBe(
-      false,
-    );
+    const listed = all.getAllByRole('link').map((link) => link.getAttribute('href') ?? '');
+    expect(listed.some((href) => /\?booking=/.test(href))).toBe(true);
+    expect(listed.some((href) => href.includes('b-waiting'))).toBe(false);
     expect(screen.getByRole('main').textContent).not.toMatch(ENGINE_WORDS);
   });
 
@@ -592,7 +592,9 @@ describe('out of service', () => {
     const ada = within((await list.findByRole('link', { name: 'Room Ada' })).closest('li') as HTMLElement);
     expect(ada.getByText('The screen is broken')).toBeTruthy();
     expect(ada.getByText(/until it’s back in service/)).toBeTruthy();
-    const link = ada.getAllByRole('link').find((found) => found.getAttribute('href') === '/o/a/bookings/b-in-the-way');
+    const link = ada
+      .getAllByRole('link')
+      .find((found) => found.getAttribute('href') === '/o/a/equipment/desk?booking=b-in-the-way');
     expect(link).toBeTruthy();
     expect(ada.getByText('and 2 more')).toBeTruthy();
     const laptops = within(list.getByRole('link', { name: 'Laptop' }).closest('li') as HTMLElement);
@@ -616,7 +618,9 @@ describe('out of service', () => {
     expect(row.getByText(/^From Mar 16, 2027, 9:00\sAM, until Mar 16, 2027, 6:00\sPM$/)).toBeTruthy(); // in Berlin
     expect(row.queryByRole('button', { name: 'Back in service' })).toBeNull(); // it hasn't begun
     expect(row.getByRole('button', { name: 'Call it off' })).toBeTruthy();
-    const link = row.getAllByRole('link').find((found) => found.getAttribute('href') === '/o/a/bookings/b-in-the-way');
+    const link = row
+      .getAllByRole('link')
+      .find((found) => found.getAttribute('href') === '/o/a/equipment/desk?booking=b-in-the-way');
     expect(link).toBeTruthy();
   });
 

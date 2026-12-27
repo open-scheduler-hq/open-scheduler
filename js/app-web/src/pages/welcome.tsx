@@ -33,7 +33,7 @@ export function Welcome() {
           <Rows>
             {session.organizations.map((organization) => (
               <li key={organization.id}>
-                <RowText title={organization.name} to={`/o/${encodeURIComponent(organization.id)}`} />
+                <RowText title={organization.name} link={{ to: `/o/${encodeURIComponent(organization.id)}` }} />
               </li>
             ))}
           </Rows>

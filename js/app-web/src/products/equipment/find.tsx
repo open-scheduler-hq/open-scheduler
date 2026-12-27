@@ -40,6 +40,7 @@ import { useApi } from '../../api/use-api';
 import { usePaged } from '../../api/use-paged';
 import { useI18n } from '../../i18n/provider';
 import { BookIt } from '../../pages/book-it';
+import { useBookingChanged } from '../../reads/booking-changed';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { Loaded, ShowMore } from '../../ui/loaded';
@@ -507,6 +508,8 @@ function Finder(props: {
     [products, asked],
   );
 
+  useBookingChanged(found.reload);
+
   // The server's clock says it is over though the browser's doesn't yet: said as the field's own sentence.
   const over = saysOver(found.problem);
   if (over && !errors.start) errors.start = t('app.equipment.find.over');
@@ -547,7 +550,7 @@ function Finder(props: {
       />
       {done && (
         <Box sx={{ mt: 2 }}>
-          <Booked organization={props.organization} {...done} />
+          <Booked {...done} />
         </Box>
       )}
       {query !== null && !over && (

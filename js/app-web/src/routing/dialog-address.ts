@@ -101,3 +101,9 @@ export function useRouteDialog(param: string, more: readonly string[] = []): Dia
     without,
   );
 }
+
+/** The details of a booking over the page that lists it (pages/details-over.tsx); any page of an organization has them. */
+export const useBookingDialog = (): DialogAddress => useQueryDialog('booking', ['series']);
+
+/** Those of a series. */
+export const useSeriesDialog = (): DialogAddress => useQueryDialog('series', ['booking']);

@@ -20,6 +20,7 @@ import type { components } from '../../api/products-schema';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
+import { useBookingChanged } from '../../reads/booking-changed';
 import { resourceLink } from '../../reads/describe';
 import { HandoverActions } from '../../reads/handover-actions';
 import { MAX_PAGES, readAll } from '../../reads/pages';
@@ -185,6 +186,7 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
   const [said, setSaid] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const found = read.data;
+  useBookingChanged(read.reload);
   const items = new Map([...[...kept.values()].flatMap((each) => each.items), ...(found?.items ?? [])]);
   const keep = (list: ListName, booking: Booking) => {
     const named = booking.resources.flatMap((allocation): [string, DeskItem][] => {
@@ -357,7 +359,6 @@ function LoanRow(
   const label = useItemsLabel(booking, items);
   return (
     <LoanLine
-      organization={props.organization}
       booking={booking}
       title={label}
       person={props.users.get(booking.booked_for ?? booking.created_by ?? '') ?? t('app.names.unknown')}
@@ -462,7 +463,7 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
             <RowText
               key={allocation.resource_id}
               title={item?.name ?? t('app.names.unknown')}
-              to={resourceLink(organization, allocation.resource_id)}
+              link={{ to: resourceLink(organization, allocation.resource_id) }}
             >
               {partly && (
                 <span>{t('app.equipment.desk.outOf', { count: allocation.amount, capacity: item.capacity })}</span>
@@ -481,12 +482,7 @@ function OutageRow(props: RowContext & { outage: Outage; onReopened(): void }) {
           <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{booking.description}</Typography>
         )}
         {outage.overlapping_count > 0 && (
-          <InTheWay
-            organization={organization}
-            zone={data.zone}
-            overlapping={outage.overlapping}
-            more={outage.overlapping_count - listed}
-          />
+          <InTheWay zone={data.zone} overlapping={outage.overlapping} more={outage.overlapping_count - listed} />
         )}
         {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
       </LineWords>

@@ -40,12 +40,17 @@ export const EntryText = styled('div')({ flex: '1 1 16rem', minWidth: 0, display
 export const Wide = styled('div')({ flexBasis: '100%', minWidth: 0, marginTop: 8 });
 
 /** A line's title over what it is about; beside it stand the chip and the actions. */
-export function RowText(props: { title: string; to: string; children?: ReactNode }) {
+export function RowText(props: {
+  title: string;
+  /** What it leads to: an address, or a dialog over this page (`useBookingDialog().link(id)`). */
+  link: { to: string; state?: unknown };
+  children?: ReactNode;
+}) {
   return (
     <Box sx={{ flex: '1 1 14rem', minWidth: 0 }}>
       <MuiLink
         component={Link}
-        to={props.to}
+        {...props.link}
         variant="subtitle1"
         sx={{ color: 'text.primary', fontWeight: 600, overflowWrap: 'anywhere' }}
       >

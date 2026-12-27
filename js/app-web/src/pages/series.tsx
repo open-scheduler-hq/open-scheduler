@@ -1,25 +1,24 @@
 /**
- * A series' page (`/o/:org/series/:id`): the series with its rule in words, approve and decline (its requested
- * dates) and cancel, as `include=allowed` says. 403: the person can't see it; 404: not found.
+ * What a series is, in a dialog over the page it's in or on its page (`/o/:org/series/:id`): the series with its rule in
+ * words, approve and decline (its requested dates) and cancel, as `include=allowed` says. 403: the person can't see it;
+ * 404: not found.
  */
 import type { ApiClient, Series } from '@open-scheduler/core';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useParams } from 'react-router';
-import { StatusLine } from '../admin/status-line';
 import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { bookingChanged } from '../reads/booking-changed';
 import { decideSeries } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
+import { type Details, noneOf, OnPage } from '../reads/details';
 import { readNames } from '../reads/names';
 import { bookingTitle } from '../reads/title';
 import { useClients } from '../session/session';
-import { Empty } from '../ui/empty';
-import { Loaded } from '../ui/loaded';
-import { Page } from '../ui/page';
-import { BookingCard, peopleAround } from './booking';
-import { NotFound } from './not-found';
+import { approvalsChanged } from '../shell/approvals-count';
+import { peopleAround } from './booking';
 
 const SERIES_DONE = {
   approve: 'app.series.approved',
@@ -40,46 +39,49 @@ async function readSeries(library: ApiClient, id: string, signal: AbortSignal) {
 }
 
 export function SeriesPage() {
-  const { t } = useI18n();
   const { org = '', series: id = '' } = useParams();
+  return <SeriesDetails id={id} organization={org} frame={(details) => <OnPage {...details} />} />;
+}
+
+export function SeriesDetails(props: { id: string; organization: string; frame(details: Details): ReactNode }) {
+  const { t } = useI18n();
+  const { id } = props;
   const { library } = useClients();
   const [note, setNote] = useState<string | null>(null);
   const state = useApi((signal) => readSeries(library, id, signal), [library, id]);
-  if (state.problem?.status === 404) return <NotFound />;
-  if (state.problem?.status === 403) {
-    return (
-      <Page title={t('app.series.title')}>
-        <Empty title={t('app.series.private')} />
-      </Page>
-    );
-  }
   const data = state.data;
   const series: Series | undefined = data?.series;
   const allowed = series?.allowed ?? [];
-  return (
-    <Page {...bookingTitle(series, data?.names, t, t('app.series.title'))}>
-      <StatusLine>{note}</StatusLine>
-      <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
-        {series && data && (
-          <BookingCard>
-            <Described item={series} names={data.names} organization={org} />
-            <DecisionActions
-              canDecide={allowed.includes('approve')}
-              canCancel={allowed.includes('cancel')}
-              cancelLabel={t('app.series.cancel')}
-              decide={(decision, comment) => decideSeries(library, series.id, decision, series.version, comment)}
-              onDecided={(decision) => {
-                setNote(t(SERIES_DONE[decision]));
-                state.reload();
-              }}
-              onStale={() => {
-                setNote(t('app.series.changed'));
-                state.reload();
-              }}
-            />
-          </BookingCard>
-        )}
-      </Loaded>
-    </Page>
-  );
+  const now = (said: string) => {
+    setNote(said);
+    state.reload();
+    bookingChanged(null);
+  };
+  return props.frame({
+    title: bookingTitle(series, data?.names, t, t('app.series.title')),
+    note,
+    read: { ...state, loading: state.loading && series?.id !== id },
+    none: noneOf(state.problem, { private: t('app.series.private'), gone: t('app.series.gone') }),
+    shown:
+      series && data
+        ? {
+            facts: <Described item={series} names={data.names} organization={props.organization} />,
+            actions: (
+              <DecisionActions
+                waits={state.loading}
+                // `allowed` is what the person may do; with no date left waiting, there is nothing to decide.
+                canDecide={allowed.includes('approve') && Boolean(series.approval_stage)}
+                canCancel={allowed.includes('cancel')}
+                cancelLabel={t('app.series.cancel')}
+                decide={(decision, comment) => decideSeries(library, series.id, decision, series.version, comment)}
+                onDecided={(decision) => {
+                  now(t(SERIES_DONE[decision]));
+                  approvalsChanged();
+                }}
+                onStale={() => now(t('app.series.changed'))}
+              />
+            ),
+          }
+        : null,
+  });
 }

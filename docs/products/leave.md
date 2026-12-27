@@ -176,12 +176,13 @@ no account then is HR's to change: My leave says "Ask HR to change this" there.
 - **The team calendar** says who is off today, and under it who is off next week, each with the days, when somebody is.
   The week starts as in the country of your first location. Private leave shows as "Away" to everyone but the person and
   HR. Drawing on the timeline opens the request form: an employee draws on their own row, HR on anyone's. A click on
-  one's own leave, for HR on anyone's, opens it to change; "All about this leave" there leads to its own page, where it
+  one's own leave, for HR on anyone's, opens it to change; "All about this leave" there opens its details, where it
   can be cancelled or decided.
 - **Approvals** in Leave lists Leave's requests. "Also away then" lists who else in the person's team is away, the
   whole team, sub-teams included. "Approvals" in the header, beside the bell, shows how many wait and lists those of
   every product; on a narrow screen, such as a phone, it's an icon with the count.
-- **A leave's own page** shows its times in Leave's time zone, the company's, whoever reads it.
+- **A leave's details**, and its own page that emails link to, show its times in Leave's time zone, the company's,
+  whoever reads it.
 - **A person's allowances** are on their page in People, under "Leave allowances": this leave year's and where it
   comes from (their location, or their own), and the next year's when it differs. HR can "Set their own", go "Back to
   the location's from next year", and "Add an adjustment" (days, a reason and the leave year). The person reads their
