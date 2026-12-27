@@ -339,10 +339,12 @@ function AllocateForm(props: AllocateProps) {
       instead={
         listed.length === 0 && (
           <>
-            <Typography sx={{ mb: 2 }}>{t('app.planning.allocate.noProjects')}</Typography>
+            <Typography sx={{ mb: 2 }}>
+              {t(data.can.plan ? 'app.planning.allocate.addProject' : 'app.planning.allocate.noProjects')}
+            </Typography>
             <Actions>
               {data.can.plan && (
-                <Button variant="contained" component={Link} to={projectsHref(org, '?project=new')}>
+                <Button variant="contained" color="primary" component={Link} to={projectsHref(org, '?project=new')}>
                   {t('app.planning.projects.new')}
                 </Button>
               )}

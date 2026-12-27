@@ -3005,6 +3005,7 @@
   "app.planning.allocate.note": "Note",
   "app.planning.allocate.noteHint": "Everyone who sees the plan can read this.",
   "app.planning.allocate.submit": "Allocate",
+  "app.planning.allocate.addProject": "No project takes allocations. Add one first.",
   "app.planning.allocate.noProjects": "No project takes allocations: a planner can add one under Projects.",
   "app.planning.allocate.chooseProject": "Choose a project.",
   "app.planning.allocate.choosePerson": "Choose who it’s for.",

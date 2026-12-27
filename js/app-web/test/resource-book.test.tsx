@@ -151,6 +151,16 @@ describe('Planning, in a person’s details', () => {
     expect(app.location()).toBe('/o/a/planning/projects?project=new');
   });
 
+  it('tells who may book for others but not plan that a planner can add a project', async () => {
+    const held = PLANNER.filter((action) => action.startsWith('workspace.') || action.startsWith('booking.'));
+    const plan = { projects: [], can: { ...PLAN_STATE.can, plan: false } };
+    renderApp(`/o/a/r/${ben.id}`, world(held, {}, plan));
+    fireEvent.click(await screen.findByRole('button', { name: 'New allocation' }));
+    const form = within(await screen.findByRole('dialog', { name: 'New allocation' }));
+    expect(form.getByText('No project takes allocations: a planner can add one under Projects.')).toBeTruthy();
+    expect(form.queryByRole('link', { name: 'New project' })).toBeNull();
+  });
+
   it('offers no closed role, whose last day is the one it was closed on', async () => {
     const today = todayIn(PLANNING_ZONE);
     const closed = { ...OPEN_ROLE, active_until: today };

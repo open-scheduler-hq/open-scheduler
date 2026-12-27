@@ -3005,6 +3005,7 @@
   "app.planning.allocate.note": "Notiz",
   "app.planning.allocate.noteHint": "Alle, die die Planung sehen, können sie lesen.",
   "app.planning.allocate.submit": "Zuteilen",
+  "app.planning.allocate.addProject": "Kein Projekt nimmt Zuteilungen an. Fügen Sie zuerst eines hinzu.",
   "app.planning.allocate.noProjects": "Kein Projekt nimmt Zuteilungen an: Ein Planer kann unter „Projekte“ eines hinzufügen.",
   "app.planning.allocate.chooseProject": "Wählen Sie ein Projekt.",
   "app.planning.allocate.choosePerson": "Wählen Sie, für wen sie ist.",

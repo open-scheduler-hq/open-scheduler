@@ -138,11 +138,13 @@ describe('the projects', () => {
     expect(project.value).toBe(APOLLO.id);
   });
 
-  it('says so when no project takes allocations', async () => {
-    const old = projectOut(APOLLO, 'c-acme', null, { archived: true });
-    const { dialog } = await allocate(world({ plan: { projects: [old] } }), 'p-alice', '2027-03-15', '2027-03-18');
-    expect(dialog.getByText(/^No project takes allocations/)).toBeTruthy();
+  it('leads to a new project when none takes allocations', async () => {
+    const plan = { projects: [projectOut(APOLLO, 'c-acme', null, { archived: true })] };
+    const { dialog } = await allocate(world({ plan }), 'p-alice', '2027-03-15', '2027-03-18');
+    expect(dialog.getByText('No project takes allocations. Add one first.')).toBeTruthy();
     expect(dialog.queryByRole('button', { name: 'Allocate' })).toBeNull();
+    const add = dialog.getByRole('link', { name: 'New project' });
+    expect(add.className).toContain('MuiButton-colorPrimary'); // the way on, not a grey button beside "Cancel"
   });
 });
 
