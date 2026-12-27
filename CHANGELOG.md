@@ -223,6 +223,11 @@ differently there too: see the end of Changed, and Fixed.
 - **The calendar says whose a booking is**: "Anna Schmidt: Vacation", in its tooltip too, unless only one person or item
   is picked. It said "Vacation" for everyone. Its text for screen readers now starts with what the entry says.
 - Another workspace's booking of whole days reads as days in a tooltip: "Dec 1 – 28", not from midnight to midnight.
+- **The calendar's agenda writes days and times as your language does**: "3:00 – 4:30 PM" and "Until Dec 28" in English,
+  where it said "15:00 - 16:30" and "Ends 28 Dec" to everyone, and "Morning" or "Afternoon" for half a day.
+- **A list uses a wide page.** Its columns share the width, so that a status such as "Requested · Waiting for: Manager
+  (1 of 2)" is there in full; it was cut off beside an empty half of a page.
+- "Give a qualification" is at the top right of Qualifications, as the main button of every other page.
 - **The calendar marks today, and today only, with a filled circle.** The day it's on, as the first of a week after
   Forward, had the same one; it has a thin ring now.
 - Leave's Team calendar holds one stream of changes open instead of two, and so does a workspace's page with balances;

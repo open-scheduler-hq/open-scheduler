@@ -190,3 +190,32 @@ test('a row shows only while the FilterBar, the Filter and the status all keep i
   await expect(rowOf(page, other.id)).toHaveCount(0);
   await expect(rowOf(page, kept.id)).toHaveCount(0);
 });
+
+test('on a wide page every column has room: a request says whom it waits for, uncut', async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 800 });
+  await openPage(page, LIST, 'locale=en', 'Bob', 'os-list');
+  const request = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Bob',
+    start: '2027-05-16T22:00:00Z',
+    end: '2027-05-18T22:00:00Z',
+    description: 'List: a wide page',
+  });
+  expect(request.status).toBe('requested');
+  const vacation = await workspaceId(page, 'Vacation');
+  await page.goto(`${LIST}?workspace=${vacation}&locale=en&from=2027-05-17&to=2027-05-23`);
+  const cells = rowOf(page, request.id).locator('.b-grid-cell');
+  await expect(cells.first()).toContainText('Waiting');
+  const cut = () =>
+    cells.evaluateAll((all) =>
+      all.filter((cell) => cell.scrollWidth > cell.clientWidth).map((cell) => cell.textContent?.trim()),
+    );
+  await expect.poll(cut).toEqual([]);
+  // Narrower, the columns keep the widths their texts need most, and the names get what is left.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  const width = (column: string) =>
+    header(page, column).evaluate((one) => Math.round(one.getBoundingClientRect().width));
+  await expect.poll(() => width('status')).toBe(150);
+  expect(await width('start')).toBe(180);
+});

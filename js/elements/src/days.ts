@@ -14,7 +14,7 @@ function startOfDay(date: Date): Date {
   return addDays(date, 0);
 }
 
-function atMidnight(date: Date): boolean {
+export function atMidnight(date: Date): boolean {
   return date.getTime() === startOfDay(date).getTime();
 }
 

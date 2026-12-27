@@ -33,7 +33,6 @@ const SKIP: readonly string[] = [
   'bry-time', // TimeField's spinners, whose labels are our label, then Bryntum's "4:30 PM - hour."
   '.b-cal-cell-overflow', // Calendar's "+2 more"
   '.b-cal-agenda-header', // the agenda's Date, Time and Event
-  '.b-cal-event-list-event-time', // the agenda's "Ends 25 Dec"
   '.b-aria-live-el', // Grid's announcements for screen readers: "No rows match filter."
   '.b-sch-header-text', // the time axis's headers, in Bryntum's formats: "w.50 Dec 2026"
   '.b-menu-item[data-ref="deleteEvent"]', // the booking menu's Delete, Scheduler's own item

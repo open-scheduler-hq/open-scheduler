@@ -97,6 +97,7 @@ import { putRows, type RowStores, removeRows } from '../views/bryntum-rows';
 import { FormSheet, type SheetHost } from '../views/form-sheet';
 import { ViewMessages } from '../views/messages';
 import { type PluginsHost, ViewPlugins } from '../views/view-plugins';
+import { agendaTime } from './agenda';
 import { isAllDay } from './all-day';
 import { calendarSheets } from './assets';
 import { dayRangesHtml, wholeDay } from './closed';
@@ -580,7 +581,7 @@ export class OsCalendar extends HTMLElement {
       // The agenda shows a month (Decision 3; Bryntum's default is a year), without its own menu of ranges, which would
       // leave our toolbar stepping by months through a year.
       modes: {
-        agenda: { range: 'month', listRangeMenu: null },
+        agenda: { range: 'month', listRangeMenu: null, eventTimeRenderer: this.#agendaTime },
         day: { dayCellRenderer: this.#dayColumn },
         week: { dayCellRenderer: this.#dayColumn },
         month: { dayCellRenderer: this.#monthDay },
@@ -707,6 +708,20 @@ export class OsCalendar extends HTMLElement {
     const [picked, ...more] = this.#picked;
     return picked === undefined || more.length > 0 ? undefined : (this.#ranges[picked] ?? []);
   }
+
+  /** The time beside an entry in the agenda, under one of its days (agenda.ts). */
+  #agendaTime = (record: EventModel, day: Date): string => {
+    const type = record.get('busy') || record.get('kind') ? undefined : this.#typeOf(record.get('bookingTypeId'));
+    return agendaTime(
+      {
+        start: record.startDate as Date,
+        end: record.endDate as Date,
+        halves: type?.granularity === 'half_day' && this.#showsWorkspaceZone(),
+      },
+      day,
+      { t: this.#words, locale: this.#plugins.translator.locale },
+    );
+  };
 
   /** A day's column: the picked resource's ranges, instead of Calendar's weekend, under the entries. */
   #dayColumn = ({ date }: DayCell, config: DayConfig): DayConfig => {
