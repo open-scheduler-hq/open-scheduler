@@ -1332,10 +1332,11 @@ the booking's only resource that is a user, or else its creator: Alice entering 
 Bob. On the row of a person without an account (no `user_id`, and the resource type says `people`), it's for nobody
 (`null`): that person isn't Alice. A booking is someone's *own* when it's for them and none of its resources is another
 user or a person without an account; they're *involved* when they created it, it's for them, or one of its resources is
-them. Approving needs the user not to be involved, unless their role has `booking.self_approve`. So link people's rows
-to their users (`user_id` on the resource) before giving them `member`: a row that isn't linked counts as nobody, and,
-if its type doesn't say `people`, a member's booking on it is their own. Bookings made before you link a row keep whom
-they're for (from M2, their creator); an admin re-points one by sending `booked_for` in a `PATCH`. A booking moved from one person's row to another's becomes the other's; moved to a row that
+them. Approving needs the user not to be involved, unless their role has `booking.self_approve`.
+So link people's rows to their users (`user_id` on the resource) before giving them `member`: a row that isn't linked
+counts as nobody, and, if its type doesn't say `people`, a member's booking on it is their own. Bookings made before you
+link a row keep whom they're for (from M2, their creator); an admin re-points one by sending `booked_for` in a `PATCH`.
+A booking moved from one person's row to another's becomes the other's; moved to a row that
 is nobody's user, it's for nobody (`null`), until it moves to a user's row.
 
 **The first owner.** Under `decide()`, a tenant without assignments allows nobody anything. The command line lets the
