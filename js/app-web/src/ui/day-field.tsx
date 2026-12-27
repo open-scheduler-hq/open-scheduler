@@ -123,9 +123,10 @@ function IsoField(props: TimeFieldProps & { kind: Kind }) {
   }
   // The same for two keys that come before the next drawing. Never written while drawing: React may begin that anew.
   const told = useRef(heard);
+  // After each drawing: what it heard may be back at what it was, with another day told in between.
   useLayoutEffect(() => {
     told.current = heard;
-  }, [heard]);
+  });
   const hears = (next: string) => {
     told.current = next;
     setHeard(next);

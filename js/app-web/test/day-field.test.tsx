@@ -86,6 +86,22 @@ function Moves(props: { page: { move(): void; press(): void; past(): void } }) {
   );
 }
 
+/** A page that answers a day it's told with another one, `answers[day]`, and makes nothing of a day not among them. */
+function Answers(props: { answers: Record<string, string>; told(value: string): void }) {
+  const [value, setValue] = useState('2027-03-04');
+  return (
+    <DayField
+      name="day"
+      label="First day"
+      value={value}
+      onChange={(next) => {
+        props.told(next);
+        setValue((now) => props.answers[next] ?? now);
+      }}
+    />
+  );
+}
+
 interface Redraws {
   again(): void;
   /** Once it is drawn, and its effects are still to run. */
@@ -485,6 +501,19 @@ describe('typing with a mouse’s browser', () => {
       vi.unstubAllGlobals();
     }
     expect(field.value).toBe('2027-03-20');
+  });
+
+  it('tells the page a day again after the page put another in for it', () => {
+    const told = vi.fn();
+    const answers = { '2027-03-16': '2027-03-20', '2027-03-17': '2027-03-15' };
+    renderForm(<Answers answers={answers} told={told} />);
+    const field = screen.getByLabelText<HTMLInputElement>('First day');
+    // The page makes nothing of the 15th, and then puts it in for the 17th.
+    for (const day of ['2027-03-16', '2027-03-16', '2027-03-15', '2027-03-17', '2027-03-17']) {
+      told.mockClear();
+      fireEvent.change(field, { target: { value: day } });
+      expect(told.mock.calls, day).toEqual([[day]]);
+    }
   });
 
   it('tells the page nothing of a day on its way, so a page with a day of its own for none doesn’t put that in', async () => {
