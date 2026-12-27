@@ -718,7 +718,9 @@ describe('a booking on Rooms', () => {
     fireEvent.change(form.getByLabelText('To'), { target: { value: '12:00' } });
     fireEvent.click(form.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText(/^Changed\./)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open the booking' }).getAttribute('href')).toMatch(/[?&]booking=b-mine$/);
+    // The page is out of reach until the form is gone, a moment after it says so.
+    const link = await screen.findByRole('link', { name: 'Open the booking' });
+    expect(link.getAttribute('href')).toMatch(/[?&]booking=b-mine$/);
     expect(seen.reloads).toBe(1);
   });
 
