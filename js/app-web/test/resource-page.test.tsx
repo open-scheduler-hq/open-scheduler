@@ -1,5 +1,5 @@
 import { fromWallClock, wallClock } from '@open-scheduler/core';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatWhen } from '../src/ui/when';
 import { type FakeRequest, json, refused } from './fake-api';
@@ -266,6 +266,38 @@ describe("a resource's page", () => {
     unmount();
     renderApp('/o/a/r/r-1', typed('any'));
     expect(await screen.findByText(/12:00\sPM – .*12:00\sPM$/)).toBeTruthy();
+  });
+
+  it('says another workspace’s days as that one does, which comes without its types’ steps', async () => {
+    const PLAN = { ...LAB, id: 'w-2', name: 'Plan', time_zone: 'America/New_York' };
+    const wall = wallClock(new Date(), LAB.time_zone);
+    const hour = (days: number, hours: number) =>
+      fromWallClock(
+        new Date(wall.getFullYear(), wall.getMonth(), wall.getDate() + days, hours),
+        LAB.time_zone,
+      ).toISOString();
+    const morning = loan({ start: hour(2, 0), end: hour(2, 12), checked_out_at: null });
+    const own = timeline([morning]);
+    const there = { ...timeline([]), workspace: PLAN, booking_types: [], others: [morning] };
+    renderApp(
+      '/o/a/r/r-1',
+      api({
+        'GET /api/v1/bookings': () => json({ items: [], next_cursor: null, users: [] }),
+        'GET /api/v1/workspaces': () => json({ items: [PLAN, LAB], next_cursor: null, actions: {} }),
+        'GET /api/v1/workspaces/{workspace_id}/timeline': (request) =>
+          json(
+            request.params.workspace_id === 'w-2'
+              ? { ...there, other_booking_types: [{ id: 't-1', name: 'Loan', workspace_id: 'w-1' }] }
+              : { ...own, booking_types: [{ ...own.booking_types[0], granularity: 'half_day' }] },
+          ),
+      }),
+    );
+    const plan = (await screen.findByRole('heading', { level: 2, name: 'Plan' })).closest('section') as HTMLElement;
+    const lab = screen.getByRole('heading', { level: 2, name: 'Lab A' }).closest('section') as HTMLElement;
+    const day = new Intl.DateTimeFormat('en-US', { timeZone: LAB.time_zone, dateStyle: 'medium' });
+    const said = `${day.format(new Date(hour(2, 0)))}, the morning`;
+    expect(within(lab).getByText(said)).toBeTruthy();
+    expect(within(plan).getByText(said)).toBeTruthy();
   });
 
   it('says since when a loan is overdue, finding one that ended before the agenda', async () => {

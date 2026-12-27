@@ -107,6 +107,13 @@ function touches(item: { resources: readonly { resource_id: string }[] }, resour
   return item.resources.some((allocation) => allocation.resource_id === resource);
 }
 
+/** A workspace's agenda, and whose days its own booking types have, by the type's id. */
+interface AgendaRead {
+  agenda: Agenda;
+  days: [string, DaysOf | null][];
+}
+
+/** `days` of an entry stays null here: another workspace's types come without what says it (`withDays`). */
 async function agendaOf(
   library: ApiClient,
   workspace: { id: string; name: string; time_zone: string },
@@ -114,7 +121,7 @@ async function agendaOf(
   resource: string,
   window: { from: string; to: string },
   signal: AbortSignal,
-): Promise<Agenda> {
+): Promise<AgendaRead> {
   const read = await unwrap(
     library.GET('/v1/workspaces/{workspace_id}/timeline', {
       params: { path: { workspace_id: workspace.id }, query: window },
@@ -122,8 +129,6 @@ async function agendaOf(
     }),
   );
   const types = new Map([...read.booking_types, ...read.other_booking_types].map((type) => [type.id, type.name]));
-  // Another workspace's types come without it: their bookings show in the reader's zone.
-  const grids = new Map(read.booking_types.map((type) => [type.id, type.granularity]));
   const entries: Entry[] = [
     ...[...read.bookings, ...read.others]
       .filter((booking) => touches(booking, resource))
@@ -131,7 +136,7 @@ async function agendaOf(
         key: `b:${booking.id}`,
         start: booking.start,
         end: booking.end,
-        days: daysOfType(grids.get(booking.booking_type_id), workspace.time_zone),
+        days: null,
         what: types.get(booking.booking_type_id) ?? null,
         type: booking.booking_type_id,
         booking: booking.workspace_id === workspace.id ? booking.id : null,
@@ -161,7 +166,22 @@ async function agendaOf(
   ];
   entries.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
   const { name, time_zone: zone } = workspace;
-  return { id: workspace.id, name, zone, canBook, path: placeIn(read.nodes, resource), entries };
+  return {
+    agenda: { id: workspace.id, name, zone, canBook, path: placeIn(read.nodes, resource), entries },
+    days: read.booking_types.map((type) => [type.id, daysOfType(type.granularity, zone)]),
+  };
+}
+
+/**
+ * The agendas with whose days each booking has: as its own workspace says, also where another one shows it. A booking
+ * of a workspace that isn't among them shows in the reader's zone.
+ */
+function withDays(reads: readonly AgendaRead[]): Agenda[] {
+  const days = new Map(reads.flatMap((read) => read.days));
+  return reads.map(({ agenda }) => ({
+    ...agenda,
+    entries: agenda.entries.map((entry) => ({ ...entry, days: days.get(entry.type ?? '') ?? null })),
+  }));
 }
 
 /** The first loan of the list that's out (checked out, not returned), with who has it. */
@@ -208,25 +228,35 @@ async function readResource(library: ApiClient, id: string, zone: string, signal
     ).catch(() => null),
   ]);
   const actions = (workspaces as { actions?: Record<string, readonly string[]> }).actions ?? {};
-  const agendas = await Promise.all(
+  const reads = await Promise.all(
     workspaces.items.map((workspace) =>
       agendaOf(library, workspace, actions[workspace.id]?.includes('book') ?? false, id, window, signal).catch(
         () =>
           ({
-            id: workspace.id,
-            name: workspace.name,
-            zone: workspace.time_zone,
-            canBook: actions[workspace.id]?.includes('book') ?? false,
-            path: [],
-            entries: [],
-            failed: true,
-          }) satisfies Agenda,
+            agenda: {
+              id: workspace.id,
+              name: workspace.name,
+              zone: workspace.time_zone,
+              canBook: actions[workspace.id]?.includes('book') ?? false,
+              path: [],
+              entries: [],
+              failed: true,
+            },
+            days: [],
+          }) satisfies AgendaRead,
       ),
     ),
   );
   const overdue = late ? loanOut(late) : null;
   const out = current ? loanOut(current) : null;
-  return { resource, type, agendas, out: overdue ? null : out, overdue, loansFailed: !current || !late };
+  return {
+    resource,
+    type,
+    agendas: withDays(reads),
+    out: overdue ? null : out,
+    overdue,
+    loansFailed: !current || !late,
+  };
 }
 
 /** `agenda` without the bookings of the booking type `hidden`. */
