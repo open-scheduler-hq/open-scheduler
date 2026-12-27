@@ -14,7 +14,7 @@ import { principalSource } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ChoiceLine } from '../../admin/choices';
-import { AdminList, Lead, RowActions } from '../../admin/list';
+import { AdminList, RowActions } from '../../admin/list';
 import { formatDay } from '../../admin/numbers';
 import { PersonPicker } from '../../admin/person-picker';
 import { PickedPerson } from '../../admin/picked-person';
@@ -27,6 +27,7 @@ import { type PagedState, usePaged } from '../../api/use-paged';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { useClients } from '../../session/session';
+import { AddButton } from '../../ui/add-button';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { DayField } from '../../ui/day-field';
 import { SelectField } from '../../ui/field';
@@ -56,14 +57,31 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const EXISTS = 'products.qualification_exists';
 
 export function QualificationsPage(props: BuiltinPageProps) {
+  const { t } = useI18n();
   const equipment = useEquipment(props.workspace);
+  const status = useStatus();
+  const [giving, setGiving] = useState(false);
+  const give = () => {
+    status.say(null);
+    setGiving(true);
+  };
   return (
-    <Page wide title={props.title}>
+    <Page
+      wide
+      title={props.title}
+      actions={equipment.data && <AddButton onClick={give}>{t('app.equipment.qualifications.give')}</AddButton>}
+    >
       <Readable>
         <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
           {equipment.data && (
             <InEquipmentZone zone={equipment.data.zone}>
-              <WithItems workspace={props.workspace} data={equipment.data} />
+              <WithItems
+                workspace={props.workspace}
+                data={equipment.data}
+                status={status}
+                giving={giving}
+                onGiveClose={() => setGiving(false)}
+              />
             </InEquipmentZone>
           )}
         </Loaded>
@@ -72,12 +90,19 @@ export function QualificationsPage(props: BuiltinPageProps) {
   );
 }
 
+/** What the page's head and its lists share: the note after a change, and whether its button's dialog is open. */
+interface Giving {
+  status: SectionStatus;
+  giving: boolean;
+  onGiveClose(): void;
+}
+
 /** The items by id, for naming them and finding one. */
-function WithItems(props: { workspace: string; data: EquipmentData }) {
-  const tree = useEquipmentTree(props.workspace, props.data);
+function WithItems({ workspace, data, ...giving }: { workspace: string; data: EquipmentData } & Giving) {
+  const tree = useEquipmentTree(workspace, data);
   return (
     <Loaded loading={tree.loading && !tree.data} problem={tree.problem} reload={tree.reload}>
-      {tree.data && <Qualifications data={props.data} items={tree.data.items} />}
+      {tree.data && <Qualifications data={data} items={tree.data.items} {...giving} />}
     </Loaded>
   );
 }
@@ -152,14 +177,12 @@ function usePeopleNames(ids: readonly string[]) {
   };
 }
 
-function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string, EquipmentItem> }) {
+function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string, EquipmentItem> } & Giving) {
   const { t } = useI18n();
   const { products } = useClients();
-  const { data, items } = props;
+  const { data, items, status } = props;
   const [filters, setFilters] = useFilters();
   const today = useWorkspaceToday(data.zone);
-  const status = useStatus();
-  const [giving, setGiving] = useState(false);
   const [editing, setEditing] = useState<Qualification | null>(null);
 
   const read = (extra: { expiring_days?: number; current?: boolean }) => (cursor: string | null, signal: AbortSignal) =>
@@ -284,18 +307,6 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
 
   return (
     <>
-      <Lead>
-        <Button
-          variant="contained"
-          color="primary"
-          onClick={() => {
-            status.say(null);
-            setGiving(true);
-          }}
-        >
-          {t('app.equipment.qualifications.give')}
-        </Button>
-      </Lead>
       <StatusLines status={status} />
       <FilterBar
         data={data}
@@ -320,11 +331,11 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
               : 'app.equipment.qualifications.none',
         ),
       )}
-      {giving && (
+      {props.giving && (
         <GiveDialog
           data={data}
           items={items}
-          onClose={() => setGiving(false)}
+          onClose={props.onGiveClose}
           onGiven={(row, person) => {
             names.remember(person);
             status.say(t('app.equipment.qualifications.given', { person: person.display_name, what: whatOf(row) }));

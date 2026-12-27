@@ -291,6 +291,12 @@ describe('the filters', () => {
   });
 });
 
+it('has its button beside the title, as every page has', async () => {
+  await open();
+  const head = screen.getByRole('heading', { level: 1, name: 'Qualifications' }).parentElement?.parentElement;
+  expect(within(head as HTMLElement).getByRole('button', { name: 'Give a qualification' })).toBeTruthy();
+});
+
 async function giveDialog() {
   fireEvent.click(screen.getByRole('button', { name: 'Give a qualification' }));
   const dialog = await screen.findByRole('dialog', { name: 'Give a qualification' });
