@@ -478,15 +478,27 @@ describe('TimelineController’s end of a dragged booking', () => {
     expect(autumn.draggedEnd(B1, new Date(2027, 9, 30, 10))).toEqual(new Date(2027, 9, 31, 11));
   });
 
-  it('goes by the clock of the zone shown', async () => {
-    // New York changed on March 14; Berlin's change of March 28 is none there.
-    const controller = await dragged('2027-03-22T09:00:00Z', '2027-03-23T10:00:00Z', 'America/New_York');
-    expect(controller.draggedEnd(B1, new Date(2027, 2, 27, 5))).toEqual(new Date(2027, 2, 28, 6));
+  it('goes by the workspace’s clock also where another zone is shown', async () => {
+    // From 10:00 to 11:00 the next day in Berlin, seen in New York, which changes on March 14: Berlin on March 28.
+    const early = await dragged('2027-03-10T09:00:00Z', '2027-03-11T10:00:00Z', 'America/New_York');
+    const overTheirs = early.draggedEnd(B1, new Date(2027, 2, 13, 4)) as Date;
+    expect(overTheirs).toEqual(new Date(2027, 2, 14, 6));
+    expect(early.fromDisplay(overTheirs).toISOString()).toBe('2027-03-14T10:00:00.000Z'); // 11:00 in Berlin
+    const late = await dragged('2027-03-22T09:00:00Z', '2027-03-23T10:00:00Z', 'America/New_York');
+    const overOurs = late.draggedEnd(B1, new Date(2027, 2, 27, 5)) as Date;
+    expect(overOurs).toEqual(new Date(2027, 2, 28, 5));
+    expect(late.fromDisplay(overOurs).toISOString()).toBe('2027-03-28T09:00:00.000Z'); // 11:00 in Berlin
   });
 
   it('keeps the length where the clock would end it no later than it starts', async () => {
-    // From 02:30 to 03:00, dragged into the hour March 28 skips: a browser elsewhere can show it there.
-    const controller = await dragged('2027-03-22T01:30:00Z', '2027-03-22T02:00:00Z', 'Europe/Berlin');
+    // October 31, from the first 02:30 to the second 02:15: 45 minutes.
+    const controller = await dragged('2027-10-31T00:30:00Z', '2027-10-31T01:15:00Z');
+    expect(controller.draggedEnd(B1, new Date(2027, 10, 2, 2, 30))).toEqual(new Date(2027, 10, 2, 3, 15));
+  });
+
+  it('keeps the length in the hour the clocks skip', async () => {
+    // From 02:30 to 03:00, dragged into the skipped hour of March 28: a browser elsewhere can show it there.
+    const controller = await dragged('2027-03-22T01:30:00Z', '2027-03-22T02:00:00Z');
     const start = new Date(2027, 2, 28, 2, 30);
     const end = controller.draggedEnd(B1, start) as Date;
     expect(controller.fromDisplay(end).getTime() - controller.fromDisplay(start).getTime()).toBe(30 * 60_000);

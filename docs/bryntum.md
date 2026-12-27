@@ -262,9 +262,9 @@ the time resolution is a day or half a day, we make the text ourselves: `generat
 
 **A dragged bar's end:** a drag adds the bar's length to its new start in milliseconds of the browser's own zone
 (8.0.3 sources; Calendar's too). In a browser whose clocks change on the way, a bar from 10:00 to 11:00 the next day
-would end at 12:00, and in a browser elsewhere at 11:00. We send the end by the clock instead
-(`TimelineController.draggedEnd`), and the drag's tip says that one; `getFormattedEndDate` writes it, which isn't in the
-typings. A resize sends what the user let go of.
+would end at 12:00, and in a browser elsewhere at 11:00. We send the end by the workspace's clock instead, whatever zone
+is shown (`TimelineController.draggedEnd`), and the drag's tip says that one; `getFormattedEndDate` writes it, which
+isn't in the typings. A resize sends what the user let go of.
 
 **HTML escaping:** tree cells and combo list items are escaped by Bryntum, also when the tree column's `renderer`
 returns a list of strings and elements (a long name on a narrow timeline, `syllables.ts`). Our own `eventRenderer`

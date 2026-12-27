@@ -699,13 +699,13 @@ export class TimelineController {
 
   /**
    * Where booking `id` ends when the whole of it is dragged to `start` (both display wall clock): moved as far as its
-   * start by the clock, so 11:00 stays 11:00 over a clock change too. Bryntum itself moves a bar by the milliseconds of
-   * the browser's own zone. Where that isn't after the start, the booking keeps its length. Undefined for a booking
-   * that isn't loaded.
+   * start by the workspace's clock, so 11:00 there stays 11:00 over a clock change too, whatever zone is shown. Bryntum
+   * itself moves a bar by the milliseconds of the browser's own zone. Where that isn't after the start, the booking
+   * keeps its length. Undefined for a booking that isn't loaded.
    */
   draggedEnd(id: string, start: Date): Date | undefined {
     const known = this.#bookings.get(id);
-    const zone = this.zone;
+    const zone = this.#workspaceZone;
     if (!known || zone === undefined) return undefined;
     const from = Date.parse(known.start);
     const end = Date.parse(known.end);
