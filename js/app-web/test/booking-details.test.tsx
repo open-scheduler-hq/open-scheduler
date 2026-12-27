@@ -268,12 +268,15 @@ describe('a booking’s details, over the list it is in', () => {
 });
 
 describe('a series’ details', () => {
-  it('open over any page of the organization, and cancel it', async () => {
+  it('open over any page of the organization, and cancel it, which the list under them shows', async () => {
     let cancelled = false;
+    const status = () => (cancelled ? 'cancelled' : 'confirmed');
     show(
       '/o/a/my?series=s-1',
       world([], {
         'GET /api/v1/series/{series_id}': () => json(series({ allowed: cancelled ? [] : ['cancel'] })),
+        'GET /api/v1/bookings': () =>
+          json(page([booking({ series_id: 's-1', status: status() })], null, { allowed: {}, users: [] })),
         'POST /api/v1/series/{series_id}/cancel': () => {
           cancelled = true;
           return json(series({ version: 3 }));
@@ -286,6 +289,8 @@ describe('a series’ details', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, cancel it' }));
     expect(await within(dialog).findByText('The series was cancelled.')).toBeTruthy();
     await waitFor(() => expect(within(dialog).queryByRole('button', { name: 'Cancel series' })).toBeNull());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(await within(await screen.findByRole('main')).findByText('Cancelled')).toBeTruthy();
   });
 });
 

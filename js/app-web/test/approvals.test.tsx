@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { APPROVALS_LIST_PAGE } from '../src/pages/approvals';
+import { bookingChanged } from '../src/reads/booking-changed';
 import { booking, page, ROOM, series, VACATION, WORKSPACE } from './bookings';
 import { type FakeRequest, json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
@@ -191,6 +192,42 @@ describe('approvals', () => {
     expect((seen as FakeRequest | null)?.headers.get('If-Match')).toBe('"2"');
     expect((seen as FakeRequest | null)?.body).toBeUndefined();
     expect(await screen.findByRole('status')).toBeTruthy();
+  });
+
+  it('opens an item over the list, keeps a comment typed there, and shows what was done meanwhile', async () => {
+    let answer = () =>
+      json(page([booking(), booking({ id: 'b-2' })], null, { users: USERS, allowed: { 'b-1': ['approve'] } }));
+    const fake = api({
+      'GET /api/v1/series': () => json(page([])),
+      // The item's own reads ask for its bookings, not for what waits.
+      'GET /api/v1/bookings': (request) => (request.query.get('approvable') ? answer() : json(page([]))),
+      'GET /api/v1/resources/{resource_id}': () => json(ROOM),
+      'GET /api/v1/resource-types/{resource_type_id}': () => json({ id: ROOM.resource_type_id, name: 'People' }),
+      'GET /api/v1/workspaces': () => json(page([])),
+    });
+    renderApp('/o/a/approvals', fake);
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    const [first] = rows() as [HTMLElement];
+    const comment = within(first).getByLabelText<HTMLTextAreaElement>('Comment (optional)');
+    fireEvent.change(comment, { target: { value: 'Ask Ben first' } });
+    const item = within(first).getByRole('link', { name: ROOM.name });
+    item.focus();
+    fireEvent.click(item);
+    const dialog = await screen.findByRole('dialog', { name: ROOM.name });
+    // One of them is cancelled in the dialog.
+    answer = () => json(page([booking()], null, { users: USERS, allowed: { 'b-1': ['approve'] } }));
+    act(() => bookingChanged(null, 'b-2'));
+    await waitFor(() => expect(document.querySelectorAll('li.decision')).toHaveLength(1)); // hidden under the dialog
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(comment.isConnected).toBe(true);
+    expect(comment.value).toBe('Ask Ben first');
+    expect(document.activeElement).toBe(item);
+    // An answer that fails leaves the requests, and what was typed.
+    answer = () => refused(503, 'server.unavailable');
+    act(() => bookingChanged(null, 'b-2'));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(comment.isConnected).toBe(true);
   });
 
   it('reads the list again when a request changed meanwhile', async () => {

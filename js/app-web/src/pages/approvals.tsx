@@ -28,6 +28,7 @@ import { unwrap } from '../api/problems';
 import { type ApiState, useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
+import { useBookingChanged } from '../reads/booking-changed';
 import { type Decision, decideBooking, decideSeries } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
@@ -218,6 +219,8 @@ export function WaitingList(props: {
     setNote(t('app.approvals.changed'));
     state.reload();
   };
+  // Done in an item's details over the list, or in those of a booking of it.
+  useBookingChanged(state.reload);
   const data = state.data;
   const described = {
     ...(props.describe ? { describe: props.describe } : {}),
@@ -228,7 +231,7 @@ export function WaitingList(props: {
   return (
     <>
       <StatusLine ref={statusLine}>{note}</StatusLine>
-      <Loaded loading={state.loading && !data} problem={state.problem} reload={state.reload}>
+      <Loaded loading={state.loading} problem={state.problem} reload={state.reload} kept={data !== undefined}>
         {data && series.length + bookings.length === 0 ? (
           <Empty title={props.none} />
         ) : (
