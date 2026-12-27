@@ -585,12 +585,19 @@ describe('the Catalogue under the dialog', () => {
   });
 });
 
+it('an address that names an item and a category opens the item alone', async () => {
+  await open('?item=r-laptop&category=rt-instrument');
+  expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(1);
+  expect(screen.getByRole('dialog', { name: 'Edit Laptop' })).toBeTruthy();
+});
+
 describe('a category added from a new item’s dialog', () => {
-  it('is made in a dialog over it, and chosen in it, with all that was entered still there', async () => {
+  /** A world whose new categories are there from then on. */
+  function growing() {
     const types = [...TYPES];
     const bookingTypes = [...BOOKING_TYPES];
     const state = { ...EQUIPMENT_STATE, categories: [...EQUIPMENT_STATE.categories] };
-    const api = world({
+    return world({
       more: {
         'GET /api/v1/plugins/products/equipment': () =>
           json({ ...state, can: [CATALOGUE_ACTION, QUALIFICATIONS, OUTAGE] }),
@@ -612,13 +619,20 @@ describe('a category added from a new item’s dialog', () => {
         },
       },
     });
-    const view = await open('?item=new&place=n-lab', api);
-    fireEvent.change(input('Name'), { target: { value: 'Camera X1' } });
+  }
+  async function addCameras() {
     fireEvent.click(screen.getByRole('button', { name: 'Add a category' }));
     const over = screen.getByRole('dialog', { name: 'New category' });
     fireEvent.change(within(over).getByLabelText('Name'), { target: { value: 'Cameras' } });
     fireEvent.click(within(over).getByRole('button', { name: 'Add the category' }));
     await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('New item'));
+  }
+
+  it('is made in a dialog over it, and chosen in it, with all that was entered still there', async () => {
+    const api = growing();
+    const view = await open('?item=new&place=n-lab', api);
+    fireEvent.change(input('Name'), { target: { value: 'Camera X1' } });
+    await addCameras();
     expect(view.location()).toBe(`${CATALOGUE}?item=new&place=n-lab`);
     expect(input('Name').value).toBe('Camera X1');
     expect(select('Category').value).toBe('rt-camera');
@@ -633,6 +647,20 @@ describe('a category added from a new item’s dialog', () => {
       parent_id: 'n-lab',
       fields: { lens: '50 mm' },
     });
+  });
+
+  it('is chosen by itself once, not again after the reader took another one', async () => {
+    await open('?item=new', growing());
+    await addCameras();
+    await screen.findByLabelText('Lens');
+    await choose(select('Category'), 'Loan items');
+    fireEvent.input(await screen.findByLabelText('Serial number'), { target: { value: 'S-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a category' }));
+    const over = screen.getByRole('dialog', { name: 'New category' });
+    fireEvent.click(within(over).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New category' })).toBeNull());
+    expect(chosen(select('Category'))).toBe('Loan items');
+    expect(input('Serial number').value).toBe('S-1');
   });
 
   it('leaves the item’s dialog as it was when it is cancelled', async () => {

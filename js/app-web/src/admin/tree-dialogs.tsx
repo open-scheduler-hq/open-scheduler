@@ -207,13 +207,7 @@ export function AddGroupDialog(props: {
     props.onAdded(entry, label);
   };
   return (
-    <FormDialog
-      title={t('app.tree.addGroup')}
-      maxWidth="xs"
-      submit={t('app.tree.addIt')}
-      onSubmit={add}
-      onClose={props.onClose}
-    >
+    <FormDialog title={t('app.tree.addGroup')} submit={t('app.tree.addIt')} onSubmit={add} onClose={props.onClose}>
       <Field name="label" label={t('app.tree.groupName')} required autoComplete="off" />
       <PlaceField places={props.places} />
     </FormDialog>
@@ -239,7 +233,6 @@ export function RenameGroupDialog(props: {
   return (
     <FormDialog
       title={t('app.tree.renameForm', { name: entry.label ?? '' })}
-      maxWidth="xs"
       submit={t('app.save')}
       onSubmit={rename}
       onClose={props.onClose}

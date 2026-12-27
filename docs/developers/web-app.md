@@ -47,7 +47,7 @@ const webhooks = useApi(read, [client]);
 const dialog = useRouteDialog('webhook'); // …/webhooks/new, …/webhooks/<id>
 const focusRow = useFocusRow(webhooks.data, statusLine);
 
-<Button component={Link} {...dialog.link('new')}>{t('app.webhooks.add')}</Button>
+<Button component={Link} {...dialog.link('new')}>{t('app.webhooks.new')}</Button>
 <Loaded {...webhooks} kept={webhooks.data !== undefined}>…</Loaded>
 {dialog.value === 'new' && (
   <FormDialog

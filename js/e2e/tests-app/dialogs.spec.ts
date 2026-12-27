@@ -78,6 +78,20 @@ test('Back asks before it drops what was entered in a dialog', async ({ page }, 
     await expect(page).toHaveURL(list);
   });
 
+  await test.step('Forward after it was cancelled: it can be saved, once, and closes', async () => {
+    await page.goForward();
+    await name.fill('Tripod');
+    const sent: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/equipment/items')) sent.push(request.url());
+    });
+    await button('app.equipment.catalogue.createItem').dblclick();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(list);
+    await expect(page.getByRole('link', { name: 'Tripod', exact: true })).toBeFocused();
+    expect(sent).toHaveLength(1);
+  });
+
   await test.step('its address opened by itself: closed, the list is under it', async () => {
     await page.goto(`${list}?item=${item.id}`);
     const saved = named(t('app.editNamed', { name: 'Laptop' }));

@@ -384,6 +384,18 @@ describe('saving in a FormDialog', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('is saved once, also when it is pressed again before the page has closed it', async () => {
+    const onSubmit = vi.fn(async (_: FormData) => undefined);
+    const onClose = vi.fn(); // the browser’s Back, still on its way
+    await opened({ onSubmit, onClose });
+    write('done');
+    press('Save');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    press('Save');
+    await act(async () => undefined);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('stays with a refusal at its field, and still asks before it goes', async () => {
     const answer = held();
     const { closed } = await opened({ onSubmit: answer.onSubmit });

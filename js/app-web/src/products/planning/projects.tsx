@@ -43,7 +43,7 @@ export function ProjectsPage(props: BuiltinPageProps) {
   const adds = listed && plan.data !== undefined && plan.data.projects.size > 0;
   return (
     <Page wide title={props.title} actions={adds ? add : undefined}>
-      <Loaded loading={plan.loading && !plan.data} problem={plan.problem} reload={plan.reload}>
+      <Loaded loading={plan.loading} problem={plan.problem} reload={plan.reload} kept={plan.data !== undefined}>
         {plan.data &&
           (listed ? (
             <ProjectList {...props} data={plan.data} reload={plan.reload} dialog={dialog} add={add} />

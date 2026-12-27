@@ -139,6 +139,27 @@ describe('Leave types', () => {
     ]);
   });
 
+  it('stays the dialog of its type when that is gone from the list after a refusal', async () => {
+    let gone = false;
+    const api = world({
+      more: {
+        'GET /api/v1/booking-types': () =>
+          json({ items: gone ? [SICK, UNPAID] : [VACATION, SICK, UNPAID], next_cursor: null }),
+        'PUT /api/v1/plugins/products/leave/types/{booking_type_id}/counts': () => {
+          gone = true;
+          return refused(404, 'not_found');
+        },
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const form = await edit('Vacation');
+    fireEvent.click(box(form, 'Counts against the allowance'));
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(document.querySelector('[data-row="t-vacation"]')).toBeNull());
+    expect(screen.getByRole('dialog', { name: 'Edit Vacation' })).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toBeTruthy();
+  });
+
   it('gives a type that needs approval now the steps the others have, and a private one its label', async () => {
     const api = world({
       types: [VACATION, { ...SICK, privacy: 'public', private_label: '' }],

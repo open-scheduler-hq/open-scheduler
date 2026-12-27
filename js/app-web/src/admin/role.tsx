@@ -20,6 +20,7 @@ import { checked } from './checkboxes';
 import { DeleteZone } from './delete-zone';
 import { AdminList } from './list';
 import { principalName, type RoleAssignmentOut, type RoleOut, readAdminNames, roleName, scopeName } from './names';
+import { together } from './over-list';
 import { PermissionBoxes, type PermissionOut } from './permissions';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
 
@@ -93,7 +94,7 @@ export function NewRole(props: { onClose(): void; onMade(role: RoleOut): void })
       title={t('app.roles.new')}
       submit={t('app.roles.create')}
       maxWidth="md"
-      reading={permissions}
+      reading={together(permissions)}
       codeFields={ROLE_FIELDS}
       notes={adminNotes(t)}
       onClose={props.onClose}
@@ -140,14 +141,7 @@ export function EditRole(props: {
       title={name === undefined ? t('app.roles.edit') : t('app.editNamed', { name })}
       submit={t('app.save')}
       maxWidth="md"
-      reading={{
-        loading: role.loading || permissions.loading,
-        problem: role.problem ?? permissions.problem,
-        reload: () => {
-          role.reload();
-          permissions.reload();
-        },
-      }}
+      reading={together(role, permissions)}
       gone={role.problem?.status === 404 && t('app.roles.gone')}
       codeFields={ROLE_FIELDS}
       notes={adminNotes(t)}

@@ -17,6 +17,7 @@ import {
   MEMBER,
   PLAN_STATE,
   PLANNER,
+  PLANNER_CAN,
   PLANNING_WORKSPACE,
   type PlanningOut,
   type ProjectOut,
@@ -390,13 +391,15 @@ describe('New project', () => {
     const CLIENTS = 'POST /api/v1/plugins/products/planning/clients';
     /** `project` answers the project, `client` the client; what each was sent, in order. */
     function withClient(
-      answers: { project?: (request: FakeRequest) => Response; client?: () => Response } = {},
+      answers: { project?: (request: FakeRequest) => Response; client?: () => Response; busy?: () => boolean } = {},
       language?: 'de',
     ) {
       const sent: [string, unknown][] = [];
       const api = world({
         language,
         more: {
+          'GET /api/v1/plugins/products/planning': () =>
+            answers.busy?.() ? refused(503, 'busy') : json({ ...PLAN_STATE, can: PLANNER_CAN }),
           [CLIENTS]: (request) => {
             sent.push(['client', request.body]);
             return answers.client?.() ?? json({ id: 'c-new', ...(request.body as object) }, 201);
@@ -454,6 +457,25 @@ describe('New project', () => {
       await waitFor(() => expect(view.location()).toBe(PROJECTS));
       expect(sent.map(([what]) => what)).toEqual(['client', 'project', 'project']);
       expect(sent[2]?.[1]).toMatchObject({ name: 'Delta', client_id: 'c-new' });
+    });
+
+    it('stays with what was entered when the plan can’t be read again', async () => {
+      let busy = false;
+      const { api } = withClient({
+        project: () => refused(409, 'products.project_name_taken', { params: { name: 'Apollo' } }),
+        busy: () => busy,
+      });
+      const view = await open('?project=new', api);
+      fireEvent.change(input('Name'), { target: { value: 'Apollo' } });
+      await choose(select('Client'), 'New client…');
+      fireEvent.change(input('Name of the new client'), { target: { value: 'Initech' } });
+      busy = true;
+      add();
+      await waitFor(() => expect(input('Name').getAttribute('aria-invalid')).toBe('true'));
+      await screen.findByRole('button', { name: 'Try again', hidden: true });
+      expect(input('Name').value).toBe('Apollo');
+      expect(chosen(select('Client'))).toBe('Initech');
+      expect(view.location()).toBe(`${PROJECTS}?project=new`);
     });
 
     it('asks for the name, and makes nothing while the project’s own fields aren’t right', async () => {

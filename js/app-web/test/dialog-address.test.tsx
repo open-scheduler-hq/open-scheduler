@@ -117,6 +117,22 @@ describe.each([
     await waitFor(() => expect(where()).toBe(list));
   });
 
+  it('closes again after the browser’s Forward brought it back', async () => {
+    at(list);
+    await says('none');
+    follow('One');
+    await says('a/1');
+    for (const _ of [1, 2]) {
+      press('Close');
+      await says('none');
+      expect(where()).toBe(list);
+      await act(async () => window.history.forward());
+      await says('a/1');
+    }
+    await back();
+    await says('none');
+  });
+
   it('takes along what it needs, and leaves none of it behind', async () => {
     at(list);
     follow('Add');

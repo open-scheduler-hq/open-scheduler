@@ -106,6 +106,8 @@ export function FormDialog(
   const keep = useRef<HTMLButtonElement>(null);
   const changed = useRef(false);
   const sending = useRef(false);
+  /** It is saved, and closes once the browser has gone back: pressed again meanwhile, it sends nothing. */
+  const saved = useRef(false);
   /** What had the focus when the question came. */
   const before = useRef<HTMLElement | null>(null);
   /** The question is asked: what to do once the answer is "Discard". */
@@ -198,9 +200,11 @@ export function FormDialog(
             changed.current = true;
           }}
           onSubmit={async (data, submitter) => {
+            if (saved.current) return;
             sending.current = true;
             try {
               if ((await onSubmit(data, submitter)) === false) return;
+              saved.current = true;
               changed.current = false;
             } finally {
               sending.current = false;

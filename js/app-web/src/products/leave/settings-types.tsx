@@ -160,7 +160,11 @@ function TypeDialog(
 ) {
   const { t } = useI18n();
   const { library, products } = useClients();
-  const { data, type, workspace } = props;
+  const { data, workspace } = props;
+  // Gone from the list meanwhile, it is still the type this is about: saving says that it is gone.
+  const known = useRef(props.type);
+  if (props.type) known.current = props.type;
+  const type = known.current;
   const quota = vacationQuota(data);
   // The type's requests that wait, when it needs approval: they stay waiting if that's turned off.
   const asked = type?.approval === 'required' ? type.id : null;

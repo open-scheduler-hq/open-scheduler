@@ -106,7 +106,8 @@ export function CatalogueHome(props: CatalogueViewProps) {
           }}
         />
       )}
-      {(adding || category.value === 'new') && (
+      {/* One dialog at a time, whatever an address names; a new category alone goes over an item's. */}
+      {(adding || (item.value === null && category.value === 'new')) && (
         <NewCategoryDialog
           onClose={adding ? () => setAdding(false) : category.close}
           onMade={(made) => {
@@ -117,7 +118,7 @@ export function CatalogueHome(props: CatalogueViewProps) {
           }}
         />
       )}
-      {category.value !== null && category.value !== 'new' && (
+      {item.value === null && category.value !== null && category.value !== 'new' && (
         <CategoryDialog
           key={category.value}
           view={props}

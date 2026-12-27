@@ -206,7 +206,9 @@ describe('the resources', () => {
     });
     const app = renderApp('/o/a/admin/advanced/resources/new', fake);
     expect(await opened('New resource')).toBeTruthy();
-    expect(((await screen.findByLabelText('Capacity')) as HTMLInputElement).placeholder).toBe('8');
+    const capacity = (await screen.findByLabelText('Capacity')) as HTMLInputElement;
+    expect(capacity.placeholder).toBe('8');
+    expect(capacity.required).toBe(false);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bob' } });
     fireEvent.input(await screen.findByLabelText('Team'), { target: { value: 'Core' } });
     fireEvent.change(person().getByRole('combobox', { name: 'Find a member' }), { target: { value: 'bo' } });

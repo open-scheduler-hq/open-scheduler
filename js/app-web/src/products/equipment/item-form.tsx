@@ -262,9 +262,11 @@ function ItemFields(
   const [required, setRequired] = useState(item?.required ?? false);
   const { edited } = useFormState();
   const categories = useRef<HTMLDivElement>(null);
-  // Added from here, it is the one that was missing.
+  const taken = useRef<string | null>(null);
+  // Added from here, it is the one that was missing. Once: the reader may choose another one afterwards.
   useEffect(() => {
-    if (!added) return;
+    if (!added || taken.current === added.id) return;
+    taken.current = added.id;
     setCategoryId(added.id);
     edited();
     if (categories.current) firstControl(categories.current)?.focus();

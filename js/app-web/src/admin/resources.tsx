@@ -147,7 +147,7 @@ function ResourceFields(props: {
         }
         type="number"
         step="any"
-        required={resource !== undefined}
+        required={resource !== null}
         placeholder={resource ? undefined : type ? String(type.default_capacity) : undefined}
         defaultValue={resource?.capacity}
       />

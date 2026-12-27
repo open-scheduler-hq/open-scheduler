@@ -11,7 +11,7 @@
  * For `useRouteDialog` the list and its dialog are one route with a last part that may be missing, so the list stays
  * drawn: `<Route path="webhooks/:webhook?" element={<WebhooksPage />} />` and `useRouteDialog('webhook')`.
  */
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { type Location, useLocation, useNavigate, useParams } from 'react-router';
 
 export interface DialogAddress {
@@ -38,6 +38,10 @@ function useAddress(
   const navigate = useNavigate();
   /** The step of the history that was closed: a second call finds it gone already. */
   const closed = useRef<string | null>(null);
+  useEffect(() => {
+    // It has closed. The browser's Forward leads to the same step, which can then be closed again.
+    if (closed.current !== location.key) closed.current = null;
+  }, [location.key]);
 
   const link: DialogAddress['link'] = (next, more = {}) => {
     const [path, query] = withValue(location, next);
