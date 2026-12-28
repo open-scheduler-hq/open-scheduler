@@ -590,6 +590,7 @@ export class OsCalendar extends HTMLElement {
       // marker, and the plugins' line (M4 spec §10.2). A DomConfig, since Calendar would encode a string whose record's
       // name holds no HTML.
       modeDefaults: {
+        isToday: (day: Date) => isoDate(day) === isoDate(this.#now()),
         eventRenderer: ({ eventRecord }: { eventRecord: EventModel }) => ({
           class: 'os-entry',
           html: this.#entryHtml(eventRecord),
@@ -617,6 +618,8 @@ export class OsCalendar extends HTMLElement {
         drag: { creatable: false }, // until a load says the user may book here
       },
     } as unknown as ConstructorParameters<typeof CalendarWidget>[0]);
+    // What it takes for now: the day and week views mark today and draw the line of the time by it.
+    Object.defineProperty(calendar, 'dateTimeNow', { configurable: true, get: () => this.#now() });
     // Attached here rather than in the config: the typings describe some payloads more loosely than Calendar sends them.
     calendar.on({
       beforeDragMove: this.#onDragStart,
@@ -975,8 +978,13 @@ export class OsCalendar extends HTMLElement {
     this.#viewSoon();
   }
 
+  /** Now, on the clock of the display zone: Bryntum's calendar only knows the browser's. */
+  #now(): Date {
+    return this.#controller?.toDisplay(new Date()) ?? new Date();
+  }
+
   #today(): void {
-    const now = this.#controller?.toDisplay(new Date()) ?? new Date();
+    const now = this.#now();
     this.#go(this.#view, new Date(now.getFullYear(), now.getMonth(), now.getDate()));
   }
 

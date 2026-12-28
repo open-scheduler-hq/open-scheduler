@@ -495,6 +495,35 @@ test('a drawn entry shows the name and colour of the type its form starts with, 
   }
 });
 
+test('today and the line of now are the shown zone’s, not the browser’s, in every view', async ({ page }) => {
+  // Half past midnight on Wednesday in Berlin, the workspace's zone; still Tuesday in the browser's, UTC.
+  await page.clock.setFixedTime(new Date('2027-04-20T22:30:00Z'));
+  await openPage(page, CALENDAR, 'locale=en&view=week&date=2027-04-21', 'Bob', 'os-calendar');
+  const today = () =>
+    page.locator('os-calendar .b-today:visible').evaluateAll((all) => {
+      const days = all.map((one) => one.closest<HTMLElement>('[data-date], [data-header-date]')?.dataset);
+      return [...new Set(days.map((day) => day?.date ?? day?.headerDate))];
+    });
+  const now = () =>
+    page
+      .locator('os-calendar .b-day-view:visible')
+      .first()
+      .evaluate((view) => Number(getComputedStyle(view).getPropertyValue('--bi-current-time-seconds')) / 3600);
+  await expect.poll(today).toEqual(['2027-04-21']);
+  expect(await now()).toBe(0.5);
+  for (const view of ['day', 'month', 'agenda']) {
+    await control(page, 'view').selectOption(view);
+    await expect.poll(today, view).toEqual(['2027-04-21']);
+    if (view === 'day') expect(await now()).toBe(0.5);
+  }
+  // Another zone in the same page: the day before, at 18:30.
+  await page.locator('#zone').selectOption('America/New_York');
+  await expect.poll(today, 'the agenda in New York').toEqual(['2027-04-20']);
+  await control(page, 'view').selectOption('week');
+  await expect.poll(today, 'the week in New York').toEqual(['2027-04-20']);
+  expect(await now()).toBe(18.5);
+});
+
 test('the filled circle in a day’s head is today’s; the day the calendar is on a week later looks different', async ({
   page,
 }) => {
