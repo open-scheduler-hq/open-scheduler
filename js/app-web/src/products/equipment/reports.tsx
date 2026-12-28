@@ -17,10 +17,11 @@
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
+import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { Schemas } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { Link } from 'react-router';
 import { AdminList, type Column } from '../../admin/list';
 import { dayIn, dayStart, nextDay } from '../../admin/zoned';
@@ -55,6 +56,9 @@ const CHOICES: readonly PeriodChoice[] = [
   'lastQuarter',
   'lastYear',
 ];
+
+/** The table with what is said about it: it has the focus when the button that brought it is gone. */
+const Results = styled('section')({ outline: 'none' });
 
 export interface ReportLine {
   /** Unique among the lines: the category's on its row, else the item's. */
@@ -349,6 +353,13 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   );
   const shown = category === '' ? lines : lines.filter((line) => line.categoryId === category);
   const loading = !tree.data || !current || !ready;
+  // A new catalogue has nothing in last month, which the page starts with: this month has it.
+  const listed = [...(tree.data?.items.values() ?? [])].some((item) => category === '' || item.categoryId === category);
+  const results = useRef<HTMLElement>(null);
+  const showThisMonth = () => {
+    chosen.choose('thisMonth');
+    results.current?.focus(); // the button goes
+  };
   const linkTo = useResourceLink(props.organization);
   const collator = new Intl.Collator(tag);
   const categories = [...data.allCategories].sort((a, b) => collator.compare(a.name, b.name));
@@ -416,28 +427,36 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
         </Button>
       </Filters>
       {from && to && (
-        <Loaded
-          loading={loading}
-          problem={tree.problem ?? read.problem ?? split.problem}
-          reload={() => {
-            if (tree.problem) tree.reload();
-            if (read.problem) read.reload();
-            if (split.problem) split.reload();
-          }}
-        >
-          <AdminList
-            rows={shown}
-            columns={columns}
-            rowKey={(line) => line.key}
-            caption={t('app.equipment.reports.caption')}
-            empty={t('app.equipment.reports.empty')}
-          />
-          {shown.length > 0 && (
-            <Typography variant="body2" sx={{ mt: 1.5, color: 'text.secondary' }}>
-              {t('app.equipment.reports.hint')}
-            </Typography>
-          )}
-        </Loaded>
+        <Results ref={results} tabIndex={-1} aria-label={t('app.equipment.reports.caption')}>
+          <Loaded
+            loading={loading}
+            problem={tree.problem ?? read.problem ?? split.problem}
+            reload={() => {
+              if (tree.problem) tree.reload();
+              if (read.problem) read.reload();
+              if (split.problem) split.reload();
+            }}
+          >
+            <AdminList
+              rows={shown}
+              columns={columns}
+              rowKey={(line) => line.key}
+              caption={t('app.equipment.reports.caption')}
+              empty={t('app.equipment.reports.empty')}
+              start={
+                listed &&
+                chosen.choice !== 'thisMonth' && (
+                  <Button onClick={showThisMonth}>{t('app.equipment.reports.showThisMonth')}</Button>
+                )
+              }
+            />
+            {shown.length > 0 && (
+              <Typography variant="body2" sx={{ mt: 1.5, color: 'text.secondary' }}>
+                {t('app.equipment.reports.hint')}
+              </Typography>
+            )}
+          </Loaded>
+        </Results>
       )}
     </>
   );

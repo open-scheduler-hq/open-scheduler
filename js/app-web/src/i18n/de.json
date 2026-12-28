@@ -2499,6 +2499,7 @@
   "app.equipment.reports.closed": "Geschlossen",
   "app.equipment.reports.caption": "Auslastung je Kategorie und Gegenstand",
   "app.equipment.reports.empty": "Für diesen Zeitraum gibt es keine Gegenstände zu zeigen.",
+  "app.equipment.reports.showThisMonth": "Diesen Monat anzeigen",
   "app.equipment.reports.hint": "Geöffnete Stunden sind die Stunden, in denen ein Gegenstand geöffnet und in Betrieb war. Gebuchte Stunden zählen jedes Stück: Zwei von fünf Laptops, eine Stunde lang gebucht, ergeben 2. Die Auslastung ist der gebuchte Anteil an den Öffnungsstunden der Stücke; Zeit außer Betrieb zählt nicht mit.",
   "app.equipment.admin.items": "Gegenstände",
   "app.equipment.admin.item": "Gegenstand",

@@ -2499,6 +2499,7 @@
   "app.equipment.reports.closed": "Closed",
   "app.equipment.reports.caption": "Use per category and item",
   "app.equipment.reports.empty": "There are no items to show for this period.",
+  "app.equipment.reports.showThisMonth": "Show this month",
   "app.equipment.reports.hint": "Open hours are the hours an item was open and in service. Booked hours count each unit: two of five laptops booked for an hour make 2. Use is the share of the units’ open hours that was booked; time out of service doesn’t count.",
   "app.equipment.admin.items": "Items",
   "app.equipment.admin.item": "Item",

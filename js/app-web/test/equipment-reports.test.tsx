@@ -547,6 +547,28 @@ describe('an item’s days in use', () => {
     expect(dayReads(api)).toEqual([]);
   });
 
+  it('leads to this month from a period before the first item', async () => {
+    const made = (item: Schemas['ResourceOut']) => ({ ...item, created_at: '2026-12-05T09:00:00Z' });
+    const app = renderApp('/o/a/equipment/reports', world(EVERY, [...others, SPECTROMETER, PROJECTOR].map(made)));
+    expect(await screen.findByText('There are no items to show for this period.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show this month' }));
+    expect(app.location()).toBe('/o/a/equipment/reports?period=thisMonth');
+    // The button is gone: what it brought has the focus.
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Use per category and item' }));
+    await shown();
+    await waitFor(() => expect(rowOf('Loan items', 'Projector')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Show this month' })).toBeNull();
+  });
+
+  it('leads nowhere from this month, nor without an item', async () => {
+    const app = renderApp('/o/a/equipment/reports?period=thisMonth', world(EVERY, []));
+    expect(await screen.findByText('There are no items to show for this period.')).toBeTruthy();
+    app.go('/o/a/equipment/reports');
+    await waitFor(() => expect(screen.getByLabelText('Period').textContent).toContain('Last month'));
+    expect(await screen.findByText('There are no items to show for this period.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show this month' })).toBeNull();
+  });
+
   it('reads by day only the months an item was made or retired in', async () => {
     const api = world(BOOKED, [...others, MADE, SPECTROMETER]);
     renderApp('/o/a/equipment/reports', api);
