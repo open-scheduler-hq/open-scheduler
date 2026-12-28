@@ -29,8 +29,10 @@ export function useFocusRow(data: unknown, statusLine?: RefObject<HTMLElement | 
   const wanted = useRef<{ key: string; before: unknown } | null>(null);
 
   useEffect(() => {
-    // The reader went on by themselves: the focus is theirs.
-    const drop = () => {
+    // The reader went on by themselves: the focus is theirs. A press in the dialog that saved isn't that: the second of
+    // a double click on its button may come after the server's answer.
+    const drop = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.dialog')) return;
       wanted.current = null;
     };
     document.addEventListener('pointerdown', drop, true);

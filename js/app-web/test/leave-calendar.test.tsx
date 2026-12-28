@@ -165,7 +165,9 @@ describe('Off next week', () => {
         room = width;
         for (const look of watching) look();
       });
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.querySelector('li') ? 900 : 100;
+    });
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => room);
     renderApp('/o/a/leave/calendar', world({ timeline: { bookings } }));
     const list = await screen.findByRole('list', { name: 'Off next week' });
@@ -174,9 +176,10 @@ describe('Off next week', () => {
     expect(screen.queryByRole('button', { name: /^Off / })).toBeNull();
     resized(600);
     expect(screen.queryByRole('list', { name: 'Off next week' })).toBeNull();
-    // Its name says who, however little of it has room.
-    const button = within(screen.getByRole('heading', { name: /^Off next week/ })).getByRole('button');
+    const button = within(screen.getByRole('heading', { name: 'Off next week 2' })).getByRole('button');
     expect(button.textContent).toBe('Off next week 2 Ben, Cleo');
+    // Of forty people a screen reader says how many; the dialog has them.
+    expect(within(button).getByText('Ben, Cleo').getAttribute('aria-hidden')).toBe('true');
     button.focus();
     fireEvent.click(button);
     const dialog = await screen.findByRole('dialog', { name: 'Off next week' });
@@ -189,6 +192,30 @@ describe('Off next week', () => {
     resized(1000);
     expect(screen.getByRole('list', { name: 'Off next week' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Off / })).toBeNull();
+  });
+
+  it('is short from the first drawing on, before the window or anyone changes', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.querySelector('li') ? 900 : 100;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+    renderApp('/o/a/leave/calendar', world({ timeline: { bookings } }));
+    expect(await screen.findByRole('button', { name: 'Off next week 2' })).toBeTruthy();
+  });
+
+  it('says beside a short one that the other can’t be read, once', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+    let broken = false;
+    const read = () => (broken ? refused(500, 'internal') : json({ items: [] }));
+    const more = { 'GET /api/v1/plugins/products/locations': read };
+    renderApp('/o/a/leave/calendar', world({ timeline: { bookings }, more }));
+    await screen.findByRole('heading', { name: /^Off next week 2/ });
+    broken = true; // when it is read again
+    act(() => (seen.props.onBookingSaved as (event: unknown) => void)(new CustomEvent('os-booking-saved')));
+    const strip = (await screen.findByRole('heading', { name: 'Off next week' })).closest('section') as HTMLElement;
+    expect(await within(strip).findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Off today / })).toBeTruthy();
   });
 
   it('says so when it can’t be read, which isn’t nobody', async () => {

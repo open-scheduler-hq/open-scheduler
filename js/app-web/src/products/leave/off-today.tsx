@@ -11,7 +11,17 @@ import Chip from '@mui/material/Chip';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { weekStartDay } from '@open-scheduler/core';
-import { createContext, type ReactNode, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Link } from 'react-router';
 import { dayStart, nextDay } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
@@ -235,17 +245,17 @@ export function Strips(props: { children: ReactNode }) {
   const outer = useRef<HTMLDivElement>(null);
   const wished = useRef<HTMLDivElement>(null);
   const [short, setShort] = useState(false);
-  useLayoutEffect(() => {
-    const [room, strips] = [outer.current, wished.current];
-    if (!room || !strips) return;
-    const look = () => setShort(strips.offsetWidth > room.clientWidth);
-    look();
+  const look = useCallback(() => {
+    if (outer.current && wished.current) setShort(wished.current.offsetWidth > outer.current.clientWidth);
+  }, []);
+  // After every drawing, before it is seen: others may be off now. And whenever the room changes.
+  useLayoutEffect(look);
+  useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
     const sizes = new ResizeObserver(look);
-    sizes.observe(room);
-    sizes.observe(strips);
+    for (const element of [outer.current, wished.current]) if (element) sizes.observe(element);
     return () => sizes.disconnect();
-  }, []);
+  }, [look]);
   return (
     <Outer ref={outer}>
       <Wished data-short={short}>
@@ -283,7 +293,17 @@ function Strip(props: {
   const short = useContext(Short);
   if (short && people.length > 0 && !read.problem) return <ShortStrip title={title} people={people} />;
   return (
-    <Box component="section" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, minWidth: 0 }}>
+    <Box
+      component="section"
+      sx={{
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 1.5,
+        minWidth: 0,
+        // What went wrong takes no more of the line than the other strip.
+        ...(short && read.problem ? { flex: { md: '1 1 0' } } : {}),
+      }}
+    >
       <Typography
         id={id}
         variant="subtitle2"
@@ -336,8 +356,8 @@ function ShortStrip(props: { title: string; people: readonly Someone[] }) {
       component="h2"
       sx={{
         display: 'flex',
-        minWidth: 0,
-        // Beside each other they share the line, and none takes more than it needs.
+        // Beside each other they share the line, and none takes more than it needs, or less than how many are off.
+        minWidth: { xs: 0, md: 'min(14rem, 100%)' },
         flex: { md: '1 1 0' },
         maxWidth: { xs: '100%', md: 'max-content' },
       }}
@@ -354,7 +374,12 @@ function ShortStrip(props: { title: string; people: readonly Someone[] }) {
           {title}
         </Box>{' '}
         <span>{people.length}</span>{' '}
-        <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 400 }}>
+        {/* Seen only: forty names would be read out for the title and again for the button. The dialog has them. */}
+        <Box
+          component="span"
+          aria-hidden="true"
+          sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 400 }}
+        >
           {people.map((person) => person.name).join(', ')}
         </Box>
       </Button>

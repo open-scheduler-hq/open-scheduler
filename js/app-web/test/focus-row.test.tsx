@@ -113,6 +113,16 @@ describe('useFocusRow', () => {
     expect(document.activeElement).toBe(row('Cem'));
   });
 
+  it('takes the second press of a double click on “Save” for no going on', async () => {
+    const ways = world();
+    await saving();
+    fireEvent.pointerDown(screen.getByRole('button', { name: /^Save/ }));
+    await closes(ways);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    act(() => ways.shows());
+    expect(document.activeElement).toBe(row('Cem'));
+  });
+
   it('leaves the reader alone who has gone on meanwhile', async () => {
     const ways = world();
     await saving();

@@ -170,7 +170,7 @@ test('nobody who is off is cut off beside the Team calendar’s title, and namin
           await expect.soft(list.getByRole('listitem'), `${title}, ${at}`).toHaveCount(off.length);
           continue;
         }
-        const button = main.getByRole('button', { name: new RegExp(`^${title} ${off.length} `) });
+        const button = main.getByRole('button', { name: `${title} ${off.length}`, exact: true });
         await expect(button, `${title}, ${at}`).toBeInViewport({ ratio: 1 });
         await button.click();
         const dialog = page.getByRole('dialog', { name: title, exact: true });
@@ -181,5 +181,21 @@ test('nobody who is off is cut off beside the Team calendar’s title, and namin
         await expect(button).toBeFocused();
       }
     }
+  }
+
+  // One strip that can't be read leaves the other's button whole: what it is about, and how many.
+  await page.route('**/api/v1/plugins/products/locations*', (route) => route.abort());
+  for (const size of sizes) {
+    if (size) await page.setViewportSize(size);
+    await page.goto(`/o/${organization}/leave/calendar`);
+    await expect(main.getByRole('button', { name: t('app.retry'), exact: true })).toBeVisible();
+    const button = main.getByRole('button', { name: `${strips[0]} ${off.length}`, exact: true });
+    await expect(button).toBeVisible();
+    const out = await button.evaluate((element) => {
+      const { right } = element.getBoundingClientRect();
+      return [...element.children].filter((part) => part.getBoundingClientRect().right > right).length;
+    });
+    expect.soft(out, `${size?.width} px`).toBe(0);
+    expect.soft((await measured(page)).across, `${size?.width} px`).toBeLessThanOrEqual(0);
   }
 });
