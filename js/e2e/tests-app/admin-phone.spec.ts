@@ -57,6 +57,23 @@ async function stillFits(page: Page, what: string, width: number): Promise<void>
   expect(found.scrolled, `${what} at ${width}px: ${found.out.join(', ')}`).toBeLessThanOrEqual(width);
 }
 
+/** What stands between two slashes in a text and is on more than one line. */
+async function splitWords(part: Locator): Promise<string[]> {
+  return part.evaluate((element) => {
+    const split: string[] = [];
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      for (const word of (node.textContent ?? '').matchAll(/[^/]+/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        if (new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1) split.push(word[0]);
+      }
+    }
+    return split;
+  });
+}
+
 /** The dialog `title` is open, and nothing is wider than the screen. */
 async function dialogFits(page: Page, title: string, width: number): Promise<Locator> {
   const dialog = await openedOver(page, title);
@@ -367,6 +384,7 @@ for (const viewport of [
       await stillFits(page, 'the new webhook form', width);
       await page.goto(`/o/${organization}/admin/webhooks/${webhook.id}`);
       await fits(page, webhook.url, width);
+      expect(await splitWords(page.getByRole('heading', { level: 1 })), `the address at ${width}px`).toEqual([]);
       await page.getByRole('button', { name: t('app.webhooks.edit'), exact: true }).click();
       await expect(page.getByRole('dialog').getByLabel(t('app.webhooks.url'), { exact: true })).toHaveValue(
         webhook.url,

@@ -17,6 +17,7 @@ import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } fr
 import { useI18n } from '../i18n/provider';
 import { useNarrow } from '../shell/narrow';
 import { TOUCH } from '../theme/theme';
+import { Breakable } from './breakable';
 import { FLOATING } from './floating';
 import { firstControl, openerNow } from './focus';
 
@@ -137,7 +138,7 @@ export function Dialog(props: {
       }}
     >
       <DialogTitle id={titleId} component="h2" sx={{ px: 3, pr: 8, pt: 2, pb: 1.5, overflowWrap: 'anywhere' }}>
-        {props.title}
+        <Breakable>{props.title}</Breakable>
       </DialogTitle>
       {props.parts ? props.children : <DialogBody>{props.children}</DialogBody>}
       {/* After the content: the keyboard comes to the first field before the way out. */}

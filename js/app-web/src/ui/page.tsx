@@ -15,6 +15,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessionLoading } from '../session/session';
 import { Mark } from '../shell/icons';
+import { Breakable } from './breakable';
 import { Coloured } from './coloured';
 import { inFloating } from './floating';
 import { EDGES, Fold, Hint, ONE_LINE, Places, PlanHead, Tools } from './plan-page';
@@ -133,6 +134,7 @@ export function Page(props: {
   }, []);
   const top = useContext(PageTop);
   // A name or an address may have no space to break at: it breaks anywhere rather than widen a phone's page.
+  const name = <Breakable>{props.title}</Breakable>;
   const title = (
     <Typography
       variant="h1"
@@ -140,7 +142,7 @@ export function Page(props: {
       tabIndex={-1}
       sx={{ overflowWrap: 'anywhere', '&:focus': { outline: 'none' } }}
     >
-      {props.color ? <Coloured color={props.color}>{props.title}</Coloured> : props.title}
+      {props.color ? <Coloured color={props.color}>{name}</Coloured> : name}
     </Typography>
   );
   if (props.plan) {

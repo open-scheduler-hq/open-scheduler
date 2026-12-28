@@ -22,6 +22,7 @@ import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { AddButton, useHolds } from '../ui/add-button';
 import { BackLink } from '../ui/back-link';
+import { Breakable } from '../ui/breakable';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
 import { useFocusRow } from '../ui/focus-row';
@@ -45,7 +46,7 @@ const ATTEMPTS_PAGE = 20;
 /** What a delivery came to: the answer's status, or why there was none. */
 const resultOf = (row: WebhookAttemptOut) => String(row.status_code ?? row.error ?? '');
 
-/** An address is one long word: it breaks anywhere, without a hyphen, and has a width of its own for that. */
+/** An address breaks after a slash, or else anywhere, without a hyphen, and has a width of its own for that. */
 const Address = styled(Link)({
   display: 'inline-block',
   minWidth: '11rem',
@@ -171,7 +172,11 @@ export function WebhooksPage() {
               {
                 key: 'url',
                 label: t('app.webhooks.url'),
-                cell: (webhook) => <Address to={`/o/${org}/admin/webhooks/${webhook.id}`}>{webhook.url}</Address>,
+                cell: (webhook) => (
+                  <Address to={`/o/${org}/admin/webhooks/${webhook.id}`}>
+                    <Breakable>{webhook.url}</Breakable>
+                  </Address>
+                ),
               },
               { key: 'events', label: t('app.webhooks.events'), cell: events },
               {
