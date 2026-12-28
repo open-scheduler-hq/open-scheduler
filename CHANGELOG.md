@@ -235,6 +235,8 @@ differently there too: see the end of Changed, and Fixed.
   on the timeline. It wanted the field's key typed in.
 - **The sidebar stays on the account's settings and the installation's**, on a phone the bar at the bottom: it went away
   on Profile and came back on Notifications, in the same menu.
+- **The notification settings are in groups**: to approve, your bookings, your repeating bookings, reminders, each in
+  the order things happen. They were in the order of codes nobody sees.
 - **The names in the lists of Organization admin have no line under them**, as in every other list: it comes under the
   pointer.
 - **The calendar marks today, and today only, with a filled circle.** The day it's on, as the first of a week after

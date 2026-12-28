@@ -1,8 +1,8 @@
 /**
- * The notification settings of an organization (`/o/<id>/settings/notifications`): a row per kind of notice and a
- * column per channel, a box in each. A box is saved when it's pressed, one after the other, and shows what was pressed
- * until the server has answered; one it refuses goes back, and the line at the window's bottom says why. A plugin's
- * kind is named by the plugin's own text `<kind>.name`; a kind or channel without a text shows by its id.
+ * The notification settings of an organization (`/o/<id>/settings/notifications`): a row per kind of notice, in groups,
+ * and a column per channel, a box in each. A box is saved when it's pressed, one after the other, and shows what was
+ * pressed until the server has answered; one it refuses goes back, and the line at the window's bottom says why. A
+ * plugin's kind is named by the plugin's own text `<kind>.name`; a kind or channel without a text shows by its id.
  */
 import Card from '@mui/material/Card';
 import Checkbox from '@mui/material/Checkbox';
@@ -26,6 +26,7 @@ import { PHONE_BAR_HEIGHT } from '../shell/sidebar';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { noticeGroups } from './notice-groups';
 
 /** What the last presses did: nothing yet, all saved, or the boxes that went back, each with why. */
 type Said = 'nothing' | 'saved' | readonly { box: string; problem: Problem }[];
@@ -90,29 +91,36 @@ export function NotificationsPage() {
                   ))}
                 </TableRow>
               </TableHead>
-              <TableBody>
-                {shown.kinds.map((kind) => (
-                  <TableRow key={kind.kind}>
-                    <TableCell component="th" scope="row">
-                      {kindName(kind.kind)}
-                    </TableCell>
-                    {shown.channels.map((channel) => {
-                      const key = cell(kind.kind, channel);
-                      return (
-                        <TableCell key={channel} align="center" padding="none">
-                          <Checkbox
-                            checked={pressed.get(key)?.enabled ?? kind.channels[channel] ?? false}
-                            onChange={(_, checked) => toggle(kind.kind, channel, checked)}
-                            slotProps={{
-                              input: { 'aria-label': `${kindName(kind.kind)}: ${channelName(channel)}` },
-                            }}
-                          />
-                        </TableCell>
-                      );
-                    })}
+              {noticeGroups(shown.kinds).map((group) => (
+                <TableBody key={group.id}>
+                  <TableRow>
+                    <GroupHead component="th" scope="rowgroup" colSpan={shown.channels.length + 1}>
+                      {t(`app.notifications.group.${group.id}`)}
+                    </GroupHead>
                   </TableRow>
-                ))}
-              </TableBody>
+                  {group.kinds.map((kind) => (
+                    <TableRow key={kind.kind}>
+                      <TableCell component="th" scope="row">
+                        {kindName(kind.kind)}
+                      </TableCell>
+                      {shown.channels.map((channel) => {
+                        const key = cell(kind.kind, channel);
+                        return (
+                          <TableCell key={channel} align="center" padding="none">
+                            <Checkbox
+                              checked={pressed.get(key)?.enabled ?? kind.channels[channel] ?? false}
+                              onChange={(_, checked) => toggle(kind.kind, channel, checked)}
+                              slotProps={{
+                                input: { 'aria-label': `${kindName(kind.kind)}: ${channelName(channel)}` },
+                              }}
+                            />
+                          </TableCell>
+                        );
+                      })}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              ))}
             </Boxes>
           </Card>
         )}
@@ -161,7 +169,7 @@ const InView = styled('div')(({ theme }) => ({
 const Boxes = styled(Table)(({ theme }) => ({
   '& th': { overflowWrap: 'break-word' },
   '& tbody th': { fontWeight: 'inherit' },
-  '& tbody tr:last-of-type > *': { borderBottom: 0 },
+  '& tbody:last-of-type tr:last-of-type > *': { borderBottom: 0 },
   // A box reached by keyboard stays clear of the line that says what the last press did.
   '&& tbody input': { scrollMarginBottom: 80, [PHONE]: { scrollMarginBottom: overBar(72) } },
   // The last column would stand out of sight on the narrowest phone.
@@ -172,3 +180,8 @@ const Boxes = styled(Table)(({ theme }) => ({
     '& tbody th': { hyphens: 'auto', overflowWrap: 'anywhere' },
   },
 }));
+
+/** A group's name over its rows. */
+const GroupHead = styled(TableCell)(({ theme }) => ({
+  '&&': { ...theme.typography.subtitle2, color: (theme.vars ?? theme).palette.text.secondary, paddingTop: 20 },
+})) as typeof TableCell;

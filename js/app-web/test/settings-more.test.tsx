@@ -422,6 +422,22 @@ describe('the notification settings', () => {
     expect(box('A booking waits for approval: Inbox').checked).toBe(false);
   });
 
+  it('names its groups, and a box is read out with the group it is in', async () => {
+    await opened();
+    const table = screen.getByRole('table');
+    const groups = within(table).getAllByRole('rowheader');
+    expect(groups.map((header) => header.textContent)).toEqual([
+      'To approve',
+      'A booking waits for approval',
+      'Others',
+      'Other notifications',
+    ]);
+    const first = groups[0] as HTMLTableCellElement;
+    expect([first.scope, first.colSpan]).toEqual(['rowgroup', 4]);
+    expect(first.closest('tbody')?.contains(box('A booking waits for approval: Inbox'))).toBe(true);
+    expect(first.closest('tbody')?.contains(box('Other notifications: Inbox'))).toBe(false);
+  });
+
   it('sends quick presses one after the other, and shows each until all are saved', async () => {
     const done: (() => void)[] = [];
     const { kept, seen, sent } = await opened(
