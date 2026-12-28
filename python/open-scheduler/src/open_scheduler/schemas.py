@@ -2692,12 +2692,14 @@ class WebhookAttemptOut(_Out):
 
 class PluginOut(_Out):
     """An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the
-    library's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the
-    role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names
-    of its workspace templates (`GET /v1/templates`). `messages`: the
-    plugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels
-    without loading any of its code. `notice_kinds` and `channels`: the kinds of notices it makes and the ways it
-    delivers them (M7 spec §2.2, §2.6). `ui`: the address of its UI module relative to where the API is mounted,
+    library's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to
+    the role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules;
+    `field_types_without_settings` and `rule_kinds_without_settings`, those of them that take no `settings` or
+    `params`, so a UI needn't ask for any (a type and a rule may share a name); `templates`, the names of its
+    workspace templates (`GET /v1/templates`). `messages`: the plugin's texts in the asked locale, falling back
+    key by key to English, so a UI translates its codes and labels without loading any of its code.
+    `notice_kinds` and `channels`: the kinds of notices it makes and the ways it delivers them (M7 spec §2.2,
+    §2.6). `ui`: the address of its UI module relative to where the API is mounted,
     `/v1/plugins/<name>/ui.js?v=<digest>`, or null (M7 spec §3.1); `loadPluginUi` of `@open-scheduler/core` loads
     them."""
 
@@ -2708,6 +2710,8 @@ class PluginOut(_Out):
     permissions: list[str]
     field_types: list[str]
     rule_kinds: list[str]
+    field_types_without_settings: list[str]
+    rule_kinds_without_settings: list[str]
     templates: list[str]
     messages: dict[str, str]
     notice_kinds: list["NoticeKindOut"]

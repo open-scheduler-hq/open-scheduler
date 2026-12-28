@@ -190,6 +190,8 @@ export function pluginOut(name: string, overrides: Partial<Schemas['PluginOut']>
     permissions: [],
     field_types: [],
     rule_kinds: [],
+    field_types_without_settings: [],
+    rule_kinds_without_settings: [],
     templates: [],
     messages: {},
     notice_kinds: [],

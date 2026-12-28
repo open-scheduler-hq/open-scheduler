@@ -34,6 +34,8 @@ export interface FieldTypeOption {
   value: string;
   label: string;
   group?: string;
+  /** Whether it's a plugin's type that takes no settings. */
+  plain?: boolean;
 }
 
 const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select', 'principals', 'image'] as const;
@@ -73,6 +75,8 @@ export function useFieldTypes(options: { principalsAllowed?: boolean } = {}): {
       value: type,
       label: fieldTypeName(t, type),
       group: pluginText(t, plugin.name).name,
+      // An older server doesn't say it: then it's asked for, as before.
+      plain: (plugin.field_types_without_settings ?? []).includes(type),
     })),
   );
   return { types: [...core, ...added], problem: plugins.problem, reload: plugins.reload };
@@ -155,7 +159,8 @@ export function fieldDefsOf(data: FormData, name: string, stored: readonly Field
     // change of its label never quietly lets values repeat, or a resource field name any type.
     if (read?.unique && UNIQUE_TYPES.has(type) && !def.multiple) def.unique = true;
     if (read?.resource_type_ids && type === RESOURCE) def.resource_type_ids = read.resource_type_ids;
-    if (!isCore(type)) {
+    // A type without settings gets none: what was typed for another one stays out.
+    if (text(data, `${at}.plain`) === '') {
       const settings = text(data, `${at}.settings`).trim();
       if (settings) {
         let parsed: unknown;
@@ -379,6 +384,7 @@ export function FieldDefsEditor(props: {
         const keyFixed = keeps !== undefined;
         // Fixed while it was saved with its own type; one given another type in Advanced may be set back to it.
         const typeFixed = keyFixed && def?.type === keeps;
+        const plain = isCore(row.type) || (offered.find((type) => type.value === row.type)?.plain ?? false);
         return (
           <RowFrame
             key={row.id}
@@ -392,6 +398,7 @@ export function FieldDefsEditor(props: {
             <legend>{t('app.fieldDefs.row', { n: index + 1 })}</legend>
             <input type="hidden" name={`${at}.origin`} value={row.origin ?? ''} />
             <input type="hidden" name={`${at}.edited`} value={row.edited ? '1' : ''} />
+            <input type="hidden" name={`${at}.plain`} value={plain ? '1' : ''} />
             {keyFixed && (
               <>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -454,7 +461,7 @@ export function FieldDefsEditor(props: {
                     disabled={off}
                   />
                 </Extra>
-                <Extra hidden={isCore(row.type)}>
+                <Extra hidden={plain}>
                   <TextAreaField
                     name={`${at}.settings`}
                     label={t('app.fieldDefs.settings')}

@@ -7,7 +7,7 @@
 import type { Schemas } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { adminApi, bookingTypeOut, sent, workspaceOut } from './admin';
+import { adminApi, bookingTypeOut, pluginOut, sent, workspaceOut } from './admin';
 import { choose, chosen, mouse } from './controls';
 import { type Handler, json, problem, refused } from './fake-api';
 import { closedSaying, opened, openRow } from './over-list';
@@ -271,6 +271,24 @@ describe('a booking type’s dialog', () => {
     expect(await saveWith(fake, 1)).toEqual({
       rules: [{ kind: 'duration', min: 'P2D', max: null, on_violation: 'reject' }],
     });
+  });
+
+  it('asks for a plugin rule’s settings only where its kind takes any', async () => {
+    const demo = pluginOut('demo', {
+      rule_kinds: ['demo.max_per_day', 'demo.trained'],
+      rule_kinds_without_settings: ['demo.trained'],
+      field_types: ['demo.max_per_day'], // a type may have a rule's name
+      field_types_without_settings: ['demo.max_per_day'],
+    });
+    renderApp(`${BASE}/bt-vac`, api({}, { 'GET /api/v1/plugins': () => json([demo]) }));
+    const kinds = await screen.findByLabelText('New rule');
+    await waitFor(() => expect(kinds.querySelector('option[value="plugin"]')).not.toBeNull());
+    fireEvent.change(kinds, { target: { value: 'plugin' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a rule' }));
+    const rule = within(await screen.findByRole('group', { name: 'Rule 2: Plugin rule' }));
+    expect(rule.getByRole('textbox', { name: 'Settings (JSON)' })).toBeTruthy();
+    fireEvent.change(rule.getByLabelText('Rule'), { target: { value: 'demo.trained' } });
+    expect(rule.queryByRole('textbox', { name: 'Settings (JSON)' })).toBeNull();
   });
 
   it('shows its stored choices', async () => {

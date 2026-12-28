@@ -6083,6 +6083,20 @@
             "type": "array",
             "title": "Rule Kinds"
           },
+          "field_types_without_settings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Field Types Without Settings"
+          },
+          "rule_kinds_without_settings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rule Kinds Without Settings"
+          },
           "templates": {
             "items": {
               "type": "string"
@@ -6132,6 +6146,8 @@
           "permissions",
           "field_types",
           "rule_kinds",
+          "field_types_without_settings",
+          "rule_kinds_without_settings",
           "templates",
           "messages",
           "notice_kinds",
@@ -6139,7 +6155,7 @@
           "ui"
         ],
         "title": "PluginOut",
-        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to the\nrole model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules; `templates`, the names\nof its workspace templates (`GET /v1/templates`). `messages`: the\nplugin's texts in the asked locale, falling back key by key to English, so a UI translates its codes and labels\nwithout loading any of its code. `notice_kinds` and `channels`: the kinds of notices it makes and the ways it\ndelivers them (M7 spec §2.2, §2.6). `ui`: the address of its UI module relative to where the API is mounted,\n`/v1/plugins/<name>/ui.js?v=<digest>`, or null (M7 spec §3.1); `loadPluginUi` of `@open-scheduler/core` loads\nthem."
+        "description": "An active plugin, so a UI can tell which features the server has: `version` if known; `builtin`, one of the\nlibrary's own; `routes`, whether it serves any (under `/v1/plugins/<name>/`); `permissions`, those it adds to\nthe role model; `field_types` and `rule_kinds`, those it adds for fields and booking-type rules;\n`field_types_without_settings` and `rule_kinds_without_settings`, those of them that take no `settings` or\n`params`, so a UI needn't ask for any (a type and a rule may share a name); `templates`, the names of its\nworkspace templates (`GET /v1/templates`). `messages`: the plugin's texts in the asked locale, falling back\nkey by key to English, so a UI translates its codes and labels without loading any of its code.\n`notice_kinds` and `channels`: the kinds of notices it makes and the ways it delivers them (M7 spec §2.2,\n§2.6). `ui`: the address of its UI module relative to where the API is mounted,\n`/v1/plugins/<name>/ui.js?v=<digest>`, or null (M7 spec §3.1); `loadPluginUi` of `@open-scheduler/core` loads\nthem."
       },
       "PluginRuleIn": {
         "properties": {

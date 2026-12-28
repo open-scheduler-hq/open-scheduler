@@ -38,6 +38,8 @@ function lateTexts(messages: Record<string, string>) {
     permissions: [],
     field_types: [],
     rule_kinds: [],
+    field_types_without_settings: [],
+    rule_kinds_without_settings: [],
     templates: [],
     messages,
     notice_kinds: [],

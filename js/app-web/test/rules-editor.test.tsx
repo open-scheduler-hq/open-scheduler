@@ -19,8 +19,8 @@ const TYPES = [
   { id: 'bt-b', name: 'Maintenance' },
 ];
 const KINDS = [
-  { name: 'demo.max_per_day', plugin: 'demo' },
-  { name: 'products.qualified', plugin: 'products' },
+  { name: 'demo.max_per_day', plugin: 'demo', settings: true },
+  { name: 'products.qualified', plugin: 'products', settings: false },
 ];
 const FIELDS = [
   { key: 'site', label: 'Site', type: 'select' },
@@ -223,6 +223,17 @@ describe('RulesEditor', () => {
     expect(await save()).toEqual([
       { kind: 'plugin', name: 'demo.max_per_day', params: { max: 3 }, on_violation: 'reject' },
     ]);
+  });
+
+  it('asks for no settings where a plugin’s rule takes none, and sends none that were typed before', async () => {
+    show();
+    await screen.findByRole('group', { name: 'Rules' });
+    add('plugin');
+    const rule = row(1, 'Plugin rule');
+    fireEvent.change(rule.getByLabelText('Settings (JSON)'), { target: { value: '{"max": 3}' } });
+    fireEvent.change(rule.getByLabelText('Rule'), { target: { value: 'products.qualified' } });
+    expect(rule.queryByRole('textbox', { name: 'Settings (JSON)' })).toBeNull();
+    expect(await save()).toEqual([{ kind: 'plugin', name: 'products.qualified', params: {}, on_violation: 'reject' }]);
   });
 
   it('refuses settings that aren’t a JSON object at their field', async () => {

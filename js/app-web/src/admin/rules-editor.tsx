@@ -68,11 +68,25 @@ const SCOPE_TYPES = new Set(['select', 'text']);
 const WORKING_TIME_SCOPES = ['entire', 'endpoints', 'some'] as const;
 const SELF = 'self';
 
+/** A plugin's kind of rule; `settings`: whether it takes any. */
+export interface RuleKindChoice {
+  name: string;
+  plugin: string;
+  settings: boolean;
+}
+
 /** The active plugins' rule kinds, each under its plugin's name. */
-export function useRuleKinds(): readonly { name: string; plugin: string }[] {
+export function useRuleKinds(): readonly RuleKindChoice[] {
   const { library } = useClients();
   const plugins = useApi<PluginOut[]>((signal) => unwrap(library.GET('/v1/plugins', { signal })), [library]);
-  return (plugins.data ?? []).flatMap((plugin) => plugin.rule_kinds.map((name) => ({ name, plugin: plugin.name })));
+  return (plugins.data ?? []).flatMap((plugin) =>
+    plugin.rule_kinds.map((name) => ({
+      name,
+      plugin: plugin.name,
+      // An older server doesn't say it: then they're asked for, as before.
+      settings: !(plugin.rule_kinds_without_settings ?? []).includes(name),
+    })),
+  );
 }
 
 /** The fields of the organization's resource types (every page), for the rules across resources; none until read. */
@@ -215,6 +229,50 @@ function TypeChoices(props: {
   );
 }
 
+/** A plugin's rule: which of the kinds, and its settings where that kind takes any. */
+function PluginRule(props: {
+  at: string;
+  rule: Extract<RuleIn, { kind: 'plugin' }> | undefined;
+  kinds: readonly RuleKindChoice[];
+  disabled: boolean;
+  onChange(): void;
+}) {
+  const { t } = useI18n();
+  const { at, rule, kinds, disabled } = props;
+  const [name, setName] = useState(rule?.name ?? kinds[0]?.name ?? '');
+  const plain = kinds.some((kind) => kind.name === name && !kind.settings);
+  return (
+    <>
+      <SelectField
+        name={`${at}.name`}
+        label={t('app.rules.pluginRule')}
+        options={kinds.map((kind) => ({
+          value: kind.name,
+          label: keyOrText(t, `${kind.name}.name`, kind.name),
+          group: pluginText(t, kind.plugin).name,
+        }))}
+        value={name}
+        disabled={disabled}
+        onChange={(value) => {
+          setName(value);
+          props.onChange();
+        }}
+      />
+      <input type="hidden" name={`${at}.plain`} value={plain ? '1' : ''} />
+      <Extra hidden={plain}>
+        <TextAreaField
+          name={`${at}.params`}
+          label={t('app.rules.params')}
+          rows={3}
+          spellCheck={false}
+          defaultValue={JSON.stringify(rule?.params ?? {}, null, 2)}
+          disabled={disabled}
+        />
+      </Extra>
+    </>
+  );
+}
+
 export function RulesEditor(props: {
   name: string;
   defaultValue: readonly RuleIn[];
@@ -223,7 +281,7 @@ export function RulesEditor(props: {
   /** The workspace's other booking types. */
   types: readonly { id: string; name: string }[];
   /** The active plugins' rule kinds. */
-  ruleKinds: readonly { name: string; plugin: string }[];
+  ruleKinds: readonly RuleKindChoice[];
   /** The fields of the organization's resource types, for the rules across resources. */
   resourceFields?: readonly ResourceFieldChoice[];
   disabled?: boolean;
@@ -426,26 +484,7 @@ export function RulesEditor(props: {
         }
         return (
           <>
-            <SelectField
-              name={`${at}.name`}
-              label={t('app.rules.pluginRule')}
-              options={props.ruleKinds.map((kind) => ({
-                value: kind.name,
-                label: keyOrText(t, `${kind.name}.name`, kind.name),
-                group: pluginText(t, kind.plugin).name,
-              }))}
-              defaultValue={rule?.name ?? props.ruleKinds[0]?.name}
-              disabled={off}
-              onChange={touched}
-            />
-            <TextAreaField
-              name={`${at}.params`}
-              label={t('app.rules.params')}
-              rows={3}
-              spellCheck={false}
-              defaultValue={JSON.stringify(rule?.params ?? {}, null, 2)}
-              disabled={off}
-            />
+            <PluginRule at={at} rule={rule} kinds={props.ruleKinds} disabled={off} onChange={touched} />
             <OnViolation at={at} value={rule?.on_violation} disabled={off} onChange={touched} />
           </>
         );
@@ -585,7 +624,8 @@ export function rulesOf(
         const ifEmpty = text(`${at}.if_empty`) === 'no_one' ? 'no_one' : 'anyone';
         rules.push({ kind, field, if_empty: ifEmpty, on_violation: onViolation });
       } else if (kind === 'plugin') {
-        const settings = text(`${at}.params`);
+        // A kind without settings gets none: what was typed for another one stays out.
+        const settings = text(`${at}.plain`) === '' ? text(`${at}.params`) : '';
         let params: unknown = {};
         try {
           params = settings === '' ? {} : JSON.parse(settings);

@@ -388,7 +388,10 @@ differently there too: see the end of Changed, and Fixed.
 - **A plugin's field types and rules have names.** The lists of an organization's administrators offered
   "products.location" and "products.qualified"; now they say "Location" and "Qualified people only". What a template makes
   read "Location (Something went wrong.)" for such a field. A plugin brings the names as its texts `<type>.name` and
-  `<kind>.name`. A field for a resource, such as a person's manager, is called one too, and no longer asks for settings.
+  `<kind>.name`. A field for a resource, such as a person's manager, is called one too.
+- **"Settings (JSON)" is asked for only where there are any.** Every field or rule of a plugin's type had the box, also
+  one that takes no settings, as those of the products, and a field for a resource. `GET /v1/plugins` names those
+  without settings in `field_types_without_settings` and `rule_kinds_without_settings`.
 - **The type of a custom field is no longer cut.** "Personen und Gruppen" had too little room in German, even in a wide
   window. On a phone, a field's label and its type have a line each.
 - Changing the language no longer raises an error in the browser's console.

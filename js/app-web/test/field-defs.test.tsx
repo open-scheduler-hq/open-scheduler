@@ -179,6 +179,46 @@ describe('FieldDefsEditor', () => {
     expect(row(1).getByRole('textbox', { name: 'Settings (JSON)' })).toBeTruthy();
   });
 
+  it('asks for no settings where a plugin’s type takes none, and sends none that were typed before', async () => {
+    const adds = {
+      field_types: ['demo.ticket', 'demo.place'],
+      field_types_without_settings: ['demo.place'],
+      rule_kinds: ['demo.ticket'], // a rule may have a type's name
+      rule_kinds_without_settings: ['demo.ticket'],
+    };
+    show([], { plugins: [pluginOut('demo', adds)] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    const select = row(1).getByLabelText('Type');
+    await waitFor(() => expect(select.querySelector('option[value="demo.place"]')).not.toBeNull());
+    type(row(1).getByLabelText('Label'), 'Place');
+    fireEvent.change(select, { target: { value: 'demo.ticket' } });
+    type(row(1).getByLabelText('Settings (JSON)'), '{"project": "A"}');
+    fireEvent.change(select, { target: { value: 'demo.place' } });
+    expect(row(1).queryByRole('textbox', { name: 'Settings (JSON)' })).toBeNull();
+    expect(await save()).toEqual([
+      { key: 'place', label: 'Place', type: 'demo.place', required: false, private: false },
+    ]);
+  });
+
+  it('asks for settings with a server that doesn’t say which types take none', async () => {
+    const {
+      field_types_without_settings: _types,
+      rule_kinds_without_settings: _kinds,
+      ...older
+    } = pluginOut('demo', {
+      field_types: ['demo.ticket'],
+    });
+    show([{ key: 'ticket', label: 'Ticket', type: 'demo.ticket', settings: { project: 'A' } }], {
+      plugins: [older as ReturnType<typeof pluginOut>],
+    });
+    await waitFor(() =>
+      expect(
+        row(1).getByLabelText('Type').querySelector('option[value="demo.ticket"]')?.closest('optgroup'),
+      ).not.toBeNull(),
+    );
+    expect((row(1).getByLabelText('Settings (JSON)') as HTMLTextAreaElement).value).toContain('project');
+  });
+
   it('names the type of a field that points to a resource, which has no settings and isn’t offered to others', async () => {
     show([
       { key: 'manager', label: 'Manager', type: 'resource', resource_type_ids: ['rt-1'] },

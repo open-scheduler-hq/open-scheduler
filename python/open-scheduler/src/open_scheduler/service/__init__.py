@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
+from pydantic import BaseModel
 from sqlalchemy import Engine, select
 
 from ..engine.utilization import UtilizationStep
@@ -108,6 +109,11 @@ _log = logging.getLogger(__name__)
 def _ui_address(plugin: str, module: UiModule | None) -> str | None:
     """Where a plugin's UI module is served, relative to the API's mount, tagged with its digest (M7 spec §3.1)."""
     return None if module is None else f"/v1/plugins/{plugin}/ui.js?v={module.digest}"
+
+
+def _takes_settings(model: type[BaseModel] | None) -> bool:
+    """Whether a plugin's field type or rule kind checked against `model` can be given any settings."""
+    return model is not None and (bool(model.model_fields) or model.model_config.get("extra") == "allow")
 
 
 class SchedulerSession:
@@ -375,11 +381,17 @@ class SchedulerSession:
         for plugin, permission in registry.permission_declarations:
             permissions.setdefault(plugin, []).append(permission.name)
         field_types: dict[str, list[str]] = {}
+        plain_types: dict[str, list[str]] = {}
         for plugin, field_type in registry.field_type_declarations:
             field_types.setdefault(plugin, []).append(field_type.name)
+            if not _takes_settings(field_type.settings):
+                plain_types.setdefault(plugin, []).append(field_type.name)
         rule_kinds: dict[str, list[str]] = {}
+        plain_kinds: dict[str, list[str]] = {}
         for plugin, rule_kind in registry.rule_kind_declarations:
             rule_kinds.setdefault(plugin, []).append(rule_kind.name)
+            if not _takes_settings(rule_kind.params):
+                plain_kinds.setdefault(plugin, []).append(rule_kind.name)
         templates: dict[str, list[str]] = {}
         for plugin, template in registry.template_declarations:
             templates.setdefault(plugin, []).append(template.name)
@@ -403,6 +415,8 @@ class SchedulerSession:
                     permissions=permissions.get(active.name, []),
                     field_types=field_types.get(active.name, []),
                     rule_kinds=rule_kinds.get(active.name, []),
+                    field_types_without_settings=plain_types.get(active.name, []),
+                    rule_kinds_without_settings=plain_kinds.get(active.name, []),
                     templates=templates.get(active.name, []),
                     messages=pick(registry.messages.get(active.name, {}), locale),
                     notice_kinds=notice_kinds.get(active.name, []),
