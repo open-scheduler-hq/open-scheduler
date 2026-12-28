@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { unwrap } from '../src/api/problems';
-import { AccountLayout, OrganizationLayout, RequireSession } from '../src/routing/guards';
+import { AccountLayout, OrganizationLayout, RequireSession, SignedInLayout } from '../src/routing/guards';
 import { useClients, useSession } from '../src/session/session';
 import { json, refused } from './fake-api';
 import { apiFor, renderApp, renderTree, sessionOut } from './render';
@@ -72,13 +72,15 @@ function Writer() {
 const tree = (
   <Routes>
     <Route element={<RequireSession />}>
-      <Route path="/o/:org" element={<OrganizationLayout />}>
-        <Route index element={<Reader />} />
-        <Route path="counter" element={<Counter />} />
-      </Route>
-      <Route element={<AccountLayout />}>
-        <Route path="/settings/second-factor" element={<p>second factor page</p>} />
-        <Route path="/welcome" element={<p>welcome page</p>} />
+      <Route element={<SignedInLayout />}>
+        <Route path="/o/:org" element={<OrganizationLayout />}>
+          <Route index element={<Reader />} />
+          <Route path="counter" element={<Counter />} />
+        </Route>
+        <Route element={<AccountLayout />}>
+          <Route path="/settings/second-factor" element={<p>second factor page</p>} />
+          <Route path="/welcome" element={<p>welcome page</p>} />
+        </Route>
       </Route>
       <Route path="/" element={<p>start page</p>} />
     </Route>
@@ -122,6 +124,53 @@ describe('the session', () => {
     fireEvent.click(screen.getByRole('button', { name: 'reload' }));
     await waitFor(() => expect(api.requests.filter((r) => r.path === '/api/app/v1/session')).toHaveLength(2));
     expect(screen.getByRole('button', { name: 'count 1' })).toBeTruthy();
+  });
+
+  describe('from one organization to another', () => {
+    const of = (request: { headers: Headers }) => request.headers.get(ORG);
+
+    it('draws the page anew', async () => {
+      const app = renderTree('/o/a/counter', apiFor(sessionOut()), tree);
+      fireEvent.click(await screen.findByRole('button', { name: 'count 0' }));
+      app.go('/o/b/counter');
+      expect(screen.getByRole('button', { name: 'count 0' })).toBeTruthy();
+    });
+
+    it('shows nothing in the header of the one before', async () => {
+      const api = apiFor(sessionOut(), undefined, {
+        'GET /api/v1/notices/count': (request) =>
+          of(request) === 'a' ? json({ unread: 3 }) : new Promise<Response>(() => undefined),
+      });
+      const app = renderTree('/o/a/counter', api, tree);
+      expect(await screen.findByRole('link', { name: 'Notifications, 3 unread' })).toBeTruthy();
+      app.go('/o/b/counter');
+      expect(screen.getByRole('link', { name: /^Notifications/ }).getAttribute('aria-label')).toBe('Notifications');
+    });
+
+    it('reads what is open over the page again', async () => {
+      const api = apiFor(sessionOut(), undefined, {
+        'GET /api/v1/bookings/{booking_id}': () => refused(404, 'booking.not_found'),
+      });
+      const read = () => api.requests.filter(({ path }) => path === '/api/v1/bookings/b-1').map(of);
+      const app = renderTree('/o/a/counter?booking=b-1', api, tree);
+      await waitFor(() => expect(read()).toEqual(['a']));
+      await screen.findByRole('dialog');
+      app.go('/o/b/counter?booking=b-1');
+      await waitFor(() => expect(read()).toEqual(['a', 'b']));
+    });
+
+    it('tries a switch that failed again when the person comes back from the account’s pages', async () => {
+      const api = apiFor(sessionOut(), undefined, {
+        'PUT /api/app/v1/session/organization': () => refused(503, 'unavailable'),
+      });
+      const switches = () => api.requests.filter(({ path }) => path === '/api/app/v1/session/organization');
+      const app = renderTree('/o/b/counter', api, tree);
+      await waitFor(() => expect(switches()).toHaveLength(1));
+      app.go('/settings/second-factor');
+      await screen.findByText('second factor page');
+      app.go('/o/b/counter');
+      await waitFor(() => expect(switches()).toHaveLength(2));
+    });
   });
 
   it('sends a person whose organization asks for a second factor to set one up, with the reason', async () => {

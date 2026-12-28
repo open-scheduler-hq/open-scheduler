@@ -233,6 +233,8 @@ differently there too: see the end of Changed, and Fixed.
   qualification" was below the text, "New allocation" on Planning's Schedule and "Add a person" on People came first.
 - **"Group by" in a workspace's settings is a choice by name**: the workspace's tree, each field with choices, or none, as
   on the timeline. It wanted the field's key typed in.
+- **The sidebar stays on the account's settings and the installation's**, on a phone the bar at the bottom: it went away
+  on Profile and came back on Notifications, in the same menu.
 - **The names in the lists of Organization admin have no line under them**, as in every other list: it comes under the
   pointer.
 - **The calendar marks today, and today only, with a filled circle.** The day it's on, as the first of a week after

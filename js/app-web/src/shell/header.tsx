@@ -1,8 +1,8 @@
 /**
  * The header (M10 spec §2.4, M11 spec §3): the mark and the instance's name, the organization switcher, the product
- * switcher (in an organization's pages, when the person sees more than one product), approvals with their count (for
- * approvers), the bell, the switch between light and dark, and the person's menu. On an account page it names the
- * session's current organization; without one only the switch and the person's menu show, and nothing is polled.
+ * switcher (when the person sees more than one product), approvals with their count (for approvers), the bell, the
+ * switch between light and dark, and the person's menu. On an account page it names the session's current organization;
+ * without one only the switch and the person's menu show, and nothing is polled.
  *
  * It keeps one line at any width: names end in an ellipsis. Under 900 px, beside the switchers, the instance's name and
  * the word "Approvals" give way: where the person is matters more. Under 600 px the organizations and light or dark are
@@ -13,7 +13,7 @@ import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { useTenantAdmin } from '../admin/use-me';
 import { problemOf, unwrap } from '../api/problems';
@@ -35,44 +35,22 @@ import { UserMenu } from './user-menu';
 
 export const POLL_EVERY = 60_000;
 
-/** `organization`: the one the header names (null: none); `products`: whether its product switcher shows. */
-export function Header(props: { organization: string | null; products?: boolean }) {
+/** `organization`: the one the header names (null: none). What it shows of it is the shell's, while there is one. */
+export function Header(props: { organization: string | null }) {
   const { t } = useI18n();
   const { library } = useClients();
   const organization = props.organization;
   const narrow = useNarrow();
   const shell = useShell();
-  const [own, setOwn] = useState({ approver: false, workspaceAdmin: false });
-  // In an organization's pages the shell read the workspaces; on an account page the header reads them itself.
-  const approver = shell ? shell.approver : own.approver;
-  const workspaceAdmin = shell ? shell.workspaceAdmin : own.workspaceAdmin;
+  const approver = shell?.approver === true;
   const [unread, setUnread] = useState<number | null>(null);
   const [approvals, setApprovals] = useState<string | null>(null);
   const [nudge, setNudge] = useState(0);
   useNoticesRead(() => setNudge((value) => value + 1));
   useApprovalsChanged(() => setNudge((value) => value + 1));
   // Its own read: when it fails, only the link to the administration is missing. A
-  // workspace's admins get the link too, from the first page of workspaces below.
-  const admin = useTenantAdmin(organization).admin === true || workspaceAdmin;
-
-  useEffect(() => {
-    if (!organization || shell) return;
-    let current = true;
-    unwrap(library.GET('/v1/workspaces', { params: { query: { include: 'actions', limit: 200 } } })).then(
-      (page) => {
-        if (!current) return;
-        const allowed = Object.values(page.actions ?? {});
-        setOwn({
-          approver: allowed.some((actions) => actions.includes('approve')),
-          workspaceAdmin: allowed.some((actions) => actions.includes('admin')),
-        });
-      },
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [library, organization, shell]);
+  // workspace's admins get the link too, from the shell's workspaces.
+  const admin = useTenantAdmin(organization).admin === true || shell?.workspaceAdmin === true;
 
   usePoll(
     async () => {
@@ -92,10 +70,10 @@ export function Header(props: { organization: string | null; products?: boolean 
   );
 
   const current = useCurrentProduct(shell);
-  const inProducts = props.products && shell?.named && current !== null;
+  const inProducts = shell?.named && current !== null;
   const several = inProducts && shell.shown.length > 1;
   // On a phone the product takes the instance's place; until it's known, neither is written.
-  const productHere = narrow && props.products && (inProducts || !shell?.settled);
+  const productHere = narrow && shell !== null && (inProducts || !shell.settled);
   const switchers = organization !== null && (!narrow || several);
   return (
     <AppBar

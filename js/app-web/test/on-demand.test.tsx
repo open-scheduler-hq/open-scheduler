@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InstanceAdminLayout } from '../src/admin/layout';
-import { AccountLayout } from '../src/routing/guards';
+import { AccountLayout, SignedInLayout } from '../src/routing/guards';
 import { pagesOf } from '../src/routing/on-demand';
 import { NewVersion } from '../src/shell/new-version';
 import { Page } from '../src/ui/page';
@@ -55,10 +55,12 @@ function open(
     <>
       <NewVersion />
       <Routes>
-        <Route element={<AccountLayout />}>
-          <Route path="/admin" element={<InstanceAdminLayout />}>
-            <Route path="settings" element={<Settings />} />
-            <Route path="users" element={<Users />} />
+        <Route element={<SignedInLayout />}>
+          <Route element={<AccountLayout />}>
+            <Route path="/admin" element={<InstanceAdminLayout />}>
+              <Route path="settings" element={<Settings />} />
+              <Route path="users" element={<Users />} />
+            </Route>
           </Route>
         </Route>
       </Routes>

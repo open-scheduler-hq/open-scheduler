@@ -13,8 +13,8 @@
 import type { Page } from '@playwright/test';
 import { invite, PEOPLE, person, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
-import { germanOrganization, productWorkspace, startOfDay, todayIn } from './products';
-import { signIn } from './session';
+import { germanOrganization, leaveOrganization, productWorkspace, startOfDay, todayIn } from './products';
+import { personMenu, signIn } from './session';
 import { textsOf } from './texts';
 import { treeRows } from './timeline';
 
@@ -206,4 +206,27 @@ test('a plugin product added from Admin → Products through its wizard: its gen
   await expect(listed).toContainText('Desk North');
   await expect(page.getByRole('group', { name: t('app.workspace.views') })).toHaveCount(0);
   await alice.request.dispose();
+});
+
+test('the navigation keeps its place from a product’s page through the account’s menu', async ({ page }, info) => {
+  const organization = await leaveOrganization(`Konto ${info.project.name}${info.retry}-${info.repeatEachIndex}`);
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/leave`);
+  const nav = pages(page);
+  await expect(nav.getByRole('link').first()).toBeVisible();
+  const place = await nav.boundingBox();
+  const names = await nav.getByRole('link').allTextContents();
+
+  await (await personMenu(page, 'Alice')).getByRole('menuitem', { name: t('app.shell.account') }).click();
+  const sections = page.getByRole('navigation', { name: t('app.settings.title') });
+  // One of the account, one of the organization, one of the account again.
+  for (const key of ['app.settings.profile', 'app.settings.notifications', 'app.settings.sessions']) {
+    await sections.getByRole('link', { name: t(key), exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(t(key));
+    expect(await nav.boundingBox(), t(key)).toEqual(place);
+    expect(await nav.getByRole('link').allTextContents(), t(key)).toEqual(names);
+  }
+  await page.reload();
+  await expect(nav.getByRole('link').first()).toBeVisible();
+  expect(await nav.boundingBox(), 'opened by its address').toEqual(place);
 });

@@ -1,13 +1,15 @@
 /**
- * What stands around every page: in an organization the header, the navigation (a sidebar, on a phone a bar at the
- * bottom) and the page (M10 spec §2.4); on an account page the header; and outside both (signing in, an invitation, a
- * page that isn't there) a line with the switch between light and dark.
+ * What stands around every page: for the signed in the header, the navigation of the organization they are in (a
+ * sidebar, on a phone a bar at the bottom) and the page (M10 spec §2.4), the account's pages too; without an
+ * organization the header alone; and outside both (signing in, an invitation, a page that isn't there) a line with the
+ * switch between light and dark.
  */
 import Box from '@mui/material/Box';
 import { styled } from '@mui/material/styles';
 import type { ReactNode } from 'react';
 import { Outlet } from 'react-router';
 import { PluginsNotice } from '../plugins/failed';
+import { useShell } from '../products/shell-data';
 import { useClearFields } from './clear-field';
 import { Header } from './header';
 import { ModeSwitch } from './mode-switch';
@@ -35,34 +37,27 @@ const clearOfBars = (narrow: boolean) => ({
   },
 });
 
-export function OrganizationFrame(props: { organization: string }) {
+/**
+ * Around the pages of the signed in. The navigation comes and goes with the shell's data; the page stays the same one,
+ * with what it shows.
+ */
+export function SignedInFrame(props: { organization: string | null }) {
+  const { organization } = props;
+  const inOrganization = useShell() !== null;
   const narrow = useNarrow();
   useClearFields();
   return (
     <Column>
-      <Header organization={props.organization} products />
+      <Header key={organization} organization={organization} />
       <Beside>
-        {!narrow && <Sidebar />}
+        {inOrganization && !narrow && <Sidebar />}
         {/* A page never grows past its column. */}
-        <Box sx={{ flex: '1 1 0', minWidth: 0, ...clearOfBars(narrow) }}>
-          <PluginsNotice organization={props.organization} />
+        <Box sx={{ flex: '1 1 0', minWidth: 0, ...clearOfBars(inOrganization && narrow) }}>
+          {organization !== null && <PluginsNotice key={organization} organization={organization} />}
           <Outlet />
         </Box>
       </Beside>
-      {narrow && <PhoneBar />}
-    </Column>
-  );
-}
-
-export function AccountFrame(props: { organization: string | null; children: ReactNode }) {
-  useClearFields();
-  return (
-    <Column>
-      <Header organization={props.organization} />
-      <Box sx={clearOfBars(false)}>
-        {props.organization !== null && <PluginsNotice organization={props.organization} />}
-        {props.children}
-      </Box>
+      {inOrganization && narrow && <PhoneBar />}
     </Column>
   );
 }

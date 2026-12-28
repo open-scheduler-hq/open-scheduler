@@ -419,8 +419,9 @@ An organization's pages are its products' (M10): the header's switcher picks the
 and the sidebar lists its pages, those the person's roles show, then People and Locations for those who may open
 them, Products, Advanced and Organization admin for its admins, and the organization's other workspaces. On a phone
 the sidebar is a bar at the bottom with four pages, or three and "More". `/o/<organization>` opens the product used
-last, else the first; without products it lists the workspaces. Beside the bell, approvers find "Approvals" with its
-count; the user menu, behind the person's initials at the top right, has "My bookings".
+last, else the first; without products it lists the workspaces. The account's settings and the installation's keep the
+sidebar of the organization the person was in. Beside the bell, approvers find "Approvals" with its count; the user
+menu, behind the person's initials at the top right, has "My bookings".
 
 Every page has a switch at its top right for light, dark or, as at first, whatever the system is set to; on a phone,
 once signed in, it's in the user menu, and so is the list of the person's organizations. The browser remembers the

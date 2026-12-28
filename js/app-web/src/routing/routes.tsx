@@ -72,7 +72,15 @@ import { SubstitutesPage } from '../settings/substitutes';
 import { TokensPage } from '../settings/tokens';
 import { StartPage } from '../setup/start';
 import { OutsideFrame } from '../shell/frame';
-import { AccountLayout, Home, OrganizationLayout, RequireSession, RequireStatus, SignedOutOnly } from './guards';
+import {
+  AccountLayout,
+  Home,
+  OrganizationLayout,
+  RequireSession,
+  RequireStatus,
+  SignedInLayout,
+  SignedOutOnly,
+} from './guards';
 
 /** An organization section, for the organization's admins only. */
 function tenant(page: ReactNode) {
@@ -116,96 +124,98 @@ export function AppRoutes() {
         </Route>
         <Route element={<RequireSession />}>
           <Route index element={<Home />} />
-          <Route element={<AccountLayout />}>
-            <Route path="/welcome" element={<Welcome />} />
-            <Route path="/settings" element={<SettingsLayout />}>
-              <Route index element={<Navigate to="/settings/profile" replace />} />
-              <Route path="profile" element={<ProfilePage />} />
-              <Route path="password" element={<PasswordPage />} />
-              <Route path="second-factor" element={<SecondFactorPage />} />
-              <Route path="sign-in" element={<SignInMethodsPage />} />
-              <Route path="sessions" element={<SessionsPage />} />
-              <Route path="tokens" element={<TokensPage />} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-            <Route path="/admin" element={<InstanceAdminLayout />}>
-              <Route index element={<Navigate to="/admin/settings" replace />} />
-              <Route path="settings" element={<InstanceSettingsPage />} />
-              <Route path="email" element={<InstanceEmailPage />} />
-              <Route path="ai" element={<InstanceAiPage />} />
-              <Route path="sign-in" element={<InstanceProvidersPage />} />
-              <Route path="organizations" element={<InstanceOrganizationsPage />} />
-              <Route path="users" element={<InstanceUsersPage />} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-          </Route>
-          <Route path="/o/:org" element={<OrganizationLayout />}>
-            <Route index element={<Landing />} />
-            <Route path="workspaces" element={<WorkspacesPage />} />
-            <Route path="w/:workspace" element={<WorkspaceRoute />} />
-            <Route path="p/:product/*" element={<ProductRoute />} />
-            {Object.values(BUILTIN_BASES).map((base) => (
-              <Route key={base} path={`${base}/*`} element={<ProductRoute base={base} />} />
-            ))}
-            <Route path="start" element={<StartPage />} />
-            <Route path="people/:person?" element={<PeopleRoute />} />
-            <Route path="people/import" element={<ImportPage />} />
-            <Route path="people/lists" element={<ListsPage />} />
-            <Route path="locations" element={<LocationsPage />} />
-            <Route path="approvals" element={<ApprovalsPage />} />
-            <Route path="my" element={<MyBookingsPage />} />
-            <Route path="inbox" element={<InboxPage />} />
-            <Route path="bookings/:booking" element={<BookingPage />} />
-            <Route path="r/:resource" element={<ResourcePermalinkPage />} />
-            <Route path="series/:series" element={<SeriesPage />} />
-            <Route path="settings" element={<SettingsLayout />}>
-              <Route index element={<Navigate to="notifications" replace />} />
-              <Route path="notifications" element={<NotificationsPage />} />
-              <Route path="substitutes" element={<SubstitutesPage />} />
-              <Route path="panels/:panel" element={<PanelPage />} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-            <Route path="admin" element={<OrganizationAdminLayout />}>
-              <Route index element={<AdminIndex />} />
-              <Route path="organization" element={tenant(<OrganizationPage />)} />
-              <Route path="ai" element={tenant(<OrganizationAiPage />)} />
-              <Route path="members" element={tenant(<MembersPage />)} />
-              <Route path="groups" element={tenant(<GroupsPage />)} />
-              <Route path="groups/:group" element={tenant(<GroupPage />)} />
-              <Route path="roles/:role?" element={tenant(<RolesPage />)} />
-              <Route path="assignments" element={tenant(<AssignmentsPage />)} />
-              <Route path="advanced" element={<Navigate to="workspaces" replace />} />
-              <Route path="products" element={tenant(<AdminProductsPage />)} />
-              <Route path="advanced/workspaces" element={<AdminWorkspacesPage />} />
-              <Route path="advanced/workspaces/new" element={tenant(<NewWorkspacePage />)} />
-              <Route
-                path="advanced/workspaces/:workspace"
-                element={<PerItem param="workspace" page={<WorkspaceAdminLayout />} />}
-              >
-                <Route index element={<WorkspaceSettingsPage />} />
-                <Route path="tree" element={<TreePage />} />
-                <Route path="booking-types/:type?" element={<BookingTypesPage />} />
-                <Route path="quotas/:quota?" element={<QuotasPage />} />
-                <Route path="blocked-periods/:period?" element={<BlockedPeriodsPage />} />
-                <Route path="assignments" element={<WorkspaceAssignmentsPage />} />
-                <Route path="data" element={<WorkspaceDataPage />} />
-                <Route path="qr" element={<QrSheetPage />} />
-                <Route path="panels/:panel" element={<PerItem param="panel" page={<WorkspacePanelPage />} />} />
+          <Route element={<SignedInLayout />}>
+            <Route element={<AccountLayout />}>
+              <Route path="/welcome" element={<Welcome />} />
+              <Route path="/settings" element={<SettingsLayout />}>
+                <Route index element={<Navigate to="/settings/profile" replace />} />
+                <Route path="profile" element={<ProfilePage />} />
+                <Route path="password" element={<PasswordPage />} />
+                <Route path="second-factor" element={<SecondFactorPage />} />
+                <Route path="sign-in" element={<SignInMethodsPage />} />
+                <Route path="sessions" element={<SessionsPage />} />
+                <Route path="tokens" element={<TokensPage />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
-              <Route path="advanced/resource-types/:type?" element={tenant(<ResourceTypesPage />)} />
-              <Route path="advanced/resources/:resource?" element={tenant(<ResourcesPage />)} />
-              <Route path="advanced/calendars/:calendar?" element={tenant(<CalendarsPage />)} />
-              <Route path="webhooks/:webhook?" element={tenant(<Webhooks />)} />
-              <Route path="plugins" element={tenant(<AdminPluginsPage />)} />
-              <Route
-                path="plugins/panels/:panel"
-                element={tenant(<PerItem param="panel" page={<TenantPanelPage />} />)}
-              />
-              <Route path="data" element={tenant(<DataPage />)} />
+              <Route path="/admin" element={<InstanceAdminLayout />}>
+                <Route index element={<Navigate to="/admin/settings" replace />} />
+                <Route path="settings" element={<InstanceSettingsPage />} />
+                <Route path="email" element={<InstanceEmailPage />} />
+                <Route path="ai" element={<InstanceAiPage />} />
+                <Route path="sign-in" element={<InstanceProvidersPage />} />
+                <Route path="organizations" element={<InstanceOrganizationsPage />} />
+                <Route path="users" element={<InstanceUsersPage />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+            </Route>
+            <Route path="/o/:org" element={<OrganizationLayout />}>
+              <Route index element={<Landing />} />
+              <Route path="workspaces" element={<WorkspacesPage />} />
+              <Route path="w/:workspace" element={<WorkspaceRoute />} />
+              <Route path="p/:product/*" element={<ProductRoute />} />
+              {Object.values(BUILTIN_BASES).map((base) => (
+                <Route key={base} path={`${base}/*`} element={<ProductRoute base={base} />} />
+              ))}
+              <Route path="start" element={<StartPage />} />
+              <Route path="people/:person?" element={<PeopleRoute />} />
+              <Route path="people/import" element={<ImportPage />} />
+              <Route path="people/lists" element={<ListsPage />} />
+              <Route path="locations" element={<LocationsPage />} />
+              <Route path="approvals" element={<ApprovalsPage />} />
+              <Route path="my" element={<MyBookingsPage />} />
+              <Route path="inbox" element={<InboxPage />} />
+              <Route path="bookings/:booking" element={<BookingPage />} />
+              <Route path="r/:resource" element={<ResourcePermalinkPage />} />
+              <Route path="series/:series" element={<SeriesPage />} />
+              <Route path="settings" element={<SettingsLayout />}>
+                <Route index element={<Navigate to="notifications" replace />} />
+                <Route path="notifications" element={<NotificationsPage />} />
+                <Route path="substitutes" element={<SubstitutesPage />} />
+                <Route path="panels/:panel" element={<PanelPage />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+              <Route path="admin" element={<OrganizationAdminLayout />}>
+                <Route index element={<AdminIndex />} />
+                <Route path="organization" element={tenant(<OrganizationPage />)} />
+                <Route path="ai" element={tenant(<OrganizationAiPage />)} />
+                <Route path="members" element={tenant(<MembersPage />)} />
+                <Route path="groups" element={tenant(<GroupsPage />)} />
+                <Route path="groups/:group" element={tenant(<GroupPage />)} />
+                <Route path="roles/:role?" element={tenant(<RolesPage />)} />
+                <Route path="assignments" element={tenant(<AssignmentsPage />)} />
+                <Route path="advanced" element={<Navigate to="workspaces" replace />} />
+                <Route path="products" element={tenant(<AdminProductsPage />)} />
+                <Route path="advanced/workspaces" element={<AdminWorkspacesPage />} />
+                <Route path="advanced/workspaces/new" element={tenant(<NewWorkspacePage />)} />
+                <Route
+                  path="advanced/workspaces/:workspace"
+                  element={<PerItem param="workspace" page={<WorkspaceAdminLayout />} />}
+                >
+                  <Route index element={<WorkspaceSettingsPage />} />
+                  <Route path="tree" element={<TreePage />} />
+                  <Route path="booking-types/:type?" element={<BookingTypesPage />} />
+                  <Route path="quotas/:quota?" element={<QuotasPage />} />
+                  <Route path="blocked-periods/:period?" element={<BlockedPeriodsPage />} />
+                  <Route path="assignments" element={<WorkspaceAssignmentsPage />} />
+                  <Route path="data" element={<WorkspaceDataPage />} />
+                  <Route path="qr" element={<QrSheetPage />} />
+                  <Route path="panels/:panel" element={<PerItem param="panel" page={<WorkspacePanelPage />} />} />
+                  <Route path="*" element={<NotFound />} />
+                </Route>
+                <Route path="advanced/resource-types/:type?" element={tenant(<ResourceTypesPage />)} />
+                <Route path="advanced/resources/:resource?" element={tenant(<ResourcesPage />)} />
+                <Route path="advanced/calendars/:calendar?" element={tenant(<CalendarsPage />)} />
+                <Route path="webhooks/:webhook?" element={tenant(<Webhooks />)} />
+                <Route path="plugins" element={tenant(<AdminPluginsPage />)} />
+                <Route
+                  path="plugins/panels/:panel"
+                  element={tenant(<PerItem param="panel" page={<TenantPanelPage />} />)}
+                />
+                <Route path="data" element={tenant(<DataPage />)} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
               <Route path="*" element={<NotFound />} />
             </Route>
-            <Route path="*" element={<NotFound />} />
           </Route>
         </Route>
       </Route>

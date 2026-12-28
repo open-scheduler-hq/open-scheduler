@@ -19,7 +19,7 @@ import {
   useSessionLoading,
   useSignedIn,
 } from '../session/session';
-import { AccountFrame, OrganizationFrame, OutsideFrame } from '../shell/frame';
+import { OutsideFrame, SignedInFrame } from '../shell/frame';
 import { Spoken } from '../ui/spoken';
 import { safeNext, signInPath } from './next';
 
@@ -55,40 +55,52 @@ export function Home() {
 }
 
 /**
- * An organization's pages: only its members' (others see the not-found page), keyed by it so they read again when
- * it changes; entering it makes it the session's current one, once, and loads its plugins' UI and texts. Its shell
- * (the products, the navigation) is read once for all its pages.
+ * The pages of the signed in: an organization's (`/o/:org/*`) and the account's (`/settings/*`, `/admin/*`), around
+ * which the session's current organization shows. One frame for all of them, so that the navigation stays where it is
+ * from one to the other, its data (the shell) read once. An organization's pages are only its members' (others see the
+ * not-found page); entering one makes it the session's current one, once, and loads its plugins' UI and texts.
  */
-export function OrganizationLayout() {
-  const { org = '' } = useParams();
+export function SignedInLayout() {
+  const { org } = useParams();
   const { session, adopt } = useSignedIn();
   const { app } = useClients();
   const member = session.organizations.some((organization) => organization.id === org);
   const switched = useRef<string | null>(null);
-  usePlugins(member ? org : null);
+  usePlugins(member && org ? org : null);
 
   useEffect(() => {
-    if (!member || org === session.current_organization || switched.current === org) return;
+    if (!org) switched.current = null; // on the account's pages: the next one entered is tried, also the same
+    if (!org || !member || org === session.current_organization || switched.current === org) return;
     switched.current = org;
     unwrap(app.PUT('/v1/session/organization', { body: { organization_id: org } })).then(adopt, () => undefined);
   }, [app, adopt, member, org, session.current_organization]);
 
-  if (!member) {
+  if (org !== undefined && !member) {
     return (
       <OutsideFrame>
         <NotFound />
       </OutsideFrame>
     );
   }
-  if (session.second_factor_required) {
+  if (org !== undefined && session.second_factor_required) {
     return <Navigate to="/settings/second-factor" replace state={{ notice: NOTICE_SECOND_FACTOR }} />;
   }
+  const organization = org ?? accountOrganization(session);
+  return (
+    // Until the second factor it wants is set up, an organization answers nothing: there's nowhere to go in it.
+    <ShellProvider organization={session.second_factor_required ? null : organization}>
+      <SignedInFrame organization={organization} />
+      {org !== undefined && <DetailsOver key={org} organization={org} />}
+    </ShellProvider>
+  );
+}
+
+/** An organization's pages, drawn anew for another one, so they read again. */
+export function OrganizationLayout() {
+  const { org } = useParams();
   return (
     <Fragment key={org}>
-      <ShellProvider organization={org}>
-        <OrganizationFrame organization={org} />
-        <DetailsOver organization={org} />
-      </ShellProvider>
+      <Outlet />
     </Fragment>
   );
 }
@@ -96,21 +108,19 @@ export function OrganizationLayout() {
 /** The notices a navigation may carry (the router's state): only these are shown. */
 const NOTICES = new Set([NOTICE_SECOND_FACTOR]);
 
-/** The pages of the account (`/settings/*`, `/welcome`), which belong to no organization. */
+/** Over the account's pages: what the navigation that led there says. */
 export function AccountLayout() {
   const { t } = useI18n();
-  const { session } = useSignedIn();
   const { state } = useLocation();
   const notice = (state as { notice?: unknown } | null)?.notice;
-  const organization = accountOrganization(session);
   return (
-    <AccountFrame organization={organization}>
+    <>
       {typeof notice === 'string' && NOTICES.has(notice) && (
         <Alert severity="info" role="status" sx={{ borderRadius: 0 }}>
           <Spoken>{t(notice)}</Spoken>
         </Alert>
       )}
       <Outlet />
-    </AccountFrame>
+    </>
   );
 }

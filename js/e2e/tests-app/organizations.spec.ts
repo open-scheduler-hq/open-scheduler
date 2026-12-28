@@ -56,8 +56,8 @@ test('two tabs on two organizations each book in their own', async ({ page }) =>
     await expect(tab.getByRole('menu')).toHaveCount(0);
   }
 
-  // The first tab's account page, reached inside it, still reads the first tab's organization: the server's
-  // current one is the second tab's now.
+  // The first tab's account page, reached inside it, is still in the first tab's organization, as is what it reads: the
+  // server's current one is the second tab's now.
   const sent: { path: string; organization: string | undefined }[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
@@ -66,8 +66,13 @@ test('two tabs on two organizations each book in their own', async ({ page }) =>
   const menu = await personMenu(page, 'Alice');
   await menu.getByRole('menuitem', { name: t('app.shell.account') }).click();
   await expect(page).toHaveURL(/\/settings\/profile$/);
-  // The header reads the workspaces there (whether Alice approves in any): in the tab's organization.
-  await expect.poll(() => sent.map((request) => request.path)).toContain('/api/v1/workspaces');
+  const links = page.getByRole('navigation', { name: t('app.nav.label') }).getByRole('link');
+  await expect(links.first()).toBeVisible();
+  const led = await links.evaluateAll((all) => all.map((link) => link.getAttribute('href')));
+  expect(led.filter((href) => !href?.startsWith(`/o/${acme}/`))).toEqual([]);
+  await links.filter({ hasText: inAcme.workspace.name }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(inAcme.workspace.name);
+  expect(sent.length).toBeGreaterThan(0);
   expect(sent.filter((request) => request.organization !== acme)).toEqual([]);
   expect(problems(second)).toEqual([]);
   await second.close();

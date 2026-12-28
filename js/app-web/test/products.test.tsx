@@ -9,15 +9,17 @@ import { join } from 'node:path';
 import { createRegistry } from '@open-scheduler/core';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { productBase, productPagePath } from '../src/products/addresses';
-import { visiblePages } from '../src/products/shell-data';
+import { ShellProvider, useShell, visiblePages } from '../src/products/shell-data';
 import { NARROW_PX } from '../src/shell/narrow';
+import { me } from './account';
 import { pluginOut } from './admin';
 import { mouse } from './controls';
 import { type Handler, json } from './fake-api';
 import { mediaOf } from './pointer';
-import { renderApp, sessionOut } from './render';
+import { renderApp, renderTree, sessionOut } from './render';
 import { DESKS, page, productOut, ROOMS, workspaceOut, world } from './shelf';
 
 /** The last props each mocked view got. */
@@ -462,6 +464,104 @@ describe('the phone bar', () => {
     const bar = await screen.findByRole('navigation', { name: 'Navigation' });
     await waitFor(() => expect(within(bar).getAllByRole('link')).toHaveLength(4));
     expect(within(bar).queryByRole('button', { name: 'More' })).toBeNull();
+  });
+});
+
+/** Writes down at each drawing whether the shell is settled; undefined: there is none. */
+function Settled(props: { seen: (boolean | undefined)[] }) {
+  props.seen.push(useShell()?.settled);
+  return null;
+}
+
+/** The shell of organization a, which a button takes away and brings back. */
+function InOrOut(props: { seen: (boolean | undefined)[] }) {
+  const [organization, setOrganization] = useState<string | null>('a');
+  return (
+    <ShellProvider organization={organization}>
+      <button type="button" onClick={() => setOrganization((before) => (before === null ? 'a' : null))}>
+        in or out
+      </button>
+      <Settled seen={props.seen} />
+    </ShellProvider>
+  );
+}
+
+describe('the account’s pages, in an organization', () => {
+  const sections = () => screen.findByRole('navigation', { name: 'Settings' });
+
+  it('keep the sidebar and the product while one goes through the account’s menu, and read nothing again', async () => {
+    const api = world();
+    renderApp('/o/a/p/shelf.desks/book', api);
+    const nav = await sidebar();
+    await waitFor(() => expect(linkNames(nav)).toEqual(['Desk board', 'Book a desk', 'Other workspaces', 'Team']));
+    fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Account settings' }));
+    await screen.findByRole('heading', { level: 1, name: 'Profile' });
+    expect(await sidebar()).toBe(nav); // the same one: it was never taken away
+    expect(linkNames(nav)).toEqual(['Desk board', 'Book a desk', 'Other workspaces', 'Team']);
+    fireEvent.click(within(await sections()).getByRole('link', { name: 'Notifications' }));
+    await screen.findByRole('heading', { level: 1, name: 'Notifications' });
+    expect(await sidebar()).toBe(nav);
+    fireEvent.click(within(await sections()).getByRole('link', { name: 'Sessions' }));
+    await screen.findByRole('heading', { level: 1, name: 'Sessions' });
+    expect(await sidebar()).toBe(nav);
+    expect(api.requests.filter(({ path }) => path === '/api/app/v1/products')).toHaveLength(1);
+  });
+
+  it('are those of the session’s organization when one opens them by their address', async () => {
+    renderApp('/settings/profile', world());
+    const nav = await sidebar();
+    await waitFor(() => expect(linkNames(nav)).toEqual(['Desk board', 'Book a desk', 'Other workspaces', 'Team']));
+    expect(within(nav).queryByRole('link', { current: 'page' })).toBeNull();
+  });
+
+  it('have the bar at the bottom of a phone', async () => {
+    narrowScreen(true);
+    renderApp('/settings/profile', world());
+    const bar = await screen.findByRole('navigation', { name: 'Navigation' });
+    await waitFor(() => expect(linkNames(bar)).toEqual(['Desk board', 'Book a desk']));
+  });
+
+  it('have the header alone until the second factor the organization wants is set up', async () => {
+    const api = world({ session: sessionOut({ second_factor_required: true }) });
+    renderApp('/settings/profile', api);
+    await screen.findByRole('heading', { level: 1, name: 'Profile' });
+    await others();
+    expect(screen.queryByRole('navigation', { name: 'Navigation' })).toBeNull();
+    expect(api.requests.some(({ path }) => path === '/api/app/v1/products')).toBe(false);
+  });
+
+  it('never show what was read before, once the organization is there again', async () => {
+    const seen: (boolean | undefined)[] = [];
+    renderTree('/', world(), <InOrOut seen={seen} />);
+    await waitFor(() => expect(seen.at(-1)).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'in or out' }));
+    expect(seen.at(-1)).toBeUndefined();
+    seen.length = 0;
+    fireEvent.click(screen.getByRole('button', { name: 'in or out' }));
+    expect(seen[0]).toBe(false);
+  });
+
+  it('get the sidebar once it is, and still show the recovery codes, which show only once', async () => {
+    let on = false;
+    const api = world({
+      more: {
+        'GET /api/app/v1/session': () => json(sessionOut({ second_factor_required: !on, totp: on })),
+        'GET /api/app/v1/me': () => json(me({ totp: on })),
+        'POST /api/app/v1/me/totp': () => json({ secret: 'JBSWY3DP', uri: 'otpauth://totp/x', qr_svg: '<svg/>' }),
+        'POST /api/app/v1/me/totp/confirm': () => {
+          on = true;
+          return json({ recovery_codes: ['aaaa-bbbb', 'cccc-dddd'] });
+        },
+      },
+    });
+    renderApp('/settings/second-factor', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up' }));
+    fireEvent.change(await screen.findByLabelText('Code'), { target: { value: '112233' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    const nav = await sidebar(); // the session has said that nothing is missing any more
+    await waitFor(() => expect(linkNames(nav)).toContain('Desk board'));
+    expect(within(screen.getByRole('list', { name: 'Recovery codes' })).getByText('aaaa-bbbb')).toBeTruthy();
   });
 });
 

@@ -9,7 +9,7 @@
  */
 
 import type { Workspace } from '@open-scheduler/core';
-import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
+import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import { useTenantAdmin } from '../admin/use-me';
 import { unwrap } from '../api/problems';
 import type { ProductPageOut, ProductStateOut } from '../api/types';
@@ -75,14 +75,53 @@ export function productName(
   return shell?.named === false ? keyOrText(t, key) : nameOf(t, key, 'product');
 }
 
-/** The shell's data, inside an organization's pages; null elsewhere (the account pages). */
+/** The shell's data, on the pages of an organization and of the account; null where there is none to go to. */
 export function useShell(): Shell | null {
   return useContext(ShellContext);
 }
 
-export function ShellProvider(props: { organization: string; children: ReactNode }) {
+/** What is known of `organization` before anything is read. */
+const unread = (organization: string): Shell => ({
+  organization,
+  loading: true,
+  named: false,
+  settled: false,
+  products: [],
+  shown: [],
+  others: [],
+  approver: false,
+  workspaceAdmin: false,
+  tenantAdmin: false,
+  directory: null,
+  reload: () => undefined,
+});
+
+/** Reads the shell's data and hands it up; drawn anew for each organization. */
+function ShellReader(props: { organization: string; onShell(shell: Shell): void }) {
+  const { onShell } = props;
   const shell = useShellData(props.organization);
-  return <ShellContext.Provider value={shell}>{props.children}</ShellContext.Provider>;
+  useLayoutEffect(() => onShell(shell), [shell, onShell]);
+  return null;
+}
+
+/**
+ * The shell around `children`: `organization`'s, or none (null). It's read beside them, not around them, so that they
+ * keep what they show when it changes: the recovery codes, there once, when the second factor lets the organization in.
+ */
+export function ShellProvider(props: { organization: string | null; children: ReactNode }) {
+  const { organization } = props;
+  const [read, setRead] = useState<Shell | null>(null);
+  if (organization === null && read !== null) setRead(null); // back again, it is read anew
+  const shell = useMemo(() => {
+    if (organization === null) return null;
+    return read?.organization === organization ? read : unread(organization);
+  }, [organization, read]);
+  return (
+    <>
+      {organization !== null && <ShellReader key={organization} organization={organization} onShell={setRead} />}
+      <ShellContext.Provider value={shell}>{props.children}</ShellContext.Provider>
+    </>
+  );
 }
 
 function useShellData(organization: string): Shell {
@@ -130,37 +169,56 @@ function useShellData(organization: string): Shell {
   if (!named && (texts.ready || texts.failed)) setNamed(true);
   const [settled, setSettled] = useState(false);
   if (!settled && named && !loading && !directory.loading) setSettled(true);
+  // What the reads hold, not the reads: those are new objects each time this is drawn, and the shell would be too.
+  const { data: may } = held;
+  const { data: all, reload: again } = listed;
+  const { data: spaces, reload: spacesAgain } = workspaces;
+  const { data: people, reload: peopleAgain } = directory;
   return useMemo<Shell>(() => {
-    const permissions = held.data ?? new Map<string, ReadonlySet<string>>();
+    const permissions = may ?? new Map<string, ReadonlySet<string>>();
     const shown = candidates
       .map((product) => {
-        const may = permissions.get(product.id) ?? new Set<string>();
+        const own = permissions.get(product.id) ?? new Set<string>();
         return {
           product,
           workspace: product.workspace_id ?? '',
-          pages: visiblePages(product.pages, may),
-          bookOthers: may.has('booking.book_any'),
+          pages: visiblePages(product.pages, own),
+          bookOthers: own.has('booking.book_any'),
         };
       })
       .filter((item) => item.pages.length > 0);
-    const allowed = Object.values(workspaces.data?.actions ?? {});
+    const allowed = Object.values(spaces?.actions ?? {});
     return {
       organization,
       loading,
       named,
       settled,
-      products: listed.data ?? [],
+      products: all ?? [],
       shown,
-      others: (workspaces.data?.items ?? []).filter((workspace) => !workspace.product),
+      others: (spaces?.items ?? []).filter((workspace) => !workspace.product),
       approver: allowed.some((actions) => actions.includes('approve')),
       workspaceAdmin: allowed.some((actions) => actions.includes('admin')),
       tenantAdmin,
-      directory: directory.data ?? null,
+      directory: people ?? null,
       reload: () => {
-        listed.reload();
-        workspaces.reload();
-        directory.reload();
+        again();
+        spacesAgain();
+        peopleAgain();
       },
     };
-  }, [organization, candidates, held, listed, workspaces, tenantAdmin, loading, named, settled, directory]);
+  }, [
+    organization,
+    candidates,
+    may,
+    all,
+    again,
+    spaces,
+    spacesAgain,
+    people,
+    peopleAgain,
+    tenantAdmin,
+    loading,
+    named,
+    settled,
+  ]);
 }
