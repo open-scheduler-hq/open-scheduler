@@ -1,6 +1,6 @@
 /**
- * Who is off today, approved leave only: a card beside My leave, a line of chips over the Team calendar. There a second
- * line says who is off next week.
+ * Who is off today, approved leave only: a card beside My leave, a line of chips beside the Team calendar's title.
+ * There a second one says who is off next week.
  */
 import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import WavingHandOutlined from '@mui/icons-material/WavingHandOutlined';
@@ -11,7 +11,7 @@ import Chip from '@mui/material/Chip';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { weekStartDay } from '@open-scheduler/core';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { dayStart, nextDay } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
@@ -199,8 +199,13 @@ export function OffTodayCard(props: { off: OffToday; data: LeaveData; calendar: 
   );
 }
 
-/** One line of people, which a phone scrolls sideways. */
+/** How high someone in a strip is, in pixels, and so a line of them. */
+const CHIP = 32;
+
+/** One line of people: those without room in it are behind a button; a phone scrolls it sideways. */
 const Chips = styled('ul')(({ theme }) => ({
+  // What only a screen reader reads is placed absolutely, and would widen the page instead of this list.
+  position: 'relative',
   display: 'flex',
   flexWrap: 'wrap',
   gap: 8,
@@ -208,42 +213,82 @@ const Chips = styled('ul')(({ theme }) => ({
   margin: 0,
   padding: 0,
   listStyle: 'none',
+  '&[data-all="false"]': { maxHeight: CHIP, overflow: 'hidden' },
   [theme.breakpoints.down('sm')]: {
-    // `relative`: what only a screen reader reads is placed absolutely, and would widen the page instead of this list.
-    position: 'relative',
     flexWrap: 'nowrap',
-    overflowX: 'auto',
+    '&[data-all="false"]': { overflowX: 'auto' },
     scrollbarWidth: 'none',
   },
 }));
 
-/** The lines over the Team calendar. Their people stand under each other; a phone has no room for that. */
+/** The two strips, beside each other where there is room. */
 export const Strips = styled('div')(({ theme }) => ({
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1fr)',
-  gap: '8px 12px',
-  marginBottom: 16,
-  [theme.breakpoints.up('sm')]: { gridTemplateColumns: 'max-content minmax(0, 1fr)' },
+  display: 'flex',
+  flex: '1 1 100%',
+  alignItems: 'flex-start',
+  gap: '8px 24px',
+  minWidth: 0,
+  [theme.breakpoints.down('md')]: { flexDirection: 'column', alignItems: 'stretch' },
 }));
 
-const Line = styled('section')(({ theme }) => ({
-  display: 'flex',
-  alignItems: 'center',
-  gap: 12,
-  minWidth: 0,
-  [theme.breakpoints.up('sm')]: { display: 'grid', gridColumn: '1 / -1', gridTemplateColumns: 'subgrid' },
-}));
+/** As wide as its people; two that don't fit beside each other share the room. */
+const Line = styled('section')({ display: 'flex', alignItems: 'flex-start', gap: 12, minWidth: 0 });
 
 /** One of the lines: what it says, then `children`, which gets the title's id. */
 function Strip(props: { title: string; children(id: string): ReactNode }) {
   const id = useId();
   return (
     <Line>
-      <Typography id={id} variant="subtitle2" component="h2" sx={{ flex: 'none', color: 'text.secondary' }}>
+      <Typography
+        id={id}
+        variant="subtitle2"
+        component="h2"
+        sx={{ flex: 'none', lineHeight: `${CHIP}px`, color: 'text.secondary' }}
+      >
         {props.title}
       </Typography>
       {props.children(id)}
     </Line>
+  );
+}
+
+/** The people of a strip, in one line; what has no room in it comes with the button after it, which says how many. */
+function InOneLine(props: { labelledBy: string; children: ReactNode }) {
+  const { t } = useI18n();
+  const list = useRef<HTMLUListElement>(null);
+  const [behind, setBehind] = useState(0);
+  const [all, setAll] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: other people may take more room, or less.
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    const look = () => {
+      const people = [...element.children] as HTMLElement[];
+      const first = people[0]?.offsetTop ?? 0;
+      setBehind(people.filter((person) => person.offsetTop > first).length);
+    };
+    look();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(look);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [props.children]);
+  return (
+    <>
+      <Chips ref={list} aria-labelledby={props.labelledBy} data-all={all && behind > 0}>
+        {props.children}
+      </Chips>
+      {behind > 0 && (
+        <Button
+          size="small"
+          variant="text"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+          sx={{ flex: 'none', minWidth: 0, minHeight: CHIP, whiteSpace: 'nowrap' }}
+        >
+          {all ? t('app.leave.calendar.fewer') : t('app.leave.calendar.more', { count: behind })}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -255,7 +300,7 @@ function Someone(props: { name: string; children: ReactNode }) {
         variant="outlined"
         avatar={<PersonAvatar name={props.name} size={24} />}
         label={props.children}
-        sx={{ height: 32, borderRadius: 4, bgcolor: 'background.paper' }}
+        sx={{ height: CHIP, borderRadius: 4, bgcolor: 'background.paper' }}
       />
     </li>
   );
@@ -267,17 +312,19 @@ export function OffTodayStrip(props: { off: OffToday; data: LeaveData }) {
   return (
     <Strip title={t('app.leave.calendar.today')}>
       {(id) => (
-        <Loaded loading={!read.data && !read.problem} problem={read.problem} reload={read.reload}>
+        <Loaded loading={!read.data && !read.problem} line problem={read.problem} reload={read.reload}>
           {read.data?.length === 0 ? (
-            <Typography variant="body2">{t('app.leave.calendar.nobody')}</Typography>
+            <Typography variant="body2" sx={{ lineHeight: `${CHIP}px` }}>
+              {t('app.leave.calendar.nobody')}
+            </Typography>
           ) : (
-            <Chips aria-labelledby={id}>
+            <InOneLine labelledBy={id}>
               {read.data?.map((away) => (
                 <Someone key={keyOf(away)} name={away.name}>
                   <AwayParts away={away} today={today} data={props.data} />
                 </Someone>
               ))}
-            </Chips>
+            </InOneLine>
           )}
         </Loaded>
       )}
@@ -296,7 +343,7 @@ export function OffNextWeekStrip(props: { read: ApiState<AwayDays[] | undefined>
     <Strip title={t('app.leave.calendar.nextWeek')}>
       {(id) => (
         <Loaded loading={false} problem={read.problem} reload={read.reload}>
-          <Chips aria-labelledby={id}>
+          <InOneLine labelledBy={id}>
             {read.data?.map(({ personId, name, days }) => (
               <Someone key={personId} name={name}>
                 <Box component="span" sx={{ fontWeight: 600 }}>
@@ -308,7 +355,7 @@ export function OffNextWeekStrip(props: { read: ApiState<AwayDays[] | undefined>
                 </Box>
               </Someone>
             ))}
-          </Chips>
+          </InOneLine>
         </Loaded>
       )}
     </Strip>

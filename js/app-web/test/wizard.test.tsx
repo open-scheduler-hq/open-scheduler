@@ -562,6 +562,10 @@ describe('the start page', () => {
     expect(within(list).getByRole('link', { name: 'Invite people' }).getAttribute('href')).toBe('/o/a/admin/members');
     expect(within(list).getByRole('link', { name: 'Try it with sample data' })).toBeTruthy();
     expect(within(list).queryByText('(done)')).toBeNull();
+    // On the page, before its title.
+    expect(screen.getByRole('main').contains(list)).toBe(true);
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(list.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(within(list).getByRole('button', { name: 'Hide this list' }));
     expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull();
     expect(window.localStorage.getItem('os.checklist.u-alice.a')).toBe('dismissed');

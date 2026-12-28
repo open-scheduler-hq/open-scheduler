@@ -88,6 +88,7 @@ export default defineConfig({
         /\/people\.spec\.ts$/,
         /\/leave\.spec\.ts$/,
         /\/equipment\.spec\.ts$/,
+        /\/plan-room\.spec\.ts$/,
       ],
       use: { ...desktop, locale: 'de-DE' },
     },
@@ -98,7 +99,7 @@ export default defineConfig({
         MAIN_FLOW,
         /templates-vacation\.spec\.ts/,
         /shell\.spec\.ts/,
-        /\/(people|leave|equipment|details)\.spec\.ts$/,
+        /\/(people|leave|equipment|details|plan-room)\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -116,6 +117,7 @@ export default defineConfig({
         /admin-phone\.spec\.ts/,
         /\/(admin-pages|details|dialogs|every-page|language)\.spec\.ts$/,
         /feeds-panel\.spec\.ts/,
+        /\/plan-room\.spec\.ts$/,
         /shell\.spec\.ts/,
         /\/controls\.spec\.ts$/,
         /\/(people|leave|equipment|equipment-admin|equipment-rooms|planning)\.spec\.ts$/,
@@ -129,7 +131,7 @@ export default defineConfig({
       name: 'firefox',
       dependencies: ['setup'],
       // admin-pages, language: scripts that come when they are needed; what a browser says of a missing one is its own.
-      testMatch: /\/(policy|controls|details|dialogs|mode|admin-pages|language|every-page)\.spec\.ts$/,
+      testMatch: /\/(policy|controls|details|dialogs|mode|admin-pages|language|every-page|plan-room)\.spec\.ts$/,
       use: { ...devices['Desktop Firefox'], viewport: { width: 1400, height: 800 }, locale: 'en-US' },
     },
   ],

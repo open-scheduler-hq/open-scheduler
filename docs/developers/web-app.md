@@ -37,6 +37,34 @@ The app is built with React and [MUI](https://mui.com/material-ui/), only MUI's 
   `admin/areas/…` or the product's `manage.ts`, not from the app's first script.
 - The server's security policy stays as it is: no inline script, and nothing loaded from another server.
 
+## A page with a timeline or a calendar
+
+Such a page is a `<Page plan>` (`src/ui/plan-page.tsx`): the plan gets the window, and what else is there takes as
+little of its height as it can.
+
+```tsx
+<Page plan title={props.title} subtitle={t('app.planning.schedule.hint')} actions={<AddButton …/>}>
+  <At place="tools">
+    <SelectField name="client" label={t('app.planning.shared.client')} … />
+  </At>
+  {refusal && <Notice kind="error">{refusal}</Notice>}
+  <Plan>
+    <Timeline … />
+  </Plan>
+</Page>
+```
+
+- **One line over the plan:** the title, the tools, the hint (`subtitle`, or `Hint` among the tools) in what room is
+  left, and the buttons. In a window under 1200 px the tools have a line of their own, on a phone as many as they need.
+- **`At`** puts something there from anywhere in the page: `tools` beside the title, `actions` among the buttons,
+  `below` under the plan (the open roles). A page often knows its filters only once it has read what it's about.
+- **`Plan`** takes the height that is left, down to the window's end, whatever stands above it. No page works out a
+  height of its own. A bar of the page's own goes into `bar`.
+- **Nothing alone on a line:** a plugin's single button for a toolbar goes among the page's buttons (Subscribe, on
+  Rooms), a list that may be long stays on one line with a button for the rest ("Off today").
+- `plan-room.spec.ts` measures it in every browser: how far down the plan begins, that it ends where the window does,
+  and that the page itself doesn't scroll.
+
 ## A form over its list
 
 What adds or edits one thing is a `FormDialog` (`src/ui/form-dialog.tsx`) over the page it belongs to. The page under it

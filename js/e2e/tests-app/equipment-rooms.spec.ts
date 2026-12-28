@@ -143,13 +143,12 @@ for (const run of RUNS) {
        * name, and how many bookings it has.
        */
       const made = async (view: 'os-calendar' | 'os-timeline', says: string, entered = false) => {
-        const toolbar = page.locator(`${view} .os-toolbar`);
-        const more = toolbar.locator('.os-toolbar-more');
-        const subscribe = toolbar.getByRole('button', { name: t('ui.ics.subscribe'), exact: true });
-        await expect(more.or(subscribe).filter({ visible: true })).toHaveCount(1);
-        if (await more.isVisible()) await more.click();
-        await expect(toolbar.locator('.os-toolbar-actions button')).toHaveText([t('ui.ics.subscribe')]);
-        await subscribe.click();
+        await expect(page.locator(view)).toBeVisible();
+        // Beside "Book": alone in the view's own toolbar, it would take a line from the rooms.
+        const buttons = page.locator('[data-page-actions] button');
+        await expect(buttons).toHaveText([t('ui.ics.subscribe'), t('app.equipment.rooms.book')]);
+        await expect(page.locator(`${view} .os-toolbar`)).toBeHidden();
+        await buttons.first().click();
         const dialog = page.getByRole('dialog', { name: t('ui.ics.title') });
         await expect(dialog.getByText(says)).toBeVisible();
         await fits(page);
@@ -168,6 +167,7 @@ for (const run of RUNS) {
           .getByRole('dialog')
           .getByRole('button', { name: t('ui.close'), exact: true })
           .click();
+        await expect(buttons.first()).toBeFocused();
         return { name, bookings };
       };
       expect(await made('os-calendar', t('app.equipment.rooms.feedRoom', { room: ROOMS[0] }))).toEqual({

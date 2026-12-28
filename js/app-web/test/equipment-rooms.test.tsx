@@ -143,11 +143,40 @@ function draw(start: string, end: string, resources = ['r-ada']) {
   return event;
 }
 
-/** Presses the toolbar's "Subscribe" and "Create" in its dialog: what the dialog says first, and what is sent. */
-async function subscribed() {
-  const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
-  const [button] = registry.list('toolbarActions', new Set(['ics']));
+/** What the calendar or the timeline that shows is asked for its toolbar's buttons with, once it has read its own. */
+function viewContext(over: Partial<ViewContext> = {}): ViewContext {
   const translator = createTranslator('en');
+  return {
+    workspaceId: EQUIPMENT_WORKSPACE,
+    workspace: { name: 'Equipment' } as Schemas['WorkspaceOut'],
+    actions: [],
+    range: null,
+    client: {} as ApiClient,
+    translator,
+    t: (code, params) => translator.t(code, params),
+    toast: (message) => expect.fail(message),
+    dialog: async () => null,
+    reload: async () => undefined,
+    ...over,
+  };
+}
+
+/** As a view does when it draws its toolbar: which of the plugins' buttons are visible in it. */
+function toolbar(context: ViewContext): string[] {
+  const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
+  let shown: string[] = [];
+  act(() => {
+    const buttons = registry.list('toolbarActions', new Set(['csv', 'ics']));
+    shown = buttons.filter((button) => button.visible?.(context) ?? true).map(({ id }) => id);
+  });
+  return shown;
+}
+
+const besideTitle = () =>
+  [...document.querySelectorAll('main [data-page-actions] button')].map((button) => button.textContent);
+
+/** Presses the page's "Subscribe" and "Create" in its dialog: what the dialog says first, and what is sent. */
+async function subscribed() {
   const dialogs: DialogOptions[] = [];
   const sent: unknown[] = [];
   const POST = async (path: string, init: { body: unknown }) => {
@@ -155,22 +184,13 @@ async function subscribed() {
     sent.push(init.body);
     return { data: { url: 'https://x.example/f.ics', path: '/f.ics' }, response: new Response() };
   };
-  const context: ViewContext = {
-    workspaceId: EQUIPMENT_WORKSPACE,
-    workspace: { name: 'Equipment' } as Schemas['WorkspaceOut'],
-    actions: [],
-    range: null,
-    client: { POST } as unknown as ApiClient,
-    translator,
-    t: (code, params) => translator.t(code, params),
-    toast: (message) => expect.fail(message),
-    dialog: async (options) => {
-      dialogs.push(options);
-      return options.actions.some(({ id }) => id === 'create') ? 'create' : null;
-    },
-    reload: async () => undefined,
+  const dialog = async (options: DialogOptions) => {
+    dialogs.push(options);
+    return options.actions.some(({ id }) => id === 'create') ? 'create' : null;
   };
-  await button?.run(context);
+  toolbar(viewContext({ client: { POST } as unknown as ApiClient, dialog }));
+  fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+  await waitFor(() => expect(dialogs).toHaveLength(2));
   expect(dialogs.map(({ title }) => title)).toEqual(['Subscribe in a calendar app', 'Your calendar address']);
   expect(sent).toHaveLength(1);
   return { said: [dialogs[0]?.body].flat()[0], sent: sent[0] };
@@ -230,18 +250,47 @@ describe('the rooms', () => {
     expect(words.some((item) => item.id === 'app.equipment.words.en')).toBe(true);
   });
 
-  it('shows Subscribe of the plugins’ toolbar buttons: the export is elsewhere', async () => {
+  it('has Subscribe beside “Book” and no toolbar for it: the export is elsewhere', async () => {
     renderApp('/o/a/equipment/calendar', world());
     await calendar();
     const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
     const buttons = (...plugins: string[]) => registry.list('toolbarActions', new Set(plugins)).map(({ id }) => id);
     expect(buttons('csv', 'ics')).toEqual(['ics.subscribe']);
     expect(buttons('csv')).toEqual([]); // a server without the feeds
+    expect(besideTitle()).toEqual(['Book']); // the calendar hasn't read what it needs yet
+    expect(toolbar(viewContext())).toEqual([]);
+    expect(besideTitle()).toEqual(['Subscribe', 'Book']);
     // The rest is the app's registry's, Equipment's words too; the same one at each draw.
     expect(registry.list('messages').some((item) => item.id === 'app.equipment.words.en')).toBe(true);
     fireEvent.change(roomSelect(), { target: { value: 'r-babbage' } });
     await waitFor(() => expect(seen.props.resources).toBe('r-babbage'));
     expect(seen.props.registry).toBe(registry);
+    // The timeline shows it once it can run it itself: the calendar it came from is gone.
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    await timeline();
+    expect(besideTitle()).toEqual(['Book']);
+    toolbar(viewContext());
+    expect(besideTitle()).toEqual(['Subscribe', 'Book']);
+  });
+
+  it('runs Subscribe with what the view knew last, and says when that fails', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    const asked: string[] = [];
+    const told: string[] = [];
+    const as = (name: string) =>
+      viewContext({
+        dialog: async () => {
+          asked.push(name);
+          throw new Error('broken');
+        },
+        toast: (message, kind) => told.push(`${kind}: ${message}`),
+      });
+    toolbar(as('first'));
+    toolbar(as('second'));
+    fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+    await waitFor(() => expect(told).toEqual(['error: Something went wrong.']));
+    expect(asked).toEqual(['second']);
   });
 
   it('makes a feed of the room the calendar shows, called like it', async () => {

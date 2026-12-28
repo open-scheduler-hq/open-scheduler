@@ -17,6 +17,8 @@ export function Loaded(props: {
   reload(): void;
   /** Whether it was read before: `list.data !== undefined`, for a list with a dialog over it. */
   kept?: boolean;
+  /** One grey line, for a read whose answer is a line itself. */
+  line?: boolean;
   children: ReactNode;
 }) {
   const { t, translator } = useI18n();
@@ -53,9 +55,9 @@ export function Loaded(props: {
     return (
       <Box className="read-loading" aria-busy="true" sx={{ maxWidth: 560, py: 0.5 }}>
         <span className="visually-hidden">{t('app.loading')}</span>
-        <Skeleton width="46%" height={22} />
-        <Skeleton width="88%" height={22} />
-        <Skeleton width="67%" height={22} />
+        {(props.line ? ['12rem'] : ['46%', '88%', '67%']).map((width) => (
+          <Skeleton key={width} width={width} height={22} />
+        ))}
       </Box>
     );
   }

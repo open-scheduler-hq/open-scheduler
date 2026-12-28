@@ -12,9 +12,10 @@ import { PluginsNotice } from '../plugins/failed';
 import { useShell } from '../products/shell-data';
 import { useClearFields } from './clear-field';
 import { Header } from './header';
+import { HEADER_HEIGHT, PHONE_BAR_HEIGHT, SECOND_LINE } from './heights';
 import { ModeSwitch } from './mode-switch';
 import { useNarrow } from './narrow';
-import { HEADER_HEIGHT, PHONE_BAR_HEIGHT, PhoneBar, Sidebar } from './sidebar';
+import { PhoneBar, Sidebar } from './sidebar';
 
 /** At least as high as the window, the page taking what the bars leave: a phone's bar is at the bottom of any page. */
 const Column = styled('div')({ display: 'flex', flexDirection: 'column', minHeight: '100dvh' });
@@ -33,7 +34,9 @@ const STOPS =
 const clearOfBars = (narrow: boolean) => ({
   [`& :is(${STOPS})`]: {
     scrollMarginTop: HEADER_HEIGHT + CLEAR,
-    scrollMarginBottom: narrow ? `calc(${PHONE_BAR_HEIGHT + 14 + CLEAR}px + env(safe-area-inset-bottom, 0px))` : CLEAR,
+    scrollMarginBottom: narrow
+      ? `calc(${PHONE_BAR_HEIGHT + SECOND_LINE + CLEAR}px + env(safe-area-inset-bottom, 0px))`
+      : CLEAR,
   },
 });
 

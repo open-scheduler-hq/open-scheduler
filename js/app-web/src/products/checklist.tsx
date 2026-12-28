@@ -17,16 +17,8 @@ import { unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSignedIn } from '../session/session';
-import { wideEdges } from '../ui/page';
 import { browserStorage, checklistDismissed, dismissChecklist } from './remembered';
 import { useShell } from './shell-data';
-
-/** Over the product's page, between the same edges; the page's own space at its top separates the two. */
-const Place = styled('div')(({ theme }) => ({
-  padding: '16px 16px 0',
-  [theme.breakpoints.down('sm')]: { padding: '12px 12px 0' },
-  ...wideEdges(theme),
-}));
 
 /** One line where there is room: what to do first, and at its end the button that puts the list away. */
 const Started = styled('section')(({ theme }) => {
@@ -35,8 +27,9 @@ const Started = styled('section')(({ theme }) => {
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: '8px 24px',
-    padding: '10px 10px 10px 20px',
+    gap: '4px 24px',
+    marginBottom: 12,
+    padding: '4px 6px 4px 16px',
     border: `1px solid ${palette.divider}`,
     borderRadius: 10,
     backgroundColor: palette.background.paper,
@@ -115,25 +108,23 @@ function ChecklistItems(props: { organization: string; onDismiss(): void }) {
   if (members.loading || sample.loading || !left) return null;
   const base = `/o/${encodeURIComponent(props.organization)}`;
   return (
-    <Place>
-      <Started aria-labelledby="checklist-title">
-        <Typography id="checklist-title" variant="subtitle1" component="h2">
-          {t('app.checklist.title')}
-        </Typography>
-        <ul>
-          <Step done={invited} to={`${base}/admin/members`}>
-            {t('app.checklist.invite')}
+    <Started aria-labelledby="checklist-title">
+      <Typography id="checklist-title" variant="subtitle1" component="h2">
+        {t('app.checklist.title')}
+      </Typography>
+      <ul>
+        <Step done={invited} to={`${base}/admin/members`}>
+          {t('app.checklist.invite')}
+        </Step>
+        {offersSample && (
+          <Step done={tried} to={`${base}/admin/products`}>
+            {t('app.checklist.sample')}
           </Step>
-          {offersSample && (
-            <Step done={tried} to={`${base}/admin/products`}>
-              {t('app.checklist.sample')}
-            </Step>
-          )}
-        </ul>
-        <Button size="small" variant="text" onClick={onDismiss}>
-          {t('app.checklist.dismiss')}
-        </Button>
-      </Started>
-    </Place>
+        )}
+      </ul>
+      <Button size="small" variant="text" onClick={onDismiss}>
+        {t('app.checklist.dismiss')}
+      </Button>
+    </Started>
   );
 }

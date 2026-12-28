@@ -22,7 +22,7 @@ import { PluginsFailed } from '../plugins/failed';
 import { nameOf, usePlugins } from '../plugins/load';
 import { useSignedIn } from '../session/session';
 import { LoadingPage } from '../ui/loading-page';
-import { Page } from '../ui/page';
+import { Page, PageTop } from '../ui/page';
 import { BUILTIN_BASES, builtinProduct, DATED_PAGES, productBase, productPagePath } from './addresses';
 import { Checklist } from './checklist';
 import { EQUIPMENT_PAGES } from './equipment/pages';
@@ -86,12 +86,7 @@ function ProductPage(props: { organization: string; shown: ShownProduct; pageId:
   } else if (Builtin) {
     body = <Builtin organization={organization} workspace={shown.workspace} title={title} />;
   }
-  return (
-    <>
-      {home && <Checklist organization={organization} />}
-      {body}
-    </>
-  );
+  return <PageTop.Provider value={home && <Checklist organization={organization} />}>{body}</PageTop.Provider>;
 }
 
 /**

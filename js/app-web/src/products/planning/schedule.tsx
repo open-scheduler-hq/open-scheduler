@@ -19,7 +19,6 @@
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import {
   type Booking,
@@ -45,10 +44,10 @@ import { usePageQuery, useResourceDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { AddButton } from '../../ui/add-button';
 import { SelectField } from '../../ui/field';
-import { Filters } from '../../ui/filters';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
+import { At, Plan } from '../../ui/plan-page';
 import type { BuiltinPageProps } from '../builtin';
 import { barOf, FromBar } from '../parts/from-bar';
 import { AllocateDialog, ChangeDialog } from './allocate';
@@ -99,20 +98,6 @@ export function withWeekStart(tag: string, weekStart: number): string {
   }
 }
 
-/**
- * The timeline's frame: as high as the window leaves it under the page's head and its lists, so that its own rows
- * scroll and not the page; the open roles stand under it.
- */
-const Plan = styled('div')(({ theme }) => ({
-  height: 'calc(100dvh - 15.75rem)',
-  minHeight: '24rem',
-  marginBottom: 24,
-  overflow: 'hidden',
-  border: `1px solid ${(theme.vars ?? theme).palette.divider}`,
-  borderRadius: 10,
-  '& > *': { display: 'block', height: '100%' },
-}));
-
 /** What a new allocation begins with: whose row was drawn on (null: to be chosen) and the days, empty until chosen. */
 interface New {
   resource: string | null;
@@ -137,7 +122,7 @@ export function SchedulePage(props: BuiltinPageProps) {
   const plans = someone && plan.data?.can.plan === true;
   return (
     <Page
-      wide
+      plan
       title={props.title}
       subtitle={plans && t('app.planning.schedule.hint')}
       actions={
@@ -360,7 +345,7 @@ function Schedule(
     </Box>
   ) : (
     <>
-      <Filters>
+      <At place="tools">
         <SelectField
           name="client"
           label={t('app.planning.shared.client')}
@@ -385,11 +370,9 @@ function Schedule(
             ]}
           />
         )}
-      </Filters>
+      </At>
       {narrowsPeople && data.roles.length > 0 && (
-        <Typography sx={{ mt: -0.5, mb: 1.5, color: 'text.secondary' }}>
-          {t('app.planning.schedule.rolesHidden')}
-        </Typography>
+        <Typography sx={{ mb: 1.5, color: 'text.secondary' }}>{t('app.planning.schedule.rolesHidden')}</Typography>
       )}
       {data.can.plan && people.problem && (
         <Box sx={{ mb: 1.5 }}>
@@ -437,7 +420,11 @@ function Schedule(
     <>
       {plan}
       {(data.can.plan || data.can.roles) && (
-        <OpenRoles data={data} reload={readAgain} adding={props.addingRole} onAdding={props.onAddingRole} />
+        <At place="below">
+          <Box sx={{ mt: 1 }}>
+            <OpenRoles data={data} reload={readAgain} adding={props.addingRole} onAdding={props.onAddingRole} />
+          </Box>
+        </At>
       )}
       {ready && added && (
         <AllocateDialog

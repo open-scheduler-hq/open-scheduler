@@ -145,6 +145,32 @@ describe('Off next week', () => {
     expect(screen.queryByText('Off next week')).toBeNull();
   });
 
+  it('stands beside the title, and has a button for those without room in its one line', async () => {
+    // The browser lays nothing out here: whoever isn't the first of a list is on its second line.
+    const line = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+      return [...(this.parentElement?.children ?? [])].indexOf(this) >= 1 ? 40 : 0;
+    });
+    const two = ['p-ben', 'p-dan'].map((id) => leave(id, '2027-01-17T23:00:00Z', '2027-01-19T23:00:00Z'));
+    renderApp('/o/a/leave/calendar', world({ timeline: { bookings: two } }));
+    const list = await screen.findByRole('list', { name: 'Off next week' });
+    const strip = list.closest('section') as HTMLElement;
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(title.parentElement?.parentElement?.contains(strip)).toBe(true);
+    // All are in the list, for who hears it.
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3); // and Cleo
+    const more = within(strip).getByRole('button', { name: '+2 more' });
+    expect([more.getAttribute('aria-expanded'), list.dataset.all]).toEqual(['false', 'false']);
+    fireEvent.click(more);
+    const fewer = within(strip).getByRole('button', { name: 'Show fewer' });
+    expect([fewer, fewer.getAttribute('aria-expanded'), list.dataset.all]).toEqual([more, 'true', 'true']);
+    fireEvent.click(fewer);
+    expect(list.dataset.all).toBe('false');
+    // One is off today: all of the line shows.
+    const today = screen.getByRole('list', { name: 'Off today' }).closest('section') as HTMLElement;
+    expect(within(today).queryByRole('button')).toBeNull();
+    line.mockRestore();
+  });
+
   it('says so when it can’t be read, which isn’t nobody', async () => {
     const more = { 'GET /api/v1/plugins/products/locations': () => refused(500, 'internal') };
     renderApp('/o/a/leave/calendar', world({ more }));

@@ -1,15 +1,15 @@
 /**
- * Leave's Team calendar (M10 spec §5.3): who is off today and next week, and everyone's leave on the timeline, by month at first, in
- * the company's zone. A phone gets the timeline too, under the list. Drawing on it asks with Leave's own form, which
- * says the working days and records leave for the person drawn on, never for whoever draws; who may not record leave
- * for others draws on their own row only. Leave the reader may change opens in that form too, with one click as well;
- * leave it can't show (several people's, repeating) and leave they only read opens in the timeline's own. The toolbar's Subscribe is the ICS plugin's; it has no Utilization, which is
- * Planning's (§7.2). While nobody is in People, the page says so instead, with the way to add people.
+ * Leave's Team calendar (M10 spec §5.3): who is off today and next week, beside the title, and everyone's leave on the
+ * timeline, by month at first, in the company's zone. A phone gets the timeline too, under the lists. Drawing on it
+ * asks with Leave's own form, which says the working days and records leave for the person drawn on, never for whoever
+ * draws; who may not record leave for others draws on their own row only. Leave the reader may change opens in that
+ * form too, with one click as well; leave it can't show (several people's, repeating) and leave they only read opens in
+ * the timeline's own. The toolbar's Subscribe is the ICS plugin's; it has no Utilization, which is Planning's (§7.2).
+ * While nobody is in People, the page says so instead, with the way to add people.
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
 import type { Booking, BookingAction, Filter, Problem } from '@open-scheduler/core';
 import { Timeline } from '@open-scheduler/react';
 import { useCallback, useState } from 'react';
@@ -26,6 +26,7 @@ import { useClients } from '../../session/session';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
+import { At, Plan } from '../../ui/plan-page';
 import { barOf, FromBar } from '../parts/from-bar';
 import { type LeaveData, type LeavePerson, useLeave } from './data';
 import { daysOf } from './dates';
@@ -45,7 +46,7 @@ export function CalendarPage(props: BuiltinPageProps) {
   const { data } = leave;
   return (
     <Page
-      wide
+      plan
       title={props.title}
       actions={
         data?.anyone &&
@@ -95,7 +96,6 @@ function Calendar(
   const [filter, setFilter] = useState<Filter | null>(null);
   const off = useOffToday(workspace, data.zone);
   const nextWeek = useOffNextWeek(workspace, data.zone, off.today);
-  const second = nextWeek.problem || nextWeek.data?.length ? '40px' : '0px';
   const readOff = () => {
     off.read.reload();
     nextWeek.reload();
@@ -169,30 +169,24 @@ function Calendar(
 
   return (
     <>
-      <Strips>
-        <OffTodayStrip off={off} data={data} />
-        <OffNextWeekStrip read={nextWeek} />
-      </Strips>
+      <At place="tools">
+        <Strips>
+          <OffTodayStrip off={off} data={data} />
+          <OffNextWeekStrip read={nextWeek} />
+        </Strips>
+      </At>
       {!data.own && (
-        <Box sx={{ mb: 2 }}>
+        <Box sx={{ mb: 1.5 }}>
           <NotInPeople organization={props.organization} />
         </Box>
       )}
       <StatusLine>{note}</StatusLine>
       {refusal && (
-        <Box sx={{ mb: 2 }}>
+        <Box sx={{ mb: 1.5 }}>
           <Notice kind="error">{refusal}</Notice>
         </Box>
       )}
-      <Card
-        sx={{
-          overflow: 'hidden',
-          // To the window's end: the line about next week takes its height from the timeline.
-          height: { xs: `calc(100dvh - 19.5rem - ${second})`, md: `calc(100dvh - 13rem - ${second})` },
-          minHeight: 360,
-          '& > os-timeline': { display: 'block', height: '100%' },
-        }}
-      >
+      <Plan>
         <Timeline
           workspace={workspace}
           apiBase={API_BASE}
@@ -218,7 +212,7 @@ function Calendar(
           onBookingRejected={refused}
           onError={refused}
         />
-      </Card>
+      </Plan>
       {asking && (
         <RequestDialog
           organization={props.organization}

@@ -28,6 +28,7 @@ import { type Shell, type ShownProduct, useShell } from '../products/shell-data'
 import { useOnNavigation } from '../routing/on-navigation';
 import { useSignedIn } from '../session/session';
 import { FLOATING } from '../ui/floating';
+import { HEADER_HEIGHT, PHONE_BAR_HEIGHT } from './heights';
 import { NavIcon } from './icons';
 import { NOT_ON_THE_SHEET } from './paper';
 
@@ -192,9 +193,6 @@ function OrganizationGroups(props: { shell: Shell; onChosen?(): void }) {
   );
 }
 
-/** The header's height with its line, in pixels: the sidebar stands under it. */
-export const HEADER_HEIGHT = 57;
-
 const Side = styled('div')(({ theme }) => ({
   position: 'sticky',
   top: HEADER_HEIGHT,
@@ -240,8 +238,6 @@ export function Sidebar() {
 
 /** How many of a product's pages the bar shows itself: four, or three and "More" when there are more. */
 export const PHONE_PAGES = 4;
-/** The bar's height in pixels, with each name on one line and without the room for a phone's own bar below it. */
-export const PHONE_BAR_HEIGHT = 61;
 
 /**
  * At the window's bottom edge from its first paint, however short the page is: it's the last part of a column at least

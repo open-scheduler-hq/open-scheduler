@@ -3,16 +3,19 @@
  * heading, which gets the focus after a navigation. `subtitle` stands under the heading, `actions` (the page's main
  * button) beside it, under it on a phone. A product's page is `wide`: it has the whole window, which on a wide one
  * means more cards beside each other and more days of a calendar. What is only a list or a form stays readable by
- * itself. A page before signing in is a `card` in the middle of the window, which says whose installation this is.
+ * itself. A page that shows a timeline or a calendar is a `plan`, wide too: its head is one line, and the plan has the
+ * rest of the window (plan-page.tsx). A page before signing in is a `card` in the middle of the window, which says whose
+ * installation this is.
  */
 import Box from '@mui/material/Box';
 import GlobalStyles from '@mui/material/GlobalStyles';
 import { styled, type Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessionLoading } from '../session/session';
 import { Mark } from '../shell/icons';
 import { inFloating } from './floating';
+import { EDGES, Fold, Hint, Places, PlanHead, Tools } from './plan-page';
 
 const Head = styled('div')(({ theme }) => ({
   display: 'flex',
@@ -47,6 +50,14 @@ export const Main = styled('main')(({ theme }) => ({
 }));
 
 export const WideMain = styled(Main)({ maxWidth: 'none' });
+
+const PlanMain = styled(WideMain)(({ theme }) => ({
+  paddingBlock: `${EDGES.top}px ${EDGES.bottom}px`,
+  [theme.breakpoints.down('sm')]: { paddingBlock: `${EDGES.top}px ${EDGES.phoneBottom}px` },
+}));
+
+/** What stands on the page before its title: a product's checklist, on its home page. */
+export const PageTop = createContext<ReactNode>(null);
 
 /**
  * A list or a form on a wide page, no wider than its lines are read well. In a window of 1440 px that is all the room
@@ -101,6 +112,7 @@ export function Page(props: {
   children?: ReactNode;
   className?: string;
   wide?: boolean;
+  plan?: boolean;
   card?: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -115,6 +127,27 @@ export function Page(props: {
     if (document.activeElement && inFloating(document.activeElement)) return;
     heading.current?.focus();
   }, []);
+  const top = useContext(PageTop);
+  // A name or an address may have no space to break at: it breaks anywhere rather than widen a phone's page.
+  const title = (
+    <Typography
+      variant="h1"
+      ref={heading}
+      tabIndex={-1}
+      sx={{ overflowWrap: 'anywhere', '&:focus': { outline: 'none' } }}
+    >
+      {props.title}
+    </Typography>
+  );
+  if (props.plan) {
+    return (
+      <PlanMain className={props.className}>
+        <PlanParts top={top} title={title} subtitle={props.subtitle} actions={props.actions}>
+          {props.children}
+        </PlanParts>
+      </PlanMain>
+    );
+  }
   const Room = props.card ? CardMain : props.wide ? WideMain : Main;
   return (
     <Room className={props.className}>
@@ -127,17 +160,10 @@ export function Page(props: {
           </Box>
         </Brand>
       )}
+      {top}
       <Head>
         <div>
-          {/* A name or an address may have no space to break at: it breaks anywhere rather than widen a phone's page. */}
-          <Typography
-            variant="h1"
-            ref={heading}
-            tabIndex={-1}
-            sx={{ overflowWrap: 'anywhere', '&:focus': { outline: 'none' } }}
-          >
-            {props.title}
-          </Typography>
+          {title}
           {props.subtitle && (
             <Typography component="div" sx={{ color: 'text.secondary', mt: 0.5, maxWidth: '44rem' }}>
               {props.subtitle}
@@ -151,3 +177,39 @@ export function Page(props: {
     </Room>
   );
 }
+
+function PlanParts(props: {
+  top: ReactNode;
+  title: ReactNode;
+  subtitle: ReactNode;
+  actions: ReactNode;
+  children: ReactNode;
+}) {
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  const [below, setBelow] = useState<HTMLElement | null>(null);
+  const places = useMemo(() => ({ tools, actions, below }), [tools, actions, below]);
+  return (
+    <Places.Provider value={places}>
+      <Fold>
+        {props.top}
+        <PlanHead>
+          <div>{props.title}</div>
+          <Tools>
+            <Slot ref={setTools} />
+            {props.subtitle && <Hint>{props.subtitle}</Hint>}
+          </Tools>
+          <PageActions data-page-actions>
+            {props.actions}
+            <Slot ref={setActions} />
+          </PageActions>
+        </PlanHead>
+        {props.children}
+      </Fold>
+      <div ref={setBelow} />
+    </Places.Provider>
+  );
+}
+
+/** Where the page's content puts something (`At`): itself no box, its parts stand among their neighbours. */
+const Slot = styled('div')({ display: 'contents' });

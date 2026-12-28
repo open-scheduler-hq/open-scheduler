@@ -83,6 +83,10 @@ differently there too: see the end of Changed, and Fixed.
 - **For everyone, the header stays in view** and holds the organization, the product, approvals, notifications and your
   own menu; the entries of the side menu and of the phone's bar have icons, and that bar no longer jumps while a page
   loads. The products' pages use the whole window, and "Getting started" is one line over them.
+- **The timelines and calendars have the window.** On Rooms, the Team calendar, the Schedule and every workspace, the
+  title, what narrows the plan, who is off and the buttons share one line, and the plan reaches to the window's end
+  whatever stands above it: on a laptop, Rooms and the Schedule show about a quarter more. "Off today" and "Off next
+  week" stand beside each other, each on one line, with "+3 more" for those without room.
 - **Adding and editing opens a dialog over the list**, in the whole app, instead of another page: items, categories and
   sites, people and locations, leave types and allowances, projects, clients and open roles, groups, roles, invitations
   and webhooks, sign-in providers, and everything under Advanced. The list stays where it was, says what was done and

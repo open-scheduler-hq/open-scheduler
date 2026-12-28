@@ -26,8 +26,8 @@ import ChevronLeftOutlined from '@mui/icons-material/ChevronLeftOutlined';
 import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
 import IconButton from '@mui/material/IconButton';
+import { styled } from '@mui/material/styles';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
@@ -61,6 +61,7 @@ import { SelectField } from '../../ui/field';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
+import { At, Hint, Plan } from '../../ui/plan-page';
 import type { BuiltinPageProps } from '../builtin';
 import { barOf, FromBar } from '../parts/from-bar';
 import { instantOf, localOf } from '../times';
@@ -69,7 +70,7 @@ import { Booked } from './booked';
 import { ChangeDialog, categoryOf, changeable } from './change';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 import { firstFree, freeHoursOf, openHoursOf, openingTimes } from './find';
-import { ofRooms, type RoomsFeed, SUBSCRIBE } from './rooms-feed';
+import { type RoomsFeed, SUBSCRIBE, type Subscribe, subscribeTo } from './rooms-feed';
 import { type EquipmentTree, useEquipmentTree } from './tree';
 import { catalogueHref } from './view';
 import { equipmentRegistry } from './words';
@@ -143,11 +144,11 @@ const ROOM_PERSON: TooltipLinesContribution = {
 };
 
 /**
- * `base` with Equipment's words, a booking named by `ROOM_NAME` and `ROOM_PERSON`, and of the toolbar's buttons only
- * Subscribe, for a feed of `shown()`: Rooms is for booking, and has no export. Made once for a page, so the calendar
- * doesn't start over with each render.
+ * `base` with Equipment's words, a booking named by `ROOM_NAME` and `ROOM_PERSON`, and none of the toolbar's buttons:
+ * Rooms is for booking, and has no export; Subscribe, for a feed of `shown()`, goes to `offered`, for the page to show
+ * beside "Book". Made once for a page, so the calendar doesn't start over with each render.
  */
-function roomsRegistry(base: Registry, shown: () => RoomsFeed): Registry {
+function roomsRegistry(base: Registry, shown: () => RoomsFeed, offered: (subscribe: Subscribe) => void): Registry {
   const words = equipmentRegistry(base);
   return {
     ...words,
@@ -155,7 +156,7 @@ function roomsRegistry(base: Registry, shown: () => RoomsFeed): Registry {
       const listed = words.list(point, active);
       if (point === 'toolbarActions') {
         const buttons = words.list('toolbarActions', active).filter(({ id }) => id === SUBSCRIBE);
-        return buttons.map((button) => ofRooms(button, shown)) as unknown as typeof listed;
+        return buttons.map((button) => subscribeTo(button, shown, offered)) as unknown as typeof listed;
       }
       const own = point === 'barName' ? [ROOM_NAME] : point === 'tooltipLines' ? [ROOM_PERSON] : [];
       return own.length > 0 ? ([...own, ...listed] as unknown as typeof listed) : listed;
@@ -225,7 +226,7 @@ function stillShown(day: string, moved: Moved, zone: string): boolean {
 export function RoomsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   return (
-    <Page wide title={props.title}>
+    <Page plan title={props.title}>
       <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
         {equipment.data && (
           <InEquipmentZone zone={equipment.data.zone}>
@@ -274,6 +275,9 @@ interface Asked {
   end: string;
   editTimes: boolean;
 }
+
+/** What the page has to say of the last booking, over the plan. */
+const Said = styled('div')({ display: 'grid', gap: 8, '&:not(:empty)': { marginBottom: 12 } });
 
 function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; today: string }) {
   const { t, tag } = useI18n();
@@ -405,7 +409,24 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     show === 'timeline'
       ? { name: props.title, intro: t('app.equipment.rooms.feedRooms'), rooms: rooms.map((item) => item.id) }
       : { name: room.name, intro: t('app.equipment.rooms.feedRoom', { room: room.name }), rooms: [room.id] };
-  const ownRegistry = useMemo(() => roomsRegistry(registry, () => feed.current as RoomsFeed), [registry]);
+  /** What Subscribe says, once the calendar or the timeline that shows can run it, as it last could. */
+  const [subscribe, setSubscribe] = useState<{ of: RoomsShow; text: string } | null>(null);
+  const subscribing = useRef<Subscribe>(null);
+  const showing = useRef(show);
+  showing.current = show;
+  const ownRegistry = useMemo(
+    () =>
+      roomsRegistry(
+        registry,
+        () => feed.current as RoomsFeed,
+        (offered) => {
+          subscribing.current = offered;
+          const now = { of: showing.current, text: offered.text };
+          setSubscribe((last) => (last?.of === now.of && last.text === now.text ? last : now));
+        },
+      ),
+    [registry],
+  );
   const common = {
     workspace: props.workspace,
     apiBase: API_BASE,
@@ -431,135 +452,135 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     site === null ? undefined : (data.sites.find((item) => item.id === site)?.label ?? '');
 
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
-      <Box
-        sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 1.5 }}
-      >
-        <Box sx={{ flex: '0 1 18rem', minWidth: 'min(12rem, 100%)' }}>
-          <SelectField
-            name="room"
-            label={t('app.equipment.rooms.room')}
-            value={room.id}
-            options={rooms.map((item) => {
-              const group = siteName(item.site);
-              return { value: item.id, label: item.name, ...(group === undefined ? {} : { group }) };
-            })}
-            onChange={(value) => go({ room: value })}
-          />
-        </Box>
+    <>
+      <At place="tools">
+        <SelectField
+          name="room"
+          label={t('app.equipment.rooms.room')}
+          value={room.id}
+          options={rooms.map((item) => {
+            const group = siteName(item.site);
+            return { value: item.id, label: item.name, ...(group === undefined ? {} : { group }) };
+          })}
+          onChange={(value) => go({ room: value })}
+        />
+        <Hint>{t(show === 'timeline' ? 'app.equipment.rooms.hintTimeline' : 'app.equipment.rooms.hint')}</Hint>
+      </At>
+      <At place="actions">
+        {subscribe?.of === show && <Button onClick={() => subscribing.current?.run()}>{subscribe.text}</Button>}
         <Button variant="contained" color="primary" onClick={() => void bookNow()}>
           {t('app.equipment.rooms.book')}
         </Button>
-      </Box>
-      {done && (
-        <Booked
-          booking={done.booking}
-          name={done.name}
-          series={done.series}
-          {...(done.said ? { said: done.said } : {})}
-        />
-      )}
-      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        {t(show === 'timeline' ? 'app.equipment.rooms.hintTimeline' : 'app.equipment.rooms.hint')}
-      </Typography>
-      {outdated && (
-        <Notice kind="info" role="status">
-          {t('app.booking.changed')}
-        </Notice>
-      )}
-      {refusal && <Notice kind="error">{refusal}</Notice>}
-      <Card variant="outlined" sx={{ overflow: 'hidden' }}>
-        <Box
-          sx={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 1,
-            p: 1.25,
-            borderBottom: '1px solid',
-            borderColor: 'divider',
-          }}
-        >
+      </At>
+      <Said>
+        {done && (
+          <Booked
+            booking={done.booking}
+            name={done.name}
+            series={done.series}
+            {...(done.said ? { said: done.said } : {})}
+          />
+        )}
+        {outdated && (
+          <Notice kind="info" role="status">
+            {t('app.booking.changed')}
+          </Notice>
+        )}
+        {refusal && <Notice kind="error">{refusal}</Notice>}
+      </Said>
+      <Plan
+        sx={{ '--os-day-width': DAY_WIDTH }}
+        bar={
           <Box
-            role="group"
-            aria-label={t('app.equipment.rooms.period')}
-            sx={{ display: 'flex', gap: 0.5, mr: { xs: 'auto', sm: 0 } }}
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 1,
+              px: 1,
+              py: 0.75,
+              borderBottom: '1px solid',
+              borderColor: 'divider',
+            }}
           >
-            <Button onClick={() => go({ date: today })}>{t('app.equipment.rooms.today')}</Button>
-            <IconButton
-              aria-label={t('app.equipment.rooms.back')}
-              title={t('app.equipment.rooms.back')}
-              onClick={() => go({ date: addDays(date, -shift) })}
+            <Box
+              role="group"
+              aria-label={t('app.equipment.rooms.period')}
+              sx={{ display: 'flex', gap: 0.5, mr: { xs: 'auto', sm: 0 } }}
             >
-              <ChevronLeftOutlined fontSize="small" />
-            </IconButton>
-            <IconButton
-              aria-label={t('app.equipment.rooms.forward')}
-              title={t('app.equipment.rooms.forward')}
-              onClick={() => go({ date: addDays(date, shift) })}
+              <Button onClick={() => go({ date: today })}>{t('app.equipment.rooms.today')}</Button>
+              <IconButton
+                aria-label={t('app.equipment.rooms.back')}
+                title={t('app.equipment.rooms.back')}
+                onClick={() => go({ date: addDays(date, -shift) })}
+              >
+                <ChevronLeftOutlined fontSize="small" />
+              </IconButton>
+              <IconButton
+                aria-label={t('app.equipment.rooms.forward')}
+                title={t('app.equipment.rooms.forward')}
+                onClick={() => go({ date: addDays(date, shift) })}
+              >
+                <ChevronRightOutlined fontSize="small" />
+              </IconButton>
+            </Box>
+            {/* On a phone the title goes under the moves, with Calendar and Timeline: two lines of controls, not 3. */}
+            <Typography
+              variant="h3"
+              component="h2"
+              aria-live="polite"
+              sx={{
+                flex: { xs: '1 1 8rem', sm: '1 1 12rem' },
+                minWidth: 0,
+                order: { xs: 1, sm: 0 },
+                fontSize: { xs: '0.875rem', sm: '1rem' },
+              }}
             >
-              <ChevronRightOutlined fontSize="small" />
-            </IconButton>
+              {periodTitle(view, date, tag)}
+            </Typography>
+            <ToggleButtonGroup
+              exclusive
+              aria-label={t('app.equipment.rooms.view')}
+              value={view}
+              // Pressing the view that shows leaves it there.
+              onChange={(_, chosen: RoomsView | null) => go({ view: chosen ?? view })}
+            >
+              {VIEWS.map((item) => (
+                <ToggleButton key={item} value={item}>
+                  {t(`app.equipment.rooms.${item}`)}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+            <ToggleButtonGroup
+              exclusive
+              aria-label={t('app.equipment.rooms.show')}
+              value={show}
+              sx={{ order: { xs: 2, sm: 0 } }}
+              onChange={(_, chosen: RoomsShow | null) => go({ show: chosen ?? show })}
+            >
+              {SHOWS.map((item) => (
+                <ToggleButton key={item} value={item}>
+                  {t(`app.equipment.rooms.${item}`)}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
           </Box>
-          {/* On a phone the title goes under the moves, with Calendar and Timeline: two lines of controls, not 3. */}
-          <Typography
-            variant="h3"
-            component="h2"
-            aria-live="polite"
-            sx={{ flex: { xs: '1 1 9rem', sm: '1 1 12rem' }, minWidth: 0, order: { xs: 1, sm: 0 } }}
-          >
-            {periodTitle(view, date, tag)}
-          </Typography>
-          <ToggleButtonGroup
-            exclusive
-            aria-label={t('app.equipment.rooms.view')}
-            value={view}
-            // Pressing the view that shows leaves it there.
-            onChange={(_, chosen: RoomsView | null) => go({ view: chosen ?? view })}
-          >
-            {VIEWS.map((item) => (
-              <ToggleButton key={item} value={item}>
-                {t(`app.equipment.rooms.${item}`)}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-          <ToggleButtonGroup
-            exclusive
-            aria-label={t('app.equipment.rooms.show')}
-            value={show}
-            sx={{ order: { xs: 2, sm: 0 } }}
-            onChange={(_, chosen: RoomsShow | null) => go({ show: chosen ?? show })}
-          >
-            {SHOWS.map((item) => (
-              <ToggleButton key={item} value={item}>
-                {t(`app.equipment.rooms.${item}`)}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-        </Box>
-        <Box
-          sx={{
-            height: { xs: 'calc(100dvh - 21rem)', sm: 'calc(100dvh - 20rem)' },
-            minHeight: '24rem',
-            '& > os-calendar, & > os-timeline': { display: 'block', height: '100%' },
-            '& > os-timeline': { '--os-day-width': DAY_WIDTH },
-          }}
-        >
-          {show === 'timeline' ? (
-            // Naming no resource would show them all, the instruments too: the page has no timeline without a room.
-            <Timeline
-              ref={shown}
-              {...common}
-              utilization="none"
-              resources={rooms.map((item) => item.id)}
-              openResources
-              onOpenResource={(event) => resourceDetails.open(event.detail.resource)}
-            />
-          ) : (
-            <Calendar ref={shown} {...common} resources={room.id} />
-          )}
-        </Box>
-      </Card>
+        }
+      >
+        {show === 'timeline' ? (
+          // Naming no resource would show them all, the instruments too: the page has no timeline without a room.
+          <Timeline
+            ref={shown}
+            {...common}
+            utilization="none"
+            resources={rooms.map((item) => item.id)}
+            openResources
+            onOpenResource={(event) => resourceDetails.open(event.detail.resource)}
+          />
+        ) : (
+          <Calendar ref={shown} {...common} resources={room.id} />
+        )}
+      </Plan>
       {booking && (
         <BookDialog
           data={data}
@@ -601,6 +622,6 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
           />
         </FromBar>
       )}
-    </Box>
+    </>
   );
 }

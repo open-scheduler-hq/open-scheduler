@@ -15,7 +15,6 @@
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
 import { styled } from '@mui/material/styles';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
@@ -37,6 +36,7 @@ import { useNarrow } from '../shell/narrow';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { At, Plan } from '../ui/plan-page';
 import { BookIt, draftLine } from './book-it';
 import { API_BASE, NewBookingDialog } from './new-booking';
 import { NotFound } from './not-found';
@@ -219,7 +219,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     <Page
       title={props.title ?? workspace?.name ?? (state.problem ? t('app.workspace.title') : t('app.loading'))}
       subtitle={workspace?.description}
-      wide
+      plan
       actions={
         workspace && (
           <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setCreating(true)}>
@@ -229,34 +229,36 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
       }
     >
       <Loaded loading={state.loading} problem={state.problem} reload={state.reload}>
-        {props.view === undefined && (
-          <ToggleButtonGroup
-            exclusive
-            aria-label={t('app.workspace.views')}
-            value={url.view}
-            // Pressing the view that shows leaves it there.
-            onChange={(_, view: WorkspaceView | null) => show(view ?? url.view)}
-            sx={{ mb: 2, maxWidth: '100%' }}
-          >
-            {offered.map((view) => (
-              <ToggleButton key={view} value={view}>
-                {t(`app.workspace.view.${view}`)}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
-        )}
-        {bookingAi && (
-          <BookIt
-            key={id}
-            workspace={id}
-            onDraft={(answer) => {
-              if (creating) return; // the person opened the form meanwhile: their form stays as it is
-              setProposal(answer);
-              setFromAssistant(null);
-              setCreating(true);
-            }}
-          />
-        )}
+        <At place="tools">
+          {props.view === undefined && (
+            <ToggleButtonGroup
+              exclusive
+              aria-label={t('app.workspace.views')}
+              value={url.view}
+              // Pressing the view that shows leaves it there.
+              onChange={(_, view: WorkspaceView | null) => show(view ?? url.view)}
+              sx={{ maxWidth: '100%' }}
+            >
+              {offered.map((view) => (
+                <ToggleButton key={view} value={view}>
+                  {t(`app.workspace.view.${view}`)}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          )}
+          {bookingAi && (
+            <BookIt
+              key={id}
+              workspace={id}
+              onDraft={(answer) => {
+                if (creating) return; // the person opened the form meanwhile: their form stays as it is
+                setProposal(answer);
+                setFromAssistant(null);
+                setCreating(true);
+              }}
+            />
+          )}
+        </At>
         {balances.own && (
           <OwnBalances>
             <Balances
@@ -273,14 +275,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
             />
           </OwnBalances>
         )}
-        <Card
-          sx={{
-            overflow: 'hidden',
-            height: { xs: 'calc(100dvh - 12rem)', sm: 'calc(100dvh - 14rem)' },
-            minHeight: '24rem',
-            '& > *': { display: 'block', height: '100%' },
-          }}
-        >
+        <Plan>
           {url.view === 'timeline' && (
             <Timeline
               {...common}
@@ -301,7 +296,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
           )}
           {url.view === 'list' && <BookingList {...common} />}
           {url.view === 'today' && today && <TodayList common={common} today={today} />}
-        </Card>
+        </Plan>
         {unreadProposal && (
           <Box sx={{ mt: 1.5 }}>
             <Notice

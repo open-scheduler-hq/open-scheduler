@@ -553,10 +553,11 @@ for (const run of RUNS) {
         await book();
         wanted.push(`${roomDay} 10:00–11:00`);
       }
-      // Of the plugins' toolbar buttons only Subscribe is here.
+      // Of the plugins' toolbar buttons only Subscribe is here, beside "Book".
       await expect(ben.locator('os-calendar .b-day-view-day-detail').first()).toBeVisible();
-      await expect(ben.locator('os-calendar .os-toolbar .os-toolbar-actions button')).toHaveText([
+      await expect(ben.locator('[data-page-actions] button')).toHaveText([
         t('ui.ics.subscribe'),
+        t('app.equipment.rooms.book'),
       ]);
       await speaksEquipment(ben);
       const bookings = await library<{ items: { start: string; end: string; status: string }[] }>(

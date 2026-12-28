@@ -1,6 +1,7 @@
 /**
  * "Subscribe" on Rooms: the `ics` plugin's own button and dialog, as in every toolbar, for a calendar feed of the rooms
- * the page shows and not of all that Equipment books.
+ * the page shows and not of all that Equipment books. It stands beside the page's title: alone in a toolbar, it would
+ * take a line from the plan.
  */
 import type { ActionContribution, ApiClient, ViewContext } from '@open-scheduler/core';
 
@@ -19,12 +20,35 @@ export interface RoomsFeed {
   readonly rooms: readonly string[];
 }
 
-/** `action` for a feed of `shown()`, the rooms the page shows when it's pressed. */
-export function ofRooms(
+/** The page's own button for it. */
+export interface Subscribe {
+  readonly text: string;
+  run(): void;
+}
+
+/**
+ * `action` for a feed of `shown()`, the rooms the page shows when it's pressed. It never shows in the toolbar: whenever
+ * the view asks whether it does, `offered` gets it instead, to run with what the view gave.
+ */
+export function subscribeTo(
   action: ActionContribution<ViewContext>,
   shown: () => RoomsFeed,
+  offered: (subscribe: Subscribe) => void,
 ): ActionContribution<ViewContext> {
-  return { ...action, run: (ctx) => action.run(inRooms(ctx, shown())) };
+  const run = async (ctx: ViewContext) => {
+    try {
+      await action.run(inRooms(ctx, shown()));
+    } catch {
+      ctx.toast(ctx.t('unknown'), 'error');
+    }
+  };
+  return {
+    ...action,
+    visible: (ctx) => {
+      offered({ text: ctx.t(action.label), run: () => void run(ctx) });
+      return false;
+    },
+  };
 }
 
 /** `ctx` with the rooms' name in place of the workspace's, their intro, and a client that sends the rooms along. */
