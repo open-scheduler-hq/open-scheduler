@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FilterPanel } from '../src/filter-panel';
 import { placeUnder } from '../src/place-under';
+import { ResourcePicker } from '../src/resource-picker';
+import { formRead } from './form-fixtures';
 
 const box = (left: number, width: number) => ({ left, right: left + width, width }) as DOMRect;
 
@@ -16,12 +19,7 @@ describe('a panel under its button', () => {
     watched = 0;
   });
 
-  /**
-   * A panel 220 px wide, or `width`, under a button `at` px into its group of controls. The toolbar starts 100 px into
-   * the page; the group, 300 px wide, 8 px into the toolbar. The panel stands in the group, or, where the row wraps as
-   * one (`tight`), in the toolbar.
-   */
-  function open(options: { toolbar: number; at: number; width?: number; tight?: boolean }) {
+  function watching() {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -36,6 +34,15 @@ describe('a panel under its button', () => {
         }
       },
     );
+  }
+
+  /**
+   * A panel 220 px wide, or `width`, under a button `at` px into its group of controls. The toolbar starts 100 px into
+   * the page; the group, 300 px wide, 8 px into the toolbar. The panel stands in the group, or, where the row wraps as
+   * one (`tight`), in the toolbar.
+   */
+  function open(options: { toolbar: number; at: number; width?: number; tight?: boolean }) {
+    watching();
     const [toolbar, group, panel] = [0, 1, 2].map(() => document.createElement('div')) as [
       HTMLDivElement,
       HTMLDivElement,
@@ -55,8 +62,7 @@ describe('a panel under its button', () => {
       panel.style.left === '0px' ? (options.width ?? 220) : 1,
     );
     Object.defineProperty(panel, 'offsetParent', { value: options.tight ? toolbar : group }); // happy-dom has none
-    placeUnder(button, panel);
-    return { panel, size };
+    return { panel, size, stop: placeUnder(button, panel) };
   }
 
   it('starts where the button does, past the end of the button’s group where the toolbar has room', () => {
@@ -73,13 +79,34 @@ describe('a panel under its button', () => {
   });
 
   it('follows the toolbar when that gets another width, as a phone does that is turned, until it is closed', () => {
-    const { panel, size } = open({ toolbar: 700, at: 400, tight: true });
+    const { panel, size, stop } = open({ toolbar: 700, at: 400, tight: true });
     expect([panel.style.left, watched]).toEqual(['400px', 1]);
     size.toolbar = 360;
     for (const callback of resized) callback();
     expect(panel.style.left).toBe('140px');
-    panel.remove();
-    for (const callback of resized) callback();
+    stop();
     expect(watched).toBe(0);
+  });
+
+  it('is watched for only while it is open, Filter’s and Resources’ alike', () => {
+    watching();
+    const toolbar = document.createElement('div');
+    toolbar.className = 'os-toolbar';
+    const button = document.createElement('button');
+    toolbar.append(button);
+    document.body.append(toolbar);
+    const text = (code: string) => code;
+    const filter = new FilterPanel(() => undefined, text);
+    const picker = new ResourcePicker(() => undefined, text);
+    for (let time = 0; time < 3; time += 1) {
+      filter.open(button, {}, { fields: [], types: [] });
+      expect(watched).toBe(1);
+      filter.close();
+      expect(watched).toBe(0);
+      picker.open(button, [], formRead());
+      expect(watched).toBe(1);
+      picker.close();
+      expect(watched).toBe(0);
+    }
   });
 });

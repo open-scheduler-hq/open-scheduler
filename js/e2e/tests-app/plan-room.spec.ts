@@ -167,9 +167,11 @@ test('what a plan’s Filter and Resources open starts under its button, and fol
       if (phone) {
         await page.setViewportSize({ width: 360, height: 740 });
         await measured(page);
-        const turned = await panel.boundingBox();
-        expect.soft(turned?.x, `${view}, ${name}: from`).toBeGreaterThanOrEqual(0);
-        expect.soft((turned?.x ?? 0) + (turned?.width ?? 999), `${view}, ${name}: to`).toBeLessThanOrEqual(360);
+        await expect(async () => {
+          const turned = await panel.boundingBox();
+          expect(turned?.x, `${view}, ${name}: from`).toBeGreaterThanOrEqual(0);
+          expect((turned?.x ?? 0) + (turned?.width ?? 999), `${view}, ${name}: to`).toBeLessThanOrEqual(360);
+        }).toPass({ timeout: 5_000 });
         await page.setViewportSize({ width: 740, height: 700 });
         await measured(page);
       }

@@ -21,6 +21,7 @@ export class FilterPanel {
   readonly #t: Translate;
   #panel: HTMLElement | undefined;
   #anchor: HTMLElement | undefined;
+  #letGo: (() => void) | undefined;
   #choices: FilterChoices = { fields: [], types: [] };
   /** "Show archived types": a setting of the panel, not part of the filter. */
   #showArchived = false;
@@ -72,7 +73,7 @@ export class FilterPanel {
     this.#build(panel, filter);
     this.sync(filter);
     anchor.after(panel);
-    placeUnder(anchor, panel);
+    this.#letGo = placeUnder(anchor, panel);
     anchor.setAttribute('aria-expanded', 'true');
     anchor.setAttribute('aria-controls', this.#id);
     document.addEventListener('pointerdown', this.#onOutside, true);
@@ -83,6 +84,7 @@ export class FilterPanel {
     const panel = this.#panel;
     if (!panel) return;
     this.#panel = undefined;
+    this.#letGo?.();
     panel.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
     panel.remove();
     this.#anchor?.setAttribute('aria-expanded', 'false');

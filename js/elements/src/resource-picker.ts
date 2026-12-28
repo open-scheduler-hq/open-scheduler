@@ -21,6 +21,7 @@ export class ResourcePicker {
   readonly #id = `os-resources-${++pickers}`;
   #panel: HTMLElement | undefined;
   #anchor: HTMLElement | undefined;
+  #letGo: (() => void) | undefined;
   #items: PickerItem[] = [];
 
   constructor(onChange: (resources: string[]) => void, t: Translate) {
@@ -56,7 +57,7 @@ export class ResourcePicker {
     this.#build(panel);
     this.sync(picked);
     anchor.after(panel);
-    placeUnder(anchor, panel);
+    this.#letGo = placeUnder(anchor, panel);
     anchor.setAttribute('aria-expanded', 'true');
     anchor.setAttribute('aria-controls', this.#id);
     document.addEventListener('pointerdown', this.#onOutside, true);
@@ -67,6 +68,7 @@ export class ResourcePicker {
     const panel = this.#panel;
     if (!panel) return;
     this.#panel = undefined;
+    this.#letGo?.();
     panel.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
     panel.remove();
     this.#anchor?.setAttribute('aria-expanded', 'false');
