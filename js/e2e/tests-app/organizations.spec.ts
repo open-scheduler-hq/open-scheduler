@@ -70,7 +70,7 @@ test('two tabs on two organizations each book in their own', async ({ page }) =>
   await expect(links.first()).toBeVisible();
   const led = await links.evaluateAll((all) => all.map((link) => link.getAttribute('href')));
   expect(led.filter((href) => !href?.startsWith(`/o/${acme}/`))).toEqual([]);
-  await links.filter({ hasText: inAcme.workspace.name }).click();
+  await links.and(page.locator(`[href*="${inAcme.workspace.id}"]`)).click(); // a second try has two of its name
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(inAcme.workspace.name);
   expect(sent.length).toBeGreaterThan(0);
   expect(sent.filter((request) => request.organization !== acme)).toEqual([]);

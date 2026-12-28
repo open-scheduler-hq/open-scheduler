@@ -30,7 +30,7 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
-import { type PeriodChoice, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
+import { boundsOf, type PeriodChoice, periodOf, ReportPeriodFields, useChosenPeriod } from '../../reads/period';
 import { useResourceLink } from '../../reads/resource-link';
 import { usePageQuery, withChosen } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
@@ -57,8 +57,8 @@ const CHOICES: readonly PeriodChoice[] = [
   'lastYear',
 ];
 
-/** The table with what is said about it: it has the focus when the button that brought it is gone. */
-const Results = styled('section')({ outline: 'none' });
+/** What the page shows of its period: it has the focus when the button that brought it is gone. */
+const Results = styled('div')({ outline: 'none' });
 
 export interface ReportLine {
   /** Unique among the lines: the category's on its row, else the item's. */
@@ -257,6 +257,14 @@ export function reportLines(
   });
 }
 
+/** Whether an item of `category` (each one's for '') is in use for some of `span`, so that a report of it has a line. */
+function anyInUse(utilization: UtilizationOut, tree: EquipmentTree, category: string, span: Span, zone: string) {
+  return utilization.resources.some(({ resource_id }) => {
+    const item = tree.items.get(resource_id);
+    return item && (category === '' || item.categoryId === category) && placeOf(span, lifeOf(item, zone)) !== 'out';
+  });
+}
+
 const IDLE = { away: 'outOfService', off: 'closed' } as const;
 
 /** The file a spreadsheet in `language` opens: German ones split on `;` and have a decimal comma. */
@@ -354,8 +362,12 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
   const shown = category === '' ? lines : lines.filter((line) => line.categoryId === category);
   const loading = !tree.data || !current || !ready;
   // A new catalogue has nothing in last month, which the page starts with: this month has it.
-  const listed = [...(tree.data?.items.values() ?? [])].some((item) => category === '' || item.categoryId === category);
-  const results = useRef<HTMLElement>(null);
+  const month = today && boundsOf(periodOf('thisMonth', today), data.zone);
+  const inThisMonth =
+    month && 'from' in month && current && tree.data
+      ? anyInUse(current.found, tree.data, category, { start: month.from, end: month.to }, data.zone)
+      : false;
+  const results = useRef<HTMLDivElement>(null);
   const showThisMonth = () => {
     chosen.choose('thisMonth');
     results.current?.focus(); // the button goes
@@ -427,7 +439,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
         </Button>
       </Filters>
       {from && to && (
-        <Results ref={results} tabIndex={-1} aria-label={t('app.equipment.reports.caption')}>
+        <Results ref={results} role="group" tabIndex={-1} aria-label={t(`app.equipment.reports.${chosen.choice}`)}>
           <Loaded
             loading={loading}
             problem={tree.problem ?? read.problem ?? split.problem}
@@ -443,12 +455,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
               rowKey={(line) => line.key}
               caption={t('app.equipment.reports.caption')}
               empty={t('app.equipment.reports.empty')}
-              start={
-                listed &&
-                chosen.choice !== 'thisMonth' && (
-                  <Button onClick={showThisMonth}>{t('app.equipment.reports.showThisMonth')}</Button>
-                )
-              }
+              start={inThisMonth && <Button onClick={showThisMonth}>{t('app.equipment.reports.showThisMonth')}</Button>}
             />
             {shown.length > 0 && (
               <Typography variant="body2" sx={{ mt: 1.5, color: 'text.secondary' }}>

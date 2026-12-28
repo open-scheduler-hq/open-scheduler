@@ -1,7 +1,7 @@
 /**
- * The notification settings' groups: what the person has to decide, what happens to their bookings and to their
- * repeating ones, in the order it happens, and the reminders; a plugin's own kinds come last. The server lists the kinds
- * by their ids, which nobody sees.
+ * The notification settings' groups: what the person has to decide, what happens to bookings and to repeating ones (an
+ * approver hears of some too), in the order it happens, and the reminders; a plugin's own kinds come last. The server
+ * lists the kinds by their ids, which nobody sees.
  */
 
 const STEPS = ['booked_for_you', 'stage_approved', 'approved', 'declined', 'changed', 'cancelled', 'deleted'];

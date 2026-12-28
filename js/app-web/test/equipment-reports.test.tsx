@@ -554,19 +554,37 @@ describe('an item’s days in use', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show this month' }));
     expect(app.location()).toBe('/o/a/equipment/reports?period=thisMonth');
     // The button is gone: what it brought has the focus.
-    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Use per category and item' }));
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'This month' }));
     await shown();
     await waitFor(() => expect(rowOf('Loan items', 'Projector')).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Show this month' })).toBeNull();
   });
 
-  it('leads nowhere from this month, nor without an item', async () => {
-    const app = renderApp('/o/a/equipment/reports?period=thisMonth', world(EVERY, []));
-    expect(await screen.findByText('There are no items to show for this period.')).toBeTruthy();
-    app.go('/o/a/equipment/reports');
-    await waitFor(() => expect(screen.getByLabelText('Period').textContent).toContain('Last month'));
-    expect(await screen.findByText('There are no items to show for this period.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Show this month' })).toBeNull();
+  const EMPTY = 'There are no items to show for this period.';
+  const way = () => screen.queryByRole('button', { name: 'Show this month' });
+
+  it.each([
+    ['this month itself', '?period=thisMonth', { created_at: '2027-01-05T09:00:00Z' }],
+    ['a period this month is in', '?period=thisYear', { created_at: '2027-01-05T09:00:00Z' }],
+    ['a catalogue whose items all went before', '', { active_until: '2026-10-31' }],
+  ])('leads nowhere from %s', async (_, query, changes) => {
+    const items = [...others, SPECTROMETER, PROJECTOR].map((item) => ({ ...item, ...changes }));
+    renderApp(`/o/a/equipment/reports${query}`, world(EVERY, items));
+    expect(await screen.findByText(EMPTY)).toBeTruthy();
+    expect(way()).toBeNull();
+  });
+
+  it('leads nowhere from an empty catalogue, nor from a category without an item', async () => {
+    const app = renderApp('/o/a/equipment/reports', world(EVERY, []));
+    expect(await screen.findByText(EMPTY)).toBeTruthy();
+    expect(way()).toBeNull();
+    app.unmount();
+    const instruments = { ...SPECTROMETER, created_at: '2026-12-05T09:00:00Z' };
+    renderApp('/o/a/equipment/reports?category=rt-loan', world(EVERY, [instruments]));
+    expect(await screen.findByText(EMPTY)).toBeTruthy();
+    expect(way()).toBeNull();
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'rt-instrument' } });
+    await waitFor(() => expect(way()).toBeTruthy());
   });
 
   it('reads by day only the months an item was made or retired in', async () => {

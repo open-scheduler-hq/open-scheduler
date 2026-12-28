@@ -238,7 +238,7 @@ differently there too: see the end of Changed, and Fixed.
 - **Locations shows no arrows for the order while there is only one location.**
 - **Equipment & rooms: Reports leads on when last month has nothing**, as in a new catalogue: "Show this month".
 - **The inbox leads to its settings**: "Notification settings" beside its name, also when it's empty.
-- **The notification settings are in groups**: to approve, your bookings, your repeating bookings, reminders, each in
+- **The notification settings are in groups**: to approve, bookings, repeating bookings, reminders, each in
   the order things happen. They were in the order of codes nobody sees.
 - **The names in the lists of Organization admin have no line under them**, as in every other list: it comes under the
   pointer.
