@@ -1,14 +1,17 @@
 /**
  * The organization's navigation (M10 spec §2.4). On a desktop, a sidebar: the current product's pages, then the
  * organization's pages the person may open (People, Locations, Products, Advanced, Organization admin) and the other
- * workspaces. On a phone, a bar at the bottom with the product's first four pages, or three and "More", which opens the
- * rest and the organization's pages. The current product is the address's, else the one used last, else the first.
+ * workspaces. Collapsed, it's a strip of their icons, which leaves the page its room; the browser remembers which. On a
+ * phone, a bar at the bottom with the product's first four pages, or three and "More", which opens the rest and the
+ * organization's pages. The current product is the address's, else the one used last, else the first.
  */
+import MenuOpenOutlined from '@mui/icons-material/MenuOpenOutlined';
 import MoreHorizOutlined from '@mui/icons-material/MoreHorizOutlined';
 import BottomNavigation from '@mui/material/BottomNavigation';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import Box from '@mui/material/Box';
 import Drawer from '@mui/material/Drawer';
+import IconButton from '@mui/material/IconButton';
 import MuiLink from '@mui/material/Link';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
@@ -16,18 +19,20 @@ import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import { styled } from '@mui/material/styles';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { type MouseEvent, useState } from 'react';
+import { type MouseEvent, type ReactNode, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { canWriteLocations } from '../people/directory';
 import { nameOf } from '../plugins/load';
 import { productBase, productPagePath } from '../products/addresses';
-import { browserStorage, readRememberedProduct } from '../products/remembered';
+import { browserStorage, readRememberedProduct, rememberSidebar, sidebarCollapsed } from '../products/remembered';
 import { type Shell, type ShownProduct, useShell } from '../products/shell-data';
 import { useOnNavigation } from '../routing/on-navigation';
 import { useSignedIn } from '../session/session';
 import { FLOATING } from '../ui/floating';
+import { initials } from '../ui/person-avatar';
 import { HEADER_HEIGHT, PHONE_BAR_HEIGHT } from './heights';
 import { NavIcon } from './icons';
 import { NOT_ON_THE_SHEET } from './paper';
@@ -57,6 +62,8 @@ interface Entry {
   label: string;
   /** Its icon's name (icons.tsx). */
   icon: string;
+  /** Whether others have the same icon: alone, without its name, it is told by its initials. */
+  alike?: boolean;
   /** Whether only the exact address marks it current (a product's home, at its base). */
   end?: boolean;
   /** Whether an address is one of the other pages of the area it opens: Members, of Organization admin. */
@@ -102,6 +109,7 @@ function workspaceEntries(shell: Shell): Entry[] {
     to: `${base}/w/${encodeURIComponent(workspace.id)}`,
     label: workspace.name,
     icon: 'workspace',
+    alike: true,
   }));
 }
 
@@ -131,12 +139,35 @@ const EntryButton = styled(ListItemButton)(({ theme }) => ({
   },
 })) as typeof ListItemButton;
 
-function Entries(props: { entries: readonly Entry[]; labelledBy?: string; onChosen?(): void }) {
+/** The first letters of an entry's name in the place of its icon. */
+const Letters = styled('span')(({ theme }) => ({
+  display: 'grid',
+  placeItems: 'center',
+  width: 24,
+  height: 24,
+  margin: '0 -2.5px', // as wide as the icons beside it take
+  borderRadius: 6,
+  fontSize: '0.6875rem',
+  fontWeight: 600,
+  backgroundColor: theme.vars?.palette.action.selected,
+  '&::before': { content: 'attr(data-initials)' },
+}));
+
+interface EntriesProps {
+  entries: readonly Entry[];
+  labelledBy?: string;
+  /** Only the icons; an entry's name stands beside its icon while it is pointed at or has the focus. */
+  collapsed?: boolean;
+  onChosen?(): void;
+}
+
+function Entries(props: EntriesProps) {
   const { pathname } = useLocation();
+  const { collapsed = false } = props;
   return (
     <List disablePadding aria-labelledby={props.labelledBy}>
-      {props.entries.map((entry) => (
-        <ListItem key={entry.key} disablePadding>
+      {props.entries.map((entry) => {
+        const button = (
           <EntryButton
             component={Link}
             to={entry.to}
@@ -144,22 +175,55 @@ function Entries(props: { entries: readonly Entry[]; labelledBy?: string; onChos
             onClick={props.onChosen}
           >
             <ListItemIcon>
-              <NavIcon name={entry.icon} sx={{ fontSize: 19 }} />
+              {collapsed && entry.alike ? (
+                <Letters aria-hidden="true" data-initials={initials(entry.label)} />
+              ) : (
+                <NavIcon name={entry.icon} sx={{ fontSize: 19 }} />
+              )}
             </ListItemIcon>
-            <ListItemText disableTypography primary={entry.label} sx={{ my: 0.5, overflowWrap: 'anywhere' }} />
+            {!collapsed && (
+              <ListItemText disableTypography primary={entry.label} sx={{ my: 0.5, overflowWrap: 'anywhere' }} />
+            )}
           </EntryButton>
-        </ListItem>
-      ))}
+        );
+        return (
+          <ListItem key={entry.key} disablePadding>
+            {collapsed ? (
+              <Tooltip title={entry.label} placement="right" enterDelay={100}>
+                {button}
+              </Tooltip>
+            ) : (
+              button
+            )}
+          </ListItem>
+        );
+      })}
     </List>
   );
 }
 
 const HEADING = { px: 1.25, mb: 0.75, fontSize: '0.75rem', fontWeight: 550, color: 'text.secondary' } as const;
 
+/** A group's name; collapsed, it's only heard, and a line stands in its place, so the icons stay where they are. */
+function GroupName(props: { id?: string; collapsed?: boolean; children: ReactNode }) {
+  return (
+    <Typography component="h2" id={props.id} sx={HEADING}>
+      {props.collapsed ? (
+        <>
+          <Box component="span" className="group-line" aria-hidden="true" />
+          <span className="visually-hidden">{props.children}</span>
+        </>
+      ) : (
+        props.children
+      )}
+    </Typography>
+  );
+}
+
 /** The organization's own pages and the workspaces without a product: the navigation's second and third groups. */
-function OrganizationGroups(props: { shell: Shell; onChosen?(): void }) {
+function OrganizationGroups(props: { shell: Shell; collapsed?: boolean; onChosen?(): void }) {
   const { t } = useI18n();
-  const { shell, onChosen } = props;
+  const { shell, collapsed = false, onChosen } = props;
   const organization = organizationEntries(shell, t);
   const others = workspaceEntries(shell);
   const heading = shell.shown.length > 0 ? t('app.nav.otherWorkspaces') : t('app.nav.workspaces');
@@ -167,31 +231,41 @@ function OrganizationGroups(props: { shell: Shell; onChosen?(): void }) {
     <>
       {organization.length > 0 && (
         <div>
-          <Typography component="h2" sx={HEADING}>
-            {t('app.shell.organization')}
-          </Typography>
-          <Entries entries={organization} onChosen={onChosen} />
+          <GroupName collapsed={collapsed}>{t('app.shell.organization')}</GroupName>
+          <Entries entries={organization} collapsed={collapsed} onChosen={onChosen} />
         </div>
       )}
       {others.length > 0 && (
         <div>
-          <Typography component="h2" id="sidebar-others" sx={HEADING}>
-            <MuiLink
-              component={Link}
-              to={`/o/${encodeURIComponent(shell.organization)}/workspaces`}
-              underline="hover"
-              color="inherit"
-              onClick={onChosen}
-            >
-              {heading}
-            </MuiLink>
-          </Typography>
-          <Entries entries={others} labelledBy="sidebar-others" onChosen={onChosen} />
+          <GroupName id="sidebar-others" collapsed={collapsed}>
+            {collapsed ? (
+              heading
+            ) : (
+              <MuiLink
+                component={Link}
+                to={`/o/${encodeURIComponent(shell.organization)}/workspaces`}
+                underline="hover"
+                color="inherit"
+                onClick={onChosen}
+              >
+                {heading}
+              </MuiLink>
+            )}
+          </GroupName>
+          <Entries entries={others} labelledBy="sidebar-others" collapsed={collapsed} onChosen={onChosen} />
         </div>
       )}
     </>
   );
 }
+
+/** The room beside the entries, and theirs beside their icons: collapsed, what is left is as wide as an icon. */
+const EDGE = 12;
+const EDGE_TABLET = 8;
+const COLLAPSED = 39 + 1; // an icon with an entry's own room, and the sidebar's line
+
+/** The button's height and width: over the entries' icons, in the same place whether they have their names or not. */
+const TOGGLE = 34;
 
 const Side = styled('div')(({ theme }) => ({
   position: 'sticky',
@@ -203,35 +277,71 @@ const Side = styled('div')(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   gap: 20,
-  padding: '16px 12px 12px',
+  padding: `10px ${EDGE}px 12px`,
   borderRight: `1px solid ${theme.vars?.palette.divider}`,
   backgroundColor: theme.vars?.palette.background.side,
   // A tablet held upright: the page needs the room more.
-  [theme.breakpoints.down('md')]: { width: '13rem', paddingInline: 8 },
+  [theme.breakpoints.down('md')]: { width: '13rem', paddingInline: EDGE_TABLET },
+  '&[data-collapsed]': {
+    width: COLLAPSED + 2 * EDGE,
+    scrollbarWidth: 'none', // a mouse's scroll bar would take half of it; the wheel and the keys still scroll
+    [theme.breakpoints.down('md')]: { width: COLLAPSED + 2 * EDGE_TABLET },
+  },
+  // The first group's name stands beside the button.
+  '& > button + div > h2': { display: 'flex', alignItems: 'center', minHeight: TOGGLE },
+  '&:not([data-collapsed]) > button + div > h2': { paddingLeft: TOGGLE + 8 },
+  '& .group-line': {
+    display: 'inline-block',
+    width: '100%',
+    verticalAlign: 'middle',
+    borderTop: `1px solid ${theme.vars?.palette.divider}`,
+  },
+  '& > button + div .group-line': { display: 'none' },
   ...NOT_ON_THE_SHEET,
 }));
 
 export function Sidebar() {
   const { t } = useI18n();
+  const { session } = useSignedIn();
   const shell = useShell();
   const current = useCurrentProduct(shell);
+  const [collapsed, setCollapsed] = useState(() => sidebarCollapsed(browserStorage(), session.user.id));
   if (!shell) return null;
   const pages = current ? productEntries(shell.organization, current, t) : [];
+  const look = { 'data-collapsed': collapsed ? '' : undefined };
   // Its column is there before its entries are, or the page would jump aside when they come. They come together: one
   // that came late would push the others away from under the pointer.
-  if (!shell.settled) return <Side aria-hidden="true" />;
+  if (!shell.settled) return <Side aria-hidden="true" {...look} />;
   if (pages.length === 0 && organizationEntries(shell, t).length === 0 && shell.others.length === 0) return null;
+  const change = collapsed ? t('app.nav.expand') : t('app.nav.collapse');
   return (
-    <Side as="nav" aria-label={t('app.nav.label')}>
+    <Side as="nav" aria-label={t('app.nav.label')} {...look}>
+      <Tooltip title={change} placement="right">
+        <IconButton
+          aria-label={change}
+          onClick={() => {
+            rememberSidebar(browserStorage(), session.user.id, !collapsed);
+            setCollapsed(!collapsed);
+          }}
+          sx={{
+            position: 'absolute',
+            top: 10,
+            left: { xs: EDGE_TABLET + 2.5, md: EDGE + 2.5 },
+            width: TOGGLE,
+            height: TOGGLE,
+            color: 'text.secondary',
+          }}
+        >
+          <MenuOpenOutlined sx={{ fontSize: 19, transform: collapsed ? 'scaleX(-1)' : 'none' }} />
+        </IconButton>
+      </Tooltip>
       {current && (
         <div>
-          <Typography component="h2" sx={HEADING}>
-            {nameOf(t, current.product.name, 'product')}
-          </Typography>
-          <Entries entries={pages} />
+          <GroupName collapsed={collapsed}>{nameOf(t, current.product.name, 'product')}</GroupName>
+          <Entries entries={pages} collapsed={collapsed} />
         </div>
       )}
-      <OrganizationGroups shell={shell} />
+      <OrganizationGroups shell={shell} collapsed={collapsed} />
     </Side>
   );
 }

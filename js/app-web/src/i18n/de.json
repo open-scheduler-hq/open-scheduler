@@ -1760,6 +1760,8 @@
   "app.discard.yes": "Verwerfen",
   "app.editNamed": "{name} bearbeiten",
   "app.nav.label": "Navigation",
+  "app.nav.collapse": "Seitenleiste einklappen",
+  "app.nav.expand": "Seitenleiste ausklappen",
   "app.nav.products": "Produkte",
   "app.nav.advanced": "Erweitert",
   "app.nav.organizationAdmin": "Organisation verwalten",

@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_PX as ELEMENTS_NARROW_PX } from '../../elements/src/narrow';
 import { useSessionLoading } from '../src/session/session';
 import { NARROW_PX } from '../src/shell/narrow';
@@ -273,6 +273,75 @@ describe('the header', () => {
     expect((await within(nav).findByRole('link', { name: 'Team' })).getAttribute('href')).toBe('/o/a/w/w-1');
     fireEvent.click(screen.getByRole('button', { name: 'Alice' }));
     expect((await screen.findByRole('menuitem', { name: 'My bookings' })).getAttribute('href')).toBe('/o/a/my');
+  });
+});
+
+describe('the sidebar', () => {
+  const nav = () => screen.findByRole('navigation', { name: 'Navigation' });
+  beforeEach(() => window.localStorage.clear());
+
+  it('is collapsed to its icons and expanded again by one button, which keeps the focus', async () => {
+    renderApp('/o/a/my', shellApi());
+    const button = await within(await nav()).findByRole('button', { name: 'Collapse sidebar' });
+    expect(within(await nav()).getByRole('heading', { name: 'Workspaces' })).toBeTruthy();
+    const user = userEvent.setup();
+    await user.click(button);
+    expect(within(await nav()).getByRole('button', { name: 'Expand sidebar' })).toBe(button);
+    expect(document.activeElement).toBe(button);
+    // Its pages are there, by their names, and so are its groups for a screen reader.
+    expect(
+      within(await nav())
+        .getByRole('link', { name: 'Team' })
+        .getAttribute('href'),
+    ).toBe('/o/a/w/w-1');
+    expect(within(await nav()).getByRole('heading', { name: 'Workspaces' })).toBeTruthy();
+    await user.click(button);
+    expect(within(await nav()).getByRole('button', { name: 'Collapse sidebar' })).toBe(button);
+  });
+
+  it('says an icon’s name beside it while it is collapsed, and only then', async () => {
+    renderApp('/o/a/my', shellApi());
+    const user = userEvent.setup();
+    const team = await within(await nav()).findByRole('link', { name: 'Team' });
+    await user.hover(team);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    await user.click(within(await nav()).getByRole('button', { name: 'Collapse sidebar' }));
+    await user.hover(within(await nav()).getByRole('link', { name: 'Team' }));
+    expect(await screen.findByRole('tooltip', { name: 'Team' })).toBeTruthy();
+  });
+
+  it('is as the person left it, in another organization too', async () => {
+    const first = renderApp('/o/a/my', shellApi());
+    fireEvent.click(await within(await nav()).findByRole('button', { name: 'Collapse sidebar' }));
+    first.unmount();
+    const second = renderApp('/o/b/my', shellApi());
+    fireEvent.click(await within(await nav()).findByRole('button', { name: 'Expand sidebar' }));
+    second.unmount();
+    renderApp('/o/a/my', shellApi());
+    expect(await within(await nav()).findByRole('button', { name: 'Collapse sidebar' })).toBeTruthy();
+  });
+
+  it('is another person’s own', async () => {
+    window.localStorage.setItem('os.sidebar.somebody-else', 'collapsed');
+    renderApp('/o/a/my', shellApi());
+    expect(await within(await nav()).findByRole('button', { name: 'Collapse sidebar' })).toBeTruthy();
+  });
+
+  it('can be collapsed where the browser keeps nothing', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    renderApp('/o/a/my', shellApi());
+    fireEvent.click(await within(await nav()).findByRole('button', { name: 'Collapse sidebar' }));
+    expect(within(await nav()).getByRole('button', { name: 'Expand sidebar' })).toBeTruthy();
+  });
+
+  it('is no matter of the phone’s bar', async () => {
+    narrowScreen(true);
+    renderApp('/o/a/my', shellApi());
+    expect(await within(await nav()).findByRole('button', { name: 'More' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /sidebar/ })).toBeNull();
   });
 });
 

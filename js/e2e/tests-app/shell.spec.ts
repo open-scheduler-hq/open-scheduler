@@ -230,3 +230,49 @@ test('the navigation keeps its place from a product’s page through the account
   await expect(nav.getByRole('link').first()).toBeVisible();
   expect(await nav.boundingBox(), 'opened by its address').toEqual(place);
 });
+
+test('the sidebar is collapsed to its icons, which stay where they are, and the page has its room', async ({
+  page,
+}, info) => {
+  test.skip((page.viewportSize()?.width ?? 1400) < 600, 'a phone has the bar at the bottom');
+  const organization = await leaveOrganization(`Leiste ${info.project.name}${info.retry}-${info.repeatEachIndex}`);
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/leave/calendar`);
+  const nav = pages(page);
+  const timeline = page.locator('os-timeline');
+  await expect(timeline).toBeVisible();
+  const width = async () => (await timeline.boundingBox())?.width ?? 0;
+  const icons = () =>
+    nav.locator('li svg').evaluateAll((all) =>
+      all.map((icon) => {
+        const { x, y } = icon.getBoundingClientRect();
+        return [Math.round(x), Math.round(y)];
+      }),
+    );
+  const before = { width: await width(), icons: await icons(), names: await nav.getByRole('link').allTextContents() };
+  expect(before.icons.length).toBeGreaterThan(4);
+
+  const collapse = nav.getByRole('button', { name: t('app.nav.collapse') });
+  const expand = nav.getByRole('button', { name: t('app.nav.expand') });
+  const place = await collapse.boundingBox();
+  await collapse.hover();
+  await expect(page.getByRole('tooltip', { name: t('app.nav.collapse') })).toBeVisible();
+  await collapse.click();
+  await expect(expand).toBeFocused();
+  expect(await expand.boundingBox(), 'the button is under the pointer still').toEqual(place);
+  await expect.poll(width).toBeGreaterThan(before.width + 150);
+  expect(await icons()).toEqual(before.icons);
+  // Nothing stands out of the strip, and each icon says its name.
+  expect(await nav.evaluate((strip) => strip.scrollWidth - strip.clientWidth)).toBe(0);
+  await nav.getByRole('link', { name: before.names[1] ?? '', exact: true }).hover();
+  await expect(page.getByRole('tooltip', { name: before.names[1] ?? '', exact: true })).toBeVisible();
+
+  // On another page, and after a reload.
+  await nav.getByRole('link', { name: t('app.nav.people'), exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.people.title'));
+  await expect(expand).toBeVisible();
+  await page.reload();
+  await expand.click();
+  await expect(collapse).toBeVisible();
+  expect(await nav.getByRole('link').allTextContents()).toEqual(before.names);
+});

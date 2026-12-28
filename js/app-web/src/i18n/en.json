@@ -1760,6 +1760,8 @@
   "app.discard.yes": "Discard",
   "app.editNamed": "Edit {name}",
   "app.nav.label": "Navigation",
+  "app.nav.collapse": "Collapse sidebar",
+  "app.nav.expand": "Expand sidebar",
   "app.nav.products": "Products",
   "app.nav.advanced": "Advanced",
   "app.nav.organizationAdmin": "Organization admin",
