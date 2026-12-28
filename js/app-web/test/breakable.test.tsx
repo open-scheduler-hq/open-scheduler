@@ -31,6 +31,7 @@ it.each([
   // A slash between words is no address.
   ['Phase 2 and/or https://a.example/b', ['Phase 2 and/or https://', 'a.example/', 'b']],
   ['and/or', ['and/or']],
+  ['HTTPS://a.example/b and/or c', ['HTTPS://', 'a.example/', 'b and/or c']],
   ['(https://a.example/b)', ['(https://', 'a.example/', 'b)']],
   // A host may be wider than a phone's line with "https://" before it: then it has one of its own.
   ['https://outlook.office.com', ['https://', 'outlook.office.com']],
