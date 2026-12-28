@@ -18,6 +18,8 @@ import { NARROW_PX } from '../shell/narrow';
 export type ListColumn = string | { label: string; hidden?: boolean; number?: boolean };
 
 const CARDS = `@container (max-width: ${NARROW_PX - 0.02}px)`;
+/** A table beside the administration's navigation on a laptop: its columns stand closer together. */
+const CLOSE = `@container (min-width: ${NARROW_PX}px) and (max-width: 799.98px)`;
 
 /** Out of sight and out of the way, still read out. */
 const UNSEEN = {
@@ -42,6 +44,7 @@ const Frame = styled('div')(({ theme }) => ({
   // A row's name looks like the look's own link (theme.ts, `MuiLink`): a line under the pointer only. A link in a
   // sentence is MUI's with `underline="always"`: its color alone doesn't tell it from the words around it.
   '& tbody a:not([class*="Mui"], :hover)': { textDecoration: 'none' },
+  [CLOSE]: { '& :is(th, td)': { paddingInline: 10 } },
   [CARDS]: {
     '& table, & tbody': { display: 'block' },
     '& thead': UNSEEN,
