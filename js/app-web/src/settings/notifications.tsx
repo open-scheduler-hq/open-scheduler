@@ -84,11 +84,16 @@ export function NotificationsPage() {
               <TableHead>
                 <TableRow>
                   <TableCell scope="col">{t('app.notifications.kindHeader')}</TableCell>
-                  {shown.channels.map((channel) => (
-                    <TableCell key={channel} scope="col" align="center">
-                      {channelName(channel)}
-                    </TableCell>
-                  ))}
+                  {shown.channels.map((channel) => {
+                    const name = channelName(channel);
+                    // “E-Mail” is one word, for all its hyphen.
+                    const whiteSpace = name.includes(' ') ? undefined : 'nowrap';
+                    return (
+                      <TableCell key={channel} scope="col" align="center" sx={{ whiteSpace }}>
+                        {name}
+                      </TableCell>
+                    );
+                  })}
                 </TableRow>
               </TableHead>
               {noticeGroups(shown.kinds).map((group) => (

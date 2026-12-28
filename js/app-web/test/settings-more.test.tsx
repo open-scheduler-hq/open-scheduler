@@ -406,6 +406,13 @@ describe('the notification settings', () => {
     return { kept, seen, sent: () => seen.flatMap((request) => (request.body as { settings: unknown[] }).settings) };
   }
 
+  it('keeps a channel’s name of one word on one line, as “E-Mail” is', async () => {
+    await opened();
+    const wraps = (name: string) => getComputedStyle(screen.getByRole('columnheader', { name })).whiteSpace;
+    expect(wraps('Email')).toBe('nowrap');
+    expect(wraps('Another way')).not.toBe('nowrap');
+  });
+
   it('shows a box per kind and channel, and saves each as it is pressed, in this organization', async () => {
     const { seen } = await opened();
     // A plugin's kind and channel without a text of their own are in the app's words, not their codes.
