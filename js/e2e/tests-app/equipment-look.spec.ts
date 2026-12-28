@@ -416,8 +416,9 @@ test('the public holidays’ editor has its country beside its region, and the k
   // The lists themselves: one that is just closing has its field's name too.
   const list = (code: string) => page.getByRole('combobox', { name: t(code), exact: true });
   await choose(list('app.start.country'), { value: 'DE' });
-  const country = await placeOf(list('app.start.country'));
+  // The country has the whole line until its regions are read, so its place counts once the region is there.
   const region = await placeOf(list('app.start.region'));
+  const country = await placeOf(list('app.start.country'));
   expect(region.top).toBe(country.top);
   expect(region.left).toBeGreaterThan(country.right);
 });
