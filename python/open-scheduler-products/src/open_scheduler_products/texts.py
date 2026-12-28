@@ -137,7 +137,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.category_kept": (
             "This belongs to a category of Equipment & rooms: delete the category in the catalogue instead."
         ),
-        "products.qualified.name": "Only people with a qualification",
+        "products.qualified.name": "Qualified people only",
         "products.desk_only.name": "Planned by the desk only",
         "products.not_qualified": (
             "This needs a qualification that the person doesn’t have. Ask the people who look after the equipment."
@@ -397,7 +397,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "Das gehört zu einer Kategorie von Geräte & Räume: Löschen Sie stattdessen die Kategorie im Katalog."
         ),
         "products.qualified.name": "Nur für Eingewiesene",
-        "products.desk_only.name": "Nur durch die Ausgabe geplant",
+        "products.desk_only.name": "Nur durch die Ausgabe",
         "products.not_qualified": (
             "Dafür ist eine Einweisung nötig, die diese Person nicht hat. Fragen Sie die Geräteverwaltung."
         ),

@@ -386,7 +386,7 @@ differently there too: see the end of Changed, and Fixed.
 - **A booking type's approval stages know Leave's "Manager" field.** The stage read "As saved (manager)", and a new stage
   couldn't use the field. Every field that names a resource can be chosen now, as the API always allowed.
 - **A plugin's field types and rules have names.** The lists of an organization's administrators offered
-  "products.location" and "products.qualified"; now they say "Location" and "Only people with a qualification". What a template makes
+  "products.location" and "products.qualified"; now they say "Location" and "Qualified people only". What a template makes
   read "Location (Something went wrong.)" for such a field. A plugin brings the names as its texts `<type>.name` and
   `<kind>.name`. A field for a resource, such as a person's manager, is called one too, and no longer asks for settings.
 - **The type of a custom field is no longer cut.** "Personen und Gruppen" had too little room in German, even in a wide

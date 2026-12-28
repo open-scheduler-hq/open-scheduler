@@ -63,3 +63,10 @@ def test_every_notice_kind_has_a_name_for_the_settings_page() -> None:
     assert kinds
     for language, texts in ProductsPlugin().messages().items():
         assert [kind for kind in kinds if not texts.get(f"{kind}.name")] == [], language
+
+
+def test_every_field_type_and_rule_kind_has_a_name_for_the_lists_they_are_chosen_from() -> None:
+    names = [*(t.name for t in ProductsPlugin().field_types()), *(k.name for k in ProductsPlugin().rule_kinds())]
+    assert "products.location" in names and "products.qualified" in names
+    for language, texts in ProductsPlugin().messages().items():
+        assert [name for name in names if not texts.get(f"{name}.name")] == [], language

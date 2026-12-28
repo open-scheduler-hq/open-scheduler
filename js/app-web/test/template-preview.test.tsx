@@ -105,7 +105,7 @@ describe('the template preview', () => {
   });
 
   it.each([
-    ['en', 'Fields: Site (Location), Ticket (demo.ticket), Manager (Resource)', 'Only people with a qualification'],
+    ['en', 'Fields: Site (Location), Ticket (demo.ticket), Manager (Resource)', 'Qualified people only'],
     ['de', 'Felder: Site (Standort), Ticket (demo.ticket), Manager (Ressource)', 'Nur für Eingewiesene'],
   ])('calls a plugin’s field type and rule by the names it brings, else by their own (%s)', (tag, fields, rule) => {
     const field = (name: string, type: string) => ({ key: name.toLowerCase(), name, type, required: false });

@@ -216,7 +216,7 @@ describe('RulesEditor', () => {
     // So is a kind of rule.
     expect([...rule.querySelectorAll('option')].map((option) => [option.value, option.text])).toEqual([
       ['demo.max_per_day', 'demo.max_per_day'],
-      ['products.qualified', 'Only people with a qualification'],
+      ['products.qualified', 'Qualified people only'],
     ]);
     fireEvent.change(rule, { target: { value: 'demo.max_per_day' } });
     fireEvent.change(row(1, 'Plugin rule').getByLabelText('Settings (JSON)'), { target: { value: '{"max": 3}' } });

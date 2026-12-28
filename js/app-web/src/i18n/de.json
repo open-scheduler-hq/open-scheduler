@@ -3255,6 +3255,6 @@
   "products.plugin.name": "Produkte",
   "products.location.name": "Standort",
   "products.qualified.name": "Nur für Eingewiesene",
-  "products.desk_only.name": "Nur durch die Ausgabe geplant",
+  "products.desk_only.name": "Nur durch die Ausgabe",
   "ui.ics.feeds_none": "Noch keine Kalender-Feeds."
 }
