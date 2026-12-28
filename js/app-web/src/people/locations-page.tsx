@@ -170,12 +170,16 @@ export function LocationsPage() {
                   {writing && (
                     <Actions>
                       <Button onClick={() => setEditing(location)}>{t('app.locations.edit')}</Button>
-                      <IconButton {...arrow(location, index, false)}>
-                        <ArrowUpwardOutlined fontSize="small" />
-                      </IconButton>
-                      <IconButton {...arrow(location, index, true)}>
-                        <ArrowDownwardOutlined fontSize="small" />
-                      </IconButton>
+                      {locations.length > 1 && (
+                        <>
+                          <IconButton {...arrow(location, index, false)}>
+                            <ArrowUpwardOutlined fontSize="small" />
+                          </IconButton>
+                          <IconButton {...arrow(location, index, true)}>
+                            <ArrowDownwardOutlined fontSize="small" />
+                          </IconButton>
+                        </>
+                      )}
                       <ConfirmButton
                         label={t('app.locations.delete')}
                         confirm={t('app.locations.deleteName', { name: location.name })}

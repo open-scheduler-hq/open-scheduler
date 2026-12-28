@@ -235,6 +235,7 @@ differently there too: see the end of Changed, and Fixed.
   on the timeline. It wanted the field's key typed in.
 - **The sidebar stays on the account's settings and the installation's**, on a phone the bar at the bottom: it went away
   on Profile and came back on Notifications, in the same menu.
+- **Locations shows no arrows for the order while there is only one location.**
 - **Equipment & rooms: Reports leads on when last month has nothing**, as in a new catalogue: "Show this month".
 - **The inbox leads to its settings**: "Notification settings" beside its name, also when it's empty.
 - **The notification settings are in groups**: to approve, your bookings, your repeating bookings, reminders, each in

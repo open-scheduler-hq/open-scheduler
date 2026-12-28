@@ -326,6 +326,12 @@ describe('locations', () => {
     await waitFor(() => expect(sent(api, 'PATCH')[0]?.body).toEqual({ position: 1 }));
   });
 
+  it('shows no arrows for the only location there is', async () => {
+    renderApp('/o/a/locations', world(WRITER, { [`GET ${LOCATIONS_PATH}`]: () => json({ items: [LOCATIONS[0]] }) }));
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(screen.queryByRole('button', { name: /^Move / })).toBeNull();
+  });
+
   it('keeps the focus on a moved location’s arrows, to press on', async () => {
     const order = [BERLIN, MUNICH, 'loc-vienna'];
     const api = world(WRITER, {
