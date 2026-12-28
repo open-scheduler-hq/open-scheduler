@@ -999,7 +999,12 @@ export class OsCalendar extends HTMLElement {
     if (this.#viewPicked || this.#options?.view || this.#view === 'agenda') return;
     const view = CALENDAR_VIEWS.find((one) => one === range && one !== 'agenda');
     if (!view || view === this.#view) return;
+    // At once: Calendar slides from view to view, and here nobody has asked for the one that would slide away.
+    const layout = this.#calendar?.viewContainer.layout as { animateCardChange?: boolean } | undefined;
+    const slides = layout?.animateCardChange;
+    if (layout) layout.animateCardChange = false;
     this.#pickView(view);
+    if (layout) layout.animateCardChange = slides;
   }
 
   #pickView(view: CalendarView): void {

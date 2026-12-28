@@ -2703,7 +2703,7 @@
   "app.equipment.settings.categoriesHint": "Buchungsgrenzen, Genehmigung, Übergabe, Grenze pro Person und Öffnungszeiten jeder Kategorie.",
   "app.equipment.settings.noCategories": "Es gibt noch keine Kategorien: Legen Sie eine im Katalog an.",
   "app.equipment.settings.archivedCategory": "{name} (archiviert)",
-  "app.equipment.settings.of": "Regeln und Öffnungszeiten von {name}",
+  "app.equipment.settings.of": "Regeln und Öffnungszeiten: {name}",
   "app.equipment.settings.allSettings": "Zurück zu den Einstellungen",
   "app.equipment.settings.noCategory": "Diese Kategorie gibt es nicht.",
   "app.equipment.settings.limits": "Buchungsgrenzen",

@@ -8,7 +8,12 @@ import { Fragment } from 'react';
  */
 export const Named = styled('span')({ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px' });
 
-const Address = styled('span')({ display: 'inline-block', minWidth: '11rem' });
+const Address = styled('span')({
+  display: 'inline-block',
+  minWidth: '11rem',
+  overflowWrap: 'anywhere',
+  hyphens: 'manual',
+});
 
 /** An email address in a list: room for a usual one, and a long one breaks before its @ or a dot. */
 export function Email(props: { children: string }) {

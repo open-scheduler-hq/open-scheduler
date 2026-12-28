@@ -556,6 +556,35 @@ test('os-view-change names the whole month, and the weeks around it that show', 
   await expect.poll(told).toEqual({ view: 'week', period: week, visible: week });
 });
 
+test('a workspace that starts with the month shows it at once: no week slides out of the way', async ({ page }) => {
+  await page.route('**/timeline?*', async (route) => {
+    const response = await route.fetch();
+    const read = await response.json();
+    read.workspace.views = { ...read.workspace.views, range: 'month' };
+    await route.fulfill({ response, json: read });
+  });
+  // Every frame from here on: whether a week and a month stand beside each other.
+  await page.addInitScript(() => {
+    const seen = { both: false };
+    Object.assign(window, { seen });
+    const wide = (part: string) => {
+      const root = document.querySelector('os-calendar')?.shadowRoot;
+      return (root?.querySelector(part)?.getBoundingClientRect().width ?? 0) > 0;
+    };
+    const look = () => {
+      if (wide('.b-week-view') && wide('.b-month-view')) seen.both = true;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await openPage(page, CALENDAR, 'locale=en&date=2027-04-19', 'Alice', 'os-calendar');
+  await expect(control(page, 'view')).toHaveValue('month');
+  await expect(page.locator('os-calendar .b-month-view')).toBeVisible();
+  await expect(page.locator('os-calendar .b-week-view')).toBeHidden();
+  await page.waitForTimeout(500); // longer than Bryntum's slide
+  expect(await page.evaluate(() => (window as unknown as { seen: { both: boolean } }).seen.both)).toBe(false);
+});
+
 test('done-when 11: in a page 500 px wide it starts as the agenda', async ({ page }) => {
   await page.setViewportSize({ width: 500, height: 800 });
   await openPage(page, CALENDAR, 'locale=en', 'Bob', 'os-calendar');

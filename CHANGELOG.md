@@ -167,6 +167,9 @@ differently there too: see the end of Changed, and Fixed.
   (%)", and "Of it tentative (h)" is "Of which tentative (h)".
 - **In the list view, a status or a type that is too long for its column ends in "…"** and is there to read when you
   point at it: whom a request waits for was cut off in the middle of a word.
+- **The lists of the administration keep their words whole and their buttons in view** on a laptop: Members broke
+  "password" in the middle, and "Withdraw" was cut off. Every row of the instance's Users has an "Actions" menu.
+- **A workspace's calendar that starts with a month or a day shows it at once.** It opened with a week, which slid away.
 - **A timeline without rows says why**, and offers to clear a filter that hides everything. It showed Bryntum's "No
   records to display", also while it loaded.
 - **For those who run a product or the organization**, a row or an entry with more than two actions has them in one

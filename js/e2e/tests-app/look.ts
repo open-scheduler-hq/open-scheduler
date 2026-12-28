@@ -30,6 +30,8 @@ interface Look {
   twins(): string[];
   /** Parts beyond the window's sides, but for what scrolls in a box of its own. */
   tooWide(): string[];
+  /** Tables without the room they need: one that scrolls sideways, or that breaks a short word in the middle. */
+  squeezed(): string[];
   /** A dialog that scrolls itself, beside the part of it that is meant to: two scrollbars, and buttons that move. */
   twoScrolls(): string[];
   /** Null when the focus is on no control. */
@@ -371,6 +373,31 @@ export async function measured(page: Page): Promise<void> {
           found.push(`${named(element)} is from ${Math.round(left)} to ${Math.round(right)} of ${width}`);
         }
         return found;
+      },
+      squeezed() {
+        const found: string[] = [];
+        for (const table of document.querySelectorAll('table')) {
+          if (!shown(table)) continue;
+          const name = table.getAttribute('aria-label') ?? table.querySelector('caption')?.textContent ?? '';
+          for (let at = table.parentElement; at; at = at.parentElement) {
+            const over = at.scrollWidth - at.clientWidth;
+            if (over > 1 && ['auto', 'scroll'].includes(getComputedStyle(at).overflowX))
+              found.push(`the table "${name}" scrolls sideways, by ${over} px`);
+          }
+          const texts = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
+          for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+            if (!text.parentElement || !shown(text.parentElement)) continue;
+            // A longer one may be hyphenated, and an address or an id breaks where it can.
+            for (const word of (text.textContent ?? '').matchAll(/(?<![^\s(„“"])\p{L}{3,11}(?![^\s).,:;“”"])/gu)) {
+              const range = document.createRange();
+              range.setStart(text, word.index);
+              range.setEnd(text, word.index + word[0].length);
+              const lines = [...range.getClientRects()].filter((line) => line.width > 0).map((line) => line.top);
+              if (lines.some((top) => top > (lines[0] ?? 0) + 2)) found.push(`"${word[0]}" is broken in "${name}"`);
+            }
+          }
+        }
+        return [...new Set(found)];
       },
       stop() {
         const active = focused();

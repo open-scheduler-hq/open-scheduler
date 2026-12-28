@@ -178,7 +178,7 @@ export function InstanceUsersPage() {
             const self = user.id === session.user.id;
             return (
               <>
-                <RowActions name={nameOf(user)}>
+                <RowActions name={nameOf(user)} menu>
                   {!self && (
                     <Button onClick={() => void patch(user, { disabled: !user.disabled })}>
                       {t(user.disabled ? 'app.users.enable' : 'app.users.disable')}

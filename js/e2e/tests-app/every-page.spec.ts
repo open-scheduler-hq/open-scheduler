@@ -373,6 +373,11 @@ test('the measures see what they are for', async ({ page, browserName }) => {
     <div style="width: 400px">Too wide</div>
     <p>Montag, 28 December</p><p title="7,5">Dec 24, 2026: 1,250 h</p>
     <div style="overflow-x: auto"><div style="width: 400px">In a box of its own</div></div>
+    <div style="overflow-x: auto; width: 200px">
+      <table aria-label="Members"><tbody><tr>
+        <td style="overflow-wrap: anywhere; width: 1px">Password</td><td style="min-width: 300px">In one line</td>
+      </tr></tbody></table>
+    </div>
     <input id="twice" aria-label="Pale edge"><i id="twice"></i>
     <button></button>
     <button class="quiet">No ring</button>
@@ -385,6 +390,7 @@ test('the measures see what they are for', async ({ page, browserName }) => {
     contrast: window.__osLook.contrast(),
     twins: window.__osLook.twins(),
     wide: window.__osLook.tooWide(),
+    squeezed: window.__osLook.squeezed(),
     german: window.__osLook.german(),
   }));
   expect(look.contrast.map((line) => line.split(':')[0])).toEqual([
@@ -394,6 +400,10 @@ test('the measures see what they are for', async ({ page, browserName }) => {
   ]);
   expect(look.twins).toEqual(['id "twice" twice']);
   expect(look.german).toEqual(['"Montag" in "Montag, 28 December" (p)', '"7,5" in "Dec 24, 2026: 1,250 h" (p)']);
+  expect(look.squeezed).toEqual([
+    expect.stringMatching(/^the table "Members" scrolls sideways, by \d+ px$/),
+    '"Password" is broken in "Members"',
+  ]);
   expect(look.wide).toEqual(['the page scrolls sideways', '"Too wide" (div) is from 0 to 400 of 320']);
   expect(await structure(page)).toEqual([
     'a button without a name, after - textbox "Pale edge"',
@@ -540,6 +550,7 @@ async function checked(page: Page, open: Set<unknown>, visit: Address): Promise<
   if (lost > 0 && !/\/(nowhere|none)$/.test(path)) add('page', ['there is nothing at this address']);
   add('page', await structure(page));
   add('page', await page.evaluate(() => window.__osLook.twins()));
+  add('page', await page.evaluate(() => window.__osLook.squeezed()));
   const twoScrolls = () => page.evaluate(() => window.__osLook.twoScrolls());
   add('page', await twoScrolls());
   add('language', await page.evaluate(() => window.__osLook.german()));

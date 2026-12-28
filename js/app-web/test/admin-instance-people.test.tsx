@@ -334,13 +334,12 @@ describe("the instance's users", () => {
 
   it("offer no disable, demote or delete on the admin's own row", async () => {
     renderApp('/admin/users', api());
-    const alice = rowOf(await users(), 'Alice');
-    // The one left needs no menu.
-    expect(within(alice).queryByRole('button', { name: /^Actions for/ })).toBeNull();
-    expect(within(alice).queryByRole('button', { name: 'Disable' })).toBeNull();
-    expect(within(alice).queryByRole('button', { name: 'Remove instance admin' })).toBeNull();
-    expect(within(alice).queryByRole('button', { name: 'Delete' })).toBeNull();
-    expect(within(alice).queryByRole('button', { name: 'Reset link' })).toBeTruthy();
+    // In a menu as the other rows', whatever is left: a button would make the column as wide as its long words.
+    await openRowMenu(rowOf(await users(), 'Alice'));
+    expect(menuEntry('Reset link')).toBeTruthy();
+    expect(menuEntry('Disable')).toBeNull();
+    expect(menuEntry('Remove instance admin')).toBeNull();
+    expect(menuEntry('Delete')).toBeNull();
   });
 
   it('disable one, the row updating from the answer', async () => {

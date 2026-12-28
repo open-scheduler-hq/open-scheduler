@@ -36,13 +36,15 @@ export interface Column<T> {
 }
 
 /**
- * A header breaks between words or, hyphenated in the page's language, between syllables: never mid-word anywhere
- * (German "Organ/isatio/nen" at about 900 px). A cell's long value (an email address, a URL) may break anywhere.
+ * A column is as wide as its longest word: a text breaks between words, and a long one, hyphenated in the page's
+ * language, between syllables ("Organisa-tionen"); a name isn't, as a hyphen would look like a part of it. With
+ * `anywhere`, the browser made room for a column by breaking the words of the one beside it ("Passwo/rd"). What has no
+ * word to break at (a URL, an email address) says so itself.
  */
 const Listing = styled(ListTable)({
   margin: '16px 0',
-  '& th': { overflowWrap: 'normal', hyphens: 'auto' },
-  '& td': { overflowWrap: 'anywhere' },
+  '& :is(th, td)': { overflowWrap: 'break-word', hyphens: 'auto', hyphenateLimitChars: '12 5 5' },
+  '& :is(strong, a)': { hyphens: 'manual' },
 });
 
 export function AdminList<T>(props: {
@@ -234,6 +236,9 @@ function entryOf(item: ReactNode, index: number, close: () => void): ReactNode {
   );
 }
 
+/** A list with room for the row's buttons beside each other: its own width counts, not the window's (ui/table.tsx). */
+const ROOMY = '@container (min-width: 900px)';
+
 /**
  * A row's actions, each a button or a `ConfirmButton`: two side by side, more as the entries of a menu (`name`: the
  * row's, for the menu's button). `menu`: a menu also for two, where other rows of the list have more.
@@ -248,7 +253,7 @@ export function RowActions(props: { name?: string; menu?: boolean; children: Rea
         direction="row"
         useFlexGap
         // Where the table has the room, one line: a wrapped pair makes each row twice as high.
-        sx={{ display: 'inline-flex', flexWrap: { xs: 'wrap', lg: 'nowrap' }, gap: 1 }}
+        sx={{ display: 'inline-flex', flexWrap: 'wrap', gap: 1, [ROOMY]: { flexWrap: 'nowrap' } }}
       >
         {items}
       </Stack>

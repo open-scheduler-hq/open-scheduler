@@ -45,8 +45,13 @@ const ATTEMPTS_PAGE = 20;
 /** What a delivery came to: the answer's status, or why there was none. */
 const resultOf = (row: WebhookAttemptOut) => String(row.status_code ?? row.error ?? '');
 
-/** An address is one long word: without a width of its own its column would be a few letters wide. */
-const Address = styled(Link)({ display: 'inline-block', minWidth: '9rem' });
+/** An address is one long word: it breaks anywhere, without a hyphen, and has a width of its own for that. */
+const Address = styled(Link)({
+  display: 'inline-block',
+  minWidth: '11rem',
+  overflowWrap: 'anywhere',
+  hyphens: 'manual',
+});
 
 /** The library keeps the attempts for 30 days (`KEEP_ATTEMPTS`): only a newer webhook is known to have sent nothing. */
 const KEPT_MS = 30 * 86_400_000;
