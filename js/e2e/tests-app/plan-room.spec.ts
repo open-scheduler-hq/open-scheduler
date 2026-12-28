@@ -98,6 +98,87 @@ test('the timelines and calendars have the window but for a line above them', as
   }
 });
 
+test('on a phone, a calendar’s and a list’s own controls take two rows, and what they open stays in the window', async ({
+  page,
+}, info) => {
+  const { width } = page.viewportSize() ?? { width: 1400 };
+  test.skip(width >= 600, 'a phone’s');
+  const t = textsOf('en');
+  await signIn(page, PEOPLE.alice, t);
+  const { organization, workspace } = await company(page, `Two rows ${tagOf('en', info)}`, 'en');
+  for (const [view, panels] of [
+    ['calendar', ['Resources', 'Filter']],
+    ['list', ['Filter']],
+  ] as const) {
+    await page.goto(`/o/${organization}/w/${workspace}?view=${view}`);
+    await measured(page);
+    const bar = page.locator(`os-${view}`).getByRole('group', { name: t('ui.toolbar'), exact: true });
+    const parts = bar.locator('button:visible, select:visible');
+    const middles = await parts.evaluateAll((all) =>
+      all.map((part) => {
+        const { top, height } = part.getBoundingClientRect();
+        return Math.round(top + height / 2);
+      }),
+    );
+    expect.soft(new Set(middles).size, `${view}: ${middles}`).toBeLessThanOrEqual(2);
+    for (const name of panels) {
+      const button = bar.getByRole('button', { name, exact: true });
+      await button.click();
+      const panel = bar.getByRole('dialog');
+      const [box, under] = [await panel.boundingBox(), await button.boundingBox()];
+      if (!box || !under) throw new Error(`${view}: nothing opened`);
+      expect.soft(box.x, `${view}, ${name}: from`).toBeGreaterThanOrEqual(0);
+      expect.soft(box.x + box.width, `${view}, ${name}: to`).toBeLessThanOrEqual(width);
+      expect.soft(box.y, `${view}, ${name}: under its button`).toBeGreaterThanOrEqual(under.y + under.height);
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+    }
+  }
+});
+
+test('what a plan’s Filter and Resources open starts under its button, and follows when a phone is turned', async ({
+  page,
+}, info) => {
+  const phone = (page.viewportSize()?.width ?? 1400) < 600;
+  const language = info.project.name === 'german' ? 'de' : 'en';
+  const t = textsOf(language);
+  const resources = language === 'de' ? 'Ressourcen' : 'Resources';
+  await signIn(page, PEOPLE.alice, t);
+  const { organization, workspace } = await company(page, `Under ${tagOf(language, info)}`, language);
+  for (const [view, names] of [
+    ['timeline', ['Filter']],
+    ['calendar', [resources, 'Filter']],
+    ['list', ['Filter']],
+  ] as const) {
+    if (phone && view === 'timeline') continue; // a phone's opens in the menu
+    await page.setViewportSize(phone ? { width: 740, height: 700 } : { width: 1280, height: 800 });
+    await page.goto(`/o/${organization}/w/${workspace}?view=${view}`);
+    await measured(page);
+    const bar = page.locator(`os-${view}`).getByRole('group', { name: t('ui.toolbar'), exact: true });
+    for (const name of names) {
+      const button = bar.getByRole('button', { name, exact: true });
+      await button.click();
+      const panel = bar.getByRole('dialog');
+      const [box, under, row] = [await panel.boundingBox(), await button.boundingBox(), await bar.boundingBox()];
+      if (!box || !under || !row) throw new Error(`${view}: nothing opened`);
+      // Or as far before its button as it takes to end with the row.
+      const start = Math.min(under.x, row.x + row.width - box.width);
+      expect.soft(Math.abs(box.x - start), `${view}, ${name}`).toBeLessThanOrEqual(1);
+      if (phone) {
+        await page.setViewportSize({ width: 360, height: 740 });
+        await measured(page);
+        const turned = await panel.boundingBox();
+        expect.soft(turned?.x, `${view}, ${name}: from`).toBeGreaterThanOrEqual(0);
+        expect.soft((turned?.x ?? 0) + (turned?.width ?? 999), `${view}, ${name}: to`).toBeLessThanOrEqual(360);
+        await page.setViewportSize({ width: 740, height: 700 });
+        await measured(page);
+      }
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+    }
+  }
+});
+
 test('a timeline’s own controls take one row, and a menu at its end has what there is no room for', async ({
   page,
 }, info) => {

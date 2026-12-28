@@ -97,7 +97,9 @@ differently there too: see the end of Changed, and Fixed.
   room for is in a "⋯" menu at its end: first "Export CSV" and "Subscribe", then "Expand all" and "Collapse all", then
   "Utilization". That holds for `<os-timeline>` in a page of your own, and for its plugins' buttons, too; `<os-calendar>`
   and `<os-list>` fold their plugins' buttons the same way. Then the words "Group by" go too, for the eye alone, and a
-  long grouping is cut short; below about 700 px the rest may still take more rows.
+  long grouping is cut short; below about 700 px the rest may still take more rows. On a phone 360 px wide or
+  more, a calendar's and a list's controls take one or two rows, where they took up to four; on a small phone a third
+  while something is picked or filtered. What "Filter" and "Resources" open stays on the screen.
 - **A project's page has the project's name as its title**, with "Edit" and "New allocation" beside it, and so have
   Equipment & rooms' import, QR codes, and the rules and opening hours of a category or an item. They had the name of
   the page they belong to over their own.

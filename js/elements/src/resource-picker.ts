@@ -8,6 +8,7 @@
 import type { Timeline } from '@open-scheduler/core';
 import type { Translate } from './controls';
 import { matching, type PickerItem, pickerItems } from './form/resources';
+import { placeUnder } from './place-under';
 
 /** How far each level of the tree is indented. */
 const INDENT_PX = 14;
@@ -46,7 +47,6 @@ export class ResourcePicker {
     panel.id = this.#id;
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', this.#t('ui.resources.title'));
-    panel.style.left = `${anchor.offsetLeft}px`;
     panel.addEventListener('keydown', this.#onKey);
     panel.addEventListener('input', (event) => {
       if ((event.target as HTMLInputElement).type === 'search') this.#search();
@@ -56,6 +56,7 @@ export class ResourcePicker {
     this.#build(panel);
     this.sync(picked);
     anchor.after(panel);
+    placeUnder(anchor, panel);
     anchor.setAttribute('aria-expanded', 'true');
     anchor.setAttribute('aria-controls', this.#id);
     document.addEventListener('pointerdown', this.#onOutside, true);

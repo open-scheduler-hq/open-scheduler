@@ -11,8 +11,8 @@
  *
  * Wider than that but too narrow for one row, the "⋯" button stands at the row's end and lists what there is no room for:
  * first the plugins' buttons, then the controls marked `data-fold`, the lowest number first. Then the word before the
- * grouping goes, for the eye alone. What still doesn't fit wraps. The buttons themselves stay where they are, unseen: the
- * menu's run them.
+ * grouping goes, for the eye alone, and what still doesn't fit wraps, all of it as one row. The buttons themselves stay
+ * where they are, unseen: the menu's run them.
  */
 
 export interface ToolbarItem {

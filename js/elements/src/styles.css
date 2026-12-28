@@ -869,7 +869,12 @@
   background-color: var(--os-field, revert);
 }
 
-/* In a row that is still too long with all in its menu (toolbar.ts), a long choice is cut short. */
+/* In a row that is still too long with all in its menu (toolbar.ts), the buttons are narrower and a long choice is cut
+   short. */
+.os-toolbar-tight .os-toolbar-button {
+  padding-inline: 8px;
+}
+
 .os-toolbar-tight .os-grouping select {
   max-width: 9rem;
   text-overflow: ellipsis;
@@ -1033,7 +1038,27 @@
   white-space: nowrap;
 }
 
-/* All of them in the menu and still too long: the word before the grouping is left to those who hear it. */
+/* All of them in the menu and still too long: what is left wraps as one row, not group by group, so as not to take a row
+   for each; a panel then opens under all of it. The word before the grouping is left to those who hear it. */
+.os-toolbar-tight {
+  position: relative;
+  gap: 6px;
+}
+
+/* A long title takes two lines, or three, rather than a row of its own: beside a phone's buttons there is the height for
+   two. */
+.os-toolbar-tight .os-period {
+  flex: 1 1 7.5em;
+  align-self: center;
+  min-width: 7.5em;
+  max-width: max-content;
+  line-height: 1.2;
+}
+
+.os-toolbar-tight :is(.os-toolbar-controls, .os-controls, .os-nav, .os-grouping):not([hidden]) {
+  display: contents;
+}
+
 .os-toolbar-tight .os-grouping label > span {
   position: absolute;
   width: 1px;

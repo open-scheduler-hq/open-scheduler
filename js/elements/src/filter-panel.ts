@@ -7,6 +7,7 @@
  */
 import type { BookingType, Filter, FilterField } from '@open-scheduler/core';
 import type { Translate } from './controls';
+import { placeUnder } from './place-under';
 
 export interface FilterChoices {
   readonly fields: readonly FilterField[];
@@ -56,7 +57,6 @@ export class FilterPanel {
     panel.id = this.#id;
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', this.#t('ui.filter.title'));
-    panel.style.left = `${anchor.offsetLeft}px`;
     panel.addEventListener('keydown', this.#onKey);
     // The search box reports as the user types, a box when it's ticked: each once (a click sends both events).
     panel.addEventListener('input', (event) => {
@@ -72,6 +72,7 @@ export class FilterPanel {
     this.#build(panel, filter);
     this.sync(filter);
     anchor.after(panel);
+    placeUnder(anchor, panel);
     anchor.setAttribute('aria-expanded', 'true');
     anchor.setAttribute('aria-controls', this.#id);
     document.addEventListener('pointerdown', this.#onOutside, true);
