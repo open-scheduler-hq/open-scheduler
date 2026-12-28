@@ -39,6 +39,10 @@ it.each([
     ['Tisch Nord', 'Team Nebel'],
     ['TO', 'TE'],
   ],
+  [
+    ['Tisch Nord. ', 'Team Nebel.'],
+    ['TO', 'TE'],
+  ],
   // One that was alone with its letters keeps them for itself.
   [
     ['Team No', 'Team Ne', 'Team Nu', 'Tor Ost'],

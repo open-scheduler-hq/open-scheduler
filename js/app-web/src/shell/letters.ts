@@ -11,8 +11,8 @@ const WORDS = {
   last: (name: string) =>
     characters(
       name
-        .trim()
         .split(/[\s._]+/)
+        .filter(Boolean)
         .at(-1) ?? '',
     ),
   all: characters,
