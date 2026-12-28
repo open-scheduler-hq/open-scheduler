@@ -53,6 +53,8 @@ beforeEach(() => {
 afterEach(() => {
   process.env.TZ = ZONE;
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const ofToday = (request: FakeRequest) =>
@@ -145,30 +147,48 @@ describe('Off next week', () => {
     expect(screen.queryByText('Off next week')).toBeNull();
   });
 
-  it('stands beside the title, and has a button for those without room in its one line', async () => {
-    // The browser lays nothing out here: whoever isn't the first of a list is on its second line.
-    const line = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
-      return [...(this.parentElement?.children ?? [])].indexOf(this) >= 1 ? 40 : 0;
-    });
-    const two = ['p-ben', 'p-dan'].map((id) => leave(id, '2027-01-17T23:00:00Z', '2027-01-19T23:00:00Z'));
-    renderApp('/o/a/leave/calendar', world({ timeline: { bookings: two } }));
+  it('stands beside the title, and is a button to everyone where the line has no room for them', async () => {
+    // The browser lays nothing out here: the strips need 900 px, of `room`.
+    let room = 1000;
+    const watching = new Set<() => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly look: () => void) {}
+        observe = () => watching.add(this.look);
+        unobserve = () => {};
+        disconnect = () => watching.delete(this.look);
+      },
+    );
+    const resized = (width: number) =>
+      act(() => {
+        room = width;
+        for (const look of watching) look();
+      });
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => room);
+    renderApp('/o/a/leave/calendar', world({ timeline: { bookings } }));
     const list = await screen.findByRole('list', { name: 'Off next week' });
-    const strip = list.closest('section') as HTMLElement;
     const title = screen.getByRole('heading', { level: 1 });
-    expect(title.parentElement?.parentElement?.contains(strip)).toBe(true);
-    // All are in the list, for who hears it.
-    expect(within(list).getAllByRole('listitem')).toHaveLength(3); // and Cleo
-    const more = within(strip).getByRole('button', { name: '+2 more' });
-    expect([more.getAttribute('aria-expanded'), list.dataset.all]).toEqual(['false', 'false']);
-    fireEvent.click(more);
-    const fewer = within(strip).getByRole('button', { name: 'Show fewer' });
-    expect([fewer, fewer.getAttribute('aria-expanded'), list.dataset.all]).toEqual([more, 'true', 'true']);
-    fireEvent.click(fewer);
-    expect(list.dataset.all).toBe('false');
-    // One is off today: all of the line shows.
-    const today = screen.getByRole('list', { name: 'Off today' }).closest('section') as HTMLElement;
-    expect(within(today).queryByRole('button')).toBeNull();
-    line.mockRestore();
+    expect(title.parentElement?.parentElement?.contains(list)).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Off / })).toBeNull();
+    resized(600);
+    expect(screen.queryByRole('list', { name: 'Off next week' })).toBeNull();
+    // Its name says who, however little of it has room.
+    const button = within(screen.getByRole('heading', { name: /^Off next week/ })).getByRole('button');
+    expect(button.textContent).toBe('Off next week 2 Ben, Cleo');
+    button.focus();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'Off next week' });
+    const rows = within(dialog).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent?.replace(/\s/g, ' '))).toEqual(['Ben, Jan 18 – 19', 'Cleo, Jan 18 – 24']);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(button);
+    // With room again, everyone stands there again.
+    resized(1000);
+    expect(screen.getByRole('list', { name: 'Off next week' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Off / })).toBeNull();
   });
 
   it('says so when it can’t be read, which isn’t nobody', async () => {

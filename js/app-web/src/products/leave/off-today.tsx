@@ -11,7 +11,7 @@ import Chip from '@mui/material/Chip';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { weekStartDay } from '@open-scheduler/core';
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { dayStart, nextDay } from '../../admin/zoned';
 import { unwrap } from '../../api/problems';
@@ -19,6 +19,7 @@ import { type ApiState, useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { useClients } from '../../session/session';
+import { Dialog } from '../../ui/dialog';
 import { Loaded } from '../../ui/loaded';
 import { PersonAvatar } from '../../ui/person-avatar';
 import { type Away, type AwayDays, awayDays, awayIn, readTimeline } from './away';
@@ -199,136 +200,197 @@ export function OffTodayCard(props: { off: OffToday; data: LeaveData; calendar: 
   );
 }
 
-/** How high someone in a strip is, in pixels, and so a line of them. */
+/** How high someone in a strip is, in pixels, and so the line. */
 const CHIP = 32;
 
-/** One line of people: those without room in it are behind a button; a phone scrolls it sideways. */
-const Chips = styled('ul')(({ theme }) => ({
-  // What only a screen reader reads is placed absolutely, and would widen the page instead of this list.
-  position: 'relative',
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: 8,
-  minWidth: 0,
-  margin: 0,
-  padding: 0,
-  listStyle: 'none',
-  '&[data-all="false"]': { maxHeight: CHIP, overflow: 'hidden' },
-  [theme.breakpoints.down('sm')]: {
-    flexWrap: 'nowrap',
-    '&[data-all="false"]': { overflowX: 'auto' },
-    scrollbarWidth: 'none',
-  },
-}));
+/** Whether the strips have no room for everyone in their line. */
+const Short = createContext(false);
 
-/** The two strips, beside each other where there is room. */
-export const Strips = styled('div')(({ theme }) => ({
+const Outer = styled('div')({ position: 'relative', flex: '1 1 100%', minWidth: 0 });
+
+/** The strips as wide as they'd like to be. Without the room for it they are measured still, unseen and unheard. */
+const Wished = styled('div')({
+  '&[data-short="true"]': {
+    position: 'absolute',
+    inset: '0 0 auto',
+    height: 0,
+    overflow: 'hidden',
+    visibility: 'hidden',
+  },
+});
+
+/** The strips beside each other; under each other in a narrow window. */
+const Beside = styled('div')(({ theme }) => ({
   display: 'flex',
-  flex: '1 1 100%',
   alignItems: 'flex-start',
   gap: '8px 24px',
-  minWidth: 0,
-  [theme.breakpoints.down('md')]: { flexDirection: 'column', alignItems: 'stretch' },
+  [theme.breakpoints.down('md')]: { flexDirection: 'column' },
 }));
 
-/** As wide as its people; two that don't fit beside each other share the room. */
-const Line = styled('section')({ display: 'flex', alignItems: 'flex-start', gap: 12, minWidth: 0 });
-
-/** One of the lines: what it says, then `children`, which gets the title's id. */
-function Strip(props: { title: string; children(id: string): ReactNode }) {
-  const id = useId();
+/**
+ * The strips in the title's line: everyone in them, with the leave. Where the line has no room for that, each strip is
+ * a button with the names that do, which opens a dialog with everyone: the line never takes more from the calendar.
+ */
+export function Strips(props: { children: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const wished = useRef<HTMLDivElement>(null);
+  const [short, setShort] = useState(false);
+  useLayoutEffect(() => {
+    const [room, strips] = [outer.current, wished.current];
+    if (!room || !strips) return;
+    const look = () => setShort(strips.offsetWidth > room.clientWidth);
+    look();
+    if (typeof ResizeObserver === 'undefined') return;
+    const sizes = new ResizeObserver(look);
+    sizes.observe(room);
+    sizes.observe(strips);
+    return () => sizes.disconnect();
+  }, []);
   return (
-    <Line>
+    <Outer ref={outer}>
+      <Wished data-short={short}>
+        <Beside ref={wished} sx={{ width: 'max-content' }}>
+          {props.children}
+        </Beside>
+      </Wished>
+      {short && (
+        <Short.Provider value={true}>
+          <Beside>{props.children}</Beside>
+        </Short.Provider>
+      )}
+    </Outer>
+  );
+}
+
+/** Someone who is off: what a strip says of them, and what the dialog does. */
+interface Someone {
+  readonly key: string;
+  readonly name: string;
+  readonly said: ReactNode;
+  readonly row: ReactNode;
+}
+
+/** One of the strips: who is off, or `nobody`, which is said instead. */
+function Strip(props: {
+  title: string;
+  read: ApiState<unknown>;
+  loading: boolean;
+  people: readonly Someone[];
+  nobody?: string;
+}) {
+  const { title, read, people } = props;
+  const id = useId();
+  const short = useContext(Short);
+  if (short && people.length > 0 && !read.problem) return <ShortStrip title={title} people={people} />;
+  return (
+    <Box component="section" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, minWidth: 0 }}>
       <Typography
         id={id}
         variant="subtitle2"
         component="h2"
         sx={{ flex: 'none', lineHeight: `${CHIP}px`, color: 'text.secondary' }}
       >
-        {props.title}
+        {title}
       </Typography>
-      {props.children(id)}
-    </Line>
+      <Loaded loading={props.loading} line problem={read.problem} reload={read.reload}>
+        {people.length === 0 ? (
+          <Typography variant="body2" sx={{ lineHeight: `${CHIP}px` }}>
+            {props.nobody}
+          </Typography>
+        ) : (
+          <Chips aria-labelledby={id}>
+            {people.map((person) => (
+              <li key={person.key}>
+                <Chip
+                  variant="outlined"
+                  avatar={<PersonAvatar name={person.name} size={24} />}
+                  label={person.said}
+                  sx={{ height: CHIP, borderRadius: 4, bgcolor: 'background.paper' }}
+                />
+              </li>
+            ))}
+          </Chips>
+        )}
+      </Loaded>
+    </Box>
   );
 }
 
-/** The people of a strip, in one line; what has no room in it comes with the button after it, which says how many. */
-function InOneLine(props: { labelledBy: string; children: ReactNode }) {
-  const { t } = useI18n();
-  const list = useRef<HTMLUListElement>(null);
-  const [behind, setBehind] = useState(0);
-  const [all, setAll] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: other people may take more room, or less.
-  useLayoutEffect(() => {
-    const element = list.current;
-    if (!element) return;
-    const look = () => {
-      const people = [...element.children] as HTMLElement[];
-      const first = people[0]?.offsetTop ?? 0;
-      setBehind(people.filter((person) => person.offsetTop > first).length);
-    };
-    look();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(look);
-    observer?.observe(element);
-    return () => observer?.disconnect();
-  }, [props.children]);
-  return (
-    <>
-      <Chips ref={list} aria-labelledby={props.labelledBy} data-all={all && behind > 0}>
-        {props.children}
-      </Chips>
-      {behind > 0 && (
-        <Button
-          size="small"
-          variant="text"
-          aria-expanded={all}
-          onClick={() => setAll(!all)}
-          sx={{ flex: 'none', minWidth: 0, minHeight: CHIP, whiteSpace: 'nowrap' }}
-        >
-          {all ? t('app.leave.calendar.fewer') : t('app.leave.calendar.more', { count: behind })}
-        </Button>
-      )}
-    </>
-  );
-}
+const Chips = styled('ul')({
+  // What only a screen reader reads is placed absolutely, and would widen the page instead of this list.
+  position: 'relative',
+  display: 'flex',
+  gap: 8,
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+});
 
-/** Someone in a strip, and what is said of them. */
-function Someone(props: { name: string; children: ReactNode }) {
+/** "Off today 3 Ben, Cleo, D…": how many and the names there is room for; its dialog has everyone and their leave. */
+function ShortStrip(props: { title: string; people: readonly Someone[] }) {
+  const { title, people } = props;
+  const [open, setOpen] = useState(false);
   return (
-    <li>
-      <Chip
+    <Typography
+      variant="subtitle2"
+      component="h2"
+      sx={{
+        display: 'flex',
+        minWidth: 0,
+        // Beside each other they share the line, and none takes more than it needs.
+        flex: { md: '1 1 0' },
+        maxWidth: { xs: '100%', md: 'max-content' },
+      }}
+    >
+      <Button
         variant="outlined"
-        avatar={<PersonAvatar name={props.name} size={24} />}
-        label={props.children}
-        sx={{ height: CHIP, borderRadius: 4, bgcolor: 'background.paper' }}
-      />
-    </li>
+        size="small"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+        sx={{ minWidth: 0, minHeight: CHIP, gap: 1, justifyContent: 'flex-start', whiteSpace: 'nowrap' }}
+      >
+        {/* The spaces are for its name; its parts stand apart by the gap. */}
+        <Box component="span" sx={{ flex: 'none', color: 'text.secondary' }}>
+          {title}
+        </Box>{' '}
+        <span>{people.length}</span>{' '}
+        <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 400 }}>
+          {people.map((person) => person.name).join(', ')}
+        </Box>
+      </Button>
+      {open && (
+        <Dialog title={title} maxWidth="xs" onClose={() => setOpen(false)}>
+          <People aria-label={title}>
+            {people.map((person) => (
+              <Box component="li" key={person.key} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1 }}>
+                <PersonAvatar name={person.name} />
+                {person.row}
+              </Box>
+            ))}
+          </People>
+        </Dialog>
+      )}
+    </Typography>
   );
 }
 
 export function OffTodayStrip(props: { off: OffToday; data: LeaveData }) {
   const { t } = useI18n();
   const { read, today } = props.off;
+  const said = (away: Away, under: boolean) => <AwayParts away={away} today={today} data={props.data} under={under} />;
   return (
-    <Strip title={t('app.leave.calendar.today')}>
-      {(id) => (
-        <Loaded loading={!read.data && !read.problem} line problem={read.problem} reload={read.reload}>
-          {read.data?.length === 0 ? (
-            <Typography variant="body2" sx={{ lineHeight: `${CHIP}px` }}>
-              {t('app.leave.calendar.nobody')}
-            </Typography>
-          ) : (
-            <InOneLine labelledBy={id}>
-              {read.data?.map((away) => (
-                <Someone key={keyOf(away)} name={away.name}>
-                  <AwayParts away={away} today={today} data={props.data} />
-                </Someone>
-              ))}
-            </InOneLine>
-          )}
-        </Loaded>
-      )}
-    </Strip>
+    <Strip
+      title={t('app.leave.calendar.today')}
+      read={read}
+      loading={!read.data && !read.problem}
+      nobody={t('app.leave.calendar.nobody')}
+      people={(read.data ?? []).map((away) => ({
+        key: keyOf(away),
+        name: away.name,
+        said: said(away, false),
+        row: said(away, true),
+      }))}
+    />
   );
 }
 
@@ -339,25 +401,31 @@ export function OffNextWeekStrip(props: { read: ApiState<AwayDays[] | undefined>
   if (!read.problem && !read.data?.length) return null;
   const format = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const at = (day: string) => new Date(`${day}T00:00:00Z`);
+  const said = ({ name, days }: AwayDays, under: boolean) => (
+    <Box
+      component="span"
+      sx={{ display: 'flex', minWidth: 0, ...(under ? { flexDirection: 'column' } : { gap: 0.75 }) }}
+    >
+      <Box component="span" sx={{ fontWeight: under ? 550 : 600, overflowWrap: 'anywhere' }}>
+        {name}
+      </Box>
+      <span className="visually-hidden">, </span>
+      <Box component="span" sx={{ color: 'text.secondary', ...(under ? { typography: 'body2' } : {}) }}>
+        {days.map(({ first, last }) => format.formatRange(at(first), at(last))).join(', ')}
+      </Box>
+    </Box>
+  );
   return (
-    <Strip title={t('app.leave.calendar.nextWeek')}>
-      {(id) => (
-        <Loaded loading={false} problem={read.problem} reload={read.reload}>
-          <InOneLine labelledBy={id}>
-            {read.data?.map(({ personId, name, days }) => (
-              <Someone key={personId} name={name}>
-                <Box component="span" sx={{ fontWeight: 600 }}>
-                  {name}
-                </Box>
-                <span className="visually-hidden">, </span>
-                <Box component="span" sx={{ ml: 0.75, color: 'text.secondary' }}>
-                  {days.map(({ first, last }) => format.formatRange(at(first), at(last))).join(', ')}
-                </Box>
-              </Someone>
-            ))}
-          </InOneLine>
-        </Loaded>
-      )}
-    </Strip>
+    <Strip
+      title={t('app.leave.calendar.nextWeek')}
+      read={read}
+      loading={false}
+      people={(read.data ?? []).map((away) => ({
+        key: away.personId,
+        name: away.name,
+        said: said(away, false),
+        row: said(away, true),
+      }))}
+    />
   );
 }

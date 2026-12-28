@@ -38,7 +38,8 @@ export function subscribeTo(
   const run = async (ctx: ViewContext) => {
     try {
       await action.run(inRooms(ctx, shown()));
-    } catch {
+    } catch (error) {
+      console.error(error);
       ctx.toast(ctx.t('unknown'), 'error');
     }
   };

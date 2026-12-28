@@ -7,10 +7,10 @@
  *   keeps the room, the view, the day and which of the two shows (`?room=&view=&date=&show=`); without them: the first
  *   room, the view each opens in (the timeline a day; the calendar a week, on a phone a day), Equipment's today, and
  *   the one this person had last in this browser, at first the calendar. Only a view someone picks is kept, for both.
- * - Their own controls are off: the page's bar has the room, Today, Back, Forward, Day and Week, and names the
- *   period, a week from the locale's first day as their weeks start. Of the plugins' toolbar buttons only Subscribe
- *   shows: a calendar feed of the room on the calendar, or of the timeline's rooms. A booking is named by its note,
- *   else by its person, else its category; its tooltip says the person too.
+ * - Their own controls are off: the page's bar has Today, Back, Forward, Day and Week, and names the period, a week from
+ *   the locale's first day as their weeks start. The room stands beside the title. So does Subscribe, the only one of
+ *   the plugins' toolbar buttons here: a calendar feed of the room on the calendar, or of the timeline's rooms. A
+ *   booking is named by its note, else by its person, else its category; its tooltip says the person too.
  * - The timeline's week has days wide enough to see an hour and to hit it, and scrolls to the ones that don't fit.
  * - The timeline's rows are the rooms the list offers, under their sites. The list then says which room "Book" means:
  *   the way in for the keyboard and for phones, in both.

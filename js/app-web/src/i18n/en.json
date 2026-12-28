@@ -2151,8 +2151,6 @@
   "app.leave.home.openCalendar": "Team calendar",
   "app.leave.calendar.today": "Off today",
   "app.leave.calendar.nextWeek": "Off next week",
-  "app.leave.calendar.more": "+{count} more",
-  "app.leave.calendar.fewer": "Show fewer",
   "app.leave.calendar.nobody": "Everyone is in today.",
   "app.leave.calendar.nobodyHint": "Nobody from your organization is away.",
   "app.leave.calendar.away": "{name}, {type}",

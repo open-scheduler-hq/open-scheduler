@@ -1,12 +1,13 @@
 /**
  * A page that shows a timeline or a calendar gives it the window: the title, what narrows the plan and the buttons
  * share one line over it, and it reaches to the window's end whatever stands above it, so its rows scroll and not the
- * page. On a phone the line takes more than one, and the plan still ends over the bar.
+ * page. On a phone the line takes more than one, and the plan still ends over the bar. Who is off, beside the Team
+ * calendar's title, takes one line however many they are.
  */
 import type { Page } from '@playwright/test';
-import { asPerson, PEOPLE } from './api';
+import { addDays, asPerson, every, PEOPLE } from './api';
 import { expect, test } from './fixtures';
-import { germanOrganization, tagOf } from './products';
+import { germanOrganization, productWorkspace, startOfDay, tagOf, todayIn } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
 
@@ -93,5 +94,92 @@ test('the timelines and calendars have the window but for a line above them', as
     if (phone || path === 'planning') continue;
     expect.soft(plan.floor - plan.bottom, said).toBeGreaterThanOrEqual(0);
     expect.soft(plan.down, said).toBeLessThanOrEqual(0);
+  }
+});
+
+/** With a long name among them, which alone may be too much for the line. */
+const OFF = ['Alexandra Müller-Lüdenscheidt', 'Ben Okafor', 'Cleo Rossi', 'Dan Berg', 'Emma Lindqvist'];
+
+test('nobody who is off is cut off beside the Team calendar’s title, and naming all moves nothing', async ({
+  page,
+}, info) => {
+  const language = info.project.name === 'german' ? 'de' : 'en';
+  const t = textsOf(language);
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `Off ${tagOf(language, info)}`, language, ZONE);
+  await alice.app('POST', '/products/products.leave', { answers: {} }, organization);
+  const workspace = await productWorkspace(alice, organization, 'products.leave');
+  const types = await every<{ id: string; name: string }>(
+    alice,
+    `/booking-types?workspace_id=${workspace}&limit=100`,
+    organization,
+  );
+  const sick = types.find((type) => type.name === (language === 'de' ? 'Krankheit' : 'Sick leave'));
+  const today = todayIn(ZONE);
+  const strips = [t('app.leave.calendar.today'), t('app.leave.calendar.nextWeek')];
+  const main = page.getByRole('main');
+  const phone = (page.viewportSize()?.width ?? 1400) < 600;
+  const sizes = phone ? [page.viewportSize()] : [1280, 1440, 2520].map((width) => ({ width, height: 800 }));
+
+  const off: string[] = [];
+  const recorded = async (name: string) => {
+    const person = await alice.library<{ id: string }>(
+      'POST',
+      '/plugins/products/people',
+      { name, fields: {} },
+      organization,
+    );
+    // Sick leave asks nobody. From today into next week, whatever day it is.
+    const booking = {
+      booking_type_id: sick?.id,
+      start: startOfDay(today, ZONE),
+      end: startOfDay(addDays(today, 15), ZONE),
+      resources: [{ resource_id: person.id }],
+    };
+    await alice.library('POST', '/bookings', booking, organization);
+    off.push(name);
+  };
+  for (const names of [OFF.slice(0, 1), OFF.slice(1)]) {
+    for (const name of names) await recorded(name);
+    for (const size of sizes) {
+      if (size) await page.setViewportSize(size);
+      await page.goto(`/o/${organization}/leave/calendar`);
+      const before = await measured(page);
+      const at = `${off.length} off, ${size?.width} px`;
+      expect.soft(before.across, at).toBeLessThanOrEqual(0);
+      // The notice that the reader isn't in People may take two lines there, the strips only one.
+      if (!phone) expect.soft(before.top, at).toBeLessThanOrEqual(210);
+      // With the room for it, whoever is off stands there with their leave.
+      const roomy = size?.width === 2520 && off.length === 1;
+      for (const title of strips) {
+        const list = main.getByRole('list', { name: title });
+        if (roomy) await expect(list).toBeVisible();
+        if (await list.isVisible()) {
+          // Everyone, in one line, and none of them under the page's button or out of the window.
+          const cut = await list.evaluate((element) => {
+            const buttons = document.querySelector('[data-page-actions]')?.getBoundingClientRect();
+            const first = element.firstElementChild?.getBoundingClientRect();
+            return [...element.children].flatMap((person) => {
+              const { top, right } = person.getBoundingClientRect();
+              const under = buttons && top < buttons.bottom && right > buttons.left;
+              return top !== first?.top || right > innerWidth || under ? [person.textContent] : [];
+            });
+          });
+          expect.soft(cut, `${title}, ${at}`).toEqual([]);
+          await expect.soft(list.getByRole('listitem'), `${title}, ${at}`).toHaveCount(off.length);
+          continue;
+        }
+        const button = main.getByRole('button', { name: new RegExp(`^${title} ${off.length} `) });
+        await expect(button, `${title}, ${at}`).toBeInViewport({ ratio: 1 });
+        await button.click();
+        const dialog = page.getByRole('dialog', { name: title, exact: true });
+        for (const name of off) await expect(dialog.getByRole('listitem').filter({ hasText: name })).toBeVisible();
+        expect.soft((await measured(page)).top, `${title}, ${at}`).toBe(before.top);
+        await dialog.getByRole('button', { name: t('app.close'), exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        await expect(button).toBeFocused();
+      }
+    }
   }
 });

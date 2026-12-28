@@ -62,7 +62,8 @@ little of its height as it can.
 - **`Plan`** takes the height that is left, down to the window's end, whatever stands above it. No page works out a
   height of its own. A bar of the page's own goes into `bar`.
 - **Nothing alone on a line:** a plugin's single button for a toolbar goes among the page's buttons (Subscribe, on
-  Rooms), a list that may be long stays on one line with a button for the rest ("Off today").
+  Rooms). A list that may be long is measured (`Strips` of the Team calendar): with no room for all of it in the line,
+  it's a button that opens a dialog with everyone.
 - `plan-room.spec.ts` measures it in every browser: how far down the plan begins, that it ends where the window does,
   and that the page itself doesn't scroll.
 
@@ -160,6 +161,7 @@ useBookingChanged((booking) => (booking ? list.replace(booking) : list.reload())
 | `js/app-web/check-size.ts` | A first page of more than 560 KB, compressed | `just app-web`, at the end of the build |
 | `js/e2e/tests-app/dialogs.spec.ts` | Back dropping what was entered in a dialog without asking, in Chromium, WebKit and Firefox | `just e2e-app` |
 | `js/e2e/tests-app/details.spec.ts` | A list that lost its place under a booking's or an item's details, or a booking's buttons out of view, on a desktop and on phones | `just e2e-app` |
+| `js/e2e/tests-app/plan-room.spec.ts` | A timeline or a calendar that begins further down or ends before the window does, a page that scrolls beside it, somebody in "Off today" cut off | `just e2e-app` |
 | `js/e2e/tests-app/every-page.spec.ts` | On every page, in light and dark, on a desktop and 320 px wide: faint text, a control without a name, a page wider than the screen, Tab in the wrong order | `just e2e-app` |
 
 A new page needs an entry in `every-page.spec.ts`: its list is held against the app's routes and the products' pages, so

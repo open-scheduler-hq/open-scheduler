@@ -223,6 +223,7 @@ beforeEach(() => {
 afterEach(() => {
   process.env.TZ = ZONE;
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('the rooms', () => {
@@ -296,6 +297,7 @@ describe('the rooms', () => {
     await calendar();
     const asked: string[] = [];
     const told: string[] = [];
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const as = (name: string) =>
       viewContext({
         dialog: async () => {
@@ -309,6 +311,8 @@ describe('the rooms', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
     await waitFor(() => expect(told).toEqual(['error: Something went wrong.']));
     expect(asked).toEqual(['second']);
+    // For who looks into it: the page only says that it didn't work.
+    expect(logged.mock.calls).toEqual([[new Error('broken')]]);
   });
 
   it('makes a feed of the room the calendar shows, called like it', async () => {

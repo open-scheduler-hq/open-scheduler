@@ -59,7 +59,8 @@ export const Tools = styled('div')(({ theme }) => ({
   minWidth: 0,
   '& .field > .MuiInputLabel-root': { flex: 'none', marginBottom: 0 },
   '& > * > .field': { ...INLINE, flex: '0 1 auto', width: 'auto' },
-  '& > * > .field > .MuiInputBase-root': { flex: '0 1 auto', width: '13rem' },
+  // As wide as what is chosen: a room's name may be long.
+  '& > * > .field > .MuiInputBase-root': { flex: '0 1 auto', width: 'auto', minWidth: '13rem', maxWidth: '18rem' },
   '& .book-it': { flex: '1 1 24rem', minWidth: 0, marginBottom: 0 },
   '& .book-it .field': INLINE,
   '& .book-it .field > .MuiInputBase-root': { flex: '1 1 0' },
@@ -68,7 +69,7 @@ export const Tools = styled('div')(({ theme }) => ({
   [theme.breakpoints.down(ONE_LINE)]: { flex: '1 0 100%' },
   [theme.breakpoints.down('sm')]: {
     '& > * > .field': { ...INLINE, flex: '1 1 100%' },
-    '& > * > .field > .MuiInputBase-root': { flex: '1 1 0', width: 'auto' },
+    '& > * > .field > .MuiInputBase-root': { flex: '1 1 0', minWidth: 0, maxWidth: 'none' },
   },
 }));
 

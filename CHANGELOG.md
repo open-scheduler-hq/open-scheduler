@@ -85,8 +85,9 @@ differently there too: see the end of Changed, and Fixed.
   loads. The products' pages use the whole window, and "Getting started" is one line over them.
 - **The timelines and calendars have the window.** On Rooms, the Team calendar, the Schedule and every workspace, the
   title, what narrows the plan, who is off and the buttons share one line, and the plan reaches to the window's end
-  whatever stands above it: on a laptop, Rooms and the Schedule show about a quarter more. "Off today" and "Off next
-  week" stand beside each other, each on one line, with "+3 more" for those without room.
+  whatever stands above it: on a laptop, Rooms shows about a quarter more, the Schedule about an eighth. "Off today" and
+  "Off next week" stand beside each other; where the line has no room for everyone, each is a button that says how many
+  and who, and opens a list with their leave.
 - **Adding and editing opens a dialog over the list**, in the whole app, instead of another page: items, categories and
   sites, people and locations, leave types and allowances, projects, clients and open roles, groups, roles, invitations
   and webhooks, sign-in providers, and everything under Advanced. The list stays where it was, says what was done and
