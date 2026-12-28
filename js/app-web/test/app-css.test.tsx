@@ -1,7 +1,7 @@
 /**
- * The app's style files and MUI's on one page: the tables' headers break between syllables, never mid-word anywhere
- * (German "Organ/isatio/nen" at about 900 px), while a cell's long value (an email address, a URL) may still break
- * anywhere; a link that is a button looks like one; a refused group's edge; a plugin's own controls.
+ * The app's style files and MUI's on one page: a table's words break between syllables, never mid-word anywhere
+ * (German "Organ/isatio/nen" at about 900 px), while an email address or a URL may still break anywhere; a link that
+ * is a button looks like one; a refused group's edge; a plugin's own controls.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -11,6 +11,7 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
+import { Email } from '../src/admin/entry';
 import { AdminList } from '../src/admin/list';
 import { FRAMED } from '../src/admin/rows';
 import { Field, FieldGroup } from '../src/ui/field';
@@ -24,21 +25,29 @@ afterEach(() => {
 });
 
 describe('a list on the shared table', () => {
-  it('breaks its headers between words or syllables, and a long value anywhere', () => {
+  it('breaks between words, a long one between its syllables, and an address anywhere', () => {
     addSheet();
     renderPart(
       <AdminList
         caption="Members"
         empty="None."
-        columns={[{ key: 'email', label: 'Organisationen', cell: (email: string) => email }]}
+        columns={[
+          { key: 'email', label: 'Organisationen', cell: (email: string) => <Email>{email}</Email> },
+          { key: 'role', label: 'Rolle', cell: () => 'Genehmigerin' },
+        ]}
         rows={['someone@x.example']}
         rowKey={(email) => email}
       />,
     );
-    const header = getComputedStyle(screen.getByRole('columnheader', { name: 'Organisationen' }));
-    expect([header.overflowWrap, header.hyphens]).toEqual(['normal', 'auto']);
-    const cell = screen.getByText('someone@x.example').closest('td, th') as Element;
-    expect(getComputedStyle(cell).overflowWrap).toBe('anywhere');
+    const breaks = (element: Element) => {
+      const { overflowWrap, hyphens } = getComputedStyle(element);
+      return [overflowWrap, hyphens];
+    };
+    // `break-word`, not `anywhere`: a column is then never narrower than its longest word.
+    expect(breaks(screen.getByRole('columnheader', { name: 'Organisationen' }))).toEqual(['break-word', 'auto']);
+    expect(breaks(screen.getByRole('cell', { name: 'Genehmigerin' }))).toEqual(['break-word', 'auto']);
+    // An address is no word: it breaks where it must, and gets no hyphen that isn't in it.
+    expect(breaks(screen.getByText('someone@x.example'))).toEqual(['anywhere', 'manual']);
   });
 });
 

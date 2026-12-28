@@ -126,7 +126,10 @@ test.describe('in a month, the view waits for the user to let go', () => {
     expect([moved.start, moved.end].map(Date.parse)).toEqual(
       ['2026-12-11T08:00:00Z', '2026-12-14T08:00:00Z'].map(Date.parse),
     );
-    // The bar just dropped stays in sight; the next new width brings today back, as ever.
+    // The bar just dropped stays in sight, on a page that gets lower too; the next new width brings today back, as ever.
+    await page.waitForTimeout(600);
+    expect((await onScreen(page))[0]).toBe(first);
+    await page.setViewportSize({ width: 900, height: HEIGHT - 80 });
     await page.waitForTimeout(600);
     expect((await onScreen(page))[0]).toBe(first);
     await setWidth(page, 880);

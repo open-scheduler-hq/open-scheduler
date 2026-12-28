@@ -392,6 +392,8 @@ export class OsTimeline extends HTMLElement {
   #opened: Opened | undefined;
   /** Watches the time axis's width, which the days on screen depend on. */
   #axis: ResizeObserver | undefined;
+  /** The axis's width when it last changed. */
+  #axisWas: number | undefined;
   /** The time axis when the user took hold of a bar (`#daysMoved`). */
   #heldAt: AxisPlace | undefined;
   /** How wide the rows' scrollbar was when it last showed. */
@@ -715,6 +717,7 @@ export class OsTimeline extends HTMLElement {
     this.#images = undefined;
     this.#axis?.disconnect();
     this.#axis = undefined;
+    this.#axisWas = undefined;
     this.#scheduler?.destroy();
     this.#scheduler = undefined;
     this.#sayEmpty();
@@ -1505,12 +1508,15 @@ export class OsTimeline extends HTMLElement {
    * The axis's width changed: with the element's or the name column's, or as the element was hidden or shown. A move it
    * was hidden in the middle of, or made while hidden, is placed once it's shown. A bar the user holds goes back where
    * its days moved from under the pointer; otherwise the view stays where it is for as long as they hold it (M5 spec
-   * §10).
+   * §10). Another height alone, a line that appears on the page, moves no day.
    */
   #axisChanged(): void {
     const scheduler = this.#scheduler;
     if (!scheduler) return;
-    if (this.#axisWidth(scheduler) > 0) {
+    const width = this.#axisWidth(scheduler);
+    if (width === this.#axisWas) return;
+    this.#axisWas = width;
+    if (width > 0) {
       this.#checkHeld(scheduler);
       this.#refit();
       return;

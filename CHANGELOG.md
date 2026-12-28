@@ -307,6 +307,8 @@ differently there too: see the end of Changed, and Fixed.
   could end up months away, and be saved. Where other days come under the pointer, the bar now goes back to where it
   was, as with Escape, also when the page moves the timeline; elsewhere the drag goes on, and the view stays where it
   is.
+- A bar just dropped stays in sight on a page that gets higher or lower, as when a line of yours appears above or below
+  `<os-timeline>`. If its width had changed while the bar was held, the timeline went back to today.
 - **Screen readers hear the days on screen** as the timeline's axis is named: "Time axis showing Dec 13, 2026 to
   Dec 24, 2026", in a day with the hours. The dates could be months off and didn't follow Back and Forward, and a
   year's were "00:00 to 00:00".
