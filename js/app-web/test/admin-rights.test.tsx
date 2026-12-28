@@ -55,6 +55,9 @@ function api() {
     'PUT /api/app/v1/organization/groups/{group_id}/members': (request) =>
       write({ ...CREW, member_ids: (request.body as { user_ids: string[] }).user_ids }),
     'DELETE /api/app/v1/organization/groups/{group_id}': () => write(null, 204),
+    'POST /api/v1/roles/presets': () => write([{ ...LEAD, created: false, gained: ['workspace.view'] }]),
+    'PATCH /api/app/v1/organization/members/{user_id}': () =>
+      write(memberOut({ id: 'u-bob', display_name: 'Bob', groups: ['g-crew'] })),
   });
 }
 
@@ -123,6 +126,18 @@ describe('the navigation’s workspaces', () => {
         await press('Yes, delete Lab lead');
       },
     ],
+    ['the preset roles are brought up to date', '/o/a/admin/roles', () => press('Add missing preset roles')],
+    [
+      'a member’s groups change',
+      '/o/a/admin/members',
+      async () => {
+        fireEvent.click(await screen.findByRole('button', { name: 'Actions for Bob' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Groups' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        fireEvent.click(dialog.getByRole('checkbox', { name: 'Crew' }));
+        fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+      },
+    ],
   ])('are read again when %s', async (_, path, act) => {
     renderApp(path, api());
     // By its address: under an open dialog the navigation has no roles.
@@ -130,5 +145,34 @@ describe('the navigation’s workspaces', () => {
     await waitFor(() => expect(others()).toEqual(['Team']));
     await act();
     await waitFor(() => expect(others()).toEqual(['Team', 'Lab']));
+  });
+});
+
+describe('who takes their own administration away', () => {
+  it('no longer finds its entries in the navigation, nor in their own menu', async () => {
+    let tenantAdmin = true;
+    const mine = assignmentOut('a-mine', ROLES[0] as (typeof ROLES)[number], 'u-alice');
+    renderApp(
+      '/o/a/admin/assignments',
+      adminApi({
+        ...namesRoutes([memberOut({ id: 'u-alice', display_name: 'Alice' })]),
+        'GET /api/v1/me': () => json({ user: { id: 'u-alice', groups: [] }, tenant_admin: tenantAdmin }),
+        'GET /api/v1/role-assignments': () => json({ items: [mine], next_cursor: null }),
+        'DELETE /api/v1/role-assignments/{role_assignment_id}': () => {
+          tenantAdmin = false;
+          return new Response(null, { status: 204 });
+        },
+      }),
+    );
+    const entry = () => document.querySelector('nav a[href="/o/a/admin/organization"]');
+    await screen.findByRole('table', { name: 'Assignments' });
+    const nav = within(screen.getByRole('navigation', { name: 'Navigation' }));
+    expect(await nav.findByRole('link', { name: 'Organization admin' })).toBeTruthy();
+    await takeAway();
+    expect(await screen.findByText(/^Only the organization's administrators/)).toBeTruthy();
+    await waitFor(() => expect(entry()).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Alice' }));
+    await screen.findByRole('menuitem', { name: 'Sign out' });
+    expect(screen.queryByRole('menuitem', { name: 'Administration' })).toBeNull();
   });
 });

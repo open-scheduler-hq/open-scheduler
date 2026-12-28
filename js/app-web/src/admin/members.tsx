@@ -347,6 +347,7 @@ function MemberGroups(props: {
   const { t } = useI18n();
   const { app } = useClients();
   const { status } = useSignedIn();
+  const rightsChanged = useRightsChanged();
   const { member, names } = props;
   const synced = member.groups.filter((id) => names.group(id)?.synced === true);
   const save = async (data: FormData) => {
@@ -359,6 +360,7 @@ function MemberGroups(props: {
         }),
       ),
     );
+    rightsChanged();
   };
   return (
     <FormDialog

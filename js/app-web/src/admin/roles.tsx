@@ -23,6 +23,7 @@ import { Named } from './entry';
 import { AdminList, Lead } from './list';
 import { type RoleOut, readAdminNames, roleName } from './names';
 import { refusalText, useRereadOnForbidden } from './refusal';
+import { useRightsChanged } from './rights';
 import { EditRole, NewRole } from './role';
 import { StatusLine } from './status-line';
 
@@ -48,6 +49,7 @@ export function RolesPage() {
   }, [dialog.value]);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const focusRow = useFocusRow(names.data, statusLine);
+  const rightsChanged = useRightsChanged();
 
   const addPresets = async () => {
     setNote(null);
@@ -62,6 +64,7 @@ export function RolesPage() {
         ...(updated.length > 0 ? [t('app.roles.presetsUpdated', { names: updated.join(', ') })] : []),
       ];
       setNote(parts.length > 0 ? parts.join(' ') : t('app.roles.presetsCurrent'));
+      if (updated.length > 0) rightsChanged();
       names.reload();
     } catch (error) {
       const found = problemOf(error);

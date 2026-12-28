@@ -15,7 +15,6 @@ import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useTenantAdmin } from '../admin/use-me';
 import { problemOf, unwrap } from '../api/problems';
 import { useI18n } from '../i18n/provider';
 import { nameOf } from '../plugins/load';
@@ -48,9 +47,8 @@ export function Header(props: { organization: string | null }) {
   const [nudge, setNudge] = useState(0);
   useNoticesRead(() => setNudge((value) => value + 1));
   useApprovalsChanged(() => setNudge((value) => value + 1));
-  // Its own read: when it fails, only the link to the administration is missing. A
-  // workspace's admins get the link too, from the shell's workspaces.
-  const admin = useTenantAdmin(organization).admin === true || shell?.workspaceAdmin === true;
+  // For the link to the administration: a workspace's admins have it too.
+  const admin = shell?.tenantAdmin === true || shell?.workspaceAdmin === true;
 
   usePoll(
     async () => {

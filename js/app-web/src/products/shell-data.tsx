@@ -128,6 +128,7 @@ function useShellData(organization: string): Shell {
   const { app, library, products } = useClients();
   const admin = useTenantAdmin(organization);
   const tenantAdmin = admin.admin === true;
+  const { reread: adminAgain } = admin;
   // Still asked: a page that sends non-admins away waits (a failed question counts as no).
   const asking = admin.admin === null && admin.problem === null;
   const directory = useApi((signal) => readDirectory(products, signal), [products, organization]);
@@ -204,6 +205,7 @@ function useShellData(organization: string): Shell {
         again();
         spacesAgain();
         peopleAgain();
+        adminAgain();
       },
     };
   }, [
@@ -217,6 +219,7 @@ function useShellData(organization: string): Shell {
     people,
     peopleAgain,
     tenantAdmin,
+    adminAgain,
     loading,
     named,
     settled,
