@@ -19,8 +19,9 @@ differently there too: see the end of Changed, and Fixed.
   phone, once signed in, it's in the menu under your initials. Auto, the default, follows your system, and the browser
   remembers your choice.
 - **The sidebar can be collapsed.** The button at its top leaves only the icons, which gives a timeline or a calendar
-  more room; each icon shows its name when you point at it. A workspace shows its initials instead, and the icon after
-  them opens the list of the workspaces. The same button expands it again. The browser remembers your choice.
+  more room; each icon shows its name when you point at it. A workspace shows its initials instead, or two letters that
+  tell it from another one with the same initials, and the icon after them opens the list of the workspaces. The same
+  button expands it again. The browser remembers your choice.
 - **Equipment & rooms: Rooms has a timeline.** "Timeline" beside "Calendar" shows all meeting rooms under each other, by
   day or week, so it's easy to see which is free; drawing on a room's row books it. It opens in a day. A week has days
   wide enough to see an hour and to point at it, and scrolls to those that don't fit; a booking's tooltip says whom it

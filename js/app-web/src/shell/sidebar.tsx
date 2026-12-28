@@ -33,9 +33,9 @@ import { useOnNavigation } from '../routing/on-navigation';
 import { useSignedIn } from '../session/session';
 import { CONTROL_TOUCH, TOUCH } from '../theme/theme';
 import { FLOATING } from '../ui/floating';
-import { initials } from '../ui/person-avatar';
 import { HEADER_HEIGHT, PHONE_BAR_HEIGHT } from './heights';
 import { NavIcon } from './icons';
+import { lettersOf } from './letters';
 import { NOT_ON_THE_SHEET } from './paper';
 
 /**
@@ -63,8 +63,8 @@ interface Entry {
   label: string;
   /** Its icon's name (icons.tsx). */
   icon: string;
-  /** Whether others have the same icon: alone, without its name, it is told by its initials. */
-  alike?: boolean;
+  /** What stands for it without its name, where others have the same icon. */
+  letters?: string;
   /** Whether only the exact address marks it current (a product's home, at its base). */
   end?: boolean;
   /** Whether an address is one of the other pages of the area it opens: Members, of Organization admin. */
@@ -105,12 +105,13 @@ function organizationEntries(shell: Shell, t: (key: string) => string): Entry[] 
 
 function workspaceEntries(shell: Shell): Entry[] {
   const base = `/o/${encodeURIComponent(shell.organization)}`;
-  return shell.others.map((workspace) => ({
+  const letters = lettersOf(shell.others.map((workspace) => workspace.name));
+  return shell.others.map((workspace, index) => ({
     key: `workspace:${workspace.id}`,
     to: `${base}/w/${encodeURIComponent(workspace.id)}`,
     label: workspace.name,
     icon: 'workspace',
-    alike: true,
+    letters: letters[index],
   }));
 }
 
@@ -154,7 +155,7 @@ const EntryButton = styled(ListItemButton)(({ theme }) => ({
   },
 })) as typeof ListItemButton;
 
-/** The first letters of an entry's name in the place of its icon. */
+/** An entry's letters in the place of its icon. */
 const Letters = styled('span')(({ theme }) => ({
   display: 'grid',
   placeItems: 'center',
@@ -190,8 +191,8 @@ function Entries(props: EntriesProps) {
             onClick={props.onChosen}
           >
             <ListItemIcon>
-              {collapsed && entry.alike ? (
-                <Letters aria-hidden="true" data-initials={initials(entry.label)} />
+              {collapsed && entry.letters ? (
+                <Letters aria-hidden="true" data-initials={entry.letters} />
               ) : (
                 <NavIcon name={entry.icon} sx={{ fontSize: 19 }} />
               )}

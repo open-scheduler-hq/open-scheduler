@@ -12,6 +12,7 @@ import { appCss } from './css';
 import { json } from './fake-api';
 import { mediaOf } from './pointer';
 import { apiFor, renderApp, renderTree, sessionOut } from './render';
+import { workspaceOut } from './shelf';
 
 /** The organizations' menu, opened before React runs the effects of its first drawing (a click that quick). */
 function OrganizationsAtOnce() {
@@ -309,6 +310,19 @@ describe('the sidebar', () => {
     await user.click(within(await nav()).getByRole('button', { name: 'Collapse sidebar' }));
     await user.hover(within(await nav()).getByRole('link', { name: 'Team' }));
     expect(await screen.findByRole('tooltip', { name: 'Team' })).toBeTruthy();
+  });
+
+  it('tells workspaces with the same initials apart by their letters while it is collapsed', async () => {
+    const names = ['Team Nord', 'Labor', 'Team Nebel'];
+    const items = names.map((name, index) => workspaceOut(`w-${index}`, name));
+    renderApp('/o/a/my', shellApi({ 'GET /api/v1/workspaces': () => json({ items, next_cursor: null }) }));
+    await within(await nav()).findByRole('link', { name: 'Labor' });
+    await userEvent.setup().click(within(await nav()).getByRole('button', { name: 'Collapse sidebar' }));
+    const bar = within(await nav());
+    const letters = names.map((name) =>
+      bar.getByRole('link', { name }).querySelector('[data-initials]')?.getAttribute('data-initials'),
+    );
+    expect(letters).toEqual(['TO', 'L', 'TE']);
   });
 
   it('leads to the list of the workspaces while it is collapsed too, from the last of their icons', async () => {
