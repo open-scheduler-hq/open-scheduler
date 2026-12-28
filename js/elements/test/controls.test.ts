@@ -48,6 +48,15 @@ describe('Controls (M5 spec §8.2, §9, §10)', () => {
     document.body.replaceChildren();
   });
 
+  it('lets Expand all and Collapse all go into the toolbar’s menu before Utilization, and nothing else', () => {
+    const folding = [...parent.querySelectorAll<HTMLElement>('[data-fold]')];
+    expect(folding.map((element) => [element.getAttribute('name'), element.dataset.fold])).toEqual([
+      ['expand-all', '1'],
+      ['collapse-all', '1'],
+      ['utilization', '2'],
+    ]);
+  });
+
   const named = <T extends HTMLElement>(name: string) => {
     const found = parent.querySelector<T>(`[name="${name}"]`);
     if (!found) throw new Error(`no ${name}`);

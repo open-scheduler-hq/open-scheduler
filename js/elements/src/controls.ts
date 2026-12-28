@@ -129,6 +129,10 @@ export class Controls {
       popover.setAttribute('aria-expanded', 'false');
     }
     this.#utilization = button('utilization', () => handlers.toggleUtilization?.());
+    // Where the toolbar has no room for all, these go into its menu, the lowest number first (toolbar.ts).
+    this.#expand.dataset.fold = '1';
+    this.#collapse.dataset.fold = '1';
+    this.#utilization.dataset.fold = '2';
     this.element.append(nav, grouping, this.#resources, this.#filter, this.#utilization);
     parent.append(this.element);
   }

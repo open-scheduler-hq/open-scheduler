@@ -202,4 +202,150 @@ describe('Toolbar', () => {
       expect(bar().classList.contains('os-toolbar-open')).toBe(false);
     });
   });
+
+  describe('too wide for its row', () => {
+    /** Each control and button 100 px wide, and the row as wide as said: the test's page lays nothing out. */
+    let room = 1000;
+
+    beforeEach(() => {
+      room = 1000;
+      const shown = (element: Element) => !element.closest('[hidden], .os-folded');
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => room);
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        // Side by side from 0 on: the controls, the actions, the ⋯ button.
+        const row = [...bar().querySelectorAll('button, select')].filter(shown);
+        const own = row.filter((element) => this.contains(element));
+        const left = own[0] ? row.indexOf(own[0]) * 100 : 0;
+        return new DOMRect(left, 0, own.length * 100, 32);
+      });
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    /** Today, Expand, Collapse and Utilization, then the plugins' CSV and Subscribe: 600 px in all. */
+    function wideToolbar() {
+      const runs: string[] = [];
+      const button = (name: string, fold?: number) => {
+        const made = document.createElement('button');
+        made.textContent = name;
+        made.addEventListener('click', () => runs.push(name));
+        if (fold) made.dataset.fold = String(fold);
+        toolbar.controls.append(made);
+        return made;
+      };
+      const controls = [button('Today'), button('Expand', 1), button('Collapse', 1), button('Utilization', 2)];
+      toolbar.showControls(true);
+      const items = ['CSV', 'Subscribe'].map((text) => ({ id: text, text, run: () => void runs.push(text) }));
+      toolbar.render(items, 'Actions', 'More');
+      return { controls, items, runs };
+    }
+
+    const more = () => bar().querySelector<HTMLButtonElement>('.os-toolbar-more:not([hidden])');
+    const menu = () => bar().querySelector<HTMLElement>('.os-toolbar-folded');
+    /** The row's own buttons that show, without the ⋯ and its menu. */
+    const row = () =>
+      [...bar().querySelectorAll('.os-toolbar-menu button')]
+        .filter((button) => !button.closest('[hidden], .os-folded'))
+        .map((button) => button.textContent);
+    const listed = () => [...(menu()?.querySelectorAll('button') ?? [])].map((button) => button.textContent);
+
+    it('leaves everything in the row while it fits', () => {
+      wideToolbar();
+      expect(row()).toEqual(['Today', 'Expand', 'Collapse', 'Utilization', 'CSV', 'Subscribe']);
+      expect(more()).toBeNull();
+      expect(menu()).toBeNull();
+    });
+
+    it('puts the plugins’ buttons into a ⋯ menu first, then the controls that may go, in their order', () => {
+      room = 550;
+      const { items } = wideToolbar();
+      expect(row()).toEqual(['Today', 'Expand', 'Collapse', 'Utilization']);
+      expect(more()?.getAttribute('aria-label')).toBe('More');
+      expect(more()?.getAttribute('aria-expanded')).toBe('false');
+      expect(bar().lastElementChild).toBe(more()); // after what it holds the rest of
+      room = 450;
+      toolbar.render(items, 'Actions', 'More');
+      expect(row()).toEqual(['Today', 'Utilization']);
+      room = 250;
+      toolbar.render(items, 'Actions', 'More');
+      expect(row()).toEqual(['Today']);
+      more()?.click();
+      expect(listed()).toEqual(['Expand', 'Collapse', 'Utilization', 'CSV', 'Subscribe']);
+      expect(more()?.getAttribute('aria-expanded')).toBe('true');
+      room = 600;
+      toolbar.render(items, 'Actions', 'More');
+      expect(row()).toHaveLength(6);
+      expect(more()).toBeNull();
+      expect(menu()).toBeNull();
+    });
+
+    it('runs what is chosen from the menu, which closes and gives the ⋯ button the focus', () => {
+      room = 450;
+      const { runs } = wideToolbar();
+      more()?.click();
+      const chosen = [...(menu()?.querySelectorAll('button') ?? [])];
+      chosen.find((button) => button.textContent === 'Subscribe')?.click();
+      expect(runs).toEqual(['Subscribe']);
+      expect(menu()).toBeNull();
+      expect(more()?.getAttribute('aria-expanded')).toBe('false');
+      expect(root.activeElement).toBe(more());
+      more()?.click();
+      [...(menu()?.querySelectorAll('button') ?? [])].find((button) => button.textContent === 'Expand')?.click();
+      expect(runs).toEqual(['Subscribe', 'Expand']);
+    });
+
+    it('says in the menu which of them is on, and leaves out what doesn’t show', () => {
+      room = 250;
+      const { controls } = wideToolbar();
+      controls[3]?.setAttribute('aria-pressed', 'true');
+      if (controls[1]) controls[1].hidden = true;
+      more()?.click();
+      expect(listed()).toEqual(['Collapse', 'Utilization', 'CSV', 'Subscribe']);
+      expect(menu()?.querySelector('[aria-pressed="true"]')?.textContent).toBe('Utilization');
+    });
+
+    it('closes the menu on Escape, with the focus on the ⋯ button, and on a click outside', () => {
+      room = 450;
+      wideToolbar();
+      more()?.click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(menu()).toBeNull();
+      expect(root.activeElement).toBe(more());
+      more()?.click();
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+      expect(menu()).toBeNull();
+    });
+
+    it('fits again once a control’s text or its showing has changed', async () => {
+      room = 600;
+      const { controls } = wideToolbar();
+      expect(more()).toBeNull();
+      const another = document.createElement('button');
+      another.textContent = 'Filter';
+      toolbar.controls.append(another);
+      await vi.waitFor(() => expect(row()).toEqual(['Today', 'Expand', 'Collapse', 'Utilization', 'Filter']));
+      if (controls[0]) controls[0].hidden = true;
+      await vi.waitFor(() => expect(more()).toBeNull());
+    });
+
+    it('is the one ⋯ button of a narrow element, which holds everything', () => {
+      room = 450;
+      const { controls } = wideToolbar();
+      toolbar.narrow = true;
+      expect(bar().querySelectorAll('.os-toolbar-more')).toHaveLength(1);
+      expect(bar().firstElementChild).toBe(more());
+      expect(bar().querySelector('.os-folded')).toBeNull();
+      more()?.click();
+      expect(bar().classList.contains('os-toolbar-open')).toBe(true);
+      expect(menu()).toBeNull();
+      expect(
+        bar()
+          .querySelector('.os-toolbar-menu')
+          ?.contains(controls[1] as Node),
+      ).toBe(true);
+      toolbar.narrow = false;
+      expect(row()).toEqual(['Today', 'Utilization']);
+      expect(bar().lastElementChild).toBe(more());
+    });
+  });
 });

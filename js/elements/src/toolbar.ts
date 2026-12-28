@@ -8,6 +8,10 @@
  * click outside, or anything run from it closes the menu; a button that opens a panel of its own (`aria-haspopup`:
  * Filter, the resource picker) keeps it open, its panel shows in it, and what the user does in the panel keeps it open
  * too.
+ *
+ * Wider than that but too narrow for one row, the "⋯" button stands at the row's end and lists what there is no room for:
+ * first the plugins' buttons, then the controls marked `data-fold`, the lowest number first. What still doesn't fit
+ * wraps. The buttons themselves stay where they are, unseen: the menu's run them.
  */
 
 export interface ToolbarItem {
@@ -33,6 +37,8 @@ export class Toolbar {
   #narrow = false;
   /** While the menu is open: the page's listeners that close it. */
   #open: AbortController | undefined;
+  /** What the row has no room for, in its order. */
+  #folded: readonly HTMLElement[] = [];
 
   /** Puts the (hidden) toolbar into `parent`, before `before`. */
   constructor(parent: ShadowRoot | HTMLElement, before: Element) {
@@ -62,6 +68,18 @@ export class Toolbar {
       if (target?.closest?.('select') && !inPanel(target)) this.#close();
     });
     parent.insertBefore(this.#bar, before);
+    // The row's own size follows what is folded: a line of no height has the width alone.
+    const ruler = document.createElement('div');
+    ruler.className = 'os-toolbar-ruler';
+    parent.insertBefore(ruler, this.#bar);
+    new ResizeObserver(() => this.#fit()).observe(ruler);
+    new MutationObserver(() => this.#fit()).observe(this.#menu, {
+      attributeFilter: ['hidden'],
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    void document.fonts?.ready.then(() => this.#fit()); // measured in the page's own font
   }
 
   /** Where our own controls go: before the plugins' buttons, hidden until `showControls(true)`. */
@@ -72,6 +90,7 @@ export class Toolbar {
   showControls(on: boolean): void {
     this.#controls.hidden = !on;
     this.#syncHidden();
+    this.#fit();
   }
 
   /** Narrow, the row folds into the "⋯" menu; a change either way closes the menu. */
@@ -79,9 +98,10 @@ export class Toolbar {
     if (narrow === this.#narrow) return;
     this.#narrow = narrow;
     this.#close();
-    if (narrow && !this.#more) this.#more = this.#makeMore();
+    if (narrow) this.#bar.prepend(this.#moreButton());
     this.#bar.classList.toggle('os-toolbar-narrow', narrow);
     if (this.#more) this.#more.hidden = !narrow;
+    this.#fit();
   }
 
   get narrow(): boolean {
@@ -102,18 +122,93 @@ export class Toolbar {
     this.#more?.setAttribute('aria-label', more);
     if (this.#more) this.#more.title = more;
     this.#syncHidden();
-    if (same) return; // the buttons run whatever `#items` holds now
-    const document = this.#bar.ownerDocument;
-    this.#actions.replaceChildren(
-      ...items.map((item) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'os-toolbar-button';
-        button.textContent = item.text;
-        button.addEventListener('click', () => this.#items.find((current) => current.id === item.id)?.run());
-        return button;
-      }),
+    if (!same) {
+      // The buttons run whatever `#items` holds now.
+      const document = this.#bar.ownerDocument;
+      this.#actions.replaceChildren(
+        ...items.map((item) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'os-toolbar-button';
+          button.textContent = item.text;
+          button.addEventListener('click', () => this.#items.find((current) => current.id === item.id)?.run());
+          return button;
+        }),
+      );
+    }
+    this.#fit();
+  }
+
+  /** Folds what the row has no room for, and unfolds what it has room for again. */
+  #fit(): void {
+    const marked = [...this.#controls.querySelectorAll<HTMLElement>('[data-fold]')];
+    for (const element of [this.#actions, ...marked]) element.classList.remove('os-folded');
+    const folded: HTMLElement[] = [];
+    if (!this.#narrow && !this.#bar.hidden) {
+      const more = this.#more;
+      if (more) more.hidden = true;
+      this.#bar.classList.add('os-toolbar-measured');
+      const steps = new Map<string, HTMLElement[]>([['', [this.#actions]]]);
+      const later = marked.filter((element) => !element.hidden && !this.#controls.hidden);
+      later.sort((one, other) => Number(one.dataset.fold) - Number(other.dataset.fold));
+      for (const element of later) {
+        const step = element.dataset.fold ?? '';
+        steps.set(step, [...(steps.get(step) ?? []), element]);
+      }
+      for (const elements of steps.values()) {
+        if (this.#fits()) break;
+        if (elements.every((element) => element.hidden)) continue;
+        for (const element of elements) element.classList.add('os-folded');
+        folded.push(...elements);
+        const button = this.#moreButton();
+        if (button.previousElementSibling !== this.#menu) this.#menu.after(button); // moved, it would lose the focus
+        button.hidden = false;
+      }
+      this.#bar.classList.remove('os-toolbar-measured');
+    }
+    const changed =
+      folded.length !== this.#folded.length || folded.some((element, index) => element !== this.#folded[index]);
+    this.#folded = folded;
+    this.#bar.classList.toggle('os-toolbar-folds', folded.length > 0);
+    if (changed) this.#close();
+  }
+
+  /** Whether the row's parts stand side by side in it: measured while none of them wraps. */
+  #fits(): boolean {
+    const parts = [this.#controls, this.#actions, this.#more].filter(
+      (part) => part && !part.hidden && !part.classList.contains('os-folded'),
     );
+    const boxes = parts.map((part) => (part as HTMLElement).getBoundingClientRect());
+    if (boxes.length === 0) return true;
+    const style = getComputedStyle(this.#bar);
+    const room = this.#bar.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    const width = Math.max(...boxes.map((box) => box.right)) - Math.min(...boxes.map((box) => box.left));
+    return width <= room + 0.5; // whole pixels and parts of one
+  }
+
+  /** The menu of what is folded: a button for each, which runs the row's own. */
+  #listFolded(): HTMLElement {
+    const list = this.#bar.ownerDocument.createElement('div');
+    list.className = 'os-toolbar-folded';
+    const buttons = [...this.#menu.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (button) => !button.hidden && button.closest('.os-folded'),
+    );
+    for (const button of buttons) {
+      const copy = button.cloneNode(true) as HTMLButtonElement;
+      copy.classList.remove('os-folded');
+      copy.addEventListener('click', () => {
+        this.#close();
+        this.#more?.focus(); // before it runs: a dialog gives the focus back to what had it
+        button.click();
+      });
+      list.append(copy);
+    }
+    return list;
+  }
+
+  #moreButton(): HTMLButtonElement {
+    this.#more ??= this.#makeMore();
+    return this.#more;
   }
 
   #makeMore(): HTMLButtonElement {
@@ -126,15 +221,15 @@ export class Toolbar {
     button.setAttribute('aria-haspopup', 'true');
     button.setAttribute('aria-expanded', 'false');
     button.addEventListener('click', () => (this.#open ? this.#close() : this.#openMenu()));
-    this.#bar.prepend(button);
     return button;
   }
 
   #openMenu(): void {
-    if (!this.#narrow || this.#open) return;
+    if (this.#open) return;
     const listening = new AbortController();
     this.#open = listening;
-    this.#bar.classList.add('os-toolbar-open');
+    if (this.#narrow) this.#bar.classList.add('os-toolbar-open');
+    else this.#bar.append(this.#listFolded());
     this.#more?.setAttribute('aria-expanded', 'true');
     const document = this.#bar.ownerDocument;
     document.addEventListener(
@@ -160,6 +255,7 @@ export class Toolbar {
     this.#open.abort();
     this.#open = undefined;
     this.#bar.classList.remove('os-toolbar-open');
+    this.#bar.querySelector('.os-toolbar-folded')?.remove();
     this.#more?.setAttribute('aria-expanded', 'false');
   }
 

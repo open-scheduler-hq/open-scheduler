@@ -9,6 +9,7 @@ import { addDays, asPerson, every, PEOPLE } from './api';
 import { expect, test } from './fixtures';
 import { germanOrganization, productWorkspace, startOfDay, tagOf, todayIn } from './products';
 import { signIn } from './session';
+import { PACK_IDS } from './templates';
 import { textsOf } from './texts';
 
 const ZONE = 'Europe/Berlin';
@@ -94,6 +95,62 @@ test('the timelines and calendars have the window but for a line above them', as
     if (phone || path === 'planning') continue;
     expect.soft(plan.floor - plan.bottom, said).toBeGreaterThanOrEqual(0);
     expect.soft(plan.down, said).toBeLessThanOrEqual(0);
+  }
+});
+
+test('a timeline’s own controls take one row, and a menu at its end has what there is no room for', async ({
+  page,
+}, info) => {
+  const language = info.project.name === 'german' ? 'de' : 'en';
+  const t = textsOf(language);
+  const phone = (page.viewportSize()?.width ?? 1400) < 600;
+  test.skip(phone, 'a phone has them all in the menu (phone.spec.ts)');
+  await signIn(page, PEOPLE.alice, t);
+  // The template's sample people are in teams, which can be folded.
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `One row ${tagOf(language, info)}`, language, ZONE);
+  const { workspace } = await alice.library<{ workspace: { id: string } }>(
+    'POST',
+    '/templates/apply',
+    { template: PACK_IDS.vacation, locale: language, samples: true, parameters: { time_zone: ZONE } },
+    organization,
+  );
+  for (const product of ['leave', 'planning']) {
+    await alice.app('POST', `/products/products.${product}`, { answers: {} }, organization);
+  }
+  const bar = page.locator('os-timeline').getByRole('group', { name: t('ui.toolbar'), exact: true });
+  const shown = (name: string) => bar.getByRole('button', { name, exact: true });
+  const more = shown(t('ui.toolbar.more'));
+  const folding = [t('ui.group.expand_all'), t('ui.group.collapse_all')];
+  const utilization = t('ui.utilization.button');
+  const plugins = [t('ui.csv.export'), t('ui.ics.subscribe')];
+  for (const path of ['planning', 'leave/calendar', `w/${workspace.id}?view=timeline`]) {
+    await page.setViewportSize({ width: 2000, height: 800 });
+    await page.goto(`/o/${organization}/${path}`);
+    await measured(page);
+    for (const text of plugins) await expect(shown(text)).toBeVisible();
+    await expect(more).toHaveCount(0);
+    for (const width of [1440, 1280, 1200]) {
+      await page.setViewportSize({ width, height: 800 });
+      await measured(page);
+      const height = (await bar.boundingBox())?.height;
+      expect.soft(height, `${path} at ${width}`).toBeLessThanOrEqual(52);
+    }
+    // Nothing is lost: what isn't in the row is in the menu, and all of it can be seen.
+    await expect(more).toBeVisible();
+    await more.click();
+    for (const text of [...(path === 'planning' ? [utilization] : []), ...folding, ...plugins]) {
+      await expect(shown(text)).toBeInViewport({ ratio: 1 });
+    }
+    await shown(t('ui.ics.subscribe')).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await page.setViewportSize({ width: 2000, height: 800 });
+    for (const text of plugins) await expect(shown(text)).toBeVisible();
+    await expect(more).toHaveCount(0);
   }
 });
 

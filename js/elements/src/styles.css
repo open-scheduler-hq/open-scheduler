@@ -992,6 +992,45 @@
   display: contents;
 }
 
+/* Too narrow for one row, the "⋯" button at its end lists what is folded: out of the row, its button there still runs. */
+.os-toolbar .os-folded {
+  display: none;
+}
+
+.os-toolbar-folded {
+  position: absolute;
+  top: calc(100% - 2px);
+  inset-inline-end: 8px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--os-toolbar-line);
+  border-radius: var(--os-radius, 6px);
+  background: var(--os-surface);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+}
+
+/* While the toolbar measures whether all of it fits in one row (toolbar.ts): nothing wraps or shrinks. An open panel in
+   the controls stays as it is, and so where it is scrolled to. */
+.os-toolbar-measured,
+.os-toolbar-measured :is(.os-toolbar-controls, .os-toolbar-actions, .os-controls, .os-nav, .os-grouping) {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.os-toolbar-measured :is(.os-toolbar-button, .os-nav > *, .os-grouping > *) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.os-toolbar-ruler {
+  flex: none;
+  height: 0;
+}
+
+.os-toolbar-folds,
 .os-toolbar-narrow {
   position: relative;
 }
