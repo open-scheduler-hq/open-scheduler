@@ -97,6 +97,18 @@ describe('the sidebar', () => {
     expect(within(nav).getByRole('link', { name: 'Desk board' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('says while it is collapsed that the list holds the other workspaces', async () => {
+    renderApp('/o/a/p/shelf.desks', world());
+    const nav = await sidebar();
+    await within(nav).findByRole('link', { name: 'Team' });
+    fireEvent.click(within(nav).getByRole('button', { name: 'Collapse sidebar' }));
+    expect(within(nav).getByRole('link', { name: 'All other workspaces' }).getAttribute('href')).toBe(
+      '/o/a/workspaces',
+    );
+    expect(within(nav).getByRole('list', { name: 'Other workspaces' })).toBeTruthy();
+    fireEvent.click(within(nav).getByRole('button', { name: 'Expand sidebar' }));
+  });
+
   it("shows a page to those who hold any of its permissions, and the organization's pages to its admins", async () => {
     renderApp('/o/a/p/shelf.desks/book', world({ tenantAdmin: true, held: { 'w-shelf.desks': ['workspace.admin'] } }));
     const nav = await sidebar();
@@ -412,6 +424,17 @@ describe('the phone bar', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(more));
     expect(more.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('marks More on the list of the other workspaces, which it leads to', async () => {
+    narrowScreen(true);
+    const marked = async () =>
+      (await within(await navigation()).findByRole('button', { name: 'More' })).classList.contains('Mui-selected');
+    const first = renderApp('/o/a/workspaces', world({ products: [MANY] }));
+    expect(await marked()).toBe(true);
+    first.unmount();
+    renderApp('/o/a/p/shelf.desks', world({ products: [MANY] }));
+    expect(await marked()).toBe(false);
   });
 
   it('closes More on a choice, whose page takes the focus', async () => {

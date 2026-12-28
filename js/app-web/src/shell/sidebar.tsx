@@ -114,6 +114,19 @@ function workspaceEntries(shell: Shell): Entry[] {
   }));
 }
 
+/** The list of the workspaces without a product. Without products, the organization's own address shows it too. */
+function workspaceList(shell: Shell, t: (key: string) => string): Entry {
+  const base = `/o/${encodeURIComponent(shell.organization)}`;
+  const products = shell.shown.length > 0;
+  return {
+    key: 'workspaces',
+    to: `${base}/workspaces`,
+    label: t(products ? 'app.nav.allOtherWorkspaces' : 'app.nav.allWorkspaces'),
+    icon: 'workspace',
+    holds: (pathname) => !products && pathname === base,
+  };
+}
+
 /** Whether the address is an entry's page or one below it, as `NavLink` marks it. */
 function isPage(entry: Entry, pathname: string): boolean {
   const { pathname: to } = new URL(entry.to, 'http://app'); // as the address has it: `ü` is `%C3%BC` there
@@ -222,13 +235,26 @@ function GroupName(props: { id?: string; collapsed?: boolean; children: ReactNod
   );
 }
 
+/** A group's name that leads somewhere: easier to hit than its small letters are high, in the room around it. */
+const GroupLink = styled(MuiLink)(({ theme }) => ({
+  display: 'inline-block',
+  margin: '-6px 0',
+  padding: '6px 0',
+  [TOUCH]: { marginTop: -16, paddingTop: 16 },
+  '&[aria-current]': { color: theme.vars?.palette.primary.main },
+})) as typeof MuiLink;
+
 /** The organization's own pages and the workspaces without a product: the navigation's second and third groups. */
 function OrganizationGroups(props: { shell: Shell; collapsed?: boolean; onChosen?(): void }) {
   const { t } = useI18n();
+  const { pathname } = useLocation();
   const { shell, collapsed = false, onChosen } = props;
   const organization = organizationEntries(shell, t);
   const others = workspaceEntries(shell);
   const heading = shell.shown.length > 0 ? t('app.nav.otherWorkspaces') : t('app.nav.workspaces');
+  // The group's name leads to their list; collapsed, an icon does, the last one: the others stay where they are.
+  const list = workspaceList(shell, t);
+  const shown = collapsed ? [...others, list] : others;
   return (
     <>
       {organization.length > 0 && (
@@ -243,18 +269,19 @@ function OrganizationGroups(props: { shell: Shell; collapsed?: boolean; onChosen
             {collapsed ? (
               heading
             ) : (
-              <MuiLink
+              <GroupLink
                 component={Link}
-                to={`/o/${encodeURIComponent(shell.organization)}/workspaces`}
+                to={list.to}
+                aria-current={currentOf(list, pathname)}
                 underline="hover"
                 color="inherit"
                 onClick={onChosen}
               >
                 {heading}
-              </MuiLink>
+              </GroupLink>
             )}
           </GroupName>
-          <Entries entries={others} labelledBy="sidebar-others" collapsed={collapsed} onChosen={onChosen} />
+          <Entries entries={shown} labelledBy="sidebar-others" collapsed={collapsed} onChosen={onChosen} />
         </div>
       )}
     </>
@@ -411,7 +438,8 @@ export function PhoneBar() {
   const fits = pages.length <= PHONE_PAGES;
   const inBar = fits ? pages : pages.slice(0, PHONE_PAGES - 1);
   const rest = fits ? [] : pages.slice(PHONE_PAGES - 1);
-  const under = [...rest, ...organizationEntries(shell, t), ...workspaceEntries(shell)];
+  const others = shell.others.length > 0 ? [workspaceList(shell, t), ...workspaceEntries(shell)] : [];
+  const under = [...rest, ...organizationEntries(shell, t), ...others];
   if (inBar.length === 0 && under.length === 0) return null;
   const here = inBar.find((entry) => currentOf(entry, pathname))?.key;
   const more = under.some((entry) => currentOf(entry, pathname)) ? 'more' : null;

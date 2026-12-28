@@ -311,6 +311,42 @@ describe('the sidebar', () => {
     expect(await screen.findByRole('tooltip', { name: 'Team' })).toBeTruthy();
   });
 
+  it('leads to the list of the workspaces while it is collapsed too, from the last of their icons', async () => {
+    const app = renderApp('/o/a/my', shellApi());
+    const links = async () => {
+      const found = await within(await nav()).findAllByRole('link');
+      return found.map((link) => [link.getAttribute('aria-label') ?? link.textContent, link.getAttribute('href')]);
+    };
+    const list = ['All workspaces', '/o/a/workspaces'];
+    const team = ['Team', '/o/a/w/w-1'];
+    await within(await nav()).findByRole('link', { name: 'Team' });
+    expect((await links()).slice(-2)).toEqual([['Workspaces', '/o/a/workspaces'], team]); // the group's name
+    const user = userEvent.setup();
+    await user.click(within(await nav()).getByRole('button', { name: 'Collapse sidebar' }));
+    expect((await links()).slice(-2)).toEqual([team, list]);
+    expect(await links()).toHaveLength(new Set((await links()).map(([, to]) => to)).size);
+    const link = within(await nav()).getByRole('link', { name: 'All workspaces' });
+    // An icon, where a workspace has its initials.
+    expect([link.querySelector('svg') !== null, link.querySelector('[data-initials]')]).toEqual([true, null]);
+    await user.hover(link);
+    expect(await screen.findByRole('tooltip', { name: 'All workspaces' })).toBeTruthy();
+    await user.click(link);
+    await waitFor(() => expect(app.location()).toBe('/o/a/workspaces'));
+  });
+
+  it.each([
+    ['/o/a/workspaces', 'page'],
+    ['/o/a', 'true'], // without products, the organization's own address shows the list
+    ['/o/a/w/w-1', null],
+  ])('marks what leads to the list where the list is shown: %s', async (address, current) => {
+    renderApp(address, shellApi());
+    const marked = async (name: string) =>
+      (await within(await nav()).findByRole('link', { name })).getAttribute('aria-current');
+    expect(await marked('Workspaces')).toBe(current);
+    fireEvent.click(within(await nav()).getByRole('button', { name: 'Collapse sidebar' }));
+    expect(await marked('All workspaces')).toBe(current);
+  });
+
   it('is as the person left it, in another organization too', async () => {
     const first = renderApp('/o/a/my', shellApi());
     fireEvent.click(await within(await nav()).findByRole('button', { name: 'Collapse sidebar' }));

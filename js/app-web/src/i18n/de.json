@@ -1769,6 +1769,8 @@
   "app.nav.organizationAdmin": "Organisation verwalten",
   "app.nav.otherWorkspaces": "Weitere Arbeitsbereiche",
   "app.nav.workspaces": "Arbeitsbereiche",
+  "app.nav.allWorkspaces": "Alle Arbeitsbereiche",
+  "app.nav.allOtherWorkspaces": "Alle weiteren Arbeitsbereiche",
   "app.nav.more": "Mehr",
   "app.nav.switchProduct": "Produkt: {product}. Produkt wechseln",
   "app.products.title": "Produkte",

@@ -1769,6 +1769,8 @@
   "app.nav.organizationAdmin": "Organization admin",
   "app.nav.otherWorkspaces": "Other workspaces",
   "app.nav.workspaces": "Workspaces",
+  "app.nav.allWorkspaces": "All workspaces",
+  "app.nav.allOtherWorkspaces": "All other workspaces",
   "app.nav.more": "More",
   "app.nav.switchProduct": "Product: {product}. Switch product",
   "app.products.title": "Products",
