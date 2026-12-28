@@ -42,9 +42,20 @@ for values in "$here"/ci/*.yaml; do
     echo "helm-check: ok: lint and template with ci/$name.yaml"
 done
 
-docker run --rm --user "$(id -u):$(id -g)" -v "$rendered:/rendered:ro" "$kubeconform_image" \
-    -strict -summary -kubernetes-version "$kube_version" "${files[@]}" ||
-    fail "kubeconform refused a rendered manifest"
+# A schema it couldn't download is asked for again, twice; a manifest it refuses is refused.
+for try in 1 2 3; do
+    if said=$(docker run --rm --user "$(id -u):$(id -g)" -v "$rendered:/rendered:ro" "$kubeconform_image" \
+        -strict -summary -kubernetes-version "$kube_version" "${files[@]}" 2>&1); then
+        echo "$said"
+        break
+    fi
+    echo "$said"
+    [[ $said == *"failed downloading schema"* && $said == *"Invalid: 0"* ]] ||
+        fail "kubeconform refused a rendered manifest"
+    ((try < 3)) || fail "kubeconform couldn't download its schemas"
+    echo "helm-check: kubeconform couldn't download a schema: once more"
+    sleep "${OS_HELM_WAIT:-10}"
+done
 
 for values in "$here"/ci/fail/*.yaml; do
     name=$(basename "$values")
