@@ -29,6 +29,7 @@ import {
 } from './equipment';
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { csvMessages, type Handler, json, productsMessages, refused } from './fake-api';
+import { mediaOf } from './pointer';
 import { renderApp } from './render';
 
 /** What the page gave the calendar or the timeline last, and how often it asked the one shown to read again. */
@@ -271,6 +272,23 @@ describe('the rooms', () => {
     expect(besideTitle()).toEqual(['Book']);
     toolbar(viewContext());
     expect(besideTitle()).toEqual(['Subscribe', 'Book']);
+  });
+
+  it.each([
+    ['beside the title', false, ['Room', 'Subscribe', 'Book']],
+    ['under the title and its buttons', true, ['Subscribe', 'Book', 'Room']],
+  ])('has the room %s, and Tab goes the way one reads', async (_, narrower, order) => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(mediaOf((query) => narrower && query.includes('max-width:1199')));
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    toolbar(viewContext());
+    const parts: [string, HTMLElement][] = [
+      ['Book', screen.getByRole('button', { name: 'Book' })],
+      ['Room', roomSelect()],
+      ['Subscribe', screen.getByRole('button', { name: 'Subscribe' })],
+    ];
+    parts.sort(([, a], [, b]) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    expect(parts.map(([name]) => name)).toEqual(order);
   });
 
   it('runs Subscribe with what the view knew last, and says when that fails', async () => {

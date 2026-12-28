@@ -55,7 +55,8 @@ little of its height as it can.
 ```
 
 - **One line over the plan:** the title, the tools, the hint (`subtitle`, or `Hint` among the tools) in what room is
-  left, and the buttons. In a window under 1200 px the tools have a line of their own, on a phone as many as they need.
+  left, and the buttons. In a window under 1200 px the tools have a line of their own under the two, on a phone as many
+  as they need. They come after the buttons in the document too then, so Tab goes the way one reads.
 - **`At`** puts something there from anywhere in the page: `tools` beside the title, `actions` among the buttons,
   `below` under the plan (the open roles). A page often knows its filters only once it has read what it's about.
 - **`Plan`** takes the height that is left, down to the window's end, whatever stands above it. No page works out a

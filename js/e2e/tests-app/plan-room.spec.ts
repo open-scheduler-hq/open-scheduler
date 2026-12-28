@@ -75,9 +75,10 @@ test('the timelines and calendars have the window but for a line above them', as
     ['equipment/calendar?show=calendar', 185, 340],
     ['leave/calendar', 190], // with the notice that the reader isn't in People
     ['planning', 175], // with the checklist
-    [`w/${workspace}?view=timeline`, 130, 250],
-    [`w/${workspace}?view=calendar`, 130, 250],
-    [`w/${workspace}?view=list`, 130, 250],
+    // With an AI that books, which another test may have set up, "Describe it" is there and the hint under it.
+    [`w/${workspace}?view=timeline`, 150, 330],
+    [`w/${workspace}?view=calendar`, 150, 330],
+    [`w/${workspace}?view=list`, 150, 330],
   ];
   for (const [path, desktop, narrow] of pages) {
     await page.goto(`/o/${organization}/${path}`);

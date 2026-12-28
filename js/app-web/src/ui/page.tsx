@@ -11,11 +11,12 @@ import Box from '@mui/material/Box';
 import GlobalStyles from '@mui/material/GlobalStyles';
 import { styled, type Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessionLoading } from '../session/session';
 import { Mark } from '../shell/icons';
 import { inFloating } from './floating';
-import { EDGES, Fold, Hint, Places, PlanHead, Tools } from './plan-page';
+import { EDGES, Fold, Hint, ONE_LINE, Places, PlanHead, Tools } from './plan-page';
 
 const Head = styled('div')(({ theme }) => ({
   display: 'flex',
@@ -189,20 +190,27 @@ function PlanParts(props: {
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [below, setBelow] = useState<HTMLElement | null>(null);
   const places = useMemo(() => ({ tools, actions, below }), [tools, actions, below]);
+  // In the order they are read in, for Tab too: under the buttons where the line has no room for both.
+  const under = useMediaQuery((theme: Theme) => theme.breakpoints.down(ONE_LINE), { noSsr: true });
+  const toolsPart = (
+    <Tools key="tools">
+      <Slot ref={setTools} />
+      {props.subtitle && <Hint>{props.subtitle}</Hint>}
+    </Tools>
+  );
+  const actionsPart = (
+    <PageActions key="actions" data-page-actions>
+      {props.actions}
+      <Slot ref={setActions} />
+    </PageActions>
+  );
   return (
     <Places.Provider value={places}>
       <Fold>
         {props.top}
         <PlanHead>
           <div>{props.title}</div>
-          <Tools>
-            <Slot ref={setTools} />
-            {props.subtitle && <Hint>{props.subtitle}</Hint>}
-          </Tools>
-          <PageActions data-page-actions>
-            {props.actions}
-            <Slot ref={setActions} />
-          </PageActions>
+          {under ? [actionsPart, toolsPart] : [toolsPart, actionsPart]}
         </PlanHead>
         {props.children}
       </Fold>

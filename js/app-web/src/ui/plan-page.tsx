@@ -25,6 +25,9 @@ export const Fold = styled('div')(({ theme }) => ({
   [theme.breakpoints.down('sm')]: { minHeight: `calc(100dvh - ${PHONE}px - env(safe-area-inset-bottom, 0px))` },
 }));
 
+/** From this width on, the title, the tools and the buttons have one line. */
+export const ONE_LINE = 'lg';
+
 /**
  * The line: the title, the tools, the buttons at its end. In a window without the room for it the tools have a line of
  * their own under the two.
@@ -35,8 +38,8 @@ export const PlanHead = styled('div')(({ theme }) => ({
   alignItems: 'center',
   columnGap: 20,
   marginBottom: 12,
-  '& > :last-child': { gridColumn: 3 },
-  [theme.breakpoints.down('lg')]: {
+  '& > [data-page-actions]': { gridColumn: 3 },
+  [theme.breakpoints.down(ONE_LINE)]: {
     display: 'flex',
     flexWrap: 'wrap',
     gap: '8px 12px',
@@ -62,7 +65,7 @@ export const Tools = styled('div')(({ theme }) => ({
   '& .book-it .field > .MuiInputBase-root': { flex: '1 1 0' },
   // Nothing in it: no line of its own.
   '&:not(:has(> :not(:empty)))': { display: 'none' },
-  [theme.breakpoints.down('lg')]: { order: 1, flex: '1 0 100%' },
+  [theme.breakpoints.down(ONE_LINE)]: { flex: '1 0 100%' },
   [theme.breakpoints.down('sm')]: {
     '& > * > .field': { ...INLINE, flex: '1 1 100%' },
     '& > * > .field > .MuiInputBase-root': { flex: '1 1 0', width: 'auto' },
