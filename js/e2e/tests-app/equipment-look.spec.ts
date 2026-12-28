@@ -359,7 +359,7 @@ test('a category’s fields are defined in a line each, and on a phone in a few'
   await field.getByRole('button', { name: t('app.fieldDefs.more'), exact: true }).click();
   await expect(key).toBeVisible();
 
-  await page.setViewportSize({ width: 390, height: 800 });
+  await page.setViewportSize({ width: 412, height: 800 });
   await page.reload();
   await expect(field).toBeVisible();
   for (const { middles, height, outside } of await measured()) {
