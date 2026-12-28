@@ -14,6 +14,7 @@ import { problemOf, unwrap } from '../api/problems';
 import type { WorkspaceOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
 import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
@@ -241,6 +242,7 @@ export function WorkspaceSettingsPage() {
     navigate({ pathname, search }, { replace: true, state: null });
   }, [created, navigate, pathname, search]);
   const later = useFocusLater();
+  const shell = useShell();
 
   const save = async (data: FormData) => {
     setNote(null);
@@ -269,6 +271,7 @@ export function WorkspaceSettingsPage() {
       }
       throw error;
     }
+    if (changes.name !== undefined) shell?.reload(); // the navigation calls it by its name
     setNote(t('app.admin.saved'));
     later(() => statusLine.current?.focus());
   };

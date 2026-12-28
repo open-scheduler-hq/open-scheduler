@@ -35,7 +35,8 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const { workspace } = props;
-  const product = productName(t, useShell(), workspace);
+  const shell = useShell();
+  const product = productName(t, shell, workspace);
 
   const remove = async () => {
     setBusy(true);
@@ -56,6 +57,7 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
     const state: DeletedState = { deleted: workspace.name };
     // Whom the person administers may have changed with it.
     access.reread();
+    shell?.reload();
     navigate(`/o/${org}/admin/advanced/workspaces`, { state });
   };
 

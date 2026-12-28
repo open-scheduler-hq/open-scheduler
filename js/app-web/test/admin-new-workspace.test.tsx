@@ -202,12 +202,20 @@ describe('a workspace from an installed template', () => {
   });
 
   it('says at its settings that it was made, by name, where who hears the page starts', async () => {
-    const app = await installed(api());
+    let items: (typeof MADE)[] = [];
+    const app = await installed(
+      api({
+        'GET /api/v1/workspaces': () => json({ items, next_cursor: null, actions: { 'w-new': ['view', 'admin'] } }),
+      }),
+    );
+    items = [MADE];
     fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
     const said = await screen.findByText('Workspace Ops leave created.');
     expect(app.location()).toBe('/o/a/admin/advanced/workspaces/w-new');
     await waitFor(() => expect(document.activeElement).toBe(said.closest('[role="status"]')));
+    const nav = within(screen.getByRole('navigation', { name: 'Navigation' }));
+    expect(await nav.findByRole('link', { name: 'Ops leave' }), 'the navigation lists it').toBeTruthy();
     // Said once: not when the reader comes back, when it may have another name.
     app.go('/o/a/admin/advanced/workspaces/w-new/tree');
     await screen.findByRole('heading', { level: 1, name: 'Tree' });

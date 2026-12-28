@@ -26,6 +26,7 @@ import type {
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { browserZone, localeRegion, type Place, placeValues } from '../pages/place-defaults';
+import { useShell } from '../products/shell-data';
 import { useClients, useSession } from '../session/session';
 import { BackLink } from '../ui/back-link';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
@@ -58,6 +59,7 @@ function EmptyWorkspace(props: { onZone(): void }) {
   const { library } = useClients();
   const { org = '' } = useParams();
   const navigate = useNavigate();
+  const shell = useShell();
 
   const create = async (data: FormData) => {
     const text = (name: string) => String(data.get(name) ?? '').trim();
@@ -66,6 +68,7 @@ function EmptyWorkspace(props: { onZone(): void }) {
         body: { name: text('name'), time_zone: text('time_zone'), description: text('description') || null },
       }),
     );
+    shell?.reload(); // the navigation lists it
     navigate(`/o/${org}/admin/advanced/workspaces/${workspace.id}`, { state: createdState(workspace) });
   };
 
@@ -130,6 +133,7 @@ function TemplateWorkspace(props: {
   const { library } = useClients();
   const { org = '' } = useParams();
   const navigate = useNavigate();
+  const shell = useShell();
   const later = useFocusLater();
   const [chosen, setChosen] = useState(props.templates[0]?.id ?? '');
   const [document, setDocument] = useState<Record<string, unknown> | null>(props.written?.template ?? null);
@@ -311,6 +315,7 @@ function TemplateWorkspace(props: {
       return;
     }
     props.onCreated?.();
+    shell?.reload();
     navigate(`/o/${org}/admin/advanced/workspaces/${answer.workspace.id}`, { state: createdState(answer.workspace) });
   };
 

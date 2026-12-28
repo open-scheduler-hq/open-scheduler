@@ -78,8 +78,12 @@ test('Alice makes a workspace, exports it, makes another from the file, and dele
   await dialog.getByLabel(t('app.adminWorkspaces.typeName', { name: copy }), { exact: true }).fill(copy);
   await confirm.click();
   await expect(page.getByText(t('app.adminWorkspaces.deleted', { name: copy }))).toBeVisible();
+  // Gone from the list and from the navigation, where the other one is in both.
   await expect(page.getByRole('link', { name: copy, exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('link', { name, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: t('app.nav.label'), exact: true }).getByRole('link', { name, exact: true }),
+  ).toBeVisible();
 });
 
 test('Alice makes a resource type with a choice, a calendar with Bavaria’s holidays, and three resources', async ({

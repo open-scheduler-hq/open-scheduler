@@ -236,7 +236,8 @@ differently there too: see the end of Changed, and Fixed.
 - **The sidebar stays on the account's settings and the installation's**, on a phone the bar at the bottom: it went away
   on Profile and came back on Notifications, in the same menu.
 - **A workspace's settings are headed "Settings"**, as its other sections are by theirs: the workspace's name stood there
-  twice, one above the other. A new workspace says there that it was created.
+  twice, one above the other. A new workspace says there that it was created,
+  and the sidebar lists it at once, as it follows a new name and a deletion; it kept the old list until a reload.
 - **The organization's page for AI says why it's off** when the instance has no provider set up, and leads whoever runs
   the instance to its settings; "Test" is there only when there's something to test.
 - **The page of plugins says what each is for**, and calls it and its permissions by name, as the roles do. It listed

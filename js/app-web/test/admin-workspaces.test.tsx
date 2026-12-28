@@ -376,6 +376,55 @@ describe('the workspaces in the admin area', () => {
     });
   });
 
+  it('keeps the navigation’s other workspaces as they are: a new one, a new name, one deleted', async () => {
+    let items = [workspaceOut('w-lab', 'Lab')];
+    const app = renderApp(
+      '/o/a/admin/advanced/workspaces/new',
+      api({
+        'GET /api/v1/workspaces': () =>
+          json({ items, next_cursor: null, actions: Object.fromEntries(items.map((item) => [item.id, ['admin']])) }),
+        'GET /api/v1/workspaces/{workspace_id}': (request) =>
+          json(items.find((item) => item.id === request.params.workspace_id)),
+        'POST /api/v1/workspaces': (request) => {
+          const made = workspaceOut('w-new', (request.body as { name: string }).name);
+          items = [...items, made];
+          return json(made, 201);
+        },
+        'PATCH /api/v1/workspaces/{workspace_id}': (request) => {
+          const renamed = workspaceOut('w-new', (request.body as { name: string }).name);
+          items = items.map((item) => (item.id === 'w-new' ? renamed : item));
+          return json(renamed);
+        },
+        'DELETE /api/v1/workspaces/{workspace_id}': () => {
+          items = items.filter((item) => item.id !== 'w-new');
+          return new Response(null, { status: 204 });
+        },
+      }),
+    );
+    const others = () =>
+      within(screen.getByRole('navigation', { name: 'Navigation' }))
+        .getAllByRole('link')
+        .filter((link) => link.getAttribute('href')?.startsWith('/o/a/w/'))
+        .map((link) => link.textContent);
+    await waitFor(() => expect(others()).toEqual(['Lab']));
+
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Rooms' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    await screen.findByText('Workspace Rooms created.');
+    await waitFor(() => expect(others()).toEqual(['Lab', 'Rooms']));
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Crew' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(others()).toEqual(['Lab', 'Crew']));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete this workspace' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Delete the workspace Crew?' }));
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: 'Crew' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/admin/advanced/workspaces'));
+    await waitFor(() => expect(others()).toEqual(['Lab']));
+  });
+
   it('says a workspace that’s gone is gone', async () => {
     renderApp('/o/a/admin/advanced/workspaces/w-nope', api());
     expect(await screen.findByText('This workspace is gone.')).toBeTruthy();
