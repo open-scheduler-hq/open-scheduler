@@ -1139,6 +1139,7 @@
   "app.settings.feeds.text": "With a feed, another calendar app, such as Google Calendar, Outlook or Apple Calendar, shows what is planned here and stays up to date.",
   "app.settings.feeds.make": "Make a feed in",
   "app.settings.feeds.place": "{product}: {page}",
+  "app.settings.feeds.made": "The feed “{name}” was made.",
   "app.settings.feeds.where": "In Google Calendar: Other calendars → + → From URL. In Outlook: Add calendar → Subscribe from web. In Apple Calendar: File → New Calendar Subscription.",
   "app.settings.sessions": "Sessions",
   "app.settings.signIn": "Ways to sign in",
@@ -3246,5 +3247,6 @@
   "products.permission.directory_search": "Search the directory",
   "products.permission.catalogue_manage": "Manage the equipment catalogue",
   "products.permission.equipment_out_of_service": "Take items out of service",
-  "products.plugin.name": "Products"
+  "products.plugin.name": "Products",
+  "ui.ics.feeds_none": "No calendar feeds yet."
 }

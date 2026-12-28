@@ -4,6 +4,7 @@ import {
   createRegistry,
   createTranslator,
   mountSettingsPanel,
+  type SettingsPanelContext,
   type SettingsPanelContribution,
 } from '@open-scheduler/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -44,8 +45,8 @@ function panelOf(): SettingsPanelContribution {
 
 type Serve = (request: Request) => Response | Promise<Response>;
 
-/** The panel mounted in a fresh element over a server answering `serve`. */
-function mounted(serve: Serve) {
+/** The panel mounted in a fresh element over a server answering `serve`; `more`: what else its host gives it. */
+function mounted(serve: Serve, more: Partial<SettingsPanelContext> = {}) {
   const requests: Request[] = [];
   const client = createApiClient({
     baseUrl: API_BASE,
@@ -62,6 +63,7 @@ function mounted(serve: Serve) {
     client,
     translator: createTranslator('en', { timeZone: 'UTC' }),
     locale: 'en',
+    ...more,
   });
   return { element, requests, cleanup };
 }
@@ -341,6 +343,112 @@ describe('the calendar feeds panel', () => {
       button(me, 'Delete the feed').click();
       await vi.waitFor(() => expect(rows(view.element)).toHaveLength(0));
       expect(document.activeElement).toBe(view.element.querySelector('[role="status"]'));
+    });
+  });
+
+  describe('reads its feeds again when its host says that there are others', () => {
+    const NAMES = [{ id: 'w1', name: 'Lab' }];
+    const rotated = `${FEEDS}/f1/rotate`;
+
+    /** The panel with one feed, and its host: `again()` says that `feeds` has changed. */
+    async function hosted() {
+      const feeds = [feed()];
+      const readers = new Set<() => unknown>();
+      /** Held back, the list answers once `answer` is called. */
+      let held: { answer(): void } | null = null;
+      const view = mounted(
+        async (request) => {
+          if (request.method === 'DELETE') return new Response(null, { status: 204 });
+          if (request.url === rotated) return from(rotated, json(feed({ url: `${API_BASE}${PATH}`, path: PATH })));
+          if (!new URL(request.url).pathname.endsWith('/feeds')) return json({ items: NAMES, next_cursor: null });
+          const items = [...feeds];
+          const wait = held;
+          if (wait) await new Promise<void>((resolve) => Object.assign(wait, { answer: resolve }));
+          return json({ items, next_cursor: null });
+        },
+        {
+          onReload: (read) => {
+            readers.add(read);
+            return () => readers.delete(read);
+          },
+        },
+      );
+      await vi.waitFor(() => expect(rows(view.element)).toHaveLength(1));
+      const again = () => Promise.all([...readers].map((read) => read()));
+      const hold = () => {
+        const wait = { answer: () => undefined };
+        held = wait;
+        return () => {
+          held = null;
+          wait.answer();
+        };
+      };
+      return { ...view, feeds, readers, again, hold };
+    }
+    const names = (element: HTMLElement) =>
+      rows(element).map((row) => [row.dataset.row, row.querySelector('strong')?.textContent]);
+
+    it('and keeps those there are until it has them', async () => {
+      const view = await hosted();
+      view.feeds.push(feed({ id: 'f2', name: 'Rooms' }));
+      const answer = view.hold();
+      const read = view.again();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(names(view.element)).toEqual([['f1', 'Lab']]);
+      answer();
+      await read; // told once they are there
+      expect(names(view.element)).toEqual([
+        ['f1', 'Lab'],
+        ['f2', 'Rooms'],
+      ]);
+    });
+
+    it('and shows what it was told of last, whichever answer comes first', async () => {
+      const view = await hosted();
+      const late = view.hold();
+      const first = view.again(); // the list as it is before the next feed
+      await vi.waitFor(() => expect(view.requests.filter(({ url }) => url.includes('/feeds'))).toHaveLength(2));
+      view.feeds.push(feed({ id: 'f2', name: 'Rooms' }));
+      const early = view.hold();
+      const second = view.again();
+      await vi.waitFor(() => expect(view.requests.filter(({ url }) => url.includes('/feeds'))).toHaveLength(3));
+      early();
+      await second;
+      late();
+      await first;
+      expect(names(view.element).map(([id]) => id)).toEqual(['f1', 'f2']);
+    });
+
+    it('and leaves a new address that it shows: it is shown only once', async () => {
+      const view = await hosted();
+      const lab = rows(view.element)[0] as HTMLElement;
+      button(lab, 'New address').click();
+      button(lab, 'Make a new address').click();
+      await vi.waitFor(() => expect(lab.querySelector('input')?.value).toBe(`${API_BASE}${PATH}`));
+      view.feeds.push(feed({ id: 'f2', name: 'Rooms' }));
+      await view.again();
+      expect(names(view.element).map(([id]) => id)).toEqual(['f1', 'f2']);
+      expect(rows(view.element)[0]?.querySelector('input')?.value).toBe(`${API_BASE}${PATH}`);
+    });
+
+    it('and no longer says that one was deleted', async () => {
+      const view = await hosted();
+      const lab = rows(view.element)[0] as HTMLElement;
+      button(lab, 'Delete').click();
+      button(lab, 'Delete the feed').click();
+      const status = view.element.querySelector('[role="status"]');
+      await vi.waitFor(() => expect(status?.textContent).toBe('The feed was deleted.'));
+      view.feeds.splice(0, 1, feed({ id: 'f2', name: 'Rooms' }));
+      await view.again();
+      expect(names(view.element)).toEqual([['f2', 'Rooms']]);
+      expect(status?.textContent).toBe('');
+    });
+
+    it('until its cleanup', async () => {
+      const view = await hosted();
+      expect(view.readers.size).toBe(1);
+      view.cleanup();
+      expect(view.readers.size).toBe(0);
     });
   });
 

@@ -8,7 +8,7 @@
  * shows no products: the workspaces stay reachable.
  */
 
-import type { Workspace } from '@open-scheduler/core';
+import type { Workspace, WorkspaceAction } from '@open-scheduler/core';
 import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import { useTenantAdmin } from '../admin/use-me';
 import { unwrap } from '../api/problems';
@@ -45,6 +45,8 @@ export interface Shell {
   readonly shown: readonly ShownProduct[];
   /** The workspaces without a product that the person may view ("Other workspaces"). */
   readonly others: readonly Workspace[];
+  /** The workspaces read, the products' too, and what the person may do in each: a first page of them. */
+  readonly spaces: ReadonlyMap<string, { workspace: Workspace; actions: readonly WorkspaceAction[] }>;
   readonly approver: boolean;
   readonly workspaceAdmin: boolean;
   readonly tenantAdmin: boolean;
@@ -89,6 +91,7 @@ const unread = (organization: string): Shell => ({
   products: [],
   shown: [],
   others: [],
+  spaces: new Map(),
   approver: false,
   workspaceAdmin: false,
   tenantAdmin: false,
@@ -197,6 +200,12 @@ function useShellData(organization: string): Shell {
       products: all ?? [],
       shown,
       others: (spaces?.items ?? []).filter((workspace) => !workspace.product),
+      spaces: new Map(
+        (spaces?.items ?? []).map((workspace) => [
+          workspace.id,
+          { workspace, actions: spaces?.actions?.[workspace.id] ?? [] },
+        ]),
+      ),
       approver: allowed.some((actions) => actions.includes('approve')),
       workspaceAdmin: allowed.some((actions) => actions.includes('admin')),
       tenantAdmin,

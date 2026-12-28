@@ -209,7 +209,8 @@ Each person chooses under Notification settings, in the menu behind their initia
 - **"Subscribe"**, in the Schedule's toolbar, makes a private calendar address for a calendar app: "Only my
   allocations" or everyone's, and whether to "Show details" (without them, each allocation shows as "Busy"). A planner's
   own feed has only what they are planned for, unless they tick "Also allocations I entered for others". Copy the
-  address at once: it's shown only once. Account settings → "Calendar feeds" lists your feeds.
+  address at once: it's shown only once. Account settings → "Calendar feeds" lists your feeds, and makes the
+  Schedule's there too.
 - **"Subscribe", on My schedule**, does the same for your own allocations. "Show details" is ticked there, since you see
   nothing in the feed that you don't know already; it isn't once you tick "Also allocations I entered for others". With
   the address, it says where to paste it in Google Calendar, Outlook and Apple Calendar.

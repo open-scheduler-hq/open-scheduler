@@ -30,6 +30,8 @@ differently there too: see the end of Changed, and Fixed.
   closed or blocked all day. Rooms has it for the room it shows. The weekend is no longer gray for a room that is open.
 - **Equipment & rooms has "Subscribe"**: on Rooms for a calendar feed of the room it shows or, on the timeline, of all
   its rooms; on My bookings for one of your own bookings and loans. The product's pages offered no feed.
+- **A settings panel of a plugin can follow its page**: a host that changes what a panel shows gives `onReload` in the
+  panel's context, and calls what the panel hands it. The list of calendar feeds does. Without it, nothing changes.
 - **A calendar feed can be for you only.** "Only my bookings" now leaves out what you entered for others. If you may
   book for others, "Also bookings I entered for others" brings those in too. Feeds made before stay as they are, and
   your list of feeds says which of the two each one has. In the API it's `for_me` of `/v1/plugins/ics/feeds`, off
@@ -155,8 +157,9 @@ differently there too: see the end of Changed, and Fixed.
 - **Equipment & rooms says what was done and where things belong**: Today at the desk names what was just returned or
   checked out, a return's note about a problem can be used for the item too, My bookings says where a loan out belongs,
   and a loan that is back is "Returned", with nothing to cancel. A category with items says so before you delete it.
-- **Calendar feeds, in your settings, say what a feed is for** and lead to the pages where you can make one. A feed that
-  has only certain rooms or people names them.
+- **Calendar feeds, in your settings, say what a feed is for, and make one**: a button for each calendar you see asks for
+  its name and what it shows in a dialog over the list, as "Subscribe" on that calendar's page does, and the new feed is
+  in the list. A feed that has only certain rooms or people names them.
 - **Messages say a time as people do**: "Microscope is already booked (Jan 18, 2027, 12:15 – 1:30 PM)", and whole days
   without a time, the last one included ("Jan 18 – 20, 2027"). They read "from Jan 18, 2027 12:00 AM to Jan 21, 2027
   12:00 AM". A message of your own that names `{start}` or `{end}` with a start and an end may use `{when}` too.

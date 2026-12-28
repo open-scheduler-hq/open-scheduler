@@ -1,10 +1,11 @@
-/* Plugins render plain controls into the page, in their settings panels and as the editors of their field types: here
-   they take the app's look and touch size, so a plugin needn't know the app's classes. */
+/* Plugins render plain controls into the page, in their settings panels, in their dialogs and as the editors of their
+   field types: here they take the app's look and touch size, so a plugin needn't know the app's classes. */
 .settings-panel {
   margin: 1rem 0;
 }
 
-.settings-panel button {
+.settings-panel button,
+.os-plugin-dialog button {
   font: inherit;
   font-weight: 550;
   min-height: var(--os-app-touch);
@@ -16,12 +17,14 @@
   cursor: pointer;
 }
 
-.settings-panel button:disabled {
+.settings-panel button:disabled,
+.os-plugin-dialog button:disabled {
   opacity: 0.6;
   cursor: progress;
 }
 
-.settings-panel label {
+.settings-panel label,
+.os-plugin-dialog label {
   display: grid;
   gap: 0.25rem;
   font-weight: 600;
@@ -29,7 +32,10 @@
 
 .settings-panel input:not([type="checkbox"], [type="radio"]),
 .settings-panel select,
-.settings-panel textarea {
+.settings-panel textarea,
+.os-plugin-dialog input:not([type="checkbox"], [type="radio"]),
+.os-plugin-dialog select,
+.os-plugin-dialog textarea {
   font: inherit;
   font-weight: normal;
   min-height: var(--os-app-touch);
@@ -45,13 +51,60 @@
 @media (pointer: coarse) {
   .settings-panel input:not([type="checkbox"], [type="radio"]),
   .settings-panel select,
-  .settings-panel textarea {
+  .settings-panel textarea,
+  .os-plugin-dialog input:not([type="checkbox"], [type="radio"]),
+  .os-plugin-dialog select,
+  .os-plugin-dialog textarea {
     font-size: 1rem;
   }
 }
 
-.settings-panel [role="alert"]:not(:empty) {
+.settings-panel [role="alert"]:not(:empty),
+.os-plugin-dialog [role="alert"]:not(:empty) {
   color: var(--os-app-danger);
+}
+
+/* A plugin's dialog that the app shows (plugins/dialog.tsx): its parts one under the other, a box before its text. */
+.os-plugin-dialog {
+  display: grid;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.os-plugin-dialog p {
+  margin: 0;
+}
+
+.os-plugin-dialog label:has(> input:is([type="checkbox"], [type="radio"])) {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: var(--os-app-touch);
+  font-weight: normal;
+}
+
+.os-plugin-dialog input:is([type="checkbox"], [type="radio"]) {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--os-app-accent);
+}
+
+/* A choice that belongs to the one before it. */
+.os-plugin-dialog .os-dialog-under {
+  margin: -0.75rem 0 0 1.75rem;
+}
+
+.os-plugin-dialog .os-dialog-under:has(:disabled) {
+  color: var(--os-app-muted);
+}
+
+.os-plugin-dialog .os-dialog-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
 }
 
 /* A field type's editor: as weak as a rule can be, so whatever its plugin says itself wins. */

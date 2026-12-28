@@ -1139,6 +1139,7 @@
   "app.settings.feeds.text": "Mit einem Feed zeigt eine andere Kalender-App wie Google Kalender, Outlook oder Apple Kalender, was hier geplant ist, und bleibt auf dem neuesten Stand.",
   "app.settings.feeds.make": "Feed anlegen in",
   "app.settings.feeds.place": "{product}: {page}",
+  "app.settings.feeds.made": "Der Feed „{name}“ wurde angelegt.",
   "app.settings.feeds.where": "In Google Kalender: „Weitere Kalender“ → + → „Per URL“. In Outlook: „Kalender hinzufügen“ → „Aus dem Internet abonnieren“. In Apple Kalender: „Ablage“ → „Neues Kalenderabonnement“.",
   "app.settings.sessions": "Sitzungen",
   "app.settings.signIn": "Anmeldewege",
@@ -3246,5 +3247,6 @@
   "products.permission.directory_search": "Im Verzeichnis suchen",
   "products.permission.catalogue_manage": "Gerätekatalog verwalten",
   "products.permission.equipment_out_of_service": "Gegenstände außer Betrieb nehmen",
-  "products.plugin.name": "Produkte"
+  "products.plugin.name": "Produkte",
+  "ui.ics.feeds_none": "Noch keine Kalender-Feeds."
 }

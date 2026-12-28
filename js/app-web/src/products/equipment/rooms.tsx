@@ -47,10 +47,11 @@ import { Calendar } from '@open-scheduler/react/calendar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { nextDay } from '../../admin/zoned';
+import type { Clients } from '../../api/clients';
 import { useI18n } from '../../i18n/provider';
 import { API_BASE } from '../../pages/new-booking';
 import { browserStorage, readRemembered, remember } from '../../pages/remembered-view';
-import { useWorkspaceToday } from '../../pages/workspace-today';
+import { dateIn, useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
 import { useBookingChanged } from '../../reads/booking-changed';
 import { useBookingDialog, usePageQuery, useResourceDialog } from '../../routing/dialog-address';
@@ -63,15 +64,16 @@ import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import { At, Hint, Plan } from '../../ui/plan-page';
 import type { BuiltinPageProps } from '../builtin';
+import { SUBSCRIBE } from '../parts/feed-action';
 import { barOf, FromBar } from '../parts/from-bar';
 import { instantOf, localOf } from '../times';
 import { BookDialog, type BookItem, InEquipmentZone, type SeriesMade } from './book';
 import { Booked } from './booked';
 import { ChangeDialog, categoryOf, changeable } from './change';
-import { type EquipmentData, linkedDay, useEquipment } from './data';
+import { type EquipmentData, linkedDay, readEquipment, useEquipment } from './data';
 import { firstFree, freeHoursOf, openHoursOf, openingTimes } from './find';
-import { type RoomsFeed, SUBSCRIBE, type Subscribe, subscribeTo } from './rooms-feed';
-import { type EquipmentTree, useEquipmentTree } from './tree';
+import { type RoomsFeed, roomsFeed, type Subscribe, subscribeTo } from './rooms-feed';
+import { type EquipmentTree, readEquipmentTree, useEquipmentTree } from './tree';
 import { catalogueHref } from './view';
 import { equipmentRegistry } from './words';
 
@@ -121,6 +123,17 @@ export function roomsOf(tree: EquipmentTree, data: EquipmentData, today: string,
       calendar: item.calendarId ?? kinds.get(item.categoryId)?.calendarId ?? null,
     }))
     .sort((a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
+}
+
+/** The rooms the page offers today, for who makes something of them elsewhere: a calendar feed, in its settings. */
+export async function readRooms(
+  { library, products }: Pick<Clients, 'library' | 'products'>,
+  workspace: string,
+  tag: string,
+  signal: AbortSignal,
+): Promise<Room[]> {
+  const data = await readEquipment(library, products, workspace, signal);
+  return roomsOf(await readEquipmentTree(library, workspace, data, signal), data, dateIn(data.zone), tag);
 }
 
 /** Whom a booking is for, or who made it, when the read named them: it does only for people the reader may see. */
@@ -407,7 +420,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   const feed = useRef<RoomsFeed>(null);
   feed.current =
     show === 'timeline'
-      ? { name: props.title, intro: t('app.equipment.rooms.feedRooms'), rooms: rooms.map((item) => item.id) }
+      ? roomsFeed(t, props.title, rooms)
       : { name: room.name, intro: t('app.equipment.rooms.feedRoom', { room: room.name }), rooms: [room.id] };
   /** What Subscribe says, once the calendar or the timeline that shows can run it, as it last could. */
   const [subscribe, setSubscribe] = useState<{ of: RoomsShow; text: string } | null>(null);

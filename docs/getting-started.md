@@ -2441,7 +2441,7 @@ registry.add('settingsPanels', {
   scope: 'tenant',
   title: 'notes.settings.title', // a message key, or a plain string
   mount(element, context) {
-    // context: { client, translator, locale, workspaceId? }; build the panel in element with textContent
+    // context: { client, translator, locale, workspaceId?, onReload? }; build the panel in element with textContent
     const note = document.createElement('p');
     note.textContent = context.translator.t('notes.settings.help');
     element.append(note);
@@ -2455,6 +2455,10 @@ active plugins (for `requires`), keeps those of its `scope`, and mounts each int
 `mountSettingsPanel(registry, panel, element, context)`, which answers the function that unmounts it. A workspace's
 panel gets the workspace in `context.workspaceId`. A panel saves through its plugin's own routes. One whose `mount`
 throws is logged once and leaves its box empty.
+
+A host that changes what a panel shows itself, beside the panel, gives `onReload(read)` in its context: the panel hands
+it a function that reads its data again, and calls the function it answers at its cleanup. The host calls every `read` it
+was handed after such a change. The calendar feeds' panel (section 14) does so; the hook is optional on both sides.
 
 The demo host's UI plugin, [`src/demo_host/ui.js`](../examples/fastapi/src/demo_host/ui.js), is the UI module of its
 server plugin. It shows each allocation's ticket on its bar and in its tooltip, lists and adds a booking's comments from
@@ -2673,7 +2677,9 @@ The `ics` UI plugin also adds a panel to the user's settings (`settingsPanels`, 
 user's feeds, each with its workspaces, what it shows and when a calendar app last fetched it, and two buttons, each
 asking first in the panel. "New address" rotates the feed: the old address stops working, and the new one shows once,
 with the same copy button and link as "Subscribe". "Delete" removes the feed. The Open Scheduler app shows it beside an
-organization's settings; a host of its own mounts it as any panel (section 13).
+organization's settings, with buttons under it that run `ics.subscribe`, yours if you replaced it, for the calendars the
+person sees: `ctx.range` is null there. A host of its own mounts it as any panel (section 13). After making a feed beside
+it, the host has it read its list again through `onReload`; each row's `data-row` is its feed's id.
 
 A settings screen needn't load the timeline for these panels: `@open-scheduler/elements/plugins` exports `csvUi` and
 `icsUi` without Bryntum or the elements, and registers nothing. Put them on the registry your settings read

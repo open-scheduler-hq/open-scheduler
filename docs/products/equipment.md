@@ -260,8 +260,8 @@ is wanted: Notification settings, in the menu behind their initials at the top r
   the calendar for the room it shows, on the timeline for all its rooms. Choose "Only my bookings" or everyone's, and
   whether to "Show details": without them, each booking shows as "Busy". Copy the address at once: it's shown only
   once. On a phone's timeline the button is behind "…". Account settings → "Calendar feeds" lists your feeds, with
-  "New address" and "Delete", and says which rooms a feed has. A room added later isn't in a feed made before: make a
-  new one.
+  "New address" and "Delete", and says which rooms a feed has; its buttons make one of all rooms or of My bookings.
+  A room added later isn't in a feed made before: make a new one.
 - **"Subscribe", on My bookings**, does the same for the bookings that are yours, loans and rooms alike. What the desk
   enters for others isn't in its feed, unless it ticks "Also bookings I entered for others", which only those who may
   book for others see; then the time an item it took out of service is in the feed too. The same choice is on Rooms,

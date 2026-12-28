@@ -18,6 +18,7 @@ The app is built with React and [MUI](https://mui.com/material-ui/), only MUI's 
 | `ui/` | The shared parts: `Page`, `Form`, `Field`, `SelectField`, `DayField`, `Dialog`, `FormDialog`, `ConfirmButton`, `ListTable`, `Notice`, `Loaded`, `Empty` and others |
 | `shell/` | The header, the side menu, the phone's bar, and `icons.tsx`, the icons a product's pages can name |
 | `styles/plugins.css` | The look of a plugin's own controls, which it draws into the page without knowing the app's parts |
+| `plugins/dialog.tsx` | A plugin's dialog, for a page that runs a plugin's toolbar action itself: the app's `Dialog` with what the plugin puts in it |
 
 ## Rules
 

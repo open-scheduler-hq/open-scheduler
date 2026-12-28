@@ -2,7 +2,8 @@
  * The calendar-feeds panel of the user's settings: the user's feeds with their workspaces,
  * what they show and when a calendar app last fetched them; "New address" (the old one stops working; the new one is
  * shown once, with "Copy") and "Delete", each after asking in the panel. Feeds are made with "Subscribe" in a
- * workspace's toolbar. Its cleanup removes its listeners and stops its requests.
+ * workspace's toolbar, or beside the panel by a host that then has it read them again (`onReload`). Each row names its
+ * feed's id (`data-row`). Its cleanup removes its listeners and stops its requests.
  */
 import {
   type ApiClient,
@@ -84,8 +85,13 @@ export const icsFeedsPanel: SettingsPanelContribution = {
   title: 'ui.ics.feeds_title',
   mount(element, ctx) {
     const controller = new AbortController();
-    void new FeedsPanel(element, ctx, controller.signal).load();
-    return () => controller.abort();
+    const panel = new FeedsPanel(element, ctx, controller.signal);
+    const stop = ctx.onReload?.(() => panel.load());
+    void panel.load();
+    return () => {
+      stop?.();
+      controller.abort();
+    };
   },
 };
 
@@ -93,6 +99,8 @@ class FeedsPanel {
   readonly #status = node('p');
   readonly #body = node('div');
   readonly #list = node('ul');
+  /** Counts the reads: what the last one found shows. */
+  #turn = 0;
 
   constructor(
     element: HTMLElement,
@@ -115,8 +123,11 @@ class FeedsPanel {
     return this.ctx.client;
   }
 
+  /** Reads the feeds and shows them; until then, those of the read before stay. */
   async load(): Promise<void> {
     const signal = this.signal;
+    const turn = ++this.#turn;
+    const over = () => signal.aborted || turn !== this.#turn;
     try {
       const [feeds, workspaces] = await Promise.all([
         readAll(async (cursor) => {
@@ -132,13 +143,20 @@ class FeedsPanel {
         }),
       ]);
       const resources = await this.#resourceNames(feeds);
-      if (signal.aborted) return;
+      if (over()) return;
       const names = new Map(workspaces.map((workspace) => [workspace.id, workspace.name]));
       this.#body.replaceChildren();
       if (feeds.length === 0) this.#body.textContent = this.#t('ui.ics.feeds_none');
-      this.#list.replaceChildren(...feeds.map((feed) => this.#row(feed, names, resources)));
+      this.#status.textContent = '';
+      // A row that shows a new address stays as it is: the address is shown only once.
+      const shown = new Map(
+        [...this.#list.children]
+          .filter((row) => row.querySelector('.os-ics-feed-address input') !== null)
+          .map((row) => [(row as HTMLElement).dataset.row, row]),
+      );
+      this.#list.replaceChildren(...feeds.map((feed) => shown.get(feed.id) ?? this.#row(feed, names, resources)));
     } catch (error) {
-      if (signal.aborted || !(error instanceof Refused)) return;
+      if (over() || !(error instanceof Refused)) return;
       const alert = node('p', this.ctx.translator.formatProblem(error.problem));
       alert.setAttribute('role', 'alert');
       this.#body.replaceChildren(alert);
@@ -177,6 +195,7 @@ class FeedsPanel {
   #row(feed: Feed, names: ReadonlyMap<string, string>, resources: ReadonlyMap<string, string>): HTMLLIElement {
     const row = node('li');
     row.className = 'os-ics-feed';
+    row.dataset.row = feed.id;
     const title = node('strong', feed.name);
     title.className = 'os-ics-feed-name';
     const meta = node('p');

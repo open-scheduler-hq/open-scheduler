@@ -96,6 +96,11 @@ export interface UiContext {
 /** What a settings panel gets when it's mounted: a workspace's panel also gets the workspace. */
 export interface SettingsPanelContext extends UiContext {
   readonly workspaceId?: string;
+  /**
+   * Of a host that changes what the panel shows itself, beside it: `read` is called after each such change, to read it
+   * again. Answers a function that stops it, for the panel's cleanup.
+   */
+  onReload?(read: () => void | Promise<void>): () => void;
 }
 
 /**

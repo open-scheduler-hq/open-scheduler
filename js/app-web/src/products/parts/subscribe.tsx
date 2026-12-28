@@ -7,6 +7,8 @@
  *
  * A feed of one's own shows its details unless the person says otherwise: they see nothing there they don't know
  * already. With what they entered for others in it, showing them is theirs to choose.
+ *
+ * The calendar feeds' settings open the same dialog over their list, and are told of the feed as it is made.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -49,7 +51,13 @@ export function Subscribe(props: SubscribeProps) {
   );
 }
 
-function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
+export function SubscribeDialog(
+  props: SubscribeProps & {
+    /** The feed is made; its address shows until the dialog closes. */
+    onMade?(feed: { id: string; name: string }): void;
+    onClose(): void;
+  },
+) {
   const { t, language } = useI18n();
   const { library } = useClients();
   const [address, setAddress] = useState<string | null>(null);
@@ -74,6 +82,7 @@ function SubscribeDialog(props: SubscribeProps & { onClose(): void }) {
     );
     // Where this browser reaches the API: `made.url` is the server's own idea of it, behind a proxy another.
     setAddress(new URL(`${API_BASE}${made.path}`, window.location.href).href);
+    props.onMade?.({ id: made.id, name: made.name });
   };
 
   if (address !== null) {

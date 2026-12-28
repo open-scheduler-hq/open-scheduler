@@ -120,16 +120,6 @@ for (const run of RUNS) {
       const [start, end] = [`${day}T11:00:00Z`, `${day}T12:00:00Z`];
       const forGuest = { booking_type_id: rooms[0].type, start, end, resources: [{ resource_id: rooms[0].id }] };
       await alice.library('POST', '/bookings', { ...forGuest, booked_for: bookedFor }, organization);
-      // The feeds' page leads to the pages of this product that make one: Rooms, and My bookings.
-      await signIn(page, PEOPLE.alice, t);
-      await page.goto(`/o/${organization}/settings/panels/ics.feeds`);
-      const places = page.getByRole('list', { name: t('app.settings.feeds.make') }).getByRole('link');
-      const product = t('products.equipment.name');
-      const [rows, own] = [t('products.equipment.page.calendar'), t('products.equipment.page.bookings')];
-      await expect(places).toHaveText(
-        [rows, own].map((name) => t('app.settings.feeds.place', { product, page: name })),
-      );
-      await places.first().click();
 
       /** How many bookings the calendar at the address shown has. */
       const inCalendar = async () => {
@@ -138,6 +128,57 @@ for (const run of RUNS) {
         const calendar = await (await page.request.get(await address.inputValue())).text();
         return calendar.match(/^BEGIN:VEVENT/gm)?.length ?? 0;
       };
+      const product = t('products.equipment.name');
+      const [rows, own] = [t('products.equipment.page.calendar'), t('products.equipment.page.bookings')];
+      const settings = `/o/${organization}/settings/panels/ics.feeds`;
+      const feeds = page.locator('.settings-panel .os-ics-feed');
+      const names = feeds.locator('.os-ics-feed-name');
+
+      // The feeds' settings make those of this product's pages in a dialog over their list: of all rooms, and one's own.
+      await signIn(page, PEOPLE.alice, t);
+      await page.goto(settings);
+      await expect(page.getByText(t('ui.ics.feeds_none'), { exact: true })).toBeVisible();
+      const places = page.getByRole('list', { name: t('app.settings.feeds.make') }).getByRole('button');
+      await expect(places).toHaveText(
+        [rows, own].map((name) => t('app.settings.feeds.place', { product, page: name })),
+      );
+      for (const [at, name, says, bookings] of [
+        [0, rows, t('app.equipment.rooms.feedRooms'), 2],
+        [1, own, t('app.equipment.bookings.feed'), 3],
+      ] as const) {
+        const asked = page.getByRole('dialog', { name: t('ui.ics.title') });
+        // Nothing is made, and the button has the focus again: by Escape, and by "Cancel".
+        await places.nth(at).click();
+        await expect(asked.getByRole('textbox', { name: t('ui.name') })).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(places.nth(at)).toBeFocused();
+        await places.nth(at).click();
+        await asked.getByRole('button', { name: t('ui.cancel'), exact: true }).click();
+        await expect(places.nth(at)).toBeFocused();
+        await expect(feeds).toHaveCount(at);
+
+        await places.nth(at).click();
+        await expect(asked.getByText(says)).toBeVisible();
+        await expect(asked.getByRole('textbox', { name: t('ui.name') })).toHaveValue(name);
+        await fits(page);
+        await page.keyboard.press('Enter'); // the name's field has the focus
+        await expect(page.getByRole('textbox', { name: t('ui.ics.address') })).toBeFocused();
+        await fits(page);
+        expect(await inCalendar()).toBe(bookings);
+        await expect(feeds).toHaveCount(at + 1); // under the dialog
+        await page
+          .getByRole('dialog')
+          .getByRole('button', { name: t('ui.close'), exact: true })
+          .first()
+          .click();
+        await expect(page.getByText(t('app.settings.feeds.made', { name }))).toBeVisible();
+        await expect(names).toHaveText([rows, own].slice(0, at + 1));
+        await expect(feeds.nth(at).getByRole('button', { name: t('ui.ics.rotate'), exact: true })).toBeFocused();
+        await expect(page.getByRole('textbox', { name: t('ui.ics.address') })).toHaveCount(0);
+        expect(new URL(page.url()).pathname).toBe(settings);
+      }
+      await page.goto(`/o/${organization}/equipment/calendar`);
+
       /**
        * Makes a feed on `view` with what the dialog offers, and with those Alice entered for others when `entered`: its
        * name, and how many bookings it has.
@@ -203,15 +244,17 @@ for (const run of RUNS) {
       }
 
       // The list says which feeds have certain rooms only, and whose bookings each has.
-      await page.goto(`/o/${organization}/settings/panels/ics.feeds`);
-      await expect(page.locator('.settings-panel .os-ics-feed-name')).toHaveText([ROOMS[0], rows, own, own]);
+      await page.goto(settings);
+      await expect(names).toHaveText([rows, own, ROOMS[0], rows, own, own]);
       const facts = page.locator('.settings-panel .os-ics-feed-meta');
       const whose = { own: ` · ${t('ui.ics.mine')} · `, entered: ` · ${t('ui.ics.feeds_entered')} · ` };
-      await expect(facts.nth(0)).toContainText(` · ${t('ui.ics.feeds_only', { names: ROOMS[0] })}${whose.own}`);
+      await expect(facts.nth(2)).toContainText(` · ${t('ui.ics.feeds_only', { names: ROOMS[0] })}${whose.own}`);
       const both = t('ui.ics.feeds_only', { names: ROOMS.join(', ') });
-      await expect(facts.nth(1)).toContainText(` · ${both}${whose.entered}`);
-      await expect(facts.nth(2)).toContainText(`${product}${whose.own}`);
-      await expect(facts.nth(3)).toContainText(`${product}${whose.entered}`);
+      await expect(facts.nth(0)).toContainText(` · ${both}${whose.own}`);
+      await expect(facts.nth(1)).toContainText(`${product}${whose.own}`);
+      await expect(facts.nth(3)).toContainText(` · ${both}${whose.entered}`);
+      await expect(facts.nth(4)).toContainText(`${product}${whose.own}`);
+      await expect(facts.nth(5)).toContainText(`${product}${whose.entered}`);
       await fits(page);
     });
 
