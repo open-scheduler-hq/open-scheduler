@@ -7,11 +7,12 @@
  */
 import Button from '@mui/material/Button';
 import { useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { AiProviderKind, AiSettingsIn, AiSettingsOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { useClients } from '../session/session';
+import { useClients, useSignedIn } from '../session/session';
 import { Actions } from '../ui/actions';
 import { CheckboxField, Field, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
@@ -120,12 +121,14 @@ export function OrganizationAiPage() {
             <Form key={round} onSubmit={save} submit={t('app.save')}>
               <OrganizationFields settings={settings} />
             </Form>
-            <AfterForm>
-              <Actions>
-                <Button onClick={() => void test()}>{t('app.ai.test')}</Button>
-              </Actions>
-              <TestOutcome tested={tested} />
-            </AfterForm>
+            {settings.effective.provider !== null && (
+              <AfterForm>
+                <Actions>
+                  <Button onClick={() => void test()}>{t('app.ai.test')}</Button>
+                </Actions>
+                <TestOutcome tested={tested} />
+              </AfterForm>
+            )}
           </>
         )}
       </Loaded>
@@ -140,10 +143,19 @@ export function OrganizationAiPage() {
   );
 }
 
-/** What applies now: the provider and model, or that AI is off. */
+/** What applies now: the provider and model, or that AI is off; why, where it was left to an instance without one. */
 function EffectiveLine(props: { settings: AiSettingsOut }) {
   const { t } = useI18n();
-  const { effective } = props.settings;
+  const { session } = useSignedIn();
+  const { effective, instance } = props.settings;
+  if (effective.provider === null && effective.mode === 'instance' && instance.shares) {
+    return (
+      <Notice kind="info">
+        {t('app.ai.effectiveUnset')}{' '}
+        {session.instance_admin ? <Link to="/admin/ai">{t('app.ai.setUpInstance')}</Link> : t('app.ai.askInstance')}
+      </Notice>
+    );
+  }
   const text =
     effective.provider === null
       ? t('app.ai.effectiveOff')

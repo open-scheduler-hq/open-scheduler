@@ -235,6 +235,8 @@ differently there too: see the end of Changed, and Fixed.
   on the timeline. It wanted the field's key typed in.
 - **The sidebar stays on the account's settings and the installation's**, on a phone the bar at the bottom: it went away
   on Profile and came back on Notifications, in the same menu.
+- **The organization's page for AI says why it's off** when the instance has no provider set up, and leads whoever runs
+  the instance to its settings; "Test" is there only when there's something to test.
 - **The page of plugins says what each is for**, and calls it and its permissions by name, as the roles do. It listed
   codes: "csv", "products.people_manage". A plugin brings its name and its sentence among its texts.
 - **A role's product permissions say what they allow**, as the others do: "Search the directory" and "Manage people" had

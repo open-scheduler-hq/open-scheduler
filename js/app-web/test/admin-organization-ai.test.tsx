@@ -154,6 +154,44 @@ describe("the organization's AI", () => {
     expect((screen.getByLabelText('Replace the key') as HTMLInputElement).value).toBe('');
   });
 
+  describe('off because the instance has no provider', () => {
+    const unset = settingsOut({ effective: { mode: 'instance', provider: null, model: null } });
+    const why = /^AI is off for this organization: the instance has no provider set up\./;
+
+    it('says so, and leads who runs the instance to setting one up', async () => {
+      const session = sessionOut({ instance_admin: true });
+      renderApp('/o/a/admin/ai', api(unset, { 'GET /api/app/v1/session': () => json(session) }));
+      await form();
+      const said = screen.getByText(why);
+      const way = within(said).getByRole('link', { name: 'Set up the instance’s AI' });
+      expect(way.getAttribute('href')).toBe('/admin/ai');
+      expect(screen.queryByRole('button', { name: 'Test' }), 'nothing to test').toBeNull();
+    });
+
+    it('says who can set one up, to everyone else', async () => {
+      renderApp('/o/a/admin/ai', api(unset));
+      await form();
+      const said = screen.getByText(why);
+      expect(said.textContent).toContain('An administrator of the instance can do that, or you use a key of your own.');
+      expect(within(said).queryByRole('link')).toBeNull();
+    });
+  });
+
+  const unshared = { ...settingsOut().instance, shares: false };
+  it.each([
+    ['it was switched off here', { mode: 'off', effective: { mode: 'off', provider: null, model: null } }],
+    [
+      'the instance stopped sharing its key',
+      { mode: 'instance', effective: { mode: 'instance', provider: null, model: null }, instance: unshared },
+    ],
+    ['its own key can’t be used', { mode: 'own', effective: { mode: 'own', provider: null, model: null } }],
+  ] as const)('only says that it is off when %s', async (_, stored) => {
+    renderApp('/o/a/admin/ai', api(settingsOut(stored)));
+    await form();
+    expect(screen.getByText('AI is off for this organization.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Test' })).toBeNull();
+  });
+
   it('says how "Test" went', async () => {
     renderApp(
       '/o/a/admin/ai',
@@ -170,7 +208,7 @@ describe("the organization's AI", () => {
     const app = api(
       settingsOut({
         mode: 'instance',
-        effective: { mode: 'off', provider: null, model: null },
+        effective: { mode: 'instance', provider: null, model: null },
         instance: { shares: false, ceiling: 2_000_000, allowed_base_urls: [], features: ['booking', 'mcp', 'setup'] },
       }),
     );
