@@ -15,6 +15,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessionLoading } from '../session/session';
 import { Mark } from '../shell/icons';
+import { Coloured } from './coloured';
 import { inFloating } from './floating';
 import { EDGES, Fold, Hint, ONE_LINE, Places, PlanHead, Tools } from './plan-page';
 
@@ -107,6 +108,8 @@ const PageActions = styled('div')({ display: 'flex', flexWrap: 'wrap', gap: 8 })
 
 export function Page(props: {
   title: string;
+  /** The own colour of what the page is about (a project), before its name in the heading. */
+  color?: string;
   documentTitle?: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
@@ -137,7 +140,7 @@ export function Page(props: {
       tabIndex={-1}
       sx={{ overflowWrap: 'anywhere', '&:focus': { outline: 'none' } }}
     >
-      {props.title}
+      {props.color ? <Coloured color={props.color}>{props.title}</Coloured> : props.title}
     </Typography>
   );
   if (props.plan) {

@@ -136,16 +136,19 @@ describe('the admin’s pages and Rooms', () => {
 
 describe('the Catalogue’s views', () => {
   it.each([
-    ['', 'Items', 'Gegenstände'],
+    ['', 'Catalogue', 'Catalogue'], // the server's text, which the test's gives in English alone
     ['?import=rt-loan', 'Import a CSV file', 'CSV-Datei importieren'],
     ['?qr=all', 'QR codes', 'QR-Codes'],
     ['?qr=n-lab', 'QR codes', 'QR-Codes'],
-  ])('draws the view of %j', async (search, english, german) => {
+  ])('draws the view of %j, the page’s heading its name', async (search, english, german) => {
     const en = renderApp(`/o/a/equipment/catalogue${search}`, adminWorld());
-    expect(await screen.findByRole('heading', { level: 2, name: english })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: english })).toBeTruthy();
+    expect(document.title).toBe(`${english} · Open Scheduler`);
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    expect(screen.queryByRole('heading', { level: 2, name: english })).toBeNull();
     en.unmount();
     renderApp(`/o/a/equipment/catalogue${search}`, adminWorld({ language: 'de' }));
-    expect(await screen.findByRole('heading', { level: 2, name: german })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: german })).toBeTruthy();
     expect(forbiddenIn(pageText(document.body), 'de')).toEqual([]);
   });
 

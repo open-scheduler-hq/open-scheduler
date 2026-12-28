@@ -5,7 +5,6 @@
  * above it, joined by " / " as the Catalogue names a place.
  */
 import Typography from '@mui/material/Typography';
-import { useId } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { groupsOf, QrSheet } from '../../admin/qr-sheet';
 import { unwrap } from '../../api/problems';
@@ -15,7 +14,7 @@ import { useClients } from '../../session/session';
 import { SelectField } from '../../ui/field';
 import type { CatalogueViewProps } from './catalogue';
 import { PLACE_SEPARATOR } from './tree';
-import { ViewHead } from './view';
+import { BackTo } from './view';
 
 const ALL = 'all';
 
@@ -24,7 +23,6 @@ export function QrView(props: CatalogueViewProps) {
   const { library } = useClients();
   const { pathname } = useLocation();
   const [params, setParams] = useSearchParams();
-  const titleId = useId();
   const asked = params.get('qr') ?? ALL;
   const node = asked === ALL || asked === '' ? null : asked;
   const nodes = useApi(
@@ -39,8 +37,8 @@ export function QrView(props: CatalogueViewProps) {
   );
   const groups = groupsOf(nodes.data ?? [], PLACE_SEPARATOR);
   return (
-    <section className="equipment-qr" aria-labelledby={titleId}>
-      <ViewHead title={t('app.equipment.admin.qr')} id={titleId} back={t('app.equipment.qr.back')} to={pathname} />
+    <>
+      <BackTo to={pathname}>{t('app.equipment.qr.back')}</BackTo>
       <QrSheet workspace={props.workspace} node={node}>
         <Typography>{t('app.equipment.qr.intro')}</Typography>
         <SelectField
@@ -54,6 +52,6 @@ export function QrView(props: CatalogueViewProps) {
           onChange={(value) => setParams({ qr: value || ALL }, { replace: true })}
         />
       </QrSheet>
-    </section>
+    </>
   );
 }

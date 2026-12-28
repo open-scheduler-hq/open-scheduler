@@ -14,7 +14,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import type { ApiClient, Problem } from '@open-scheduler/core';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { problemOf, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
@@ -43,7 +43,7 @@ import { ListCell, ListRow, ListTable } from '../../ui/table';
 import type { CatalogueViewProps } from './catalogue';
 import type { EquipmentCategory } from './data';
 import { fileToSend, guessTargets, itemTargets } from './items-csv';
-import { ViewHead } from './view';
+import { BackTo } from './view';
 
 type ImportOut = components['schemas']['ResourceImportOut'];
 type ImportRow = ImportOut['rows'][number];
@@ -108,7 +108,6 @@ export function ImportView(props: CatalogueViewProps) {
   const { library } = useClients();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
-  const id = useId();
   const categoryId = params.get('import') ?? '';
   const category = props.data.allCategories.find((item) => item.id === categoryId);
   const type = useApi(
@@ -122,13 +121,8 @@ export function ImportView(props: CatalogueViewProps) {
     [library, categoryId],
   );
   return (
-    <section aria-labelledby={`${id}-title`}>
-      <ViewHead
-        title={t('app.equipment.admin.import')}
-        back={t('app.equipment.import.back')}
-        to={pathname}
-        id={`${id}-title`}
-      />
+    <>
+      <BackTo to={pathname}>{t('app.equipment.import.back')}</BackTo>
       {category ? (
         <>
           <Typography sx={{ mb: 3 }}>{t('app.equipment.import.into', { category: category.name })}</Typography>
@@ -139,7 +133,7 @@ export function ImportView(props: CatalogueViewProps) {
       ) : (
         <Notice kind="info">{t('app.equipment.import.unknownCategory')}</Notice>
       )}
-    </section>
+    </>
   );
 }
 
@@ -338,7 +332,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
   return (
     <>
       {step === 'file' && (
-        <StepPart key="file" step="file" title={t('app.equipment.import.fileStep')} level="h3" drawn={drawn}>
+        <StepPart key="file" step="file" title={t('app.equipment.import.fileStep')} drawn={drawn}>
           <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.fileHint', { rows: MAX_ROWS, megabytes: MEGABYTES })}</Hint>
           <FileField
             name="file"
@@ -351,7 +345,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
         </StepPart>
       )}
       {step === 'columns' && table && (
-        <StepPart key="columns" step="columns" title={t('app.equipment.import.columnsStep')} level="h3" drawn={drawn}>
+        <StepPart key="columns" step="columns" title={t('app.equipment.import.columnsStep')} drawn={drawn}>
           <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.columnsHint')}</Hint>
           {legacy && (
             <Notice kind="warning" role="status">
@@ -396,7 +390,7 @@ function ImportSteps(props: { workspace: string; category: EquipmentCategory; fi
         </StepPart>
       )}
       {step === 'check' && checked && (
-        <StepPart key="check" step="check" title={t('app.equipment.import.checkStep')} level="h3" drawn={drawn}>
+        <StepPart key="check" step="check" title={t('app.equipment.import.checkStep')} drawn={drawn}>
           {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
           {answer && (
             <Notice kind={problems > 0 ? 'error' : 'info'} role="status">

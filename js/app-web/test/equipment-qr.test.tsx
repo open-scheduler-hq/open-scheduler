@@ -57,7 +57,7 @@ describe('QR codes of Equipment', () => {
   it('reads the sheet of the whole tree for ?qr=all and draws a code per item', async () => {
     const { api, seen } = world();
     renderApp(`${PAGE}?qr=all`, api);
-    expect(await screen.findByRole('heading', { level: 2, name: 'QR codes' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'QR codes' })).toBeTruthy();
     const codes = await screen.findAllByRole('figure');
     expect(codes.map((code) => within(code).getByRole('img').getAttribute('aria-label'))).toEqual([
       'Microscope',

@@ -175,8 +175,8 @@ async function pageOf(browser: Browser, options: BrowserContextOptions, who: Per
   return page;
 }
 
-/** The view's heading in a page whose views are named in its address (the Catalogue's). */
-const viewHeading = (page: Page) => page.getByRole('main').getByRole('heading', { level: 2 }).first();
+/** The page's heading, which names its view where the views are in its address (the Catalogue's). */
+const viewHeading = (page: Page) => page.getByRole('main').getByRole('heading', { level: 1 });
 
 /** A status line that says `text`. */
 const said = (scope: Page | Locator, text: string) => scope.getByRole('status').filter({ hasText: text });

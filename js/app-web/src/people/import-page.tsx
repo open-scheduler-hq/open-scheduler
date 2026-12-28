@@ -465,14 +465,7 @@ export function ImportPage() {
 }
 
 /** One step: its title, which takes the focus when it follows another (`drawn`), and its parts under each other. */
-export function StepPart(props: {
-  step: string;
-  title: string;
-  /** The title's level: under the page's own heading, or under a view's in it. */
-  level?: 'h2' | 'h3';
-  drawn: RefObject<string | null>;
-  children: ReactNode;
-}) {
+export function StepPart(props: { step: string; title: string; drawn: RefObject<string | null>; children: ReactNode }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const { step, drawn } = props;
@@ -487,13 +480,7 @@ export function StepPart(props: {
       aria-labelledby={id}
       sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', justifyItems: 'start', gap: 2 }}
     >
-      <Typography
-        variant={props.level ?? 'h2'}
-        id={id}
-        ref={heading}
-        tabIndex={-1}
-        sx={{ '&:focus': { outline: 'none' } }}
-      >
+      <Typography variant="h2" id={id} ref={heading} tabIndex={-1} sx={{ '&:focus': { outline: 'none' } }}>
         {props.title}
       </Typography>
       {props.children}

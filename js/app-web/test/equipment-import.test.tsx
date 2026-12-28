@@ -587,8 +587,8 @@ describe('importing a category’s items', () => {
   it('gives the focus to each step’s heading, and to what the import did', async () => {
     const page = renderApp(IMPORT_PAGE, world());
     const focused = (name: string) =>
-      waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 3, name })));
-    expect(await screen.findByRole('heading', { level: 3, name: '1. The file' })).toBeTruthy();
+      waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name })));
+    expect(await screen.findByRole('heading', { level: 2, name: '1. The file' })).toBeTruthy();
     // The page's own heading keeps it when the page opens.
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
     await choose('Name\nLaptop\n');

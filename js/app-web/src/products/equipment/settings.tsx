@@ -39,12 +39,31 @@ export interface SettingsViewProps {
 export function SettingsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   const { data } = equipment;
+  const { t } = useI18n();
+  const [search] = useSearchParams();
+  const tree = useEquipmentTree(props.workspace, data);
+  const item = search.get('item');
+  const category = item === null ? search.get('category') : null;
+  const name =
+    item !== null ? tree.data?.items.get(item)?.name : data?.allCategories.find((found) => found.id === category)?.name;
   return (
-    <Page wide title={props.title}>
+    // Its own page for each view: the focus goes to its heading.
+    <Page
+      key={`${item}|${category}`}
+      wide
+      title={name === undefined ? props.title : t('app.equipment.settings.of', { name })}
+    >
       <Loaded loading={equipment.loading && !data} problem={data ? null : equipment.problem} reload={equipment.reload}>
         {data && (
           <InEquipmentZone zone={data.zone}>
-            <SettingsView workspace={props.workspace} data={data} reload={equipment.reload} />
+            <SettingsView
+              workspace={props.workspace}
+              data={data}
+              tree={tree}
+              reload={equipment.reload}
+              item={item}
+              category={category}
+            />
           </InEquipmentZone>
         )}
       </Loaded>
@@ -52,19 +71,16 @@ export function SettingsPage(props: BuiltinPageProps) {
   );
 }
 
-function SettingsView(props: Omit<SettingsViewProps, 'tree'>) {
-  const [search] = useSearchParams();
-  const tree = useEquipmentTree(props.workspace, props.data);
-  const item = search.get('item');
-  const category = search.get('category');
-  if (item !== null) return <ItemSettings {...props} tree={tree} id={item} />;
-  if (category !== null) return <CategorySettings {...props} tree={tree} id={category} />;
+function SettingsView(props: SettingsViewProps & { item: string | null; category: string | null }) {
+  const { item, category, ...view } = props;
+  if (item !== null) return <ItemSettings {...view} id={item} />;
+  if (category !== null) return <CategorySettings {...view} id={category} />;
   return (
     <SettingsColumns>
       <Across>
         <OpeningHoursSection zone={props.data.zone} />
       </Across>
-      <SitesSection workspace={props.workspace} tree={tree} />
+      <SitesSection workspace={props.workspace} tree={props.tree} />
       <CategoriesSection data={props.data} />
     </SettingsColumns>
   );

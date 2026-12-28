@@ -27,7 +27,7 @@ import type { BuiltinPageProps } from '../builtin';
 import { type PlanningData, type PlanningProject, usePlanning } from './data';
 import { ProjectState } from './parts';
 import { ProjectView } from './project';
-import { datesText, ProjectDialog, projectsHref } from './project-form';
+import { AllProjects, datesText, ProjectDialog, projectsHref } from './project-form';
 import { addDays, weekStartOf } from './weeks';
 
 /** The list counts the hours planned in this week and the 12 after it. */
@@ -39,6 +39,20 @@ export function ProjectsPage(props: BuiltinPageProps) {
   const dialog = useQueryDialog('project');
   const listed = dialog.value === null || dialog.value === 'new';
   const add = plan.data?.can.plan && <AddButton {...dialog.link('new')}>{t('app.planning.projects.new')}</AddButton>;
+  const project = listed ? undefined : plan.data?.projects.get(dialog.value ?? '');
+  if (plan.data && project) {
+    return (
+      <ProjectView
+        key={project.id}
+        organization={props.organization}
+        workspace={props.workspace}
+        data={plan.data}
+        project={project}
+        problem={plan.problem}
+        reload={plan.reload}
+      />
+    );
+  }
   // Beside the title of the list alone; while the list is empty, the button stands in its place.
   const adds = listed && plan.data !== undefined && plan.data.projects.size > 0;
   return (
@@ -48,14 +62,13 @@ export function ProjectsPage(props: BuiltinPageProps) {
           (listed ? (
             <ProjectList {...props} data={plan.data} reload={plan.reload} dialog={dialog} add={add} />
           ) : (
-            <ProjectView
-              organization={props.organization}
-              workspace={props.workspace}
-              data={plan.data}
-              reload={plan.reload}
-              reloading={plan.loading}
-              id={dialog.value as string}
-            />
+            <>
+              <AllProjects organization={props.organization} />
+              {/* One just made isn't in the plan until that is read again. */}
+              <Loaded loading={plan.loading} problem={null} reload={plan.reload}>
+                <Empty title={t('app.planning.project.gone')} />
+              </Loaded>
+            </>
           ))}
       </Loaded>
     </Page>

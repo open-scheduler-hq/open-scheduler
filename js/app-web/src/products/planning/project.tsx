@@ -24,15 +24,15 @@ import { useI18n } from '../../i18n/provider';
 import { readAll } from '../../reads/pages';
 import { useClients } from '../../session/session';
 import { AddButton } from '../../ui/add-button';
-import { Coloured } from '../../ui/coloured';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
+import { Page } from '../../ui/page';
 import { Tag } from '../../ui/tag';
 import { AllocateDialog, takesAllocations } from './allocate';
 import { type PlanningData, type PlanningProject, type PlanRow, usePlanPeople } from './data';
 import { PeopleFailed, Plain, ProjectState } from './parts';
-import { AllProjects, datesText, ProjectDialog, type ProjectsViewProps } from './project-form';
+import { AllProjects, datesText, ProjectDialog } from './project-form';
 import { addDays, daysBetween, earlier, later, weekStartOf } from './weeks';
 
 /** The widest range the hours and allocations are read for, in days. */
@@ -68,27 +68,24 @@ const Facts = styled('dl')(({ theme }) => ({
   '& dd': { margin: 0, fontWeight: 550, overflowWrap: 'anywhere' },
 }));
 
-export function ProjectView(props: ProjectsViewProps & { id: string }) {
+export function ProjectView(props: {
+  organization: string;
+  workspace: string;
+  data: PlanningData;
+  project: PlanningProject;
+  /** Why the plan couldn't be read again: what is shown is from before. */
+  problem: Problem | null;
+  /** Read the plan again, after the project changed. */
+  reload(): void;
+}) {
   const { t, tag } = useI18n();
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const focusLater = useFocusLater();
-  const { data } = props;
+  const { data, project } = props;
   const people = usePlanPeople(data);
   const [allocating, setAllocating] = useState(false);
   const [editing, setEditing] = useState(false);
-  const project = data.projects.get(props.id);
-
-  if (!project) {
-    return (
-      <>
-        <AllProjects organization={props.organization} />
-        <Loaded loading={props.reloading} problem={null} reload={props.reload}>
-          <Empty title={t('app.planning.project.gone')} />
-        </Loaded>
-      </>
-    );
-  }
 
   const told = (text: string) => {
     setNote(text);
@@ -107,15 +104,23 @@ export function ProjectView(props: ProjectsViewProps & { id: string }) {
   };
 
   return (
-    <>
+    <Page
+      wide
+      title={project.name}
+      color={project.color}
+      actions={
+        data.can.plan && (
+          <>
+            <Button onClick={() => setEditing(true)}>{t('app.planning.project.edit')}</Button>
+            {allocate && <AddButton onClick={allocate}>{t('app.planning.allocate.title')}</AddButton>}
+          </>
+        )
+      }
+    >
       <AllProjects organization={props.organization} />
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
-        <Typography variant="h5" component="h2" sx={{ flex: '1 1 16rem', minWidth: 0 }}>
-          <Coloured color={project.color}>{project.name}</Coloured>
-        </Typography>
-        {data.can.plan && <Button onClick={() => setEditing(true)}>{t('app.planning.project.edit')}</Button>}
-        {allocate && <AddButton onClick={allocate}>{t('app.planning.allocate.title')}</AddButton>}
-      </Box>
+      <Loaded kept loading={false} problem={props.problem} reload={props.reload}>
+        {null}
+      </Loaded>
       <StatusLine ref={statusLine}>{note}</StatusLine>
       {project.archived && (
         <Box sx={{ mb: 1.5 }}>
@@ -181,7 +186,7 @@ export function ProjectView(props: ProjectsViewProps & { id: string }) {
           onClose={() => setAllocating(false)}
         />
       )}
-    </>
+    </Page>
   );
 }
 

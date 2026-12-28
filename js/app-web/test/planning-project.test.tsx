@@ -119,9 +119,10 @@ const weekCell = (start: string, label: string) =>
   weekRow(start)?.querySelector(`td[data-label="${label}"]`)?.textContent ?? null;
 const personRow = (id: string) => document.querySelector<HTMLElement>(`tr[data-row="${id}"]`);
 
+/** Its page; one that isn't there, or isn't read yet, has the list's title. */
 async function open(id: string, api = world()) {
   const view = renderApp(`${PROJECTS}?project=${id}`, api);
-  await screen.findByRole('heading', { level: 1, name: 'Projects' });
+  await screen.findByRole('heading', { level: 1 });
   await loaded();
   return view;
 }
@@ -134,7 +135,8 @@ const apollo = (more: Partial<ProjectOut>): Partial<PlanningOut> => ({
 describe('a project’s page', () => {
   it('says what the project is', async () => {
     await open('bt-apollo');
-    expect(screen.getByRole('heading', { level: 2, name: 'Apollo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Apollo');
+    expect(document.title).toBe('Apollo · Open Scheduler');
     const details = document.querySelector('main dl')?.textContent ?? '';
     expect(details).toContain('Acme');
     expect(details).toContain('Active');
@@ -238,15 +240,14 @@ describe('a project’s page', () => {
     expect(screen.getByText('No hours planned in the other weeks from Dec 14, 2026 to Sep 5, 2027.')).toBeTruthy();
   });
 
-  it('puts the link to all projects above the name, and who’s on it before the hours by week', async () => {
+  it('puts the link to all projects under the name, and who’s on it before the hours by week', async () => {
     await open('bt-apollo');
     const link = screen.getByRole('link', { name: 'Back to Projects' });
-    const name = screen.getByRole('heading', { level: 2, name: 'Apollo' });
-    expect(link.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const name = screen.getByRole('heading', { level: 1, name: 'Apollo' });
+    expect(name.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await waitFor(() => expect(personRow('p-alice')).not.toBeNull());
     const page = within(screen.getByRole('main'));
     expect(page.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      'Apollo',
       'Who’s on it',
       'Hours by week',
     ]);
@@ -346,6 +347,7 @@ describe('a project’s page', () => {
 
   it('says a project the plan doesn’t have doesn’t exist', async () => {
     await open('bt-nothing');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Projects');
     expect(screen.getByText('This project doesn’t exist.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to Projects' })).toBeTruthy();
   });

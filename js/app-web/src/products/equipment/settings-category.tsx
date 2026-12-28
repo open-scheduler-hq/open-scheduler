@@ -35,7 +35,7 @@ import {
   qualificationChecked,
 } from './settings-rules';
 import type { EquipmentTree } from './tree';
-import { BackTo, ViewLead } from './view';
+import { BackTo } from './view';
 
 /** The steps offered; a stored other one is offered too. */
 const STEPS = [5, 10, 15, 30, 60];
@@ -77,11 +77,7 @@ function CategoryView(props: SettingsViewProps & { category: EquipmentCategory }
   };
   return (
     <>
-      <ViewLead
-        title={t('app.equipment.settings.ofCategory', { name: category.name })}
-        back={t('app.equipment.settings.allSettings')}
-        to="?"
-      />
+      <BackTo to="?">{t('app.equipment.settings.allSettings')}</BackTo>
       <SettingsColumns>
         <div>
           <Loaded loading={read.loading && !type} problem={type ? null : read.problem} reload={read.reload}>

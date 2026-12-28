@@ -250,7 +250,7 @@ const choice = (part: ReturnType<typeof within>, kind: string, name: string) =>
 
 async function open(path: string, api = world()) {
   const view = renderApp(`/o/a/equipment/settings${path}`, api);
-  await screen.findByRole('heading', { level: 1, name: 'Settings' });
+  await screen.findByRole('heading', { level: 1 });
   await loaded();
   return { api, view };
 }
@@ -1049,10 +1049,19 @@ describe('an item’s own limits', () => {
     expect(read.rules).toContainEqual(warned);
   });
 
-  it('name the item and its category', async () => {
-    await open('?item=r-old');
-    expect(await screen.findByText('Old microscope, in Instruments')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Back to Instruments' })).toBeTruthy();
+  it('name the item or the category in the page’s heading, over the way back', async () => {
+    const { view } = await open('?item=r-old');
+    const heading = () => screen.getByRole('heading', { level: 1 });
+    await waitFor(() => expect(heading().textContent).toBe('Rules and opening hours of Old microscope'));
+    expect(document.title).toBe('Rules and opening hours of Old microscope · Open Scheduler');
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Instruments' }));
+    await waitFor(() => expect(heading().textContent).toBe('Rules and opening hours of Instruments'));
+    // Another view of the page: the focus is at its start, not lost with the link.
+    expect(document.activeElement).toBe(heading());
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Settings' }));
+    await waitFor(() => expect(heading().textContent).toBe('Settings'));
+    expect(document.activeElement).toBe(heading());
+    expect(view.location()).toBe('/o/a/equipment/settings');
   });
 
   it('say when there is no such item or category', async () => {

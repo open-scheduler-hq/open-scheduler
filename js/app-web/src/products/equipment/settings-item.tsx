@@ -13,7 +13,7 @@ import { useBookingType } from './settings-category';
 import { OwnHoursSection } from './settings-own-hours';
 import { ItemLimitsSection } from './settings-rules';
 import type { EquipmentItem } from './tree';
-import { BackTo, ViewLead } from './view';
+import { BackTo } from './view';
 
 export function ItemSettings(props: SettingsViewProps & { id: string }) {
   const { t } = useI18n();
@@ -41,11 +41,9 @@ function ItemView(props: { item: EquipmentItem; category: EquipmentCategory; rel
   const type = useBookingType(category.bookingType);
   return (
     <>
-      <ViewLead
-        title={t('app.equipment.settings.ofItem', { name: item.name, category: category.name })}
-        back={t('app.equipment.settings.toCategory', { name: category.name })}
-        to={`?${new URLSearchParams({ category: category.id })}`}
-      />
+      <BackTo to={`?${new URLSearchParams({ category: category.id })}`}>
+        {t('app.equipment.settings.toCategory', { name: category.name })}
+      </BackTo>
       <SettingsColumns>
         <div>
           <Loaded loading={type.loading && !type.data} problem={type.data ? null : type.problem} reload={type.reload}>

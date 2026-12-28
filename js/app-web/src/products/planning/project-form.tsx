@@ -29,15 +29,6 @@ type ProjectIn = components['schemas']['ProjectIn'];
 type ProjectPatch = components['schemas']['ProjectPatch'];
 
 /** What each of Projects' views gets. */
-export interface ProjectsViewProps {
-  organization: string;
-  workspace: string;
-  data: PlanningData;
-  /** Read the plan again, after a project changed. */
-  reload(): void;
-  /** Whether the plan is being read again: a project just made isn't in `data` until it is. */
-  reloading: boolean;
-}
 
 const STATUSES: readonly ProjectStatus[] = ['tentative', 'active', 'done'];
 

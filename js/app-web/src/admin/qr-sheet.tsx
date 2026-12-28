@@ -95,7 +95,7 @@ const PRINT = (
       '@page qr-a4': { size: 'A4', margin: '10mm' },
       '@page qr-letter': { size: 'letter', margin: '0.4in' },
       '@media print': {
-        'body:has(.qr-sheet) :is(header, nav, h1, .back-link, .qr-controls, .equipment-qr > h2)': { display: 'none' },
+        'body:has(.qr-sheet) :is(header, nav, h1, .back-link, .qr-controls)': { display: 'none' },
       },
     }}
   />

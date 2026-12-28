@@ -5,6 +5,7 @@
  * `?qr=<node id>|all`. Each view reads the rest of its query itself. Back is the browser's back.
  */
 import { useSearchParams } from 'react-router';
+import { useI18n } from '../../i18n/provider';
 import { Loaded } from '../../ui/loaded';
 import { Page, Readable } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
@@ -25,8 +26,13 @@ export interface CatalogueViewProps {
 
 export function CataloguePage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
+  const { t } = useI18n();
+  const [search] = useSearchParams();
+  const view = search.has('import') ? 'import' : search.has('qr') ? 'qr' : 'home';
+  const titles = { home: props.title, import: t('app.equipment.admin.import'), qr: t('app.equipment.admin.qr') };
   return (
-    <Page wide title={props.title}>
+    // Its own page for each view: the focus goes to its heading.
+    <Page key={view} wide title={titles[view]}>
       <Readable>
         <Loaded
           loading={equipment.loading}

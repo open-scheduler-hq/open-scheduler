@@ -347,7 +347,7 @@ for (const run of RUNS) {
       expect([type.kind, type.category]).toEqual(['project', words.client]);
       await page.getByRole('link', { name: t('app.planning.project.form.open') }).click();
       await expect(page).toHaveURL(new RegExp(`[?&]project=${projectId}`));
-      await expect(page.getByRole('heading', { level: 2, name: words.project, exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: words.project, exact: true })).toBeVisible();
       await speaksPlanning(page);
 
       // An open role on the Schedule, below the timeline.

@@ -159,10 +159,13 @@ export async function readEquipmentTree(
   return buildTree(nodes, lists.flat(), data);
 }
 
-/** Equipment's tree and its items, read again when `data` is (after its reload). */
-export function useEquipmentTree(workspace: string, data: EquipmentData): ApiState<EquipmentTree> {
+/** Equipment's tree and its items, read again when `data` is (after its reload); without `data` yet, it is loading. */
+export function useEquipmentTree(workspace: string, data: EquipmentData | undefined): ApiState<EquipmentTree> {
   const { library } = useClients();
-  return useApi((signal) => readEquipmentTree(library, workspace, data, signal), [library, workspace, data]);
+  return useApi(
+    (signal) => (data ? readEquipmentTree(library, workspace, data, signal) : new Promise<EquipmentTree>(() => {})),
+    [library, workspace, data],
+  );
 }
 
 /** Between a Place's names in a CSV file, as the core's import splits them (M10 spec §3.13). */
