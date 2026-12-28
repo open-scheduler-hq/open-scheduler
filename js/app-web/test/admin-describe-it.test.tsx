@@ -87,7 +87,9 @@ async function describeIt(fake: ReturnType<typeof api>) {
 
 function write(text = 'A lab with three microscopes') {
   fireEvent.change(screen.getByLabelText('Describe what to schedule'), { target: { value: text } });
-  fireEvent.click(screen.getByRole('button', { name: 'Write it' }));
+  const button = screen.getByRole('button', { name: 'Write it' });
+  button.focus(); // as a press does
+  fireEvent.click(button);
 }
 
 function gets(requests: readonly FakeRequest[]) {
@@ -178,7 +180,7 @@ describe('Describe it', () => {
     await choose(screen.getByLabelText('Language of the workspace'), 'Deutsch');
     await started();
     expect(sent(fake.requests, 'POST', '/api/v1/plugins/ai/setup')[0]?.body).toMatchObject({ locale: 'de' });
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop writing' }));
     expect(chosen(await screen.findByLabelText('Language of the workspace'))).toBe('Deutsch');
   });
 
@@ -226,7 +228,7 @@ describe('Describe it', () => {
     await started();
     await tick();
     await screen.findByText('The AI is writing the template…');
-    screen.getByRole('button', { name: 'Cancel' }).focus();
+    screen.getByRole('button', { name: 'Stop writing' }).focus();
     await tick();
     const heading = await screen.findByRole('heading', { name: 'What the AI wrote' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
@@ -259,7 +261,7 @@ describe('Describe it', () => {
     await describeIt(fake);
     await started('Three microscopes');
     await tick();
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop writing' }));
     await waitFor(() => expect(sent(fake.requests, 'DELETE', '/api/v1/plugins/ai/setup/s-1')).toHaveLength(1));
     expect(((await screen.findByLabelText('Describe what to schedule')) as HTMLTextAreaElement).value).toBe(
       'Three microscopes',

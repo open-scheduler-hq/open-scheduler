@@ -256,7 +256,7 @@ for (const viewport of [
       await openSection(page, ORGANIZATION, 'app.admin.workspaces', t);
       await fits(page, t('app.admin.workspaces'), width);
       await page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true }).click();
-      await fits(page, t('app.adminWorkspaces.new'), width);
+      await dialogFits(page, t('app.adminWorkspaces.new'), width);
       const installed = page.getByLabel(t('app.adminWorkspaces.from.installed'), { exact: true });
       if (await installed.isEnabled()) {
         await installed.check();

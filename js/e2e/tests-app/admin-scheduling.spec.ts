@@ -33,7 +33,7 @@ test('Alice makes a workspace, exports it, makes another from the file, and dele
   await page.goto(`/o/${organization}/admin/organization`);
   await openSection(page, AREA, 'app.admin.workspaces', t);
   await page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true }).click();
-  await expect(heading(page)).toHaveText(t('app.adminWorkspaces.new'));
+  await openedOver(page, t('app.adminWorkspaces.new'));
   await page.getByLabel(t('app.adminWorkspaces.name'), { exact: true }).fill(name);
   await choose(page.getByLabel(t('app.adminWorkspaces.timeZone'), { exact: true }), { value: 'Europe/Berlin' });
   await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
@@ -59,7 +59,7 @@ test('Alice makes a workspace, exports it, makes another from the file, and dele
   // A workspace from the file: described, checked, then made.
   await page.getByRole('link', { name: t('app.adminWorkspaces.all'), exact: true }).click();
   await page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true }).click();
-  await expect(heading(page)).toHaveText(t('app.adminWorkspaces.new'));
+  await openedOver(page, t('app.adminWorkspaces.new'));
   await page.getByLabel(t('app.adminWorkspaces.from.file'), { exact: true }).check();
   await page.getByLabel(t('app.adminWorkspaces.file'), { exact: true }).setInputFiles(file);
   await expect(page.getByRole('heading', { level: 3, name: copy })).toBeVisible();
@@ -323,7 +323,7 @@ test('the new forms show each checkbox and radio beside its label, and style the
   };
 
   await page.goto(`/o/${organization}/admin/advanced/workspaces/new`);
-  await expect(heading(page)).toHaveText(t('app.adminWorkspaces.new'));
+  await openedOver(page, t('app.adminWorkspaces.new'));
   await laidOut('a new workspace');
 
   await page.goto(`/o/${organization}/admin/advanced/resource-types/new`);

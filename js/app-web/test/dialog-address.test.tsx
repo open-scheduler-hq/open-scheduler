@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type DialogAddress,
   useBookingDialog,
+  useNewDialog,
   usePageQuery,
   useQueryDialog,
   useRouteDialog,
@@ -49,6 +50,16 @@ function Page(props: { dialog: DialogAddress }) {
 
 const Query = () => <Page dialog={useQueryDialog('item', ['place'])} />;
 const Routed = () => <Page dialog={useRouteDialog('hook', ['place'])} />;
+/** A list whose entries have pages of their own: only what adds one is a dialog over it. */
+function Adding() {
+  const dialog = useNewDialog();
+  return (
+    <>
+      <Link to="/labs/one">One’s page</Link>
+      <Page dialog={dialog} />
+    </>
+  );
+}
 
 /** A page with a view in its address, which it writes anew by itself, also while details stand over it. */
 function Views() {
@@ -134,6 +145,8 @@ function at(address: string) {
         <Route path="/list" element={<Query />} />
         <Route path="/views" element={<Views />} />
         <Route path="/hooks/:hook?" element={<Routed />} />
+        <Route path="/labs/new?" element={<Adding />} />
+        <Route path="/labs/:lab" element={<p>a page</p>} />
       </Routes>
     </BrowserRouter>,
   );
@@ -225,6 +238,32 @@ describe.each([
     press('Close');
     await says('none');
     expect(where()).toBe(list);
+  });
+});
+
+describe('a dialog’s address `…/new` over a list whose entries have pages of their own', () => {
+  it('opens it over the list, which stays drawn, and Back closes it', async () => {
+    at('/labs?q=lab');
+    await says('none');
+    follow('Add');
+    await says('new');
+    expect(where()).toBe('/labs/new?q=lab&place=lab');
+    await back();
+    await says('none');
+    expect(where()).toBe('/labs?q=lab');
+    expect(drawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('opened by itself, closes to the list; an entry’s page is none of it', async () => {
+    at('/labs/new');
+    await says('new');
+    press('Close');
+    await says('none');
+    expect(where()).toBe('/labs');
+    follow('One’s page');
+    await screen.findByText('a page');
+    await back();
+    await says('none');
   });
 });
 

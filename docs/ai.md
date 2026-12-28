@@ -59,30 +59,31 @@ is on), writes what they schedule in a few sentences (at most 4,000 characters),
 whether to add a few sample bookings, and presses **Write it**. The AI writes a template, in the same format as a
 template file, and a short summary.
 
-- **Checked before it's shown.** Each answer is checked as applying it would check it: the document's shape,
-  `describe`, and a dry run as the admin, so it keeps to the rules and to the admin's permissions. An answer that fails
-  is sent back to the model with the errors, at most twice. After a third failure the page says the AI couldn't write a
-  valid template, with the last errors at their places, and the admin may download what it wrote (`ai.setup_failed`
-  when something unexpected ends a setup). An answer that names records by `id` or `external_id` is sent back too, so
-  it can never match the organization's own records.
+- **Checked before it's shown.** Each answer is checked as applying it would check it: the document's shape, `describe`,
+  and a dry run as the admin, so it keeps to the rules and to the admin's permissions. An answer that fails is sent back
+  to the model with the errors, at most twice. After a third failure the dialog says the AI couldn't write a valid
+  template, with the last errors at their places, and the admin may download what it wrote (`ai.setup_failed` when
+  something unexpected ends a setup). An answer that names records by `id` or `external_id` is sent back too, so it can
+  never match the organization's own records.
 - **Reviewed, then made.** A done setup shows the summary, marked as written by AI, what the template makes, its
   parameters and the dry run's warnings. **Create** applies it as any template is applied; nothing is made before.
   **Download** saves the document, to change and upload through "A template file"; **Try again** keeps the
   description.
 - **It takes a while.** Each turn is a background job with its own deadline (`OPEN_SCHEDULER_AI_TURN_SECONDS`, 180
   seconds by default). An organization has one setup at a time (another is 409 `ai.setup_busy` until it ends), and at
-  most two turns run at once in the whole installation, so email and webhooks go on while many organizations set up;
-  the others wait their turn, and no organization's backlog can hold them back. The page asks
-  every 2 seconds and shows where it is. A hosted model usually answers within a minute; a local model may take minutes
-  a turn.
+  most two turns run at once in the whole installation, so email and webhooks go on while many organizations set up; the
+  others wait their turn, and no organization's backlog can hold them back. The dialog asks every 2 seconds and shows
+  where it is. A hosted model usually answers within a minute; a local model may take minutes a turn. The dialog can be
+  closed meanwhile: the setup goes on, and **New workspace** shows it again in the same browser tab, unless the browser
+  keeps no data for the page.
 - **What the model needs.** The request is about 28,000 characters (our instructions, the format's guide and an
   example template), and a turn may answer up to 32,000 output tokens, thinking included: choose a model that allows
   32,000 output tokens, and for a local model a context window of 64,000 tokens or more (Ollama's default is far
   smaller: raise `num_ctx`). When a turn fails at the provider, the provider's own message (such as its output limit)
   goes to the server's log, never to the screen.
 - **Kept:** a setup, its description and each turn's answer, is its admin's own: nobody else, not even another admin,
-  can read it. It's deleted an hour after it ends, or a day after it began; **Cancel** deletes it at once, and removing
-  a person removes their setups.
+  can read it. It's deleted an hour after it ends, or a day after it began; **Stop writing** deletes it at once, and
+  removing a person removes their setups.
 - **Trying a provider:** `just ai-smoke setup` runs two fixed descriptions against the provider in
   `OPEN_SCHEDULER_AI_*` and prints each answer beside what a good one holds, for a person to judge. It spends the key's
   tokens, and never runs in CI.

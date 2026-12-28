@@ -102,7 +102,10 @@ differently there too: see the end of Changed, and Fixed.
 - **Adding and editing opens a dialog over the list**, in the whole app, instead of another page: items, categories and
   sites, people and locations, leave types and allowances, projects, clients and open roles, groups, roles, invitations
   and webhooks, sign-in providers, and everything under Advanced. The list stays where it was, says what was done and
-  goes to what you saved. The addresses are the same as before. Imports, QR codes and a new workspace are still pages.
+  goes to what you saved. The addresses are the same as before. Imports and QR codes are still pages.
+- **"New workspace" is such a dialog too**, with what it starts from beside the fields that go with it. While the AI
+  writes a template ("Describe it"), the dialog can be closed: the AI goes on, and "New workspace" shows what it wrote.
+  The button that ends the writing is now called "Stop writing".
 - **A booking's details open in a dialog over the list, calendar or timeline they were pressed in**, with its history
   and its buttons: change, cancel, approve, check out. Closing it, or Back, leaves the page where it was, and the page
   shows what was changed. Links in emails still open the booking's own page. A repeating booking offers "Approve" and

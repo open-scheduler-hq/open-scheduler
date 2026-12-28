@@ -102,8 +102,9 @@ const focusRow = useFocusRow(webhooks.data, statusLine);
   and the browser's Back.
 - **The address** comes from `src/routing/dialog-address.ts`: `useQueryDialog('item')` for `?item=…`, `useRouteDialog`
   for the last part of a path. For the second, the list and its form are one route, `webhooks/:webhook?`. Opened from
-  the list, closing goes one step back; opened by itself, the address becomes the list's. A form that had no address
-  gets none: the page holds it in its state.
+  the list, closing goes one step back; opened by itself, the address becomes the list's. Where the entries have routes
+  of their own and only "New …" is a dialog, the list's route is `workspaces/new?`, with `useNewDialog()`. A form that
+  had no address gets none: the page holds it in its state.
 - **The list under it stays while it is read again**: `kept` on its `Loaded`. `useFocusRow` then moves the focus to the
   row that was edited or added (`data-row`, as `AdminList` marks its rows), or to the status line when the list doesn't
   show it.
@@ -114,6 +115,11 @@ const focusRow = useFocusRow(webhooks.data, statusLine);
   changes?" does. A link asks before it leads away with something entered; a button that puts something else in the
   dialog's place does so through `useDialogLeave()`.
 - **Where there can be no form yet** (nobody to choose, no project), `instead` says why, with its own buttons.
+- **While there is nothing to send** (the AI is still writing), `submit` is `null`: the foot has only "Close", and
+  closing asks nothing.
+- **A form that begins with a choice** of quite different fields stays one `FormDialog`, or the choice would lose the
+  focus. "New workspace" does it: what is chosen draws its fields and hands the foot's button over
+  (`src/admin/start-form.ts`), and the choice stands beside the fields, so it stays under the pointer.
 - **An editor whose value isn't sent with the form** (a list held in a state) calls `useFormState().edited()`, or a
   change in it goes without the question. `CustomFields` does.
 - **No dialog over a dialog**, but for something small that is needed to go on, such as a new category while adding an

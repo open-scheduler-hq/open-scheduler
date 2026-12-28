@@ -26,7 +26,6 @@ export const AdminWorkspacesPage = scheduling((pages) => pages.AdminWorkspacesPa
 export const BlockedPeriodsPage = scheduling((pages) => pages.BlockedPeriodsPage);
 export const BookingTypesPage = scheduling((pages) => pages.BookingTypesPage);
 export const CalendarsPage = scheduling((pages) => pages.CalendarsPage);
-export const NewWorkspacePage = scheduling((pages) => pages.NewWorkspacePage);
 export const QrSheetPage = scheduling((pages) => pages.QrSheetPage);
 export const QuotasPage = scheduling((pages) => pages.QuotasPage);
 export const ResourceTypesPage = scheduling((pages) => pages.ResourceTypesPage);

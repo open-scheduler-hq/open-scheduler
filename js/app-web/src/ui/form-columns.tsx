@@ -13,8 +13,8 @@
  */
 import { styled } from '@mui/material/styles';
 
-/** From a laptop's 1366 px on, beside the side bar and the administration's names. */
-const TWO = '@container long-form (min-width: 50rem)';
+/** From a laptop's 1366 px on, beside the side bar and the administration's names; and in a dialog of `md`. */
+export const TWO = '@container long-form (min-width: 50rem)';
 
 /** Around the form, so that the form can be as wide as its columns. */
 export const LongForm = styled('div')({

@@ -401,9 +401,10 @@ describe('the workspaces in the admin area', () => {
         },
       }),
     );
+    // Also under the dialog, which hides it from a screen reader.
     const others = () =>
-      within(screen.getByRole('navigation', { name: 'Navigation' }))
-        .getAllByRole('link')
+      within(screen.getByRole('navigation', { name: 'Navigation', hidden: true }))
+        .getAllByRole('link', { hidden: true })
         .filter((link) => link.getAttribute('href')?.startsWith('/o/a/w/'))
         .map((link) => link.textContent);
     await waitFor(() => expect(others()).toEqual(['Lab']));

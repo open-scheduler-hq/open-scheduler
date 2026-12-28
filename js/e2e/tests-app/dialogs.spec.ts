@@ -104,6 +104,75 @@ test('Back asks before it drops what was entered in a dialog', async ({ page }, 
   });
 });
 
+test('a new workspace is chosen, asked about and made over the list', async ({ page }, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const organization = await germanOrganization(alice, `New one ${tagOf('en', info)}`, 'en', 'Europe/Berlin');
+  const list = `/o/${organization}/admin/advanced/workspaces`;
+  const dialog = page.getByRole('dialog', { name: t('app.adminWorkspaces.new'), exact: true });
+  const button = (key: string) => dialog.getByRole('button', { name: t(key), exact: true });
+  const start = (from: string) => dialog.getByLabel(t(`app.adminWorkspaces.from.${from}`), { exact: true });
+  const add = page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true });
+  const made = async () =>
+    (await alice.library<{ items: unknown[] }>('GET', '/workspaces', undefined, organization)).items;
+
+  await page.goto(list);
+  await add.click();
+  await expect(page).toHaveURL(`${list}/new`);
+
+  await test.step('what is chosen stays where it is pressed, whatever comes beside or under it', async () => {
+    await expect(start('installed')).toBeEnabled();
+    const places = async () => [await start('installed').boundingBox(), await start('file').boundingBox()];
+    const before = await places();
+    expect(before.every(Boolean)).toBe(true);
+    await start('installed').check();
+    await expect(dialog.getByRole('region', { name: t('app.preview.heading'), exact: true })).toBeVisible();
+    expect(await places()).toEqual(before);
+    await start('file').check();
+    expect(await places()).toEqual(before);
+  });
+
+  await test.step('Enter on a choice makes nothing', async () => {
+    await start('installed').check();
+    await expect(dialog.getByRole('region', { name: t('app.preview.heading'), exact: true })).toBeVisible();
+    const sent: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().endsWith('/templates/apply')) sent.push(request.url());
+    });
+    await start('installed').press('Enter');
+    // "Check" after it: had Enter sent the form, that would have come first.
+    await button('app.adminWorkspaces.check').click();
+    await expect(dialog.getByRole('status')).toBeInViewport();
+    await expect(button('app.adminWorkspaces.create')).toBeInViewport({ ratio: 1 });
+    expect(sent).toHaveLength(1);
+    expect(await made()).toEqual([]);
+  });
+
+  await test.step('Back asks, and “Discard” leads to the list', async () => {
+    await page.goBack();
+    await expect(dialog).toContainText(t('app.discard.question'));
+    await button('app.discard.no').click();
+    await expect(page).toHaveURL(`${list}/new`);
+    await page.goBack();
+    await button('app.discard.yes').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(list);
+  });
+
+  await test.step('made, it goes on to its settings, and Back leads to the list', async () => {
+    await add.click();
+    await dialog.getByLabel(t('app.adminWorkspaces.name'), { exact: true }).fill('Rooms');
+    await button('app.adminWorkspaces.create').dblclick();
+    await expect(said(page, filled(t('app.adminWorkspaces.created'), { name: 'Rooms' }))).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${list}/[0-9a-f-]{36}$`));
+    expect(await made()).toHaveLength(1);
+    await page.goBack();
+    await expect(page).toHaveURL(list);
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('main').getByRole('link', { name: 'Rooms', exact: true })).toBeVisible();
+  });
+});
+
 test('Back asks in a form that has no address too, and leaves the page only when told to', async ({ page }, info) => {
   await signIn(page, PEOPLE.alice, t);
   const organization = await leaveOrganization(`No address ${tagOf('en', info)}`);

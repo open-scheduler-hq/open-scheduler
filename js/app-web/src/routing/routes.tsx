@@ -21,7 +21,6 @@ import {
   InstanceSettingsPage,
   InstanceUsersPage,
   MembersPage,
-  NewWorkspacePage,
   OrganizationAiPage,
   OrganizationPage,
   QrSheetPage,
@@ -185,8 +184,7 @@ export function AppRoutes() {
                 <Route path="assignments" element={tenant(<AssignmentsPage />)} />
                 <Route path="advanced" element={<Navigate to="workspaces" replace />} />
                 <Route path="products" element={tenant(<AdminProductsPage />)} />
-                <Route path="advanced/workspaces" element={<AdminWorkspacesPage />} />
-                <Route path="advanced/workspaces/new" element={tenant(<NewWorkspacePage />)} />
+                <Route path="advanced/workspaces/new?" element={<AdminWorkspacesPage />} />
                 <Route
                   path="advanced/workspaces/:workspace"
                   element={<PerItem param="workspace" page={<WorkspaceAdminLayout />} />}

@@ -1,9 +1,12 @@
 /**
- * A new workspace (`/o/<id>/admin/advanced/workspaces/new`): it starts empty (name,
- * time zone, description), from an installed template, or from a template file read in the browser and described by
+ * A new workspace, in a dialog over the list of workspaces (`/o/<id>/admin/advanced/workspaces/new`): it starts empty
+ * (name, time zone, description), from an installed template, or from a template file read in the browser and described by
  * the server in the UI's language. A template's parameters are custom fields under `parameters`; its sample bookings
  * come too unless unticked. "Check" applies it as a dry run and shows what would be made and each warning; "Create"
  * applies it and opens the new workspace. A problem in the template itself reads with its place in the document.
+ *
+ * The choice stands beside the fields it leads to, where the dialog has room for both: it stays under the pointer
+ * whatever is chosen, and a template's preview is as wide as in a form of one column.
  *
  * Every template choice shows what it makes (M9 spec §3.5): the preview `describe` answers, read again with the
  * parameters at "Check". "Describe it" (M9 part B) is offered when the AI plugin says setup is on; its document goes
@@ -28,19 +31,19 @@ import { useI18n } from '../i18n/provider';
 import { browserZone, localeRegion, type Place, placeValues } from '../pages/place-defaults';
 import { useShell } from '../products/shell-data';
 import { useClients, useSession } from '../session/session';
-import { BackLink } from '../ui/back-link';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { FileField } from '../ui/file-field';
-import { Form } from '../ui/form';
+import { FormPart, TWO } from '../ui/form-columns';
+import { FormDialog } from '../ui/form-dialog';
 import { Hint } from '../ui/hint';
 import { Notice } from '../ui/notice';
-import { Page } from '../ui/page';
 import { ChoiceLine, ChoiceList } from './choices';
 import { CustomFields, type CustomFieldsHandle } from './custom-fields';
 import { DescribeIt, storedSetup, type Written } from './describe-it';
 import { Found } from './found';
 import { useFocusLater } from './list';
 import { formProblem } from './refusal';
+import { StartForm, useGiven, useStartForm } from './start-form';
 import { inDocument } from './template-paths';
 import { TemplatePreview } from './template-preview';
 import { TimeZoneField } from './time-zone';
@@ -52,32 +55,27 @@ export interface CreatedState {
   created: string;
 }
 
-const createdState = (workspace: { name: string }): CreatedState => ({ created: workspace.name });
+/** Goes on from here: the workspace is made. */
+type OnMade = (workspace: { id: string; name: string }) => void;
 
-function EmptyWorkspace(props: { onZone(): void }) {
+function EmptyWorkspace(props: { onZone(): void; onMade: OnMade }) {
   const { t } = useI18n();
   const { library } = useClients();
-  const { org = '' } = useParams();
-  const navigate = useNavigate();
-  const shell = useShell();
-
-  const create = async (data: FormData) => {
-    const text = (name: string) => String(data.get(name) ?? '').trim();
-    const workspace = await unwrap(
-      library.POST('/v1/workspaces', {
-        body: { name: text('name'), time_zone: text('time_zone'), description: text('description') || null },
-      }),
-    );
-    shell?.reload(); // the navigation lists it
-    navigate(`/o/${org}/admin/advanced/workspaces/${workspace.id}`, { state: createdState(workspace) });
-  };
+  useStartForm({
+    submit: t('app.adminWorkspaces.create'),
+    send: async (data) => {
+      const text = (name: string) => String(data.get(name) ?? '').trim();
+      const body = { name: text('name'), time_zone: text('time_zone'), description: text('description') || null };
+      props.onMade(await unwrap(library.POST('/v1/workspaces', { body })));
+    },
+  });
 
   return (
-    <Form onSubmit={create} submit={t('app.adminWorkspaces.create')}>
+    <>
       <Field name="name" label={t('app.adminWorkspaces.name')} required autoComplete="off" />
       <TimeZoneField name="time_zone" label={t('app.adminWorkspaces.timeZone')} onChange={props.onZone} />
       <TextAreaField name="description" label={t('app.adminWorkspaces.description')} rows={2} />
-    </Form>
+    </>
   );
 }
 
@@ -125,15 +123,12 @@ function TemplateWorkspace(props: {
   templates: readonly TemplateSummaryOut[];
   /** "Describe it"'s document, its samples flag and the setup's dry run's warnings. */
   written?: Written;
-  onCreated?: () => void;
+  onMade: OnMade;
 }) {
   const { t, translator, tag } = useI18n();
   // A written template is made in the language its setup was checked in; the others in the page's.
   const locale = props.from === 'describe' && props.written ? props.written.locale : tag;
   const { library } = useClients();
-  const { org = '' } = useParams();
-  const navigate = useNavigate();
-  const shell = useShell();
   const later = useFocusLater();
   const [chosen, setChosen] = useState(props.templates[0]?.id ?? '');
   const [document, setDocument] = useState<Record<string, unknown> | null>(props.written?.template ?? null);
@@ -314,22 +309,17 @@ function TemplateWorkspace(props: {
       }
       return;
     }
-    props.onCreated?.();
-    shell?.reload();
-    navigate(`/o/${org}/admin/advanced/workspaces/${answer.workspace.id}`, { state: createdState(answer.workspace) });
+    props.onMade(answer.workspace);
   };
+  useStartForm({
+    submit: t('app.adminWorkspaces.create'),
+    check: true,
+    about: props.from === 'installed' ? chosen : String(picks.current),
+    send: apply,
+  });
 
   return (
-    <Form
-      onSubmit={apply}
-      submit={t('app.adminWorkspaces.create')}
-      about={props.from === 'installed' ? chosen : String(picks.current)}
-      actions={
-        <Button type="submit" data-check="true">
-          {t('app.adminWorkspaces.check')}
-        </Button>
-      }
-    >
+    <>
       {props.from === 'installed' ? (
         <SelectField
           name="template"
@@ -388,14 +378,20 @@ function TemplateWorkspace(props: {
           <Warnings warnings={checked.warnings} />
         </>
       )}
-    </Form>
+    </>
   );
 }
 
-/** The question above the form it opens. */
-const StartFromGroup = styled('div')({ maxWidth: '28rem', marginBottom: 18 });
+/** The choice beside the fields it leads to, or over them. */
+const Beside = styled('div')({
+  display: 'grid',
+  gap: 18,
+  [TWO]: { gridTemplateColumns: '16rem minmax(0, 1fr)', gap: 28, alignItems: 'start' },
+});
 
-export function NewWorkspacePage() {
+const Choice = styled('div')({ minWidth: 0 });
+
+export function NewWorkspaceDialog(props: { onClose(): void }) {
   const { t, translator, tag } = useI18n();
   const { library, ai } = useClients();
   const person = useSession().session?.user.id ?? '';
@@ -404,13 +400,21 @@ export function NewWorkspacePage() {
   // Absent when the AI plugin isn't installed: then there's no "Describe it".
   const status = useApi((signal) => unwrap(ai.GET('/v1/plugins/ai/status', { signal })), [ai]);
   const setupOn = status.data?.setup === true;
+  const choice = useRef<HTMLDivElement>(null);
+  const later = useFocusLater();
   // Whether the admin has chosen a start or typed in the form.
   const begun = useRef(false);
   // A setup this tab started is picked up again (a reload), unless the status comes after the admin has begun: what
   // they typed would go. "Describe it" then resumes it.
   useEffect(() => {
-    if (setupOn && !begun.current && storedSetup(org, person)) setFrom('describe');
-  }, [setupOn, org, person]);
+    if (!setupOn || begun.current || !storedSetup(org, person)) return;
+    setFrom('describe');
+    // The dialog opened with the focus on the first choice, which is no longer the chosen one.
+    later(() => {
+      if (choice.current?.contains(document.activeElement))
+        choice.current.querySelector<HTMLElement>(':checked')?.focus();
+    });
+  }, [setupOn, org, person, later]);
   const templates = useApi(
     (signal) => unwrap(library.GET('/v1/templates', { params: { query: { locale: tag } }, signal })),
     [library, tag],
@@ -422,59 +426,109 @@ export function NewWorkspacePage() {
     : templates.data && installed.length === 0 && t('app.adminWorkspaces.noTemplates');
   const choices: StartFrom[] = setupOn ? ['empty', 'installed', 'file', 'describe'] : ['empty', 'installed', 'file'];
 
+  const { foot, send, give } = useGiven(t('app.adminWorkspaces.create'));
+  const navigate = useNavigate();
+  const shell = useShell();
+  /** Its page is on its way: pressed again meanwhile, the button makes no second one. */
+  const made = useRef(false);
+  const goOn: OnMade = (workspace) => {
+    made.current = true;
+    shell?.reload(); // the navigation lists it
+    const state: CreatedState = { created: workspace.name };
+    // In the dialog's place: Back leads to the list, not to a form that is sent.
+    navigate(`/o/${org}/admin/advanced/workspaces/${workspace.id}`, { replace: true, state });
+  };
+
   return (
-    <Page title={t('app.adminWorkspaces.new')}>
-      <BackLink to={`/o/${org}/admin/advanced/workspaces`}>{t('app.adminWorkspaces.all')}</BackLink>
-      <StartFromGroup>
-        <FieldGroup name="start_from" legend={t('app.adminWorkspaces.startFrom')}>
-          <ChoiceList>
-            {choices.map((choice) => (
-              <Fragment key={choice}>
-                <ChoiceLine
-                  kind="radio"
-                  name="start_from"
-                  value={choice}
-                  label={t(`app.adminWorkspaces.from.${choice}`)}
-                  checked={from === choice}
-                  disabled={choice === 'installed' && installed.length === 0}
-                  onChange={() => {
-                    begun.current = true;
-                    setFrom(choice);
-                  }}
-                />
-                {choice === 'installed' && noTemplates && (
-                  <Box sx={{ pl: 3.5, mb: 0.5 }}>
-                    <Hint>{noTemplates}</Hint>
-                  </Box>
-                )}
-              </Fragment>
-            ))}
-          </ChoiceList>
-        </FieldGroup>
-      </StartFromGroup>
-      {from === 'empty' && (
-        <div
-          onChange={() => {
-            begun.current = true;
+    <FormDialog
+      title={t('app.adminWorkspaces.new')}
+      maxWidth="md"
+      submit={foot.submit}
+      about={foot.about}
+      more={
+        foot.check && (
+          <Button type="submit" data-check="true">
+            {t('app.adminWorkspaces.check')}
+          </Button>
+        )
+      }
+      onSubmit={async (data, submitter) => {
+        if (!made.current) await send.current(data, submitter);
+        return false; // it has gone on to the new workspace, or there is something to read here
+      }}
+      onClose={props.onClose}
+    >
+      <Beside>
+        <Choice
+          ref={choice}
+          onKeyDown={(event) => {
+            // Enter on a choice would send the form, and make a template's workspace before anyone has read what it is.
+            if (event.key === 'Enter') event.preventDefault();
           }}
         >
-          {/* A list picked from with a mouse has no change event of the browser's. */}
-          <EmptyWorkspace
-            onZone={() => {
+          <FieldGroup name="start_from" legend={t('app.adminWorkspaces.startFrom')}>
+            <ChoiceList>
+              {choices.map((start) => (
+                <Fragment key={start}>
+                  <ChoiceLine
+                    kind="radio"
+                    name="start_from"
+                    value={start}
+                    label={t(`app.adminWorkspaces.from.${start}`)}
+                    checked={from === start}
+                    disabled={start === 'installed' && installed.length === 0}
+                    onChange={() => {
+                      begun.current = true;
+                      setFrom(start);
+                    }}
+                  />
+                  {start === 'installed' && noTemplates && (
+                    <Box sx={{ pl: 3.5, mb: 0.5 }}>
+                      <Hint>{noTemplates}</Hint>
+                    </Box>
+                  )}
+                </Fragment>
+              ))}
+            </ChoiceList>
+          </FieldGroup>
+        </Choice>
+        <StartForm value={give}>
+          <FormPart
+            onChange={() => {
               begun.current = true;
             }}
-          />
-        </div>
-      )}
-      {(from === 'installed' || from === 'file') && <TemplateWorkspace key={from} from={from} templates={installed} />}
-      {from === 'describe' && setupOn && (
-        <DescribeIt
-          org={org}
-          template={(written, onCreated) => (
-            <TemplateWorkspace from="describe" templates={installed} written={written} onCreated={onCreated} />
-          )}
-        />
-      )}
-    </Page>
+          >
+            {from === 'empty' && (
+              // A list picked from with a mouse has no change event of the browser's.
+              <EmptyWorkspace
+                onZone={() => {
+                  begun.current = true;
+                }}
+                onMade={goOn}
+              />
+            )}
+            {(from === 'installed' || from === 'file') && (
+              <TemplateWorkspace key={from} from={from} templates={installed} onMade={goOn} />
+            )}
+            {from === 'describe' && setupOn && (
+              <DescribeIt
+                org={org}
+                template={(written, onCreated) => (
+                  <TemplateWorkspace
+                    from="describe"
+                    templates={installed}
+                    written={written}
+                    onMade={(workspace) => {
+                      onCreated();
+                      goOn(workspace);
+                    }}
+                  />
+                )}
+              />
+            )}
+          </FormPart>
+        </StartForm>
+      </Beside>
+    </FormDialog>
   );
 }

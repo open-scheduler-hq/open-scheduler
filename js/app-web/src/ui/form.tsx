@@ -126,7 +126,8 @@ export function Form(props: {
   /** Sends the form; a thrown `ApiProblem` (or anything) is shown. */
   /** `submitter`: the button that sent the form, for a form with more than one (the event's `submitter`). */
   onSubmit(data: FormData, submitter: HTMLElement | null): Promise<void>;
-  submit: string;
+  /** The submit button; null while there is nothing to send: it has none then, and Enter sends nothing. */
+  submit: string | null;
   /** A form beside the page's main one: its submit button is as quiet as the others. */
   quiet?: boolean;
   children: ReactNode;
@@ -197,7 +198,7 @@ export function Form(props: {
     // A form in a dialog drawn from inside this one: React passes its event on, the page doesn't.
     if (event.target !== event.currentTarget) return;
     event.preventDefault();
-    if (busy) return;
+    if (busy || props.submit === null) return;
     // All of them, so every field that isn't done says so.
     if ([...checks.current].map((check) => check()).includes(false)) {
       setRefused(null);
@@ -238,17 +239,19 @@ export function Form(props: {
   );
   const buttons = (
     <Actions className="form-actions">
-      <Button
-        type="submit"
-        {...(props.quiet ? {} : { variant: 'contained', color: 'primary' })}
-        disabled={props.disabled ?? false}
-        loading={busy}
-        // Seen, not read out: `aria-busy` says it, and the button keeps its name.
-        loadingIndicator={<CircularProgress aria-hidden color="inherit" size={16} />}
-        aria-busy={busy || undefined}
-      >
-        {props.submit}
-      </Button>
+      {props.submit !== null && (
+        <Button
+          type="submit"
+          {...(props.quiet ? {} : { variant: 'contained', color: 'primary' })}
+          disabled={props.disabled ?? false}
+          loading={busy}
+          // Seen, not read out: `aria-busy` says it, and the button keeps its name.
+          loadingIndicator={<CircularProgress aria-hidden color="inherit" size={16} />}
+          aria-busy={busy || undefined}
+        >
+          {props.submit}
+        </Button>
+      )}
       {props.actions}
     </Actions>
   );

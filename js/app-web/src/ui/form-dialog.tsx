@@ -35,6 +35,8 @@
  *   links do by themselves.
  * - An address can name what is gone: `gone` says so in the place of the form. Where there can be no form yet (nobody to
  *   choose), `instead` says why, with its own buttons.
+ * - While there is nothing to send (what was entered is sent, and goes on elsewhere), `submit` is null: the only button
+ *   then reads "Close", and nothing is asked.
  * - A dialog over it only for what is needed to go on (a new category for a new item): beside it, not in its children.
  */
 import Box from '@mui/material/Box';
@@ -71,13 +73,13 @@ export const useDialogDone = (): (() => void) => useContext(Ways).done;
 /** For what leads away from the form in the dialog around it: runs `go`, after the question when something was entered. */
 export const useDialogLeave = (): ((go: () => void) => void) => useContext(Ways).leave;
 
-/** "Cancel"; off while the form is sent, as what was sent can't be taken back. */
-function Cancel(props: { onClick(): void }) {
+/** "Cancel", or "Close" with nothing to cancel; off while the form is sent, as what was sent can't be taken back. */
+function Cancel(props: { nothing?: boolean; onClick(): void }) {
   const { t } = useI18n();
   const { busy } = useFormState();
   return (
     <Button disabled={busy} onClick={props.onClick}>
-      {t('app.cancel')}
+      {t(props.nothing ? 'app.close' : 'app.cancel')}
     </Button>
   );
 }
@@ -114,7 +116,10 @@ export function FormDialog(
     /** A second way to act, in the foot at the other end from the saving button. */
     more?: ReactNode;
     children: ReactNode;
-  } & Pick<ComponentProps<typeof Form>, 'submit' | 'disabled' | 'codeFields' | 'notes' | 'onProblem' | 'className'>,
+  } & Pick<
+    ComponentProps<typeof Form>,
+    'submit' | 'about' | 'disabled' | 'codeFields' | 'notes' | 'onProblem' | 'className'
+  >,
 ) {
   const { title, onClose, onSubmit, maxWidth, reading, gone, instead, more, children, ...form } = props;
   const { t } = useI18n();
@@ -140,17 +145,18 @@ export function FormDialog(
   // What it had to read is there: the reader starts at the first field, as in a form that was there at once.
   const ready = !gone && !instead && (!reading || (!reading.loading && !reading.problem));
   const here = ready || Boolean(instead);
+  const nothing = form.submit === null;
   const started = useRef(here);
   useEffect(() => {
-    if (!ready) {
-      // Without its form (what it edits is gone) nothing entered is left to ask about.
+    if (!ready || nothing) {
+      // Without its form (what it edits is gone), or once it is sent, nothing entered is left to ask about.
       changed.current = false;
       withdraw();
     }
     if (!here || started.current) return;
     started.current = true;
     if (body.current && !body.current.contains(document.activeElement)) firstControl(body.current)?.focus();
-  }, [ready, here, withdraw]);
+  }, [ready, here, nothing, withdraw]);
 
   const ways = { done, leave };
 
@@ -165,7 +171,7 @@ export function FormDialog(
         <Form
           {...form}
           onEdit={() => {
-            changed.current = true;
+            changed.current = !nothing;
           }}
           onSubmit={async (data, submitter) => {
             // Nor while a question stands: its saving button is out of sight.
@@ -182,7 +188,7 @@ export function FormDialog(
           }}
           actions={
             <>
-              <Cancel onClick={() => leave(onClose)} />
+              <Cancel nothing={nothing} onClick={() => leave(onClose)} />
               {more && (
                 <More onClickCapture={followed}>
                   <Ways value={ways}>

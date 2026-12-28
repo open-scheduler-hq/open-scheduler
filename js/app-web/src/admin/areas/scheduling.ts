@@ -2,7 +2,6 @@
 export { BlockedPeriodsPage } from '../blocked-periods';
 export { BookingTypesPage } from '../booking-types';
 export { CalendarsPage } from '../calendars';
-export { NewWorkspacePage } from '../new-workspace';
 export { QrSheetPage } from '../qr-sheet';
 export { QuotasPage } from '../quotas';
 export { ResourceTypesPage } from '../resource-types';

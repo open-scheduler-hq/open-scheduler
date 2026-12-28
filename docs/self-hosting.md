@@ -696,9 +696,9 @@ its roles stay, and it can be added again. **People**:
   role to a member, a group or everyone. The line under the role says what it allows there.
 
 **Advanced**, the scheduling screens under the products (their addresses are `/o/<organization>/admin/advanced/…`).
-Each lists what there is. Except for workspaces, which have pages of their own, "New …" and an entry's name open its
-form in a dialog over the list. The dialog has an address of its own (`…/calendars/new`, `…/calendars/<id>`), so it can
-be linked to and the browser's Back closes it:
+Each lists what there is. "New …" and an entry's name open its form in a dialog over the list; only a workspace's name
+leads to pages of its own. The dialog has an address of its own (`…/calendars/new`, `…/calendars/<id>`), so it can be
+linked to and the browser's Back closes it:
 
 - **Workspaces**: each workspace with its time zone, a product's marked with its product. "New workspace" makes one
   empty, from an installed template or from "A template file" (one exported here, say); the template's parameters

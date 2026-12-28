@@ -71,6 +71,37 @@ test('Alice describes a lab, reads what the AI wrote, and creates it', async ({ 
   expect((await labs()).length).toBe(before + 1); // "Create" made it, once
 });
 
+test('closed while the AI writes, the setup goes on, and is there when the dialog opens again', async ({ page }) => {
+  test.slow();
+  const organization = readSeed().organization;
+  await signIn(page, PEOPLE.alice, t);
+  await aiOn(page, organization);
+  await llmAnswers(page.request, [{ template: LAB, summary: 'Three microscopes, again.' }]);
+  const stopped: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'DELETE') stopped.push(request.url());
+  });
+
+  await describeIt(page, organization);
+  const dialog = page.getByRole('dialog', { name: t('app.adminWorkspaces.new'), exact: true });
+  await expect(dialog.getByRole('button', { name: t('app.describeIt.cancel'), exact: true })).toBeVisible();
+  // The focus is on the line that says how far it is, inside the dialog, so Escape is heard; it asks nothing.
+  await expect(dialog.getByRole('status')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/o/${organization}/admin/advanced/workspaces$`));
+
+  await page.getByRole('link', { name: t('app.adminWorkspaces.new'), exact: true }).click();
+  await expect(dialog.getByText('Three microscopes, again.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+  await expect(dialog.getByText('Three microscopes, again.', { exact: true })).toBeVisible();
+  expect(stopped).toEqual([]);
+  // It is written anew from the same description, and the one before goes.
+  await dialog.getByRole('button', { name: t('app.describeIt.tryAgain'), exact: true }).click();
+  await expect(dialog.getByLabel(t('app.describeIt.description'), { exact: true })).toHaveValue(DESCRIPTION);
+  await expect.poll(() => stopped.length).toBe(1);
+});
+
 test('a setup whose answers keep failing its checks says so, and its draft downloads', async ({ page }) => {
   test.slow();
   const organization = readSeed().organization;

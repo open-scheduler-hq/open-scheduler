@@ -82,9 +82,13 @@ function opens(scope: AdminScope, section: AdminSection): boolean {
 
 /** An organization section, for the organization's admins only (decision 3): others read who may open it. */
 export function TenantOnly(props: { children: ReactNode }) {
-  const { t } = useI18n();
   const { scope } = useAdminAccess();
-  if (scope.tenant) return <>{props.children}</>;
+  return scope.tenant ? props.children : <OnlyAdmins />;
+}
+
+/** In the place of what only the organization's admins may open. */
+export function OnlyAdmins() {
+  const { t } = useI18n();
   return <Refused text={t('app.admin.onlyAdmins')} />;
 }
 

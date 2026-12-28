@@ -225,6 +225,30 @@ function Address(props: { save?(): Promise<unknown> }) {
   );
 }
 
+/** A dialog whose form is sent off and written on elsewhere, until there is something to save again. */
+function Handed(props: { onSubmit(): Promise<unknown>; onClose(): void; kept?: boolean }) {
+  const [sent, setSent] = useState(false);
+  return (
+    <FormDialog
+      title="Change it"
+      submit={sent ? null : 'Write it'}
+      onSubmit={async () => {
+        await props.onSubmit();
+        setSent(true);
+        return false;
+      }}
+      onClose={props.onClose}
+    >
+      {sent && (
+        <button type="button" onClick={() => setSent(false)}>
+          Again
+        </button>
+      )}
+      {(!sent || props.kept) && <Field name="note" label="Note" />}
+    </FormDialog>
+  );
+}
+
 async function opened(props: Props = {}) {
   const closed = vi.fn();
   renderPart(<Opens closed={closed} {...props} />);
@@ -343,6 +367,75 @@ describe('FormDialog', () => {
     press('Discard');
     expect(seen).toHaveBeenCalledTimes(2);
   });
+});
+
+describe('a FormDialog with nothing to send', () => {
+  const foot = () =>
+    within(screen.getByRole('dialog').querySelector('.dialog-body')?.nextElementSibling as HTMLElement);
+  const names = () =>
+    foot()
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+
+  it('has only a way out, which reads “Close” and asks nothing: what was entered is sent', async () => {
+    const [onSubmit, onClose] = [vi.fn(async () => undefined), vi.fn()];
+    renderPart(<Handed onSubmit={onSubmit} onClose={onClose} />);
+    write('half a sentence');
+    expect(names()).toEqual(['Write it', 'Cancel']);
+    press('Write it');
+    const again = await screen.findByRole('button', { name: 'Again' });
+    expect(names()).toEqual(['Close']);
+    // Enter in what is left of the form.
+    await act(async () => again.closest('form')?.requestSubmit());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    fireEvent.click(foot().getByRole('button', { name: 'Close' }));
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nothing either when the fields that were sent are still there', async () => {
+    const onClose = vi.fn();
+    renderPart(<Handed kept onSubmit={async () => undefined} onClose={onClose} />);
+    write('half a sentence');
+    press('Write it');
+    await screen.findByRole('button', { name: 'Again' });
+    fireEvent.click(foot().getByRole('button', { name: 'Close' }));
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again once there is something to lose again', async () => {
+    const onClose = vi.fn();
+    renderPart(<Handed onSubmit={async () => undefined} onClose={onClose} />);
+    write('half a sentence');
+    press('Write it');
+    fireEvent.click(await screen.findByRole('button', { name: 'Again' }));
+    write('another');
+    press('Cancel');
+    expect(question()).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+it('a FormDialog shows a refusal only for what it was about', async () => {
+  const dialog = (about: string) => (
+    <FormDialog
+      title="Change it"
+      submit="Save"
+      about={about}
+      onSubmit={async () => {
+        throw refusal('note');
+      }}
+      onClose={() => undefined}
+    >
+      <Field name="note" label="Note" />
+    </FormDialog>
+  );
+  const { again } = renderPart(dialog('one'));
+  press('Save');
+  expect(await screen.findByText(REFUSED)).toBeTruthy();
+  again(dialog('two'));
+  expect(screen.queryByText(REFUSED)).toBeNull();
 });
 
 describe('a second way to act in a FormDialog’s foot', () => {

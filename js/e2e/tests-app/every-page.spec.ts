@@ -135,7 +135,8 @@ const PAGES: Record<string, Record<string, readonly Visit[]>> = {
     [`${ADMIN}/webhooks/:webhook?`]: ['', '/new', '/:webhook'].map((rest) => `${ADMIN}/webhooks${rest}`),
     [ADMIN]: [ADMIN],
     [`${ADMIN}/plugins/panels/:panel`]: [`${ADMIN}/plugins/panels/none`],
-    ...own(`${ADMIN}/advanced`, ['workspaces', 'workspaces/new']),
+    // A workspace has pages of its own; only the dialog that adds one is over the list.
+    [`${ADMIN}/advanced/workspaces/new?`]: ['', '/new'].map((rest) => `${ADMIN}/advanced/workspaces${rest}`),
     ...over(`${ADMIN}/advanced/resource-types`, ':type', ':resourceType'),
     ...over(`${ADMIN}/advanced/resources`, ':resource'),
     ...over(`${ADMIN}/advanced/calendars`, ':calendar'),

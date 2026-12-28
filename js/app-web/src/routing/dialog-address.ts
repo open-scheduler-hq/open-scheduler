@@ -9,7 +9,8 @@
  *     {item.value && <FormDialog onClose={item.close} …>}
  *
  * For `useRouteDialog` the list and its dialog are one route with a last part that may be missing, so the list stays
- * drawn: `<Route path="webhooks/:webhook?" element={<WebhooksPage />} />` and `useRouteDialog('webhook')`.
+ * drawn: `<Route path="webhooks/:webhook?" element={<WebhooksPage />} />` and `useRouteDialog('webhook')`. Where the
+ * entries have routes of their own, the list's is `workspaces/new?`, with `useNewDialog()`.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { type Location, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router';
@@ -85,7 +86,16 @@ export function useQueryDialog(name: string, more: readonly string[] = []): Dial
 
 /** The dialog that the last part of the path opens, a parameter of the route that may be missing (`:webhook?`). */
 export function useRouteDialog(param: string, more: readonly string[] = []): DialogAddress {
-  const value = useParams()[param] ?? null;
+  return usePathDialog(useParams()[param] ?? null, more);
+}
+
+/** The one dialog that adds an entry, `new`, where the route's last part is that word itself (`new?`). */
+export function useNewDialog(): DialogAddress {
+  return usePathDialog(/\/new\/*$/.test(useLocation().pathname) ? 'new' : null, []);
+}
+
+/** `value`: the last part of the path, when it opens a dialog. */
+function usePathDialog(value: string | null, more: readonly string[]): DialogAddress {
   const without = ({ pathname, search }: Location): [string, URLSearchParams] => {
     const query = new URLSearchParams(search);
     for (const each of more) query.delete(each);
