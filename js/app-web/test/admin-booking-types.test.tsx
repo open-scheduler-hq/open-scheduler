@@ -187,7 +187,7 @@ describe('a new booking type', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add a stage' }));
     const stage = within(screen.getByRole('group', { name: 'Stage 1' }));
     fireEvent.change(stage.getByLabelText('Stage name'), { target: { value: 'Lab head' } });
-    await choose(stage.getByLabelText('Approved by'), 'The people a field of the resources names');
+    await choose(stage.getByLabelText('Approved by'), 'The people named in a field');
     await choose(stage.getByLabelText('Approved by'), 'Everyone with a permission');
     expect(chosen(stage.getByLabelText('Permission'))).toBe('Approve bookings');
     // Every list is the app's own, none the browser's.

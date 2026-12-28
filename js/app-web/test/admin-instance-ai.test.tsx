@@ -98,7 +98,7 @@ describe("the instance's AI", () => {
     expect((screen.getByLabelText('Endpoints organizations may choose') as HTMLTextAreaElement).value).toBe(
       'https://openrouter.ai/api/v1',
     );
-    expect(screen.getByRole('option', { name: 'As who may create organizations decides (now shared)' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Automatic (now shared)' })).toBeTruthy();
     expect(screen.getByText("Not allowed: the server's operator can allow them.")).toBeTruthy();
     expect(screen.getByText(/the answer may then come from a model you didn't choose/)).toBeTruthy();
     const table = await screen.findByRole('table');
@@ -106,6 +106,13 @@ describe("the instance's AI", () => {
     expect(within(table).getByText('1,200')).toBeTruthy();
     expect(within(table).getByText("The instance's tests, or an organization since deleted")).toBeTruthy();
     expect(screen.getByRole('link', { name: 'What is sent and kept' }).getAttribute('href')).toContain('docs/ai.md');
+  });
+
+  it('doesn’t say how the key would be shared automatically while a choice is saved: that says how it is now', async () => {
+    renderApp('/admin/ai', api({}, aiOut({ share: 'none', share_choice: 'none' })));
+    await form();
+    expect(screen.getByRole('option', { name: 'Automatic' })).toBeTruthy();
+    expect((screen.getByLabelText("The instance's key") as HTMLSelectElement).value).toBe('none');
   });
 
   it('saves without the key when it is left empty, with it when typed, after a confirmation', async () => {

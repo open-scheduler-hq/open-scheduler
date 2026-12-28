@@ -177,7 +177,9 @@ function InstanceFields(props: { ai: InstanceAiOut; models: readonly string[] })
   const { ai, models } = props;
   const fixed = new Set(ai.from_environment);
   const fromEnvironment = (name: string) => (fixed.has(name) ? t('app.ai.fromEnvironment') : undefined);
+  // How it is shared now is what the default gives only while nothing else was chosen.
   const shareNow = t(ai.share === 'all' ? 'app.ai.share.nowShared' : 'app.ai.share.nowNotShared');
+  const chosen = fixed.has('share') || ai.share_choice !== null;
   return (
     <>
       <SelectField
@@ -231,7 +233,7 @@ function InstanceFields(props: { ai: InstanceAiOut; models: readonly string[] })
         disabled={fixed.has('share')}
         defaultValue={fixed.has('share') ? ai.share : (ai.share_choice ?? '')}
         options={[
-          { value: '', label: t('app.ai.share.default', { now: shareNow }) },
+          { value: '', label: chosen ? t('app.ai.share.default') : t('app.ai.share.defaultNow', { now: shareNow }) },
           { value: 'all', label: t('app.ai.share.all') },
           { value: 'none', label: t('app.ai.share.none') },
         ]}

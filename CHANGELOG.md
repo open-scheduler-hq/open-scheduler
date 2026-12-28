@@ -274,6 +274,9 @@ differently there too: see the end of Changed, and Fixed.
   "Back to People", as a group's and a project's lead back, and so do the import and "Teams, job roles and skills".
 - **Giving or taking a role shows in the sidebar at once**, as do a role's permissions and a group's members: the
   workspaces you may see now, and "Approvals".
+- **The instance's page for AI says "Automatic" where the server decides who may use its key**, and how it's shared now
+  only while nothing else is chosen: with another choice saved, that told nothing about the automatic one. The text was
+  cut off before its end.
 - **The organization's page for AI says why it's off** when the instance has no provider set up, and leads whoever runs
   the instance to its settings; "Test" is there only when there's something to test.
 - **The page of plugins says what each is for**, and calls it and its permissions by name, as the roles do. It listed
