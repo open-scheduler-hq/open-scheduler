@@ -319,8 +319,8 @@ test('a category’s fields are defined in a line each, and on a phone in a few'
   const { organization, category } = await shop(await asPerson(page), `Fields ${tagOf('en', info)}`);
   const field = page.getByRole('group', { name: t('app.fieldDefs.row', { n: 2 }), exact: true });
   /**
-   * Of each field's definition: the middle, down the page, of what most people fill in, the height of it all, and what
-   * reaches out of its frame.
+   * Of each field's definition: the middle, down the page, of what most people fill in, the height of it all, the width
+   * of its type, and what reaches out of its frame.
    */
   const measured = () =>
     page.locator('.field-defs > fieldset').evaluateAll((rows) =>
@@ -336,7 +336,8 @@ test('a category’s fields are defined in a line each, and on a phone in a few'
           // What is folded has no box.
           return width > 0 && (left < frame.left || right > frame.right);
         }).length;
-        return { middles, height: frame.height, outside };
+        const type = row.querySelector('[data-field$=".type"]')?.getBoundingClientRect().width ?? 0;
+        return { middles, height: frame.height, type, outside };
       }),
     );
 
@@ -345,10 +346,12 @@ test('a category’s fields are defined in a line each, and on a phone in a few'
   await expect(field).toBeVisible();
   const lines = await measured();
   expect(lines.length).toBeGreaterThanOrEqual(3);
-  for (const { middles, height, outside } of lines) {
+  for (const { middles, height, type, outside } of lines) {
     expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(1);
     // One that every category has says so, and the hint beside "Private" takes two lines in the dialog.
     expect(height).toBeLessThan(250);
+    // The longest name of a type, the German "Personen und Gruppen", needs about 200.
+    expect(type).toBeGreaterThanOrEqual(220);
     expect(outside).toBe(0);
   }
   const key = field.getByLabel(t('app.fieldDefs.key'), { exact: true });
@@ -360,10 +363,12 @@ test('a category’s fields are defined in a line each, and on a phone in a few'
   await page.reload();
   await expect(field).toBeVisible();
   for (const { middles, height, outside } of await measured()) {
-    const [label = Number.NaN, type, required, others] = middles;
-    expect([type, others]).toEqual([label, required]);
-    expect(required).toBeGreaterThan(label);
-    expect(height).toBeLessThan(400);
+    // The label and the type have a line each, and the two boxes share one.
+    const [label = Number.NaN, type = Number.NaN, required = Number.NaN, others] = middles;
+    expect(type).toBeGreaterThan(label);
+    expect(required).toBeGreaterThan(type);
+    expect(others).toBe(required);
+    expect(height).toBeLessThan(430);
     expect(outside).toBe(0);
   }
 });

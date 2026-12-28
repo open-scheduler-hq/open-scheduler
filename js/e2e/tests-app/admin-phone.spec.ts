@@ -565,4 +565,28 @@ test.describe('a field’s definition', () => {
       await stillFits(page, 'a new field', width);
     }
   });
+
+  test('has room for the longest name of a type, also beside other fields', async ({ page }) => {
+    await signIn(page, PEOPLE.alice, t);
+    for (const width of [320, 360, 390, 412, 600, 768, 820, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`/o/${readSeed().organization}/admin/advanced/resource-types/new`);
+      await page.getByRole('button', { name: t('app.fieldDefs.add'), exact: true }).click();
+      const type = page.locator('[data-field="field_defs.0.type"] select');
+      await expect(type).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      // The system's own list says nothing of a text it cuts: each is measured in the list's font.
+      const cut = await type.evaluate((select: HTMLSelectElement) => {
+        const { fontWeight, fontSize, fontFamily, paddingLeft, paddingRight } = getComputedStyle(select);
+        const room = select.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+        const pen = document.createElement('canvas').getContext('2d');
+        if (!pen) throw new Error('no canvas');
+        pen.font = `${fontWeight} ${fontSize} ${fontFamily}`; // `font` itself is empty here
+        return [...select.querySelectorAll<HTMLOptionElement>(':scope > option')]
+          .map((option) => [option.label, Math.ceil(pen.measureText(option.label).width - room)] as const)
+          .filter(([, over]) => over > 0);
+      });
+      expect.soft(cut, `at ${width}px`).toEqual([]);
+    }
+  });
 });

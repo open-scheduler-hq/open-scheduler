@@ -180,8 +180,10 @@ type Focus = { row: number; control: 'up' | 'down' | 'remove' } | { row: null };
 const TOOLS = { up: ArrowUpwardOutlined, down: ArrowDownwardOutlined, remove: CloseOutlined };
 
 /**
- * What a definition is made of: two fields a line, and where there is room its label, type and checkboxes in one, the
- * boxes level with the fields, which stand under their names. What the type asks for has the lines after that.
+ * What a definition is made of: its label and its type have a line each on a phone, and the checkboxes one together. With
+ * more room there are two fields a line, and with enough of it all four stand in one, the boxes level with the fields,
+ * which stand under their names. What the type asks for has the lines after that. Beside another field a type keeps the
+ * width its longest name needs: a list cuts what it has no room for without a sign.
  */
 const Definition = styled('div')({
   container: 'definition / inline-size',
@@ -193,9 +195,16 @@ const Definition = styled('div')({
     alignItems: 'start',
     '& > *': { minWidth: 0 },
     '& > div:not(.field)': { gridColumn: '1 / -1' },
-    '@container definition (min-width: 19rem)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
-    '@container definition (min-width: 40rem)': {
-      gridTemplateColumns: 'minmax(0, 5fr) minmax(0, 4fr) auto minmax(0, 5fr)',
+    '@container definition (min-width: 19rem)': {
+      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+      '& > .field:not(.checkbox-field)': { gridColumn: '1 / -1' },
+    },
+    '@container definition (min-width: 28rem)': {
+      gridTemplateColumns: 'minmax(0, 1fr) minmax(14rem, 1fr)',
+      '& > .field:not(.checkbox-field)': { gridColumn: 'auto' },
+    },
+    '@container definition (min-width: 44rem)': {
+      gridTemplateColumns: 'minmax(0, 5fr) minmax(14rem, 4fr) auto minmax(0, 5fr)',
       columnGap: 20,
       '& > .checkbox-field': { marginTop: 'calc(0.8125rem * 1.45 + 6px)' },
     },
