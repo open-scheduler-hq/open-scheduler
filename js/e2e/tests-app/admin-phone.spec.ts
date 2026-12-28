@@ -266,7 +266,7 @@ for (const viewport of [
       await page.getByLabel(t('app.adminWorkspaces.from.file'), { exact: true }).check();
       await stillFits(page, 'a template file', width);
       await page.goto(`/o/${organization}/admin/advanced/workspaces/${workspace.id}`);
-      await fits(page, workspace.name, width);
+      await fits(page, t('app.workspaceAdmin.settings'), width);
 
       // Resource types, a new one with a field, and a type's own form.
       await openSection(page, ORGANIZATION, 'app.admin.resourceTypes', t);
@@ -447,7 +447,7 @@ for (const viewport of [
 
       await signIn(page, PEOPLE.alice, t);
       await page.goto(base);
-      await fits(page, workspace.name, width);
+      await fits(page, t('app.workspaceAdmin.settings'), width);
       await laidOut('the workspace’s settings');
 
       // Its navigation reaches each section; each section and each form in it fits.

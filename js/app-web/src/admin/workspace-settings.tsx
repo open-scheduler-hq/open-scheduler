@@ -18,14 +18,13 @@ import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Hint } from '../ui/hint';
 import { Notice } from '../ui/notice';
-import { Page } from '../ui/page';
 import { ChoiceLine } from './choices';
 import { DeleteWorkspace } from './delete-workspace';
 import { Lead, useFocusLater } from './list';
 import { Part } from './part';
 import { StatusLine } from './status-line';
 import { TimeZoneField } from './time-zone';
-import { useWorkspaceAdmin } from './workspace-layout';
+import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 import { fileName } from './workspaces';
 
 const Export = styled('div')({ display: 'grid', justifyItems: 'start', gap: 10, marginTop: 8 });
@@ -263,7 +262,7 @@ export function WorkspaceSettingsPage() {
   };
 
   return (
-    <Page title={workspace.name}>
+    <WorkspaceSection label="app.workspaceAdmin.settings">
       <StatusLine ref={statusLine}>{note}</StatusLine>
       {!admin && (
         <Lead>
@@ -296,6 +295,6 @@ export function WorkspaceSettingsPage() {
       <ViewsSection workspace={workspace} disabled={!admin} replace={replace} reload={reload} />
       <TemplateExport workspace={workspace} disabled={!admin} />
       <DeleteWorkspace workspace={workspace} disabled={!admin} />
-    </Page>
+    </WorkspaceSection>
   );
 }

@@ -37,7 +37,8 @@ test('Alice makes a workspace, exports it, makes another from the file, and dele
   await page.getByLabel(t('app.adminWorkspaces.name'), { exact: true }).fill(name);
   await choose(page.getByLabel(t('app.adminWorkspaces.timeZone'), { exact: true }), { value: 'Europe/Berlin' });
   await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(name);
+  await expect(page.getByRole('navigation', { name: name, exact: true })).toBeVisible();
+  await expect(heading(page)).toHaveText(t('app.workspaceAdmin.settings'));
 
   // The export, with the tree's resources: the file holds the workspace, renamed here for the copy.
   await page.getByLabel(t('app.adminWorkspaces.withResources'), { exact: true }).check();
@@ -65,7 +66,8 @@ test('Alice makes a workspace, exports it, makes another from the file, and dele
   await page.getByRole('button', { name: t('app.adminWorkspaces.check'), exact: true }).click();
   await expect(page.getByText(t('app.adminWorkspaces.wouldCreate', { name: copy }))).toBeVisible();
   await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(copy);
+  await expect(page.getByRole('navigation', { name: copy, exact: true })).toBeVisible();
+  await expect(heading(page)).toHaveText(t('app.workspaceAdmin.settings'));
 
   // Deleting it asks for its name first.
   await page.getByRole('button', { name: t('app.adminWorkspaces.delete'), exact: true }).click();

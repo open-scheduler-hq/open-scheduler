@@ -87,6 +87,13 @@ describe('admins of only some workspaces (decision 3)', () => {
     expect(screen.getByRole('navigation', { name: 'Team' })).toBeTruthy();
   });
 
+  it('says the workspace’s name once, over its sections, and "Settings" over its settings', async () => {
+    renderApp('/o/a/admin/advanced/workspaces/w-team', only());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(screen.getAllByRole('heading', { name: 'Team' })).toHaveLength(1);
+    await waitFor(() => expect(document.title).toMatch(/^Settings – Team/));
+  });
+
   it('says what to do about a workspace they can’t view, without a link they can’t open', async () => {
     renderApp('/o/a/admin/advanced/workspaces/w-shut', only());
     expect(await screen.findByText(/Your roles don’t let you view this workspace/)).toBeTruthy();
@@ -132,7 +139,7 @@ describe('who may open the admin area', () => {
 describe('a workspace’s own sections (decisions 1 and 2)', () => {
   it('has a back link and a navigation headed by its name, with its settings first and its panels last', async () => {
     renderApp('/o/a/admin/advanced/workspaces/w-team', api(), { plugins: panelHost() });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Team' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to Workspaces' }).getAttribute('href')).toBe(
       '/o/a/admin/advanced/workspaces',
     );

@@ -34,13 +34,19 @@ function heading(page: Page) {
   return page.getByRole('heading', { level: 1 });
 }
 
+/** The workspace's administration, at its settings. */
+async function expectSettingsOf(page: Page, workspace: string): Promise<void> {
+  await expect(page.getByRole('navigation', { name: workspace, exact: true })).toBeVisible();
+  await expect(heading(page)).toHaveText(t('app.workspaceAdmin.settings'));
+}
+
 /** Opens the workspace's section `label` from its own navigation (named after the workspace). */
 async function openWorkspaceSection(page: Page, workspace: string, label: string): Promise<void> {
   await page
     .getByRole('navigation', { name: workspace, exact: true })
     .getByRole('link', { name: t(label) })
     .click();
-  await expect(heading(page)).toHaveText(label === 'app.workspaceAdmin.settings' ? workspace : t(label));
+  await expect(heading(page)).toHaveText(t(label));
 }
 
 /** Today in `zone`, as `YYYY-MM-DD`. */
@@ -98,7 +104,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
   await page.getByLabel(t('app.adminWorkspaces.name'), { exact: true }).fill(workspaceName);
   await choose(page.getByLabel(t('app.adminWorkspaces.timeZone'), { exact: true }), { value: ZONE });
   await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
-  await expect(heading(page)).toHaveText(workspaceName);
+  await expectSettingsOf(page, workspaceName);
   const workspaceId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
 
   // A resource type with a custom field, and a calendar with Germany's public holidays (Monday to Friday by default).
@@ -147,7 +153,7 @@ test('Alice sets a workspace up on its sections, Mia books in it, and the quota 
 
   // The tree: two desks and a group at the top, the second desk added into the group, the first dragged before it.
   await page.goto(`/o/${organization}/admin/advanced/workspaces/${workspaceId}`);
-  await expect(heading(page)).toHaveText(workspaceName);
+  await expectSettingsOf(page, workspaceName);
   await openWorkspaceSection(page, workspaceName, 'app.workspaceAdmin.tree');
   const addResources = async (names: readonly string[], under?: string) => {
     await page.getByRole('button', { name: t('app.tree.addResources'), exact: true }).click();
@@ -382,7 +388,7 @@ test('an administrator of one workspace sees only Workspaces, that workspace’s
   const area = page.getByRole('navigation', { name: t(AREA), exact: true });
   await expect(area.getByRole('link')).toHaveText([t('app.admin.workspaces')]);
   await page.getByRole('main').getByRole('link', { name: workspace.name, exact: true }).click();
-  await expect(heading(page)).toHaveText(workspace.name);
+  await expectSettingsOf(page, workspace.name);
   for (const label of [
     'app.workspaceAdmin.tree',
     'app.workspaceAdmin.bookingTypes',
