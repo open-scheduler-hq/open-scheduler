@@ -179,6 +179,18 @@ describe('FieldDefsEditor', () => {
     expect(row(1).getByRole('textbox', { name: 'Settings (JSON)' })).toBeTruthy();
   });
 
+  it('names the type of a field that points to a resource, which has no settings and isn’t offered to others', async () => {
+    show([
+      { key: 'manager', label: 'Manager', type: 'resource', resource_type_ids: ['rt-1'] },
+      { key: 'note', label: 'Note', type: 'text' },
+    ]);
+    const chosen = (await screen.findByRole('group', { name: 'Field 1' })).querySelector('select');
+    expect(chosen?.selectedOptions[0]?.text).toBe('Resource');
+    expect(row(1).queryByRole('textbox', { name: 'Settings (JSON)' })).toBeNull();
+    const other = row(2).getByLabelText('Type') as HTMLSelectElement;
+    expect([...other.options].map((option) => option.value)).not.toContain('resource');
+  });
+
   it('calls a plugin’s group and its types by the names it brings, a type without one by its own', async () => {
     show([], { plugins: [pluginOut('products', { field_types: ['products.location', 'products.other'] })] });
     fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));

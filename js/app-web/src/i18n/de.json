@@ -463,6 +463,7 @@
   "app.fieldType.date": "Datum",
   "app.fieldType.number": "Zahl",
   "app.fieldType.principals": "Personen und Gruppen",
+  "app.fieldType.resource": "Ressource",
   "app.fieldType.image": "Bild",
   "app.fieldType.select": "Auswahlliste",
   "app.fieldType.text": "Text",

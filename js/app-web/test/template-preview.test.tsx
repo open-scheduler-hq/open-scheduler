@@ -105,8 +105,8 @@ describe('the template preview', () => {
   });
 
   it.each([
-    ['en', 'Fields: Site (Location), Ticket (demo.ticket)', 'Only people with a qualification'],
-    ['de', 'Felder: Site (Standort), Ticket (demo.ticket)', 'Nur für Eingewiesene'],
+    ['en', 'Fields: Site (Location), Ticket (demo.ticket), Manager (Resource)', 'Only people with a qualification'],
+    ['de', 'Felder: Site (Standort), Ticket (demo.ticket), Manager (Ressource)', 'Nur für Eingewiesene'],
   ])('calls a plugin’s field type and rule by the names it brings, else by their own (%s)', (tag, fields, rule) => {
     const field = (name: string, type: string) => ({ key: name.toLowerCase(), name, type, required: false });
     const [booked] = PREVIEW.booking_types;
@@ -117,7 +117,7 @@ describe('the template preview', () => {
         resource_types: [
           {
             name: 'Person',
-            fields: [field('Site', 'products.location'), field('Ticket', 'demo.ticket')],
+            fields: [field('Site', 'products.location'), field('Ticket', 'demo.ticket'), field('Manager', 'resource')],
             resources: 0,
           },
         ],

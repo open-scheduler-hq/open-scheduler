@@ -40,8 +40,11 @@ const CORE_TYPES = ['text', 'number', 'boolean', 'date', 'select', 'principals',
 /** The types the library takes on resource types only (M8 spec §2.1, §6.1). */
 const RESOURCE_ONLY: readonly string[] = ['principals', 'image'];
 
+/** One of the tenant's resources (M10 spec §3.4): products' own fields have it, and the editor offers it to no other. */
+const RESOURCE = 'resource';
+
 function isCore(type: string): boolean {
-  return (CORE_TYPES as readonly string[]).includes(type);
+  return type === RESOURCE || (CORE_TYPES as readonly string[]).includes(type);
 }
 
 /** What a field's type is called: a core one by the app, a plugin's by its text `<type>.name` or else its own name. */
@@ -114,7 +117,7 @@ function optionsOf(text: string): { value: string; label: string }[] {
 }
 
 /** The types a field may be `unique` on (the library's `UNIQUE_TYPES`); a choice list only with one value. */
-const UNIQUE_TYPES: ReadonlySet<string> = new Set(['text', 'date', 'select', 'resource']);
+const UNIQUE_TYPES: ReadonlySet<string> = new Set(['text', 'date', 'select', RESOURCE]);
 
 function text(data: FormData, name: string): string {
   const value = data.get(name);
@@ -151,7 +154,7 @@ export function fieldDefsOf(data: FormData, name: string, stored: readonly Field
     // The editor doesn't show these yet (M10 spec §3.4): an edited row keeps them while its type can hold them, so a
     // change of its label never quietly lets values repeat, or a resource field name any type.
     if (read?.unique && UNIQUE_TYPES.has(type) && !def.multiple) def.unique = true;
-    if (read?.resource_type_ids && type === 'resource') def.resource_type_ids = read.resource_type_ids;
+    if (read?.resource_type_ids && type === RESOURCE) def.resource_type_ids = read.resource_type_ids;
     if (!isCore(type)) {
       const settings = text(data, `${at}.settings`).trim();
       if (settings) {
@@ -370,7 +373,7 @@ export function FieldDefsEditor(props: {
         const def = row.def;
         const offered = props.types.some((type) => type.value === row.type)
           ? props.types
-          : [...props.types, { value: row.type, label: row.type }];
+          : [...props.types, { value: row.type, label: fieldTypeName(t, row.type) }];
         const keeps =
           def && props.kept && Object.hasOwn(props.kept.types, def.key) ? props.kept.types[def.key] : undefined;
         const keyFixed = keeps !== undefined;
