@@ -97,7 +97,7 @@ describe('a booking’s details, over the list it is in', () => {
     // The same list, not one that is read or drawn again.
     expect(screen.getByRole('heading', { level: 1, name: 'My bookings', hidden: true })).toBeTruthy();
     expect(document.querySelectorAll('main li')).toHaveLength(2);
-    expect(document.title).toMatch(/^My bookings · /);
+    await waitFor(() => expect(document.title).toMatch(/^My bookings · /));
   });
 
   it('keep the lines of a note apart', async () => {

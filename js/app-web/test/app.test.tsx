@@ -8,7 +8,7 @@ describe('the app', () => {
     const heading = await screen.findByRole('heading', { level: 1 });
     expect(heading.textContent).toMatch(/not found/i);
     await waitFor(() => expect(document.activeElement).toBe(heading));
-    expect(document.title).toBe('Page not found · Open Scheduler');
+    await waitFor(() => expect(document.title).toBe('Page not found · Open Scheduler'));
   });
 
   it('says so when the status cannot be read, and tries again', async () => {

@@ -220,7 +220,7 @@ describe('Page', () => {
     );
     const heading = await screen.findByRole('heading', { level: 1, name: 'Approvals' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
-    expect(document.title).toBe('Approvals · Open Scheduler');
+    await waitFor(() => expect(document.title).toBe('Approvals · Open Scheduler'));
     const main = screen.getByRole('main');
     expect(within(main).getByText('What waits for you')).toBeTruthy();
     expect(within(main).getByRole('button', { name: 'New' })).toBeTruthy();

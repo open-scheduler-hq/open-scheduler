@@ -138,7 +138,7 @@ describe('an item’s details over Find & book', () => {
         .map((heading) => heading.tagName),
     ).toEqual(['H2', 'H3']);
     expect(screen.getByRole('heading', { level: 1, name: 'Find & book', hidden: true })).toBeTruthy();
-    expect(document.title).toMatch(/^Find & book · /);
+    await waitFor(() => expect(document.title).toMatch(/^Find & book · /));
   });
 
   it.each(['Escape', 'its close button', 'Back'])('go with %s, and the focus is back on the item', async (way) => {

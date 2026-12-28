@@ -66,7 +66,7 @@ describe("a booking's page", () => {
     renderApp('/o/a/bookings/b-1', api());
     const title = await screen.findByRole('heading', { level: 1, name: 'Alice' });
     expect(title.nextElementSibling?.textContent).toBe('Vacation');
-    expect(document.title).toMatch(/^Alice · Vacation · /);
+    await waitFor(() => expect(document.title).toMatch(/^Alice · Vacation · /));
   });
 
   it('names up to three things in its title, and counts those after two of more', async () => {
@@ -91,7 +91,7 @@ describe("a booking's page", () => {
     renderApp('/o/a/bookings/b-1', api({ 'GET /api/v1/resources': () => json(page([])) }));
     const title = await screen.findByRole('heading', { level: 1, name: 'Vacation' });
     expect(title.nextElementSibling).toBeNull();
-    expect(document.title).toMatch(/^Vacation · /);
+    await waitFor(() => expect(document.title).toMatch(/^Vacation · /));
   });
 
   it('marks a tentative booking beside its status', async () => {
@@ -153,7 +153,7 @@ describe("a booking's page", () => {
     expect(await screen.findByText("You can't see this booking.")).toBeTruthy();
     const title = screen.getByRole('heading', { level: 1, name: 'Booking' });
     expect(title.nextElementSibling).toBeNull();
-    expect(document.title).toMatch(/^Booking · /);
+    await waitFor(() => expect(document.title).toMatch(/^Booking · /));
   });
 
   it("says when it doesn't exist", async () => {

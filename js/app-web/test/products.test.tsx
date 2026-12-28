@@ -248,14 +248,14 @@ describe('a product’s names', () => {
     expect(document.title).not.toContain('shelf.');
     release();
     expect(await screen.findByRole('heading', { level: 1, name: 'Desk board' })).toBeTruthy();
-    expect(document.title).toContain('Desk board');
+    await waitFor(() => expect(document.title).toContain('Desk board'));
   });
 
   it('are neutral words when the texts can’t be read, and never the codes', async () => {
     const more = { 'GET /api/v1/plugins': () => json({}, 500) };
     renderApp('/o/a/p/shelf.desks', world({ products, more }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Page' })).toBeTruthy();
-    expect(document.title).toMatch(/^Page/);
+    await waitFor(() => expect(document.title).toMatch(/^Page/));
     expect(within(await sidebar()).getByRole('link', { name: 'Page' })).toBeTruthy();
     expect(within(await sidebar()).getByRole('heading', { level: 2, name: 'Product' })).toBeTruthy();
     expect(document.body.textContent).not.toContain('shelf.');
