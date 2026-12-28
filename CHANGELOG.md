@@ -95,7 +95,8 @@ differently there too: see the end of Changed, and Fixed.
   and who, and opens a list with their leave.
 - **A timeline's own controls take one row**, also on a laptop and in German, where they took two. What the row has no
   room for is in a "⋯" menu at its end: first "Export CSV" and "Subscribe", then "Expand all" and "Collapse all", then
-  "Utilization". That holds for `<os-timeline>` in a page of your own, and for its plugins' buttons, too.
+  "Utilization". That holds for `<os-timeline>` in a page of your own, and for its plugins' buttons, too; `<os-calendar>`
+  and `<os-list>` fold their plugins' buttons the same way. Below about 900 px the rest may still take more rows.
 - **A project's page has the project's name as its title**, with "Edit" and "New allocation" beside it, and so have
   Equipment & rooms' import, QR codes, and the rules and opening hours of a category or an item. They had the name of
   the page they belong to over their own.

@@ -28,8 +28,6 @@ import { PLANNING } from './words';
 type ProjectIn = components['schemas']['ProjectIn'];
 type ProjectPatch = components['schemas']['ProjectPatch'];
 
-/** What each of Projects' views gets. */
-
 const STATUSES: readonly ProjectStatus[] = ['tentative', 'active', 'done'];
 
 /** The choice of a client that is still to be made. */

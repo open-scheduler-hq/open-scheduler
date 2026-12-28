@@ -316,6 +316,24 @@ describe('Toolbar', () => {
       expect(menu()).toBeNull();
     });
 
+    it('closes the menu when Tab leaves it, and keeps it open from one entry to the next and back to the button', () => {
+      room = 450;
+      wideToolbar();
+      more()?.focus();
+      more()?.click();
+      const [first, second] = menu()?.querySelectorAll('button') ?? [];
+      first?.focus();
+      second?.focus();
+      more()?.focus();
+      expect(menu()).not.toBeNull();
+      second?.focus();
+      const after = document.createElement('button');
+      root.append(after);
+      after.focus();
+      expect(menu()).toBeNull();
+      expect(root.activeElement).toBe(after);
+    });
+
     it('fits again once a control’s text or its showing has changed', async () => {
       room = 600;
       const { controls } = wideToolbar();

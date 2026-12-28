@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 describe('a list on the shared table', () => {
-  it('breaks between words, a long one between its syllables, and an address anywhere', () => {
+  it('breaks between words, a header’s long one between its syllables, and an address anywhere', () => {
     addSheet();
     renderPart(
       <AdminList
@@ -45,7 +45,9 @@ describe('a list on the shared table', () => {
     };
     // `break-word`, not `anywhere`: a column is then never narrower than its longest word.
     expect(breaks(screen.getByRole('columnheader', { name: 'Organisationen' }))).toEqual(['break-word', 'auto']);
-    expect(breaks(screen.getByRole('cell', { name: 'Genehmigerin' }))).toEqual(['break-word', 'auto']);
+    // Nor does a cell's word get a hyphen: it may be a name, or a domain.
+    const cell = breaks(screen.getByRole('cell', { name: 'Genehmigerin' }));
+    expect([cell[0], cell[1] === 'auto']).toEqual(['break-word', false]);
     // An address is no word: it breaks where it must, and gets no hyphen that isn't in it.
     expect(breaks(screen.getByText('someone@x.example'))).toEqual(['anywhere', 'manual']);
   });

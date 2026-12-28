@@ -252,6 +252,17 @@ describe('making a feed there', () => {
     expect(await dialogNamed(TITLE)).toBeTruthy();
   });
 
+  it('opens one dialog however often its button, or another place’s, is pressed meanwhile', async () => {
+    const server = feedsServer();
+    renderApp(FEEDS, world([], {}, server.handlers));
+    const places = await placesOf();
+    const button = places.getByRole('button', { name: 'Leave: Team calendar' });
+    for (const pressed of [button, button, ...places.getAllByRole('button')]) fireEvent.click(pressed);
+    await dialogNamed(TITLE);
+    await new Promise((resolve) => setTimeout(resolve, 50)); // a second one would come as late as the first
+    expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(1);
+  });
+
   it('gives the focus to the line that says so when the list can’t show the feed', async () => {
     const server = feedsServer();
     renderApp(FEEDS, world([], {}, server.handlers));

@@ -36,15 +36,15 @@ export interface Column<T> {
 }
 
 /**
- * A column is as wide as its longest word: a text breaks between words, and a long one, hyphenated in the page's
- * language, between syllables ("Organisa-tionen"); a name isn't, as a hyphen would look like a part of it. With
- * `anywhere`, the browser made room for a column by breaking the words of the one beside it ("Passwo/rd"). What has no
- * word to break at (a URL, an email address) says so itself.
+ * A column is as wide as its longest word: a text breaks between words, and a long word of a header, hyphenated in the
+ * page's language, between syllables ("Organisa-tionen"). A cell's isn't: many hold a name or a domain, where a hyphen
+ * would look like a part of it. With `anywhere`, the browser made room for a column by breaking the words of the one
+ * beside it ("Passwo/rd"). What has no word to break at (a URL, an email address) says so itself.
  */
 const Listing = styled(ListTable)({
   margin: '16px 0',
-  '& :is(th, td)': { overflowWrap: 'break-word', hyphens: 'auto', hyphenateLimitChars: '12 5 5' },
-  '& :is(strong, a)': { hyphens: 'manual' },
+  '& :is(th, td)': { overflowWrap: 'break-word' },
+  '& thead th': { hyphens: 'auto', hyphenateLimitChars: '12 5 5' },
 });
 
 export function AdminList<T>(props: {

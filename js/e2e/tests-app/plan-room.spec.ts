@@ -148,6 +148,27 @@ test('a timeline’s own controls take one row, and a menu at its end has what t
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(more).toBeFocused();
+    if (path === 'planning') {
+      // Each of these draws the timeline again and measures the row again: the keyboard's place stays.
+      await page.setViewportSize({ width: 1000, height: 800 });
+      await measured(page);
+      const strip = bar.locator('.os-toolbar-folded').getByRole('button', { name: utilization, exact: true });
+      await more.focus();
+      await page.keyboard.press('Enter');
+      const on = await strip.getAttribute('aria-pressed');
+      await strip.focus();
+      await page.keyboard.press('Enter');
+      await expect(strip).toHaveCount(0);
+      await measured(page);
+      await expect(more).toBeFocused();
+      await page.setViewportSize({ width: 990, height: 800 });
+      await measured(page);
+      await expect(more).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(strip).toHaveAttribute('aria-pressed', on === 'true' ? 'false' : 'true');
+      await page.keyboard.press('Escape');
+      await expect(more).toBeFocused();
+    }
     await page.setViewportSize({ width: 2000, height: 800 });
     for (const text of plugins) await expect(shown(text)).toBeVisible();
     await expect(more).toHaveCount(0);

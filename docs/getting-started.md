@@ -3499,9 +3499,10 @@ takes everything its view was given: these, the general colors above, and light 
 The elements lay themselves out for their own width, not the window's: under 600 px an element is narrow, also in a
 narrow column of a wide page. Crossing 600 px either way lays it out again, and closes the "⋯" panel if it's open.
 
-A wider timeline keeps its toolbar in one row. What the row has no room for moves into a "⋯" menu at its end, in this
-order: the plugins' buttons, all of them, then "Expand all" and "Collapse all", then "Utilization". They come back as
-the element gets wider.
+A wider element folds its toolbar to keep it in one row. What the row has no room for moves into a "⋯" menu at its end,
+in this order: the plugins' buttons, all of them, then, on a timeline, "Expand all" and "Collapse all", then
+"Utilization". They come back as the element gets wider. The other controls stay: below about 900 px, they may still
+take more than one row.
 
 What a narrow element does:
 

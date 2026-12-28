@@ -139,14 +139,15 @@ export class Toolbar {
     this.#fit();
   }
 
-  /** Folds what the row has no room for, and unfolds what it has room for again. */
+  /**
+   * Folds what the row has no room for, and unfolds what it has room for again. The "⋯" button stays where it is
+   * meanwhile, and isn't counted: hidden for a moment, it would lose the focus.
+   */
   #fit(): void {
     const marked = [...this.#controls.querySelectorAll<HTMLElement>('[data-fold]')];
     for (const element of [this.#actions, ...marked]) element.classList.remove('os-folded');
     const folded: HTMLElement[] = [];
     if (!this.#narrow && !this.#bar.hidden) {
-      const more = this.#more;
-      if (more) more.hidden = true;
       this.#bar.classList.add('os-toolbar-measured');
       const steps = new Map<string, HTMLElement[]>([['', [this.#actions]]]);
       const later = marked.filter((element) => !element.hidden && !this.#controls.hidden);
@@ -156,7 +157,7 @@ export class Toolbar {
         steps.set(step, [...(steps.get(step) ?? []), element]);
       }
       for (const elements of steps.values()) {
-        if (this.#fits()) break;
+        if (this.#fits(folded.length > 0)) break;
         if (elements.every((element) => element.hidden)) continue;
         for (const element of elements) element.classList.add('os-folded');
         folded.push(...elements);
@@ -165,6 +166,7 @@ export class Toolbar {
         button.hidden = false;
       }
       this.#bar.classList.remove('os-toolbar-measured');
+      if (this.#more && folded.length === 0) this.#more.hidden = true;
     }
     const changed =
       folded.length !== this.#folded.length || folded.some((element, index) => element !== this.#folded[index]);
@@ -173,9 +175,9 @@ export class Toolbar {
     if (changed) this.#close();
   }
 
-  /** Whether the row's parts stand side by side in it: measured while none of them wraps. */
-  #fits(): boolean {
-    const parts = [this.#controls, this.#actions, this.#more].filter(
+  /** Whether the row's parts, the "⋯" button only `withMore`, stand side by side in it: measured while none wraps. */
+  #fits(withMore: boolean): boolean {
+    const parts = [this.#controls, this.#actions, withMore ? this.#more : undefined].filter(
       (part) => part && !part.hidden && !part.classList.contains('os-folded'),
     );
     const boxes = parts.map((part) => (part as HTMLElement).getBoundingClientRect());
@@ -203,6 +205,11 @@ export class Toolbar {
       });
       list.append(copy);
     }
+    list.addEventListener('focusout', (event) => {
+      const next = event.relatedTarget;
+      // Tab went on past it. A press outside closes it too, and has nothing here to say where it went.
+      if (next instanceof Node && next !== this.#more && !list.contains(next)) this.#close();
+    });
     return list;
   }
 

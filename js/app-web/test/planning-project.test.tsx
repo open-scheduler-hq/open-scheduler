@@ -135,7 +135,9 @@ const apollo = (more: Partial<ProjectOut>): Partial<PlanningOut> => ({
 describe('a project’s page', () => {
   it('says what the project is', async () => {
     await open('bt-apollo');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Apollo');
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(title.textContent).toBe('Apollo');
+    expect(title.querySelector<HTMLElement>('[aria-hidden="true"]')?.style.backgroundColor).toBe(APOLLO.color);
     expect(document.title).toBe('Apollo · Open Scheduler');
     const details = document.querySelector('main dl')?.textContent ?? '';
     expect(details).toContain('Acme');
