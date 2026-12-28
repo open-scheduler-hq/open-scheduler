@@ -728,7 +728,7 @@ export class OsList extends HTMLElement {
     const status = String(record.get('status') ?? '');
     if (status === '') return '';
     const icon = STATUS_ICONS[status];
-    const text = StringHelper.encodeHtml(this.#statusText(record));
+    const text = cellText(this.#statusText(record));
     // "Tentative" beside the status (M8 spec §7.1), a mark of its own: the status stays what it is.
     const tentative =
       record.get('tentative') === true
@@ -1261,8 +1261,14 @@ function textFilter(shown: (record: Model) => string) {
   };
 }
 
+/** A text beside a mark in its cell: cut, it ends in "…" and is there to read under the pointer. */
+function cellText(text: string): string {
+  const safe = StringHelper.encodeHtml(text);
+  return `<span class="os-cell-text" title="${safe}">${safe}</span>`;
+}
+
 function typeHtml(record: Model): string {
-  const name = StringHelper.encodeHtml(String(record.get('typeName') ?? ''));
+  const name = cellText(String(record.get('typeName') ?? ''));
   const color = String(record.get('color') ?? '');
   // Only a color the server could have stored (#rgb or #rrggbb) goes into the style.
   const dot = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color)

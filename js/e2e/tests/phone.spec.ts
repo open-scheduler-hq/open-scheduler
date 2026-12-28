@@ -17,6 +17,11 @@ function more(page: Page) {
   return page.locator('os-timeline .os-toolbar-more');
 }
 
+/** The timeline's frame while it is narrow. A wide one has a ⋯ as well when its controls don't fit in one row. */
+function narrow(page: Page) {
+  return page.locator('os-timeline .os-narrow');
+}
+
 /**
  * A phone shows about two days of a week, and Bryntum draws only the bars in view: this scrolls the first booking the
  * time axis holds into view and gives its bar. The view goes to its own day a moment after its rows are drawn, and takes
@@ -338,7 +343,8 @@ test('done-when 17: a timeline in a 500 px column of a wide page is narrow, and 
   await timeline.evaluate((element) => {
     element.style.width = '900px';
   });
-  await expect(more(page)).toBeHidden();
+  await expect(narrow(page)).toHaveCount(0);
+  await expect(more(page)).toHaveAttribute('aria-expanded', 'false'); // it has what one row has no room for
   await expect(control(page, 'today')).toBeVisible();
   expect(await viewChoices(page)).toEqual(['day', 'week', 'month', 'year']);
   await timeline.evaluate((element) => {
@@ -377,9 +383,8 @@ test('a narrow timeline put back in a wide place widens', async ({ page }) => {
   await reattach(page, 'os-timeline', '500px');
   await expect(more(page)).toBeVisible();
   await reattach(page, 'os-timeline', '900px');
-  await expect(more(page)).toBeHidden();
+  await expect(narrow(page)).toHaveCount(0);
   await expect(control(page, 'today')).toBeVisible();
-  await expect(page.locator('os-timeline .os-narrow')).toHaveCount(0);
 });
 
 test('a narrow list put back in a wide place shows its columns again', async ({ page }) => {
@@ -430,7 +435,7 @@ test('the filter panel closes when the timeline crosses 600 px, and its Clear ke
   await timeline.evaluate((element) => {
     element.style.width = '900px';
   });
-  await expect(more(page)).toBeHidden();
+  await expect(narrow(page)).toHaveCount(0);
   await expect(panel).toHaveCount(0);
   await expect(control(page, 'filter')).toHaveAttribute('aria-expanded', 'false');
 });

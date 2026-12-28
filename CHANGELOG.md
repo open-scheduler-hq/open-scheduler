@@ -91,6 +91,12 @@ differently there too: see the end of Changed, and Fixed.
   whatever stands above it: on a laptop, Rooms shows about a quarter more, the Schedule about an eighth. "Off today" and
   "Off next week" stand beside each other; where the line has no room for everyone, each is a button that says how many
   and who, and opens a list with their leave.
+- **A timeline's own controls take one row**, also on a laptop and in German, where they took two. What the row has no
+  room for is in a "⋯" menu at its end: first "Export CSV" and "Subscribe", then "Expand all" and "Collapse all", then
+  "Utilization". That holds for `<os-timeline>` in a page of your own, and for its plugins' buttons, too.
+- **A project's page has the project's name as its title**, with "Edit" and "New allocation" beside it, and so have
+  Equipment & rooms' import, QR codes, and the rules and opening hours of a category or an item. They had the name of
+  the page they belong to over their own.
 - **Adding and editing opens a dialog over the list**, in the whole app, instead of another page: items, categories and
   sites, people and locations, leave types and allowances, projects, clients and open roles, groups, roles, invitations
   and webhooks, sign-in providers, and everything under Advanced. The list stays where it was, says what was done and
@@ -159,6 +165,8 @@ differently there too: see the end of Changed, and Fixed.
   & rooms', "Booked unit hours" is "Booked hours (all units)", in German "Gebuchte Stunden (alle Stücke)" (was
   "Gebuchte Einheitenstunden"). In Resource planning's, in English only, "Of it tentative (%)" is "Of which tentative
   (%)", and "Of it tentative (h)" is "Of which tentative (h)".
+- **In the list view, a status or a type that is too long for its column ends in "…"** and is there to read when you
+  point at it: whom a request waits for was cut off in the middle of a word.
 - **A timeline without rows says why**, and offers to clear a filter that hides everything. It showed Bryntum's "No
   records to display", also while it loaded.
 - **For those who run a product or the organization**, a row or an entry with more than two actions has them in one

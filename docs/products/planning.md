@@ -213,8 +213,8 @@ Each person chooses under Notification settings, in the menu behind their initia
 - **"Subscribe", on My schedule**, does the same for your own allocations. "Show details" is ticked there, since you see
   nothing in the feed that you don't know already; it isn't once you tick "Also allocations I entered for others". With
   the address, it says where to paste it in Google Calendar, Outlook and Apple Calendar.
-- **"Export CSV"**, in the Schedule's toolbar, saves the allocations of the period shown. On a phone the toolbar, with
-  both, is behind its "⋯" button.
+- **"Export CSV"**, in the Schedule's toolbar, saves the allocations of the period shown. Where the toolbar has no
+  room for the two, they're in the "⋯" menu at its end; on a phone the whole toolbar is behind that button.
 - **Reports** save each table as a file: "Utilization as CSV", "Projects as CSV", "Clients as CSV".
 
 ## AI

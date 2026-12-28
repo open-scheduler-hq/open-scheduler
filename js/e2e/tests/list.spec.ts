@@ -191,7 +191,9 @@ test('a row shows only while the FilterBar, the Filter and the status all keep i
   await expect(rowOf(page, kept.id)).toHaveCount(0);
 });
 
-test('on a wide page every column has room: a request says whom it waits for, uncut', async ({ page }) => {
+test('on a wide page every column has room: a request says whom it waits for, uncut, and else in “…”', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1700, height: 800 });
   await openPage(page, LIST, 'locale=en', 'Bob', 'os-list');
   const request = await create(page, {
@@ -209,7 +211,7 @@ test('on a wide page every column has room: a request says whom it waits for, un
     const read = await response.json();
     for (const type of read.booking_types)
       type.approval_stages = [
-        { key: 'lead', label: 'Team lead' },
+        { key: 'lead', label: 'Team "lead"' },
         { key: 'hr', label: 'Human resources' },
       ];
     await route.fulfill({ response, json: read });
@@ -217,7 +219,7 @@ test('on a wide page every column has room: a request says whom it waits for, un
   const vacation = await workspaceId(page, 'Vacation');
   await page.goto(`${LIST}?workspace=${vacation}&locale=en&from=2027-05-17&to=2027-05-23`);
   const cells = rowOf(page, request.id).locator('.b-grid-cell');
-  await expect(cells.first()).toContainText('Waiting for: Team lead (1 of 2)');
+  await expect(cells.first()).toContainText('Waiting for: Team "lead" (1 of 2)');
   const cut = () =>
     cells.evaluateAll((all) =>
       all.filter((cell) => cell.scrollWidth > cell.clientWidth).map((cell) => cell.textContent?.trim()),
@@ -229,4 +231,13 @@ test('on a wide page every column has room: a request says whom it waits for, un
   await page.setViewportSize({ width: 1000, height: 800 });
   await expect.poll(() => width('status')).toBe(150);
   expect(await width('start')).toBe(180);
+  // What a cell has no room for ends in "…", and is there to read under the pointer.
+  const status = cells.first().locator('.os-cell-text');
+  await expect(status).toHaveAttribute('title', 'Requested · Waiting for: Team "lead" (1 of 2)');
+  const dots = await status.evaluate((text) => [
+    text.scrollWidth > text.clientWidth,
+    getComputedStyle(text).textOverflow,
+    (text.closest('.b-grid-cell')?.scrollWidth ?? 0) <= (text.closest('.b-grid-cell')?.clientWidth ?? 0),
+  ]);
+  expect(dots).toEqual([true, 'ellipsis', true]);
 });

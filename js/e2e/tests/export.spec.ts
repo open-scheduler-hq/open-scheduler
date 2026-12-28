@@ -121,6 +121,7 @@ function saturdayShift(): { start: string; end: string } {
 }
 
 test('the toolbar has “Export CSV” and “Subscribe”, in the page’s language', async ({ page }) => {
+  await page.setViewportSize({ width: 1700, height: 800 }); // room for the longer German words, too
   await open(page, THIS_WEEK);
   await expect(toolbar(page).getByRole('button')).toHaveText(['Export CSV', 'Subscribe']);
   await page.locator('#locale').selectOption('de');

@@ -126,7 +126,14 @@ async function timelineTour(page: Page, language: Language): Promise<Tour> {
   await expect(toast(page).first()).toBeVisible();
   await tour.look('refused drag’s toast');
 
-  await page.locator('os-timeline .os-toolbar-actions button').last().click(); // the calendar feed's dialog
+  // The calendar feed's dialog. The longer words don't all fit in the toolbar's row: the ⋯ has its button then.
+  const subscribe = page.locator('os-timeline .os-toolbar-actions button').last();
+  if (await subscribe.isVisible()) await subscribe.click();
+  else {
+    await page.locator('os-timeline .os-toolbar-more').click();
+    await tour.look('the toolbar’s ⋯ menu');
+    await page.locator('os-timeline .os-toolbar-folded button').last().click();
+  }
   await expect(page.locator('os-timeline dialog[open]')).toBeVisible();
   await tour.look('plugin’s dialog');
   await pressEscape(page);

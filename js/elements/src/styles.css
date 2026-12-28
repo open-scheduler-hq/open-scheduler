@@ -1229,6 +1229,17 @@
   vertical-align: baseline;
 }
 
+.os-cell-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.os-type-dot,
+.os-status-icon {
+  flex: none;
+}
+
 .os-status-icon {
   margin-inline-end: 0.35em;
   opacity: 0.75;

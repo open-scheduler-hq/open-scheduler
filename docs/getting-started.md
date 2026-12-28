@@ -3493,6 +3493,12 @@ takes everything its view was given: these, the general colors above, and light 
 The elements lay themselves out for their own width, not the window's: under 600 px an element is narrow, also in a
 narrow column of a wide page. Crossing 600 px either way lays it out again, and closes the "⋯" panel if it's open.
 
+A wider timeline keeps its toolbar in one row. What the row has no room for moves into a "⋯" menu at its end, in this
+order: the plugins' buttons, all of them, then "Expand all" and "Collapse all", then "Utilization". They come back as
+the element gets wider.
+
+What a narrow element does:
+
 - **Timeline:** the name column is 120 px wide. The toolbar becomes one "⋯" button whose panel holds every control and
   plugin button; Escape, a click outside or any action in it closes it. The view picker leaves out the year view,
   unless it's the view shown. Bars stay at least 32 px high.
