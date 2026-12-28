@@ -352,7 +352,8 @@ test('every page of the app has an entry', async () => {
 
 test('the measures see what they are for', async ({ page, browserName }) => {
   await measured(page);
-  await page.setViewportSize({ width: 320, height: 640 });
+  // High enough for all but the last link, whatever the system's fonts: a control over the window's edge is a find too.
+  await page.setViewportSize({ width: 320, height: 900 });
   await page.goto('about:blank');
   await page.setContent(`
     <meta name="viewport" content="width=device-width">
@@ -385,7 +386,7 @@ test('the measures see what they are for', async ({ page, browserName }) => {
     <button class="faint">Faint ring</button>
     <button tabindex="-1">Out of reach</button>
     <div class="row"><button>Read second</button><button>Read first</button></div>
-    <div style="height: 900px"></div>
+    <div style="height: 1200px"></div>
     <a href="#end">Far down</a>`);
   const look = await page.evaluate(() => ({
     contrast: window.__osLook.contrast(),

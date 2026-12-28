@@ -389,8 +389,12 @@ describe('making a feed there', () => {
       renderApp(FEEDS, inPlanning(server));
       await screen.findByText('My calendar');
       expect(await places()).toEqual(['Resource planning: Schedule', MINE]);
+      const other = (await placesOf()).getByRole('button', { name: 'Resource planning: Schedule' });
       await press(MINE);
       const asked = await dialogNamed(TITLE);
+      fireEvent.click(other); // under the dialog: it waits until this one is through
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(1);
       expect(asked.getByText(/^Calendar apps can show your own allocations, whoever entered them/)).toBeTruthy();
       expect((asked.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('My schedule');
       fireEvent.click(asked.getByRole('button', { name: 'Create' }));
