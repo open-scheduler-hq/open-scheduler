@@ -23,6 +23,7 @@ import { StatusLine } from '../../admin/status-line';
 import { ApiProblem, unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import type { PersonOut } from '../../api/types';
+import { useApi } from '../../api/use-api';
 import { type PagedState, usePaged } from '../../api/use-paged';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
@@ -30,6 +31,7 @@ import { useClients } from '../../session/session';
 import { AddButton } from '../../ui/add-button';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { DayField } from '../../ui/day-field';
+import { Empty } from '../../ui/empty';
 import { SelectField } from '../../ui/field';
 import { useFocusRow } from '../../ui/focus-row';
 import { FormDialog } from '../../ui/form-dialog';
@@ -81,6 +83,7 @@ export function QualificationsPage(props: BuiltinPageProps) {
                 data={equipment.data}
                 status={status}
                 giving={giving}
+                onGive={give}
                 onGiveClose={() => setGiving(false)}
                 onReady={setReady}
               />
@@ -96,8 +99,9 @@ export function QualificationsPage(props: BuiltinPageProps) {
 interface Giving {
   status: SectionStatus;
   giving: boolean;
+  onGive(): void;
   onGiveClose(): void;
-  /** Whether the lists show: the button waits for the items its dialog offers. */
+  /** Whether the lists show: the button waits for the items its dialog offers, and stands under what is empty. */
   onReady(ready: boolean): void;
 }
 
@@ -185,10 +189,6 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
   const { t } = useI18n();
   const { products } = useClients();
   const { data, items, status, onReady } = props;
-  useEffect(() => {
-    onReady(true);
-    return () => onReady(false);
-  }, [onReady]);
   const [filters, setFilters] = useFilters();
   const today = useWorkspaceToday(data.zone);
   const [editing, setEditing] = useState<Qualification | null>(null);
@@ -215,6 +215,26 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
     [products, filters.user, filters.target, filters.ended],
     rowKey,
   );
+  const everything = !filters.user && !filters.target && !filters.ended;
+  const noneCurrent = everything && soon.items?.length === 0 && all.items?.length === 0;
+  // None that is valid now: whether there are ended ones, which the filters show, or none at all.
+  const past = useApi(
+    async (signal) =>
+      noneCurrent ? (await unwrap(products.GET(LIST, { params: { query: { limit: 1 } }, signal }))).items.length : null,
+    [products, noneCurrent],
+  );
+  const none = noneCurrent && past.data === 0;
+  // Until it is known which it is, nothing shows that may go again. Once the lists were there they stay, filters and
+  // all, while they are read again, unless there is none left.
+  const known =
+    (soon.items || soon.problem) && (all.items || all.problem) && (!noneCurrent || past.data !== null || past.problem);
+  const [wereListed, setWereListed] = useState(false);
+  const listed = !none && (wereListed || Boolean(known));
+  if (listed && !wereListed) setWereListed(true);
+  useEffect(() => {
+    onReady(listed);
+    return () => onReady(false);
+  }, [onReady, listed]);
   // Those ending soon are shown above with their actions, so not again in the list of all.
   const above = new Set((soon.items ?? []).map((row) => row.id));
   const others: PagedState<Qualification> =
@@ -239,8 +259,8 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
     left > 0
       ? `${done} ${t('app.equipment.qualifications.notCovered', { count: left, name: personOf(row.user_id) })}`
       : done;
-  const listed = useMemo(() => [soon.items, all.items], [soon.items, all.items]);
-  const focusRow = useFocusRow(listed, status.line);
+  const rows = useMemo(() => [soon.items, all.items], [soon.items, all.items]);
+  const focusRow = useFocusRow(rows, status.line);
   /** Shows `row`, given or changed, where it belongs now, without reading the lists again, and leads there. */
   const place = (row: Qualification) => {
     /** The days it still holds after today, below 0 when it has ended; null without an end. */
@@ -316,29 +336,44 @@ function Qualifications(props: { data: EquipmentData; items: ReadonlyMap<string,
   return (
     <>
       <StatusLines status={status} />
-      <FilterBar
-        data={data}
-        items={items}
-        filters={filters}
-        personName={filters.user ? personOf(filters.user) : ''}
-        onPerson={(person) => {
-          names.remember(person);
-          setFilters({ user: person.id });
-        }}
-        onChange={setFilters}
-      />
-      {list(soon, t('app.equipment.qualifications.expiring'), t('app.equipment.qualifications.noneExpiring'))}
-      {list(
-        others,
-        t('app.equipment.qualifications.all'),
-        t(
-          allAbove
-            ? 'app.equipment.qualifications.allAbove'
-            : filters.user || filters.target
-              ? 'app.equipment.qualifications.noneFound'
-              : 'app.equipment.qualifications.none',
-        ),
-      )}
+      <Loaded loading={!none && !listed} problem={null} reload={past.reload}>
+        {none && (
+          <Empty
+            title={t('app.equipment.qualifications.none')}
+            text={t('app.equipment.qualifications.noneHint')}
+            action={<AddButton onClick={props.onGive}>{t('app.equipment.qualifications.give')}</AddButton>}
+          />
+        )}
+        {listed && (
+          <>
+            <FilterBar
+              data={data}
+              items={items}
+              filters={filters}
+              personName={filters.user ? personOf(filters.user) : ''}
+              onPerson={(person) => {
+                names.remember(person);
+                setFilters({ user: person.id });
+              }}
+              onChange={setFilters}
+            />
+            {list(soon, t('app.equipment.qualifications.expiring'), t('app.equipment.qualifications.noneExpiring'))}
+            {list(
+              others,
+              t('app.equipment.qualifications.all'),
+              t(
+                allAbove
+                  ? 'app.equipment.qualifications.allAbove'
+                  : filters.user || filters.target
+                    ? 'app.equipment.qualifications.noneFound'
+                    : filters.ended
+                      ? 'app.equipment.qualifications.none'
+                      : 'app.equipment.qualifications.noneCurrent',
+              ),
+            )}
+          </>
+        )}
+      </Loaded>
       {props.giving && (
         <GiveDialog
           data={data}

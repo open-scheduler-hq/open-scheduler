@@ -238,6 +238,8 @@ differently there too: see the end of Changed, and Fixed.
 - **A workspace's settings are headed "Settings"**, as its other sections are by theirs: the workspace's name stood there
   twice, one above the other. A new workspace says there that it was created,
   and the sidebar lists it at once, as it follows a new name and a deletion; it kept the old list until a reload.
+- **Equipment & rooms: Qualifications says what they are for** while nobody has one, with the button for the first one
+  instead of three search fields over two empty lists; and it says so when there are only ended ones.
 - **People stays as you narrowed it when you come back from a person**: the search, the team, the job role, the location
   and former staff. The filters are in the address, so a link has them; a name searched for isn't. A person's page has
   "Back to People", as a group's and a project's lead back, and so do the import and "Teams, job roles and skills".

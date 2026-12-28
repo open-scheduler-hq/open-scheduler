@@ -2436,6 +2436,8 @@
   "app.equipment.qualifications.noneExpiring": "Nothing ends in the next 30 days.",
   "app.equipment.qualifications.all": "All qualifications",
   "app.equipment.qualifications.none": "There are no qualifications yet.",
+  "app.equipment.qualifications.noneHint": "Items and categories that need a qualification can be booked only for people who have one. Give it for a single item or a whole category, with a last day where it ends.",
+  "app.equipment.qualifications.noneCurrent": "Nobody has a current qualification.",
   "app.equipment.qualifications.noneFound": "No qualification matches.",
   "app.equipment.qualifications.allAbove": "Every one ends in the next 30 days: they are above.",
   "app.equipment.qualifications.filters": "Filters",

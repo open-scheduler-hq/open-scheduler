@@ -176,10 +176,72 @@ describe('the lists', () => {
     expect([current.get('current'), current.get('limit')]).toEqual(['true', '100']);
   });
 
-  it('says when nothing ends soon, and when there is none at all', async () => {
-    await open(world({ all: [] }));
+  it('says what they are for while there is none at all, with the button for the first and nothing to filter', async () => {
+    renderApp('/o/a/equipment/qualifications', world({ all: [] }));
+    expect(await screen.findByText('There are no qualifications yet.')).toBeTruthy();
+    expect(
+      screen.getByText(/^Items and categories that need a qualification can be booked only for people who have one\./),
+    ).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Give a qualification' })).toHaveLength(1);
+    expect(screen.queryByRole('region', { name: 'All qualifications' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Show ended ones too' })).toBeNull();
+  });
+
+  it('says that nobody has a current one, and still shows the ended ones on request', async () => {
+    await open(world({ all: [CAROL_ENDED] }));
     expect(region('Ending in the next 30 days').getByText('Nothing ends in the next 30 days.')).toBeTruthy();
-    expect(region('All qualifications').getByText('There are no qualifications yet.')).toBeTruthy();
+    expect(region('All qualifications').getByText('Nobody has a current qualification.')).toBeTruthy();
+    expect(screen.queryByText('There are no qualifications yet.')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show ended ones too' }));
+    expect(await region('All qualifications').findByText('Carol')).toBeTruthy();
+  });
+
+  it.each([
+    ['none at all', [], 'There are no qualifications yet.', 0],
+    ['ended ones only', [CAROL_ENDED], 'Nobody has a current qualification.', 1],
+  ] as const)(
+    'shows nothing to filter or to press before it is known what there is: %s',
+    async (_, all, said, filters) => {
+      const answer = qualificationsAnswer(all);
+      const path = `GET ${PATH}`;
+      renderApp(
+        '/o/a/equipment/qualifications',
+        world({
+          more: {
+            // The question whether there are ended ones takes longest.
+            [path]: async (request) => {
+              await new Promise((resolve) => setTimeout(resolve, request.query.get('limit') === '1' ? 60 : 30));
+              return answer(request);
+            },
+          },
+        }),
+      );
+      const seen = new Set<string>();
+      const watch = () => {
+        const boxes = screen.queryAllByRole('checkbox', { name: 'Show ended ones too' }).length;
+        const buttons = screen.queryAllByRole('button', { name: 'Give a qualification' }).length;
+        if (!screen.queryByText(said)) seen.add(`${boxes} ${buttons}`);
+      };
+      const watcher = new MutationObserver(watch);
+      watcher.observe(document.body, { childList: true, subtree: true });
+      await screen.findByText(said);
+      watcher.disconnect();
+      expect([...seen]).toEqual(['0 0']);
+      expect(screen.queryAllByRole('checkbox', { name: 'Show ended ones too' })).toHaveLength(filters);
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Give a qualification' })).toHaveLength(1));
+    },
+  );
+
+  it('keeps its filters, and the focus in them, when the ended ones are hidden again', async () => {
+    await open(world({ all: [CAROL_ENDED] }));
+    const box = screen.getByRole('checkbox', { name: 'Show ended ones too' });
+    box.focus();
+    fireEvent.click(box);
+    expect(await region('All qualifications').findByText('Carol')).toBeTruthy();
+    fireEvent.click(box);
+    expect(await region('All qualifications').findByText('Nobody has a current qualification.')).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Show ended ones too' })).toBe(box);
+    expect(document.activeElement).toBe(box);
   });
 
   it('says that every one ends soon when all of them are in the list above', async () => {
@@ -342,6 +404,27 @@ describe('giving a qualification', () => {
     expect(cells(first as HTMLElement).slice(0, 3)).toEqual(['Anna', 'MicroscopeInstruments', 'until Jun 30, 2027']);
     await waitFor(() => expect(first?.contains(document.activeElement)).toBe(true));
     expect(lists(api).length).toBe(before);
+  });
+
+  it('gives the first from the page that has none, and shows its lists then', async () => {
+    const given = { ...BOB_LOANS, id: 'q-first' };
+    renderApp('/o/a/equipment/qualifications', world({ all: [], more: { [`POST ${PATH}`]: () => json(given, 201) } }));
+    await screen.findByText('There are no qualifications yet.');
+    fireEvent.click(screen.getByRole('button', { name: 'Give a qualification' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Give a qualification' }));
+    fireEvent.change(dialog.getByRole('combobox', { name: 'Person' }), { target: { value: 'bo' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Bob' }));
+    fireEvent.change(dialog.getByRole('combobox', { name: 'Qualified for' }), {
+      target: { value: BOB_LOANS.target_id },
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Give' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const row = (await region('All qualifications').findByText('Bob')).closest('tr') as HTMLElement;
+    await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
+    expect(screen.queryByText('There are no qualifications yet.')).toBeNull();
+    // Beside the title now, as over every list that holds something.
+    expect(screen.getAllByRole('button', { name: 'Give a qualification' })).toHaveLength(1);
+    expect(screen.getByRole('checkbox', { name: 'Show ended ones too' })).toBeTruthy();
   });
 
   it('with a mouse, takes the only item found with Enter, and a last day typed key by key', async () => {

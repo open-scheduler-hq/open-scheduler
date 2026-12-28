@@ -2436,6 +2436,8 @@
   "app.equipment.qualifications.noneExpiring": "In den nächsten 30 Tagen endet keine.",
   "app.equipment.qualifications.all": "Alle Einweisungen",
   "app.equipment.qualifications.none": "Es gibt noch keine Einweisungen.",
+  "app.equipment.qualifications.noneHint": "Gegenstände und Kategorien, die eine Einweisung brauchen, lassen sich nur für Personen buchen, die eine haben. Erteilen Sie sie für einen Gegenstand oder eine ganze Kategorie, auf Wunsch mit einem letzten Tag.",
+  "app.equipment.qualifications.noneCurrent": "Zurzeit hat niemand eine gültige Einweisung.",
   "app.equipment.qualifications.noneFound": "Keine Einweisung passt dazu.",
   "app.equipment.qualifications.allAbove": "Alle enden in den nächsten 30 Tagen und stehen deshalb oben.",
   "app.equipment.qualifications.filters": "Filter",
