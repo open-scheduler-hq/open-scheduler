@@ -28,6 +28,7 @@ import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { Steps } from '../ui/steps';
 import { ListCell, ListRow, ListTable } from '../ui/table';
+import { BackToPeople } from './back-to-people';
 import { type CsvTable, guessColumns, type ImportTarget, readCsv, writeCsv } from './csv';
 import { canWritePeople, useDirectory } from './directory';
 import { Lines } from './parts';
@@ -181,6 +182,7 @@ export function ImportPage() {
   if (directory && !canWritePeople(directory)) {
     return (
       <Page title={t('app.people.import.title')} wide>
+        <BackToPeople />
         <Notice kind="info">{t('app.people.import.managersOnly')}</Notice>
       </Page>
     );
@@ -355,6 +357,8 @@ export function ImportPage() {
 
   return (
     <Page title={t('app.people.import.title')} wide>
+      {/* Once it's done, its last step leads there: to the whole list, with everyone who was added. */}
+      {step !== 'done' && <BackToPeople />}
       <Loaded loading={type.loading} problem={type.problem} reload={type.reload}>
         <Steps
           label={t('app.people.import.title')}

@@ -25,6 +25,7 @@ import { useClients } from '../session/session';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
+import { BackToPeople } from './back-to-people';
 import { canWritePeople, useDirectory } from './directory';
 import { Plain } from './parts';
 import { fieldLabel, PERSON_TYPE, usePersonType } from './person-type';
@@ -116,6 +117,7 @@ export function ListsPage() {
   if (directory && !canWritePeople(directory)) {
     return (
       <Page title={t('app.people.lists.title')} wide>
+        <BackToPeople />
         <Notice kind="info">{t('app.people.lists.managersOnly')}</Notice>
       </Page>
     );
@@ -170,6 +172,7 @@ export function ListsPage() {
 
   return (
     <Page title={t('app.people.lists.title')} subtitle={t('app.people.lists.hint')} wide>
+      <BackToPeople />
       <Loaded loading={type.loading && !lists} problem={type.problem} reload={type.reload}>
         {lists && (
           <>

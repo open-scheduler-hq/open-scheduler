@@ -44,12 +44,13 @@ import { PersonAvatar } from '../ui/person-avatar';
 import { Spoken } from '../ui/spoken';
 import { ListCell, ListRow, ListTable } from '../ui/table';
 import { Tag } from '../ui/tag';
+import type { FromList } from './back-to-people';
 import { LastCheck } from './check';
 import { canInvite, canWritePeople, useDirectory } from './directory';
 import { type Invited, invitePeople } from './invite';
 import { NewPersonDialog } from './new-person';
 import { Lines, Part } from './parts';
-import { type FromList, PersonPage } from './person-page';
+import { PersonPage } from './person-page';
 import { fieldLabel, optionsOf, optionText, usePersonType } from './person-type';
 
 export const PEOPLE_PAGE = 100;
@@ -333,10 +334,10 @@ export function PeoplePage() {
         managing &&
         read && (
           <>
-            <Button component={Link} to={`${base}/people/lists`}>
+            <Button component={Link} to={`${base}/people/lists`} state={from}>
               {t('app.people.lists.title')}
             </Button>
-            <Button component={Link} to={`${base}/people/import`} startIcon={<UploadFileOutlined />}>
+            <Button component={Link} to={`${base}/people/import`} state={from} startIcon={<UploadFileOutlined />}>
               {t('app.people.importCsv')}
             </Button>
             {holds && add}

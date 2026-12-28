@@ -178,6 +178,29 @@ describe('the People list', () => {
     });
   });
 
+  it.each([
+    ['Teams, job roles and skills', '/o/a/people/lists'],
+    ['Import CSV', '/o/a/people/import'],
+  ])('is as it was when the page of “%s” leads back to it', async (button, path) => {
+    const app = renderApp('/o/a/people', peopleWorld({ people: [ANA, BO], can: MANAGER }));
+    await rowOf('Bo');
+    await filterBy('Team', 'Sales');
+    fireEvent.click(await screen.findByRole('link', { name: button }));
+    await waitFor(() => expect(app.location()).toBe(path));
+    fireEvent.click(await screen.findByRole('link', { name: 'Back to People' }));
+    await screen.findByRole('heading', { level: 1, name: 'People' });
+    expect(app.location()).toBe('/o/a/people?team=sales');
+  });
+
+  it.each([
+    ['/o/a/people/lists', 'Only people managers change the lists.'],
+    ['/o/a/people/import', 'Only people managers import people.'],
+  ])('is led back to from %s by who may not use it', async (path, said) => {
+    renderApp(path, peopleWorld({ people: [ANA] }));
+    expect(await screen.findByText(said)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to People' }).getAttribute('href')).toBe('/o/a/people');
+  });
+
   it('starts afresh when the navigation leads to it, also from itself', async () => {
     const app = renderApp('/o/a/people', peopleWorld({ people: [ANA, BO], can: MANAGER }));
     await rowOf('Bo');

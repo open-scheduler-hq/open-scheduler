@@ -240,7 +240,7 @@ differently there too: see the end of Changed, and Fixed.
   and the sidebar lists it at once, as it follows a new name and a deletion; it kept the old list until a reload.
 - **People stays as you narrowed it when you come back from a person**: the search, the team, the job role, the location
   and former staff. The filters are in the address, so a link has them; a name searched for isn't. A person's page has
-  "Back to People", as a group's and a project's lead back.
+  "Back to People", as a group's and a project's lead back, and so do the import and "Teams, job roles and skills".
 - **Giving or taking a role shows in the sidebar at once**, as do a role's permissions and a group's members: the
   workspaces you may see now, and "Approvals".
 - **The organization's page for AI says why it's off** when the instance has no provider set up, and leads whoever runs
