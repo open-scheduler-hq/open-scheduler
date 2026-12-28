@@ -46,6 +46,13 @@ import { TimeZoneField } from './time-zone';
 
 export type StartFrom = 'empty' | 'installed' | 'file' | 'describe';
 
+/** What the workspace's settings read from the location's state once it is made: there its name isn't the heading. */
+export interface CreatedState {
+  created: string;
+}
+
+const createdState = (workspace: { name: string }): CreatedState => ({ created: workspace.name });
+
 function EmptyWorkspace(props: { onZone(): void }) {
   const { t } = useI18n();
   const { library } = useClients();
@@ -59,7 +66,7 @@ function EmptyWorkspace(props: { onZone(): void }) {
         body: { name: text('name'), time_zone: text('time_zone'), description: text('description') || null },
       }),
     );
-    navigate(`/o/${org}/admin/advanced/workspaces/${workspace.id}`);
+    navigate(`/o/${org}/admin/advanced/workspaces/${workspace.id}`, { state: createdState(workspace) });
   };
 
   return (
@@ -304,7 +311,7 @@ function TemplateWorkspace(props: {
       return;
     }
     props.onCreated?.();
-    navigate(`/o/${org}/admin/advanced/workspaces/${answer.workspace.id}`);
+    navigate(`/o/${org}/admin/advanced/workspaces/${answer.workspace.id}`, { state: createdState(answer.workspace) });
   };
 
   return (

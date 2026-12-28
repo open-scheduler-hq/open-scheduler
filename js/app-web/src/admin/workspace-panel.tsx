@@ -33,26 +33,24 @@ export function WorkspacePanelPage() {
   }, [ready, registry, panel, library, translator, tag, workspaceId]);
 
   if (server && ready && !panel) return <NotFound />;
-  if (!server && failed) {
-    return (
-      <Page title={workspace.name}>
-        <PluginsFailed onRetry={retry} />
-      </Page>
-    );
-  }
-  if (!server || !panel || !ready) {
-    return (
-      <Page title={workspace.name}>
+  const lost = !server && failed;
+  const there = server && panel && ready;
+  const title = there ? nameOf(t, panel.title, 'panel') : t('app.unnamed.panel');
+  // One page while it loads and once it is there: the focus stays where the reader took it meanwhile. Another one after
+  // "Try again", which goes: the heading has the focus then.
+  return (
+    <Page
+      key={lost ? 'lost' : 'panel'}
+      title={title}
+      documentTitle={t('app.workspaceAdmin.tab', { section: title, workspace: workspace.name })}
+    >
+      {lost && <PluginsFailed onRetry={retry} />}
+      {!lost && !there && (
         <Loaded loading problem={null} reload={retry}>
           {null}
         </Loaded>
-      </Page>
-    );
-  }
-  const title = nameOf(t, panel.title, 'panel');
-  return (
-    <Page title={title} documentTitle={t('app.workspaceAdmin.tab', { section: title, workspace: workspace.name })}>
-      <div ref={box} className="settings-panel" />
+      )}
+      {there && <div ref={box} className="settings-panel" />}
     </Page>
   );
 }

@@ -8,7 +8,8 @@ import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
 import { groupingFields, type Problem } from '@open-scheduler/core';
 import { saveDownload } from '@open-scheduler/elements/plugins';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import type { WorkspaceOut } from '../api/types';
 import { useApi } from '../api/use-api';
@@ -21,6 +22,7 @@ import { Notice } from '../ui/notice';
 import { ChoiceLine } from './choices';
 import { DeleteWorkspace } from './delete-workspace';
 import { Lead, useFocusLater } from './list';
+import type { CreatedState } from './new-workspace';
 import { Part } from './part';
 import { StatusLine } from './status-line';
 import { TimeZoneField } from './time-zone';
@@ -226,8 +228,18 @@ export function WorkspaceSettingsPage() {
   const { t } = useI18n();
   const { library } = useClients();
   const { workspace, admin, reload, replace } = useWorkspaceAdmin();
-  const [note, setNote] = useState<string | null>(null);
+  const location = useLocation();
+  const created = (location.state as Partial<CreatedState> | null)?.created;
+  const [note, setNote] = useState(created ? t('app.adminWorkspaces.created', { name: created }) : null);
   const statusLine = useRef<HTMLParagraphElement>(null);
+  const navigate = useNavigate();
+  const { pathname, search } = location;
+  useEffect(() => {
+    if (!created) return;
+    statusLine.current?.focus();
+    // Said once: whoever comes back here, or reads the page again, may find it under another name.
+    navigate({ pathname, search }, { replace: true, state: null });
+  }, [created, navigate, pathname, search]);
   const later = useFocusLater();
 
   const save = async (data: FormData) => {

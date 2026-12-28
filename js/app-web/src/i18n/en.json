@@ -41,6 +41,7 @@
   "app.adminWorkspaces.deleteGoes": "Everything in it goes with it: its bookings and series, booking types, quotas with their grants and allowances, tree, blocked periods and role assignments. An export keeps no bookings.",
   "app.adminWorkspaces.deleteHeading": "Delete",
   "app.adminWorkspaces.deleteTitle": "Delete the workspace {name}?",
+  "app.adminWorkspaces.created": "Workspace {name} created.",
   "app.adminWorkspaces.deleted": "Workspace {name} deleted.",
   "app.adminWorkspaces.description": "Description",
   "app.adminWorkspaces.download": "Download template",

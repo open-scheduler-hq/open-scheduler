@@ -201,6 +201,29 @@ describe('a workspace from an installed template', () => {
     expect(applies(fake).map((body) => (body as { dry_run: boolean }).dry_run)).toEqual([true, false]);
   });
 
+  it('says at its settings that it was made, by name, where who hears the page starts', async () => {
+    const app = await installed(api());
+    fireEvent.change(await screen.findByLabelText('Team name'), { target: { value: 'Ops' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    const said = await screen.findByText('Workspace Ops leave created.');
+    expect(app.location()).toBe('/o/a/admin/advanced/workspaces/w-new');
+    await waitFor(() => expect(document.activeElement).toBe(said.closest('[role="status"]')));
+    // Said once: not when the reader comes back, when it may have another name.
+    app.go('/o/a/admin/advanced/workspaces/w-new/tree');
+    await screen.findByRole('heading', { level: 1, name: 'Tree' });
+    app.go(-1);
+    await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    expect(screen.queryByText('Workspace Ops leave created.')).toBeNull();
+  });
+
+  it('says so of an empty one too', async () => {
+    renderApp('/o/a/admin/advanced/workspaces/new', api({ 'POST /api/v1/workspaces': () => json(MADE, 201) }));
+    fireEvent.click(await screen.findByLabelText('Empty'));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Ops leave' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    expect(await screen.findByText('Workspace Ops leave created.')).toBeTruthy();
+  });
+
   it('creates it, without the samples when asked, and opens it', async () => {
     const fake = api();
     const app = await installed(fake);

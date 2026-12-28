@@ -54,6 +54,23 @@ describe('a workspace’s settings panel', () => {
     await waitFor(() => expect(mounted[0]?.cleaned).toBe(true));
   });
 
+  it('is headed "Settings" until it is there, and then leaves the focus where the reader took it', async () => {
+    let answer: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const fake = api({ 'GET /api/v1/plugins': () => slow.then(() => json([])) });
+    renderApp(`${BASE}/panels/demo.space`, fake, { plugins: host().plugins });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(screen.getAllByRole('heading', { name: 'Lab' })).toHaveLength(1);
+    const tree = screen.getByRole('link', { name: 'Tree' });
+    tree.focus();
+    answer();
+    expect(await screen.findByText('Workspace panel body')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Demo per workspace' })).toBeTruthy();
+    expect(document.activeElement).toBe(tree);
+  });
+
   it('says a panel nobody adds isn’t there', async () => {
     renderApp(`${BASE}/panels/demo.nothing`, api(), { plugins: host().plugins });
     expect(await screen.findByText("There's nothing at this address.")).toBeTruthy();
@@ -66,8 +83,15 @@ describe('a workspace’s settings panel', () => {
     renderApp(`${BASE}/panels/demo.space`, fake, { plugins });
     // The page's own: until the workspace is read, the notice over all pages offers it, and goes then.
     await screen.findByText('The plugins’ settings couldn’t be loaded.');
+    // The workspace's name is over its sections already.
+    expect(screen.getAllByRole('heading', { name: 'Lab' })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
     fail = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const again = screen.getByRole('button', { name: 'Try again' });
+    again.focus();
+    fireEvent.click(again);
     expect(await screen.findByText('Workspace panel body')).toBeTruthy();
+    // The button is gone: the page's heading has the focus.
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Demo per workspace' }));
   });
 });

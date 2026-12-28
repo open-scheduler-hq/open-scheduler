@@ -66,6 +66,7 @@ test('Alice makes a workspace, exports it, makes another from the file, and dele
   await page.getByRole('button', { name: t('app.adminWorkspaces.check'), exact: true }).click();
   await expect(page.getByText(t('app.adminWorkspaces.wouldCreate', { name: copy }))).toBeVisible();
   await page.getByRole('button', { name: t('app.adminWorkspaces.create'), exact: true }).click();
+  await expect(page.getByText(t('app.adminWorkspaces.created', { name: copy }))).toBeVisible();
   await expect(page.getByRole('navigation', { name: copy, exact: true })).toBeVisible();
   await expect(heading(page)).toHaveText(t('app.workspaceAdmin.settings'));
 

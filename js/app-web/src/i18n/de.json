@@ -41,6 +41,7 @@
   "app.adminWorkspaces.deleteGoes": "Alles darin wird mitgelöscht: seine Buchungen und Serien, Buchungsarten, Kontingente mit ihren Zuteilungen und Ansprüchen, sein Baum, gesperrte Zeiträume und Rollenzuweisungen. Ein Export enthält keine Buchungen.",
   "app.adminWorkspaces.deleteHeading": "Löschen",
   "app.adminWorkspaces.deleteTitle": "Den Arbeitsbereich {name} löschen?",
+  "app.adminWorkspaces.created": "Arbeitsbereich {name} angelegt.",
   "app.adminWorkspaces.deleted": "Arbeitsbereich {name} gelöscht.",
   "app.adminWorkspaces.description": "Beschreibung",
   "app.adminWorkspaces.download": "Vorlage herunterladen",
