@@ -31,6 +31,7 @@ import { browserStorage, readRememberedProduct, rememberSidebar, sidebarCollapse
 import { type Shell, type ShownProduct, useShell } from '../products/shell-data';
 import { useOnNavigation } from '../routing/on-navigation';
 import { useSignedIn } from '../session/session';
+import { CONTROL_TOUCH, TOUCH } from '../theme/theme';
 import { FLOATING } from '../ui/floating';
 import { initials } from '../ui/person-avatar';
 import { HEADER_HEIGHT, PHONE_BAR_HEIGHT } from './heights';
@@ -135,7 +136,8 @@ const EntryButton = styled(ListItemButton)(({ theme }) => ({
     backgroundColor: theme.vars?.palette.action.selected,
     color: theme.vars?.palette.primary.main,
     fontWeight: 550,
-    '& svg': { color: theme.vars?.palette.primary.main },
+    '& svg, & [data-initials]': { color: theme.vars?.palette.primary.main },
+    '& [data-initials]': { backgroundColor: theme.vars?.palette.background.paper },
   },
 })) as typeof ListItemButton;
 
@@ -284,11 +286,18 @@ const Side = styled('div')(({ theme }) => ({
   [theme.breakpoints.down('md')]: { width: '13rem', paddingInline: EDGE_TABLET },
   '&[data-collapsed]': {
     width: COLLAPSED + 2 * EDGE,
-    scrollbarWidth: 'none', // a mouse's scroll bar would take half of it; the wheel and the keys still scroll
+    // A mouse's scroll bar would take half of it; the wheel and the keys still scroll.
+    scrollbarWidth: 'none',
+    '&::-webkit-scrollbar': { display: 'none' }, // Safari before 18.2
     [theme.breakpoints.down('md')]: { width: COLLAPSED + 2 * EDGE_TABLET },
   },
   // The first group's name stands beside the button.
-  '& > button + div > h2': { display: 'flex', alignItems: 'center', minHeight: TOGGLE },
+  '& > button + div > h2': {
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: TOGGLE,
+    [TOUCH]: { minHeight: CONTROL_TOUCH },
+  },
   '&:not([data-collapsed]) > button + div > h2': { paddingLeft: TOGGLE + 8 },
   '& .group-line': {
     display: 'inline-block',
@@ -330,6 +339,8 @@ export function Sidebar() {
             width: TOGGLE,
             height: TOGGLE,
             color: 'text.secondary',
+            // Larger for a finger, over the same place.
+            [TOUCH]: { width: CONTROL_TOUCH, height: CONTROL_TOUCH, ml: `${(TOGGLE - CONTROL_TOUCH) / 2}px` },
           }}
         >
           <MenuOpenOutlined sx={{ fontSize: 19, transform: collapsed ? 'scaleX(-1)' : 'none' }} />

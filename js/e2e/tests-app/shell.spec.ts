@@ -10,7 +10,7 @@
  * rows become desks; its home is the generic timeline (on a phone, the calendar) and "Book a desk" the generic list,
  * each showing the desks and a booking, neither with the workspace page's switch of views.
  */
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { invite, PEOPLE, person, readSeed, signedIn } from './api';
 import { expect, test } from './fixtures';
 import { germanOrganization, leaveOrganization, productWorkspace, startOfDay, todayIn } from './products';
@@ -275,4 +275,31 @@ test('the sidebar is collapsed to its icons, which stay where they are, and the 
   await expand.click();
   await expect(collapse).toBeVisible();
   expect(await nav.getByRole('link').allTextContents()).toEqual(before.names);
+});
+
+test.describe('on a tablet, with a finger', () => {
+  test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
+
+  test('the sidebar’s button stands over its icons and clear of them', async ({ page }, info) => {
+    const organization = await leaveOrganization(`Tablet ${info.project.name}${info.retry}-${info.repeatEachIndex}`);
+    await signIn(page, PEOPLE.alice, t);
+    await page.goto(`/o/${organization}/leave`);
+    const nav = pages(page);
+    const button = nav.getByRole('button');
+    const first = nav.getByRole('link').first();
+    const middle = (part: Locator) =>
+      part.evaluate((element) => {
+        const { x, width } = element.getBoundingClientRect();
+        return x + width / 2;
+      });
+    await expect(first).toBeVisible();
+    for (const next of [t('app.nav.expand'), t('app.nav.collapse')]) {
+      const [over, under] = [await button.boundingBox(), await first.boundingBox()];
+      expect((over?.y ?? 0) + (over?.height ?? 0)).toBeLessThanOrEqual(under?.y ?? 0);
+      expect(over?.width).toBeGreaterThanOrEqual(44);
+      expect(await middle(button.locator('svg'))).toBeCloseTo(await middle(first.locator('svg')), 0);
+      await button.click();
+      await expect(button).toHaveAccessibleName(next);
+    }
+  });
 });
