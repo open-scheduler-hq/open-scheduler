@@ -260,7 +260,8 @@ for (const viewport of [
         '/webhooks',
         // An address wider than a phone in any font: the page's heading has to break it.
         {
-          url: `https://hooks.example/benachrichtigungen/telefon-${run.replace(' ', '-')}`,
+          // The host fits a phone's line, but not with "https://" before it.
+          url: `https://termine.hooks.example/benachrichtigungen/telefon-${run.replace(' ', '-')}`,
           events: ['booking.*', 'resource.created'],
         },
         organization,

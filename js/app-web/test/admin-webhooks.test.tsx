@@ -109,6 +109,10 @@ describe('the webhooks in the admin area', () => {
       'No',
     ]);
     expect(cells('https://lab.example/in')).toEqual(['https://lab.example/in', 'Every event', '2 workspaces', 'Yes']);
+    // An address breaks after a slash.
+    expect(
+      screen.getByRole('link', { name: 'https://hooks.example/os' }).querySelectorAll('[aria-hidden]'),
+    ).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'https://hooks.example/os' }).getAttribute('href')).toBe(
       '/o/a/admin/webhooks/h-1',
     );
