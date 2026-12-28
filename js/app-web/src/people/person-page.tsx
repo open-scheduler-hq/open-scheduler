@@ -20,6 +20,7 @@ import { LeaveAllowances } from '../products/leave/allowances';
 import { useStatus } from '../products/parts/section';
 import { Facts } from '../reads/describe';
 import { useClients } from '../session/session';
+import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
@@ -144,6 +145,7 @@ export function PersonPage() {
       actions={person && (manage || plan) && <Button onClick={() => setEditing(true)}>{t('app.people.edit')}</Button>}
       wide
     >
+      <BackLink to={`${base}/people`}>{t('app.people.backToList')}</BackLink>
       <Loaded loading={read.loading && !person} problem={read.problem} reload={read.reload}>
         {person && (
           <>

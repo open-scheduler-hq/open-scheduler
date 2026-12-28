@@ -88,6 +88,13 @@ describe('a person’s page', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  it('leads back to the list, as the pages of a group and a project do', async () => {
+    renderApp('/o/a/people/p-ana', world(ANA, MANAGER));
+    await screen.findByRole('heading', { level: 1, name: 'Ana' });
+    const back = within(screen.getByRole('main')).getByRole('link', { name: 'Back to People' });
+    expect(back.getAttribute('href')).toBe('/o/a/people');
+  });
+
   it('lets a people manager change a person in a dialog, sending only what changed', async () => {
     const api = world(ANA, MANAGER, {
       'PATCH /api/v1/plugins/products/people/{person_id}': (request) =>
