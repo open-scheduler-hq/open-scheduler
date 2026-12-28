@@ -88,7 +88,7 @@ describe('the plugins in the admin area', () => {
     const ways = { 'GET /api/app/v1/me/notifications': () => json({ channels: ['inbox', 'email.email'], kinds: [] }) };
     renderApp('/o/a/admin/plugins', api(ways), { plugins });
     const said = await screen.findByText(
-      /^Notices go out by: Inbox, Email\. Another way, such as a chat, needs a plugin\./,
+      /^Notifications go out by: Inbox, Email\. Another way, such as a chat, needs a plugin\./,
     );
     // The guide's sections are numbered: the link follows when one comes before it.
     const guide = readFileSync(join(__dirname, '../../../docs/getting-started.md'), 'utf8');
@@ -103,7 +103,7 @@ describe('the plugins in the admin area', () => {
       plugins,
     });
     await screen.findByRole('region', { name: 'demo' });
-    expect(screen.queryByText(/Notices go out by/)).toBeNull();
+    expect(screen.queryByText(/Notifications go out by/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

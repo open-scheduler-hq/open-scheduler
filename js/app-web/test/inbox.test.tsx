@@ -177,6 +177,14 @@ describe('the inbox', () => {
 
   it('says when there are none', async () => {
     renderApp('/o/a/inbox', api({ 'GET /api/v1/notices': () => json(page([])) }));
-    expect(await screen.findByText('No notices yet.')).toBeTruthy();
+    expect(await screen.findByText('No notifications yet.')).toBeTruthy();
+  });
+
+  it('leads to its settings, also when there are none', async () => {
+    renderApp('/o/a/inbox', api({ 'GET /api/v1/notices': () => json(page([])) }));
+    await screen.findByText('No notifications yet.');
+    const link = within(screen.getByRole('main')).getByRole('link', { name: 'Notification settings' });
+    expect(link.getAttribute('href')).toBe('/o/a/settings/notifications');
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).toBeNull();
   });
 });

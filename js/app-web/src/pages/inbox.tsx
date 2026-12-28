@@ -1,9 +1,10 @@
 /**
  * The inbox (`/o/:org/inbox`): the person's notices in their language and zone, 50 at a
  * time. Opening one marks it read and goes to its booking or series; a private one, or one whose subject is gone, is
- * only marked read. "Mark all as read" too; the bell then reads its count again.
+ * only marked read. "Mark all as read" too; the bell then reads its count again. Its settings are a button away.
  */
 import DoneAllOutlined from '@mui/icons-material/DoneAllOutlined';
+import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -14,7 +15,7 @@ import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { Problem, Schemas } from '@open-scheduler/core';
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
@@ -91,11 +92,20 @@ export function InboxPage() {
     <Page
       title={t('app.inbox.title')}
       actions={
-        items.length > 0 && (
-          <Button startIcon={<DoneAllOutlined />} onClick={() => void markAll()}>
-            {t('app.inbox.markAll')}
+        <>
+          <Button
+            component={Link}
+            to={`/o/${encodeURIComponent(org)}/settings/notifications`}
+            startIcon={<TuneOutlined />}
+          >
+            {t('app.shell.notificationSettings')}
           </Button>
-        )
+          {items.length > 0 && (
+            <Button startIcon={<DoneAllOutlined />} onClick={() => void markAll()}>
+              {t('app.inbox.markAll')}
+            </Button>
+          )}
+        </>
       }
     >
       {refusal && (
