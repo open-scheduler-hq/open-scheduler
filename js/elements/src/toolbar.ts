@@ -10,8 +10,9 @@
  * too.
  *
  * Wider than that but too narrow for one row, the "⋯" button stands at the row's end and lists what there is no room for:
- * first the plugins' buttons, then the controls marked `data-fold`, the lowest number first. What still doesn't fit
- * wraps. The buttons themselves stay where they are, unseen: the menu's run them.
+ * first the plugins' buttons, then the controls marked `data-fold`, the lowest number first. Then the word before the
+ * grouping goes, for the eye alone. What still doesn't fit wraps. The buttons themselves stay where they are, unseen: the
+ * menu's run them.
  */
 
 export interface ToolbarItem {
@@ -96,12 +97,14 @@ export class Toolbar {
   /** Narrow, the row folds into the "⋯" menu; a change either way closes the menu. */
   set narrow(narrow: boolean) {
     if (narrow === this.#narrow) return;
+    const focused = this.#more !== undefined && this.#more === (this.#bar.getRootNode() as ShadowRoot).activeElement;
     this.#narrow = narrow;
     this.#close();
     if (narrow) this.#bar.prepend(this.#moreButton());
     this.#bar.classList.toggle('os-toolbar-narrow', narrow);
     if (this.#more) this.#more.hidden = !narrow;
     this.#fit();
+    if (focused) this.#more?.focus(); // it was moved to the row's other end
   }
 
   get narrow(): boolean {
@@ -146,6 +149,7 @@ export class Toolbar {
   #fit(): void {
     const marked = [...this.#controls.querySelectorAll<HTMLElement>('[data-fold]')];
     for (const element of [this.#actions, ...marked]) element.classList.remove('os-folded');
+    this.#bar.classList.remove('os-toolbar-tight');
     const folded: HTMLElement[] = [];
     if (!this.#narrow && !this.#bar.hidden) {
       this.#bar.classList.add('os-toolbar-measured');
@@ -165,6 +169,7 @@ export class Toolbar {
         if (button.previousElementSibling !== this.#menu) this.#menu.after(button); // moved, it would lose the focus
         button.hidden = false;
       }
+      this.#bar.classList.toggle('os-toolbar-tight', !this.#fits(folded.length > 0));
       this.#bar.classList.remove('os-toolbar-measured');
       if (this.#more && folded.length === 0) this.#more.hidden = true;
     }
@@ -173,6 +178,20 @@ export class Toolbar {
     this.#folded = folded;
     this.#bar.classList.toggle('os-toolbar-folds', folded.length > 0);
     if (changed) this.#close();
+    this.#placeMenu();
+  }
+
+  /**
+   * The menu of what is folded ends where its button does, as the row may have room left beside it; but it stays within
+   * the row, where a button that had to wrap stands at the start.
+   */
+  #placeMenu(): void {
+    const list = this.#bar.querySelector<HTMLElement>('.os-toolbar-folded');
+    if (!list || !this.#more) return;
+    const [row, button] = [this.#bar.getBoundingClientRect(), this.#more.getBoundingClientRect()];
+    const rtl = getComputedStyle(this.#bar).direction === 'rtl';
+    const end = rtl ? button.left - row.left : row.right - button.right;
+    list.style.insetInlineEnd = `${Math.max(0, Math.min(end, row.width - list.getBoundingClientRect().width))}px`;
   }
 
   /** Whether the row's parts, the "⋯" button only `withMore`, stand side by side in it: measured while none wraps. */
@@ -236,7 +255,10 @@ export class Toolbar {
     const listening = new AbortController();
     this.#open = listening;
     if (this.#narrow) this.#bar.classList.add('os-toolbar-open');
-    else this.#bar.append(this.#listFolded());
+    else {
+      this.#bar.append(this.#listFolded());
+      this.#placeMenu();
+    }
     this.#more?.setAttribute('aria-expanded', 'true');
     const document = this.#bar.ownerDocument;
     document.addEventListener(

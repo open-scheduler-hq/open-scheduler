@@ -3501,8 +3501,9 @@ narrow column of a wide page. Crossing 600 px either way lays it out again, and 
 
 A wider element folds its toolbar to keep it in one row. What the row has no room for moves into a "⋯" menu at its end,
 in this order: the plugins' buttons, all of them, then, on a timeline, "Expand all" and "Collapse all", then
-"Utilization". They come back as the element gets wider. The other controls stay: below about 900 px, they may still
-take more than one row.
+"Utilization". They come back as the element gets wider. The other controls stay. Where they're still too long, "Group by"
+is no longer written before its field, though screen readers read it, and a long choice in it is cut short. Below about
+700 px, they may take more than one row.
 
 What a narrow element does:
 

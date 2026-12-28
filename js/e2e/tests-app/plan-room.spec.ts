@@ -121,6 +121,7 @@ test('a timeline’s own controls take one row, and a menu at its end has what t
   const bar = page.locator('os-timeline').getByRole('group', { name: t('ui.toolbar'), exact: true });
   const shown = (name: string) => bar.getByRole('button', { name, exact: true });
   const more = shown(t('ui.toolbar.more'));
+  const folded = bar.locator('.os-toolbar-folded');
   const folding = [t('ui.group.expand_all'), t('ui.group.collapse_all')];
   const utilization = t('ui.utilization.button');
   const plugins = [t('ui.csv.export'), t('ui.ics.subscribe')];
@@ -130,7 +131,7 @@ test('a timeline’s own controls take one row, and a menu at its end has what t
     await measured(page);
     for (const text of plugins) await expect(shown(text)).toBeVisible();
     await expect(more).toHaveCount(0);
-    for (const width of [1440, 1280, 1200]) {
+    for (const width of [1440, 1280, 1024, 1200]) {
       await page.setViewportSize({ width, height: 800 });
       await measured(page);
       const height = (await bar.boundingBox())?.height;
@@ -139,6 +140,12 @@ test('a timeline’s own controls take one row, and a menu at its end has what t
     // Nothing is lost: what isn't in the row is in the menu, and all of it can be seen.
     await expect(more).toBeVisible();
     await more.click();
+    const [button, menu] = [await more.boundingBox(), await folded.boundingBox()];
+    if (!button || !menu) throw new Error('no menu under its button');
+    expect
+      .soft(Math.abs(menu.x + menu.width - (button.x + button.width)), `${path}: beside its button`)
+      .toBeLessThan(1);
+    expect.soft(menu.y - (button.y + button.height), `${path}: under its button`).toBeLessThan(12);
     for (const text of [...(path === 'planning' ? [utilization] : []), ...folding, ...plugins]) {
       await expect(shown(text)).toBeInViewport({ ratio: 1 });
     }
@@ -148,11 +155,24 @@ test('a timeline’s own controls take one row, and a menu at its end has what t
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(more).toBeFocused();
+    // With so little room that the row wraps, the menu still is all within it, each entry on one line.
+    await page.setViewportSize({ width: 940, height: 800 });
+    await measured(page);
+    await more.click();
+    const [row, small, list] = [await bar.boundingBox(), await more.boundingBox(), await folded.boundingBox()];
+    if (!row || !small || !list) throw new Error('no menu in the row that wraps');
+    expect.soft(list.x, `${path} at 940: from the row’s start`).toBeGreaterThanOrEqual(row.x);
+    expect.soft(list.x + list.width, `${path} at 940: to its end`).toBeLessThanOrEqual(row.x + row.width);
+    for (const entry of await folded.getByRole('button').all()) {
+      const height = (await entry.boundingBox())?.height;
+      expect.soft(height, `${path} at 940: ${await entry.textContent()}`).toBeLessThanOrEqual(small.height + 1);
+    }
+    await page.keyboard.press('Escape');
     if (path === 'planning') {
       // Each of these draws the timeline again and measures the row again: the keyboard's place stays.
       await page.setViewportSize({ width: 1000, height: 800 });
       await measured(page);
-      const strip = bar.locator('.os-toolbar-folded').getByRole('button', { name: utilization, exact: true });
+      const strip = folded.getByRole('button', { name: utilization, exact: true });
       await more.focus();
       await page.keyboard.press('Enter');
       const on = await strip.getAttribute('aria-pressed');

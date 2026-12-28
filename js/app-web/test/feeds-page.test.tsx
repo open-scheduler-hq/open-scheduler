@@ -9,6 +9,7 @@ import { page as onePage, pluginOut, workspaceOut } from './admin';
 import { DESK, EQUIPMENT_WORKSPACE, type EquipmentWorld, equipmentWorld, ITEMS } from './equipment';
 import { type FakeRequest, type Handler, json, productsMessages, refused } from './fake-api';
 import { LEAVE_SPACE, LEAVE_WORKSPACE, type LeaveWorld, leaveWorld } from './leave';
+import { PLANNING_WORKSPACE, type PlanningWorld, planningWorld } from './planning';
 import { renderApp } from './render';
 import { productOut } from './shelf';
 
@@ -376,6 +377,64 @@ describe('making a feed there', () => {
     fireEvent.click(close);
     await waitFor(() => expect(rowOf('f-new-1')?.contains(document.activeElement)).toBe(true));
     expect(screen.getByText('The feed “My bookings” was made.')).toBeTruthy();
+  });
+
+  describe('of My schedule', () => {
+    const inPlanning = (server: ReturnType<typeof feedsServer>, options: PlanningWorld = {}) =>
+      planningWorld({ ...options, more: { ...server.handlers, ...options.more } });
+    const MINE = 'Resource planning: My schedule';
+
+    it('makes one of the person’s own allocations with the dialog of that page', async () => {
+      const server = feedsServer();
+      renderApp(FEEDS, inPlanning(server));
+      await screen.findByText('My calendar');
+      expect(await places()).toEqual(['Resource planning: Schedule', MINE]);
+      await press(MINE);
+      const asked = await dialogNamed(TITLE);
+      expect(asked.getByText(/^Calendar apps can show your own allocations, whoever entered them/)).toBeTruthy();
+      expect((asked.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('My schedule');
+      fireEvent.click(asked.getByRole('button', { name: 'Create' }));
+      await dialogNamed('Your calendar address');
+      expect(server.sent).toEqual([
+        {
+          name: 'My schedule',
+          workspace_ids: [PLANNING_WORKSPACE],
+          mine: true,
+          for_me: true,
+          details: true,
+          locale: 'en',
+        },
+      ]);
+      await waitFor(() => expect(listed()).toEqual(['My calendar', 'My schedule']));
+    });
+
+    it('makes none for an account that is nobody in People: it would stay empty', async () => {
+      const server = feedsServer();
+      renderApp(FEEDS, inPlanning(server, { own: [] }));
+      await screen.findByText('My calendar');
+      const button = await press(MINE);
+      expect(await screen.findByText('You aren’t in People, so nothing is planned for you here.')).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(button);
+      // The others can still be pressed.
+      await press('Resource planning: Schedule');
+      expect(await dialogNamed(TITLE)).toBeTruthy();
+      expect(screen.queryByText(/You aren’t in People/)).toBeNull();
+    });
+
+    it('says why the plan can’t be read', async () => {
+      const server = feedsServer();
+      const more = { 'GET /api/v1/plugins/products/planning': () => refused(503, 'unavailable') };
+      renderApp(FEEDS, inPlanning(server, { more }));
+      await screen.findByText('My calendar');
+      await press(MINE);
+      await waitFor(() => expect(alerts()).toHaveLength(1));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      // The others can still be pressed.
+      await press('Resource planning: Schedule');
+      expect(await dialogNamed(TITLE)).toBeTruthy();
+      expect(alerts()).toEqual([]);
+    });
   });
 
   it('says at once that one was made whose dialog was closed before the answer came, and not later', async () => {

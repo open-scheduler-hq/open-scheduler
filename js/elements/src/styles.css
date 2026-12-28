@@ -869,6 +869,12 @@
   background-color: var(--os-field, revert);
 }
 
+/* In a row that is still too long with all in its menu (toolbar.ts), a long choice is cut short. */
+.os-toolbar-tight .os-grouping select {
+  max-width: 9rem;
+  text-overflow: ellipsis;
+}
+
 .os-toolbar-button:hover:enabled,
 .os-controls select:hover:enabled,
 .os-comment-buttons button:hover:enabled,
@@ -1000,11 +1006,13 @@
 .os-toolbar-folded {
   position: absolute;
   top: calc(100% - 2px);
-  inset-inline-end: 8px;
   z-index: 30;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-sizing: border-box;
+  width: max-content; /* wherever it is placed: its words stay whole */
+  max-width: 100%;
   padding: 10px;
   border: 1px solid var(--os-toolbar-line);
   border-radius: var(--os-radius, 6px);
@@ -1022,6 +1030,16 @@
 
 .os-toolbar-measured :is(.os-toolbar-button, .os-nav > *, .os-grouping > *) {
   flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* All of them in the menu and still too long: the word before the grouping is left to those who hear it. */
+.os-toolbar-tight .os-grouping label > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 

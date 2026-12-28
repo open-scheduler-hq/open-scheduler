@@ -346,6 +346,60 @@ describe('Toolbar', () => {
       await vi.waitFor(() => expect(more()).toBeNull());
     });
 
+    it('ends its menu under its button, and keeps all of it within the row', () => {
+      room = 450;
+      wideToolbar(); // Today, Utilization and, from 200 to 300, the ⋯ button
+      const laidOut = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation();
+      let width = 0;
+      vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+        if (this === bar()) return new DOMRect(0, 0, room, 32);
+        if (this === menu()) return new DOMRect(0, 0, width, 200);
+        return laidOut?.call(this) ?? new DOMRect();
+      });
+      const endsAt = (menuWidth: number) => {
+        width = menuWidth;
+        more()?.click();
+        const end = menu()?.style.insetInlineEnd;
+        more()?.click();
+        return end;
+      };
+      expect(endsAt(120)).toBe('150px');
+      expect(endsAt(380)).toBe('70px'); // from the row's start on
+      expect(endsAt(500)).toBe('0px');
+      bar().style.direction = 'rtl';
+      expect(endsAt(120)).toBe('200px');
+      expect(endsAt(380)).toBe('70px');
+    });
+
+    it('leaves out the word before the grouping where the row is still too long with all of them in the menu', () => {
+      const tight = () => bar().classList.contains('os-toolbar-tight');
+      room = 200;
+      const { items } = wideToolbar();
+      expect(row()).toEqual(['Today']); // and the ⋯ button
+      expect(tight()).toBe(false);
+      room = 150;
+      toolbar.render(items, 'Actions', 'More');
+      expect(tight()).toBe(true);
+      room = 200;
+      toolbar.render(items, 'Actions', 'More');
+      expect(tight()).toBe(false);
+      room = 150;
+      toolbar.render(items, 'Actions', 'More');
+      toolbar.narrow = true; // stacked, there's room for the word
+      expect(tight()).toBe(false);
+    });
+
+    it('keeps the focus on the ⋯ button as the element gets narrow and wide again', () => {
+      room = 450;
+      wideToolbar();
+      more()?.focus();
+      toolbar.narrow = true;
+      expect(root.activeElement).toBe(more());
+      toolbar.narrow = false;
+      expect(more()).not.toBeNull();
+      expect(root.activeElement).toBe(more());
+    });
+
     it('is the one ⋯ button of a narrow element, which holds everything', () => {
       room = 450;
       const { controls } = wideToolbar();

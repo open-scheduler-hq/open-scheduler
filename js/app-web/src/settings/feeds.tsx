@@ -5,7 +5,7 @@
  *
  * - a calendar or timeline: the plugin's toolbar action, or a host's under the same id, with what a view gives it;
  * - Rooms: the same for every room, called like the page (products/equipment/rooms-feed.ts);
- * - My bookings: its own dialog (products/parts/subscribe.tsx).
+ * - My bookings and My schedule: their own dialog (products/parts/subscribe.tsx).
  *
  * The list is read again as soon as the feed is made, under the dialog that shows its address once. Then the page says
  * what was made, and the focus goes to the feed. As the buttons are right here, the app's own `ui.ics.feeds_none` says
@@ -27,6 +27,7 @@ import { readRooms } from '../products/equipment/rooms';
 import { inRooms, roomsFeed } from '../products/equipment/rooms-feed';
 import { feedsThrough, runSubscribe, SUBSCRIBE } from '../products/parts/feed-action';
 import { SubscribeDialog } from '../products/parts/subscribe';
+import { readPlanning } from '../products/planning/data';
 import { type Shell, useShell } from '../products/shell-data';
 import { ProductWords } from '../products/words';
 import { useClients } from '../session/session';
@@ -37,14 +38,23 @@ import { Notice } from '../ui/notice';
 export const FEEDS_PANEL = 'ics.feeds';
 
 /** Whose "Subscribe" a page has: a view's toolbar's, that of Rooms, or that of a page of one's own. */
-type Way = 'view' | 'rooms' | 'own';
+type Way = 'view' | 'rooms' | OwnPage;
+type OwnPage = 'bookings' | 'schedule';
+
+/** What the feed of a page of one's own holds, in its product's words. */
+const OWN: Readonly<Record<OwnPage, string>> = {
+  bookings: 'app.equipment.bookings.feed',
+  schedule: 'app.planning.mine.feed',
+};
+const isOwn = (way: Way): way is OwnPage => way in OWN;
 
 /** The products' own pages with "Subscribe"; of the generic ones, each timeline and calendar has it. */
 const PAGES: ReadonlyMap<unknown, Way> = new Map([
   ['leave.calendar', 'view'],
   ['equipment.calendar', 'rooms'],
-  ['equipment.bookings', 'own'],
+  ['equipment.bookings', 'bookings'],
   ['planning.home', 'view'],
+  ['planning.mine', 'schedule'],
 ]);
 const VIEWS: ReadonlySet<unknown> = new Set(['timeline', 'calendar']);
 
@@ -177,7 +187,7 @@ export function Feeds(props: { organization: string; reload(): Promise<void>; ch
     return registry.attempt(action, () => action.visible === undefined || Boolean(action.visible(ctx))) === true;
   };
   // The pages' names are their plugins' texts: until those are read, there would only be their codes to show.
-  const places = shell?.settled ? placesOf(shell, t).filter((place) => place.way === 'own' || offers(place)) : [];
+  const places = shell?.settled ? placesOf(shell, t).filter((place) => isOwn(place.way) || offers(place)) : [];
   return (
     <>
       <StatusLine ref={line}>{said}</StatusLine>
@@ -260,9 +270,29 @@ function PlaceButton({ place, making }: { place: Place; making: Making }) {
     }
   };
 
+  /** Nobody in People is planned for nothing: their feed would stay empty. */
+  const openSchedule = async () => {
+    const { signal } = page.current;
+    let opens = false;
+    setReading(true);
+    try {
+      opens = (await readPlanning(products, signal)).ownPerson !== null;
+      if (opens) setOwn(true);
+      else making.tell(t('app.planning.mine.notInPeople'), 'warning');
+    } catch (error) {
+      if (signal.aborted) return;
+      const found = problemOf(error);
+      if (!found.handled) making.tell(translator.formatProblem(found.problem), 'error');
+    } finally {
+      setReading(false);
+      if (!opens) making.finish();
+    }
+  };
+
   const press = () => {
     if (!making.start()) return;
-    if (place.way === 'own') setOwn(true);
+    if (place.way === 'bookings') setOwn(true);
+    else if (place.way === 'schedule') void openSchedule();
     else if (making.action) void run(making.action);
   };
   return (
@@ -276,12 +306,12 @@ function PlaceButton({ place, making }: { place: Place; making: Making }) {
         {place.text}
       </Button>
       {dialogs}
-      {own && (
+      {own && isOwn(place.way) && (
         <SubscribeDialog
           organization={making.organization}
           workspace={place.workspace}
           name={place.title}
-          intro={t('app.equipment.bookings.feed')}
+          intro={t(OWN[place.way])}
           onMade={making.made}
           onClose={() => {
             setOwn(false);
