@@ -2149,7 +2149,8 @@ permission by its text `<plugin>.permission.<rest>` (`tickets.permission.close` 
 `<plugin>.permission.<rest>.hint` as its sentence; without one, the permission's own name shows. The plugin itself is
 called by `<plugin>.plugin.name` there, and on the app's page of plugins, which adds `<plugin>.plugin.about`, a sentence
 on what it's for; without them it's called by its own name. (So don't name a notice kind `<plugin>.plugin`: its texts
-would have the same keys.) Continuing the example:
+would have the same keys.) Where an admin chooses a field's type or a plugin's rule, each is called by its text
+`<type>.name` or `<kind>.name` (`tickets.ticket.name`), or else by its own name. Continuing the example:
 
 ```python
 import re

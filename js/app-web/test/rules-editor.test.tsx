@@ -213,6 +213,11 @@ describe('RulesEditor', () => {
     const rule = row(1, 'Plugin rule').getByLabelText('Rule');
     // A plugin is called by the name it brings, else by its own.
     expect([...rule.querySelectorAll('optgroup')].map((group) => group.label)).toEqual(['demo', 'Products']);
+    // So is a kind of rule.
+    expect([...rule.querySelectorAll('option')].map((option) => [option.value, option.text])).toEqual([
+      ['demo.max_per_day', 'demo.max_per_day'],
+      ['products.qualified', 'Only people with a qualification'],
+    ]);
     fireEvent.change(rule, { target: { value: 'demo.max_per_day' } });
     fireEvent.change(row(1, 'Plugin rule').getByLabelText('Settings (JSON)'), { target: { value: '{"max": 3}' } });
     expect(await save()).toEqual([

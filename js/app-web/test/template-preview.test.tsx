@@ -104,6 +104,31 @@ describe('the template preview', () => {
     expect(within(region).getByText('1 sample booking')).toBeTruthy();
   });
 
+  it.each([
+    ['en', 'Fields: Site (Location), Ticket (demo.ticket)', 'Only people with a qualification'],
+    ['de', 'Felder: Site (Standort), Ticket (demo.ticket)', 'Nur für Eingewiesene'],
+  ])('calls a plugin’s field type and rule by the names it brings, else by their own (%s)', (tag, fields, rule) => {
+    const field = (name: string, type: string) => ({ key: name.toLowerCase(), name, type, required: false });
+    const [booked] = PREVIEW.booking_types;
+    if (!booked) throw new Error('no booking type');
+    const region = show(
+      {
+        ...PREVIEW,
+        resource_types: [
+          {
+            name: 'Person',
+            fields: [field('Site', 'products.location'), field('Ticket', 'demo.ticket')],
+            resources: 0,
+          },
+        ],
+        booking_types: [{ ...booked, rules: [{ kind: 'products.qualified', settings: {}, on_violation: 'reject' }] }],
+      },
+      tag,
+    );
+    expect(within(region).getByText(fields)).toBeTruthy();
+    expect(lines(region)).toContain(rule);
+  });
+
   it('words each core rule kind, a plugin’s by its name with its settings, and the approval and quotas', () => {
     const region = show(PREVIEW);
     const items = lines(region);

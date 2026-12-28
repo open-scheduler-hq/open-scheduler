@@ -3,16 +3,19 @@
  * `preview`: the workspace, the resource types with their fields and counts, the tree to three levels, the booking
  * types with their approval, quotas and rules, the quotas, blocked periods, roles and sample bookings. The library
  * answers facts, never sentences: the words are the app's, plurals included. The core's rule kinds read as
- * sentences; a plugin's rule shows by its kind's name with its settings. A preset role reads by its name in the
- * page's language (`approver` → "Approver"). Lists key their items by place and name: a template may repeat a name.
+ * sentences; a plugin's rule shows by its text `<kind>.name`, or else its kind's name, with its settings. A preset
+ * role reads by its name in the page's language (`approver` → "Approver"). Lists key their items by place and name: a
+ * template may repeat a name.
  */
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useId } from 'react';
 import type { PreviewNodeOut, PreviewRuleOut, TemplatePreviewOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
+import { keyOrText } from '../plugins/load';
 import { Hint } from '../ui/hint';
 import { splitDuration } from './duration';
+import { fieldTypeName } from './field-defs';
 
 type T = ReturnType<typeof useI18n>['t'];
 
@@ -43,7 +46,8 @@ function ruleText(t: T, rule: PreviewRuleOut, fieldName: (key: string) => string
   const settings = rule.settings;
   let text: string;
   if (!CORE_KINDS.has(rule.kind)) {
-    text = `${rule.kind}: ${JSON.stringify(settings)}`;
+    const name = keyOrText(t, `${rule.kind}.name`, rule.kind);
+    text = Object.keys(settings).length > 0 ? `${name}: ${JSON.stringify(settings)}` : name;
   } else if (rule.kind === 'notice' || rule.kind === 'duration') {
     text = bounded(t, rule.kind, settings);
   } else if (rule.kind === 'working_time') {
@@ -171,7 +175,7 @@ export function TemplatePreview(props: { preview: TemplatePreviewOut }) {
                         .map((field) =>
                           t(field.required ? 'app.preview.fieldRequired' : 'app.preview.field', {
                             name: field.name,
-                            type: t(`app.fieldType.${field.type}`),
+                            type: fieldTypeName(t, field.type),
                           }),
                         )
                         .join(', '),

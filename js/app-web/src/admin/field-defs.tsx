@@ -22,7 +22,7 @@ import { unwrap } from '../api/problems';
 import type { PluginOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { pluginText } from '../plugins/load';
+import { keyOrText, pluginText } from '../plugins/load';
 import { useClients } from '../session/session';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { useFormState } from '../ui/form';
@@ -44,6 +44,11 @@ function isCore(type: string): boolean {
   return (CORE_TYPES as readonly string[]).includes(type);
 }
 
+/** What a field's type is called: a core one by the app, a plugin's by its text `<type>.name` or else its own name. */
+export function fieldTypeName(t: (code: string) => string, type: string): string {
+  return isCore(type) ? t(`app.fieldType.${type}`) : keyOrText(t, `${type}.name`, type);
+}
+
 /**
  * The core types by name, then each active plugin's `field_types` under the plugin's name; `principals` and `image`
  * only with `principalsAllowed` (resource types).
@@ -58,10 +63,14 @@ export function useFieldTypes(options: { principalsAllowed?: boolean } = {}): {
   const plugins = useApi<PluginOut[]>((signal) => unwrap(library.GET('/v1/plugins', { signal })), [library]);
   const core = CORE_TYPES.filter((type) => !RESOURCE_ONLY.includes(type) || options.principalsAllowed).map((type) => ({
     value: type,
-    label: t(`app.fieldType.${type}`),
+    label: fieldTypeName(t, type),
   }));
   const added = (plugins.data ?? []).flatMap((plugin) =>
-    plugin.field_types.map((type) => ({ value: type, label: type, group: pluginText(t, plugin.name).name })),
+    plugin.field_types.map((type) => ({
+      value: type,
+      label: fieldTypeName(t, type),
+      group: pluginText(t, plugin.name).name,
+    })),
   );
   return { types: [...core, ...added], problem: plugins.problem, reload: plugins.reload };
 }
@@ -180,10 +189,10 @@ type Focus = { row: number; control: 'up' | 'down' | 'remove' } | { row: null };
 const TOOLS = { up: ArrowUpwardOutlined, down: ArrowDownwardOutlined, remove: CloseOutlined };
 
 /**
- * What a definition is made of: its label and its type have a line each on a phone, and the checkboxes one together. With
- * more room there are two fields a line, and with enough of it all four stand in one, the boxes level with the fields,
- * which stand under their names. What the type asks for has the lines after that. Beside another field a type keeps the
- * width its longest name needs: a list cuts what it has no room for without a sign.
+ * What a definition is made of: on a phone its label and its type have a line each, and the checkboxes share one if
+ * they can. With more room there are two fields a line, and with enough of it all four stand in one, the boxes level
+ * with the fields, which stand under their names. What the type asks for has the lines after that. Beside another field
+ * a type keeps the width its longest name needs: a list cuts what it has no room for without a sign.
  */
 const Definition = styled('div')({
   container: 'definition / inline-size',

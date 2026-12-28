@@ -3252,5 +3252,8 @@
   "products.permission.catalogue_manage": "Gerätekatalog verwalten",
   "products.permission.equipment_out_of_service": "Gegenstände außer Betrieb nehmen",
   "products.plugin.name": "Produkte",
+  "products.location.name": "Standort",
+  "products.qualified.name": "Nur für Eingewiesene",
+  "products.desk_only.name": "Nur durch die Ausgabe geplant",
   "ui.ics.feeds_none": "Noch keine Kalender-Feeds."
 }

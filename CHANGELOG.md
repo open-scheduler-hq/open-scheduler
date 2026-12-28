@@ -385,6 +385,12 @@ differently there too: see the end of Changed, and Fixed.
   to 11:00 the next day ended at 12:00 once it was dragged to March 27, 2027, in a browser set to Berlin time.
 - **A booking type's approval stages know Leave's "Manager" field.** The stage read "As saved (manager)", and a new stage
   couldn't use the field. Every field that names a resource can be chosen now, as the API always allowed.
+- **A plugin's field types and rules have names.** The lists of an organization's administrators offered
+  "products.location" and "products.qualified"; now they say "Location" and "Only people with a qualification". What a
+  template makes read "Location (Something went wrong.)" for such a field. A plugin brings the names as its texts
+  `<type>.name` and `<kind>.name`.
+- **The type of a custom field is no longer cut.** "Personen und Gruppen" had too little room in German, even in a wide
+  window. On a phone, a field's label and its type have a line each.
 - Changing the language no longer raises an error in the browser's console.
 - A client that goes away in the middle of a request (a closed tab, a lost connection) is no longer logged as a server
   error with a traceback, but as a line at debug level. This is for the scheduling API, with its picture uploads, and

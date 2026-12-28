@@ -12,6 +12,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "Leave, Equipment & rooms and Resource planning, with the people and locations they share."
         ),
         "products.people_not_ready": "People isn’t set up yet: enter the company’s country and time zone first.",
+        "products.location.name": "Location",
         "products.location_unknown": "There’s no such location.",
         "products.location_in_use": "People work at this location: move them to another one first.",
         "products.location_last": "The organization needs at least one location.",
@@ -136,6 +137,8 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.category_kept": (
             "This belongs to a category of Equipment & rooms: delete the category in the catalogue instead."
         ),
+        "products.qualified.name": "Only people with a qualification",
+        "products.desk_only.name": "Planned by the desk only",
         "products.not_qualified": (
             "This needs a qualification that the person doesn’t have. Ask the people who look after the equipment."
         ),
@@ -264,6 +267,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         ),
         "products.people_not_ready": "Personen sind noch nicht eingerichtet: Geben Sie zuerst Land und Zeitzone des "
         "Unternehmens an.",
+        "products.location.name": "Standort",
         "products.location_unknown": "Diesen Standort gibt es nicht.",
         "products.location_in_use": "An diesem Standort arbeiten Personen: Ordnen Sie sie zuerst einem anderen zu.",
         "products.location_last": "Die Organisation braucht mindestens einen Standort.",
@@ -392,6 +396,8 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.category_kept": (
             "Das gehört zu einer Kategorie von Geräte & Räume: Löschen Sie stattdessen die Kategorie im Katalog."
         ),
+        "products.qualified.name": "Nur für Eingewiesene",
+        "products.desk_only.name": "Nur durch die Ausgabe geplant",
         "products.not_qualified": (
             "Dafür ist eine Einweisung nötig, die diese Person nicht hat. Fragen Sie die Geräteverwaltung."
         ),

@@ -179,11 +179,16 @@ describe('FieldDefsEditor', () => {
     expect(row(1).getByRole('textbox', { name: 'Settings (JSON)' })).toBeTruthy();
   });
 
-  it('calls a plugin’s group by the name it brings', async () => {
-    show([], { plugins: [pluginOut('products', { field_types: ['products.location'] })] });
+  it('calls a plugin’s group and its types by the names it brings, a type without one by its own', async () => {
+    show([], { plugins: [pluginOut('products', { field_types: ['products.location', 'products.other'] })] });
     fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
     const select = row(1).getByLabelText('Type');
     await waitFor(() => expect(select.querySelector('optgroup[label="Products"]')).not.toBeNull());
+    const offered = [...select.querySelectorAll<HTMLOptionElement>('optgroup option')];
+    expect(offered.map((option) => [option.value, option.text])).toEqual([
+      ['products.location', 'Location'],
+      ['products.other', 'products.other'],
+    ]);
   });
 
   it('sends what each kind of row holds', async () => {

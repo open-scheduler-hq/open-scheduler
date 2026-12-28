@@ -3252,5 +3252,8 @@
   "products.permission.catalogue_manage": "Manage the equipment catalogue",
   "products.permission.equipment_out_of_service": "Take items out of service",
   "products.plugin.name": "Products",
+  "products.location.name": "Location",
+  "products.qualified.name": "Only people with a qualification",
+  "products.desk_only.name": "Planned by the desk only",
   "ui.ics.feeds_none": "No calendar feeds yet."
 }

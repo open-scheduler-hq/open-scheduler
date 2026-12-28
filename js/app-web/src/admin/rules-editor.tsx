@@ -22,7 +22,7 @@ import { ApiProblem, unwrap } from '../api/problems';
 import type { PluginOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
-import { pluginText } from '../plugins/load';
+import { keyOrText, pluginText } from '../plugins/load';
 import { useClients } from '../session/session';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Hint } from '../ui/hint';
@@ -431,7 +431,7 @@ export function RulesEditor(props: {
               label={t('app.rules.pluginRule')}
               options={props.ruleKinds.map((kind) => ({
                 value: kind.name,
-                label: kind.name,
+                label: keyOrText(t, `${kind.name}.name`, kind.name),
                 group: pluginText(t, kind.plugin).name,
               }))}
               defaultValue={rule?.name ?? props.ruleKinds[0]?.name}
