@@ -26,6 +26,7 @@ import { useAdminAccess } from './layout';
 import { AdminList, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames, roleName } from './names';
 import { refusalText } from './refusal';
+import { useRightsChanged } from './rights';
 import { StatusLine } from './status-line';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
@@ -78,6 +79,7 @@ function Assignments(props: { workspaceId: string }) {
   const listArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
   const focusRow = useFocusRow(added, statusLine);
+  const rightsChanged = useRightsChanged();
 
   const server = list.data?.items ?? [];
   const items = [...server, ...added.filter((item) => !server.some((other) => other.id === item.id))].filter(
@@ -103,6 +105,7 @@ function Assignments(props: { workspaceId: string }) {
       );
       setRemoved((before) => new Set([...before, assignment.id]));
       setNote(t('app.assignments.removed'));
+      rightsChanged();
       later(moveOn);
     } catch (error) {
       const found = problemOf(error);
@@ -190,6 +193,7 @@ function Assignments(props: { workspaceId: string }) {
             focusRow(assignment.id);
             setAdded((before) => [...before, assignment]);
             setNote(t('app.assignments.added'));
+            rightsChanged();
           }}
         />
       )}

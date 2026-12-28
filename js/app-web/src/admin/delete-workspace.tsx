@@ -16,8 +16,8 @@ import { Actions } from '../ui/actions';
 import { Dialog } from '../ui/dialog';
 import { Field } from '../ui/field';
 import { Notice } from '../ui/notice';
-import { useAdminAccess } from './layout';
 import { Part } from './part';
+import { useRightsChanged } from './rights';
 
 /** What the list reads from the location's state after a deletion. */
 export interface DeletedState {
@@ -29,14 +29,13 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
   const { library } = useClients();
   const { org = '' } = useParams();
   const navigate = useNavigate();
-  const access = useAdminAccess();
+  const rightsChanged = useRightsChanged();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const { workspace } = props;
-  const shell = useShell();
-  const product = productName(t, shell, workspace);
+  const product = productName(t, useShell(), workspace);
 
   const remove = async () => {
     setBusy(true);
@@ -56,8 +55,7 @@ export function DeleteWorkspace(props: { workspace: WorkspaceOut; disabled?: boo
     }
     const state: DeletedState = { deleted: workspace.name };
     // Whom the person administers may have changed with it.
-    access.reread();
-    shell?.reload();
+    rightsChanged();
     navigate(`/o/${org}/admin/advanced/workspaces`, { state });
   };
 

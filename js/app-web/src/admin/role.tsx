@@ -23,6 +23,7 @@ import { principalName, type RoleAssignmentOut, type RoleOut, readAdminNames, ro
 import { together } from './over-list';
 import { PermissionBoxes, type PermissionOut } from './permissions';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
+import { useRightsChanged } from './rights';
 
 export const ASSIGNMENTS_PAGE = 50;
 
@@ -116,6 +117,7 @@ export function EditRole(props: {
 }) {
   const { t } = useI18n();
   const { library } = useClients();
+  const rightsChanged = useRightsChanged();
   const { id, roles } = props;
   const role = useApi(
     (signal) => unwrap(library.GET('/v1/roles/{role_id}', { params: { path: { role_id: id } }, signal })),
@@ -134,6 +136,7 @@ export function EditRole(props: {
     props.onSaved(
       await unwrap(library.PATCH('/v1/roles/{role_id}', { params: { path: { role_id: id } }, body: changes })),
     );
+    if (changes.permissions) rightsChanged();
   };
 
   return (
@@ -162,6 +165,7 @@ export function EditRole(props: {
 function DeleteRole(props: { id: string; name: string; onDeleted(name: string): void }) {
   const { t, translator } = useI18n();
   const { library } = useClients();
+  const rightsChanged = useRightsChanged();
   const { id, name } = props;
   const done = useDialogDone();
   const [refusal, setRefusal] = useState<Problem | null>(null);
@@ -170,6 +174,7 @@ function DeleteRole(props: { id: string; name: string; onDeleted(name: string): 
     try {
       await unwrap(library.DELETE('/v1/roles/{role_id}', { params: { path: { role_id: id } } }));
       props.onDeleted(name);
+      rightsChanged();
       done();
     } catch (error) {
       const found = problemOf(error);

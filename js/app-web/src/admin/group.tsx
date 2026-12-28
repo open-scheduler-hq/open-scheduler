@@ -39,6 +39,7 @@ import { AdminList, useFocusLater } from './list';
 import { type AdminNames, memberName, type RoleAssignmentOut, readAdminNames, roleName, scopeName } from './names';
 import { Part } from './part';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
+import { useRightsChanged } from './rights';
 import { StatusLine } from './status-line';
 
 export const GROUP_ROLES_PAGE = 50;
@@ -131,6 +132,7 @@ function GroupBody(props: {
   const { status } = useSession();
   const { org = '' } = useParams();
   const navigate = useNavigate();
+  const rightsChanged = useRightsChanged();
   const { group, names, note, say: setNote } = props;
   const provider = groupProvider(group, status);
   const [adding, setAdding] = useState(false);
@@ -220,6 +222,7 @@ function GroupBody(props: {
       setNote(t('app.groups.membersAdded', { count: people.length, names: list }));
       focusMember(people[0]?.id ?? '');
       props.onSaved(answer);
+      rightsChanged();
     } catch (error) {
       if (problemOf(error).problem.status !== 404) throw error;
       props.onGone();
@@ -232,6 +235,7 @@ function GroupBody(props: {
     const moveOn = focusAfter(member);
     try {
       props.onSaved(await setMembers({ drop: member }));
+      rightsChanged();
       setNote(t('app.groups.memberRemoved', { name: nameOf(member) }));
       later(moveOn);
     } catch (error) {
@@ -244,6 +248,7 @@ function GroupBody(props: {
     setDeleteRefusal(null);
     try {
       await unwrap(app.DELETE('/v1/organization/groups/{group_id}', { params: { path: { group_id: group.id } } }));
+      rightsChanged();
       navigate(`/o/${org}/admin/groups`);
     } catch (error) {
       const problem = refusalOf(error);
@@ -377,6 +382,7 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
   const [note, setNote] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const focusRow = useFocusRow(added, statusLine);
+  const rightsChanged = useRightsChanged();
   const given = [
     ...(paged.items ?? []),
     ...added.filter((item) => !paged.items?.some((other) => other.id === item.id)),
@@ -433,6 +439,7 @@ function GroupRoles(props: { group: GroupOut; names: AdminNames }) {
             focusRow(assignment.id);
             setAdded((before) => [...before, assignment]);
             setNote(t('app.assignments.added'));
+            rightsChanged();
           }}
         />
       )}

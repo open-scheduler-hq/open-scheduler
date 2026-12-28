@@ -238,6 +238,8 @@ differently there too: see the end of Changed, and Fixed.
 - **A workspace's settings are headed "Settings"**, as its other sections are by theirs: the workspace's name stood there
   twice, one above the other. A new workspace says there that it was created,
   and the sidebar lists it at once, as it follows a new name and a deletion; it kept the old list until a reload.
+- **Giving or taking a role shows in the sidebar at once**, as do a role's permissions and a group's members: the
+  workspaces you may see now, and "Approvals".
 - **The organization's page for AI says why it's off** when the instance has no provider set up, and leads whoever runs
   the instance to its settings; "Test" is there only when there's something to test.
 - **The page of plugins says what each is for**, and calls it and its permissions by name, as the roles do. It listed

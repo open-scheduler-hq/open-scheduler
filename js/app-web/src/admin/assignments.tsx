@@ -21,6 +21,7 @@ import { AssignmentForm } from './assignment-form';
 import { AdminList, focusAfterRow, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE, principalName, type RoleAssignmentOut, readAdminNames, roleName, scopeName } from './names';
 import { refusalText, useRereadOnForbidden } from './refusal';
+import { useRightsChanged } from './rights';
 import { StatusLine } from './status-line';
 
 /** The filter's value for assignments in the whole organization. */
@@ -64,6 +65,7 @@ export function AssignmentsPage() {
   const listArea = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
   const focusRow = useFocusRow(added, statusLine);
+  const rightsChanged = useRightsChanged();
 
   const server = list.data?.items ?? [];
   const items = [...server, ...added.filter((item) => !server.some((other) => other.id === item.id))].filter(
@@ -89,6 +91,7 @@ export function AssignmentsPage() {
       );
       setRemoved((before) => new Set([...before, assignment.id]));
       setNote(t('app.assignments.removed'));
+      rightsChanged();
       later(moveOn);
     } catch (error) {
       const found = problemOf(error);
@@ -191,6 +194,7 @@ export function AssignmentsPage() {
             focusRow(assignment.id);
             setAdded((before) => [...before, assignment]);
             setNote(t('app.assignments.added'));
+            rightsChanged();
           }}
         />
       )}

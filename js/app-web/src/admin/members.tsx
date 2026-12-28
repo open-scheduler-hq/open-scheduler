@@ -12,7 +12,6 @@ import type { MemberOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { usePaged } from '../api/use-paged';
 import { useI18n } from '../i18n/provider';
-import { useShell } from '../products/shell-data';
 import { useClients, useSignedIn } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
 import { useFocusRow } from '../ui/focus-row';
@@ -28,7 +27,6 @@ import { Checkboxes, checked } from './checkboxes';
 import { Email, Named } from './entry';
 import { groupProvider, groupSourceText } from './groups-text';
 import { Invitations } from './invitations';
-import { useAdminAccess } from './layout';
 import { AdminList, focusAfterRow, Lead, RowActions, RowRefusal } from './list';
 import {
   type AdminNames,
@@ -41,6 +39,7 @@ import {
   roleName,
 } from './names';
 import { adminNotes, refusalText, useRereadOnForbidden } from './refusal';
+import { useRightsChanged } from './rights';
 import { SearchBox } from './search';
 import { StatusLine } from './status-line';
 
@@ -70,8 +69,7 @@ export function MembersPage() {
   const clients = useClients();
   const { app, library } = clients;
   const { session, status } = useSignedIn();
-  const access = useAdminAccess();
-  const shell = useShell();
+  const rightsChanged = useRightsChanged();
   const names = useApi(
     (signal) => readAdminNames(clients, signal, { members: true, groups: true, workspaces: true, roles: true }),
     [clients],
@@ -176,8 +174,7 @@ export function MembersPage() {
       const keeps = how.groups.length > 0 || how.everyone;
       setNote(keeps ? t('app.members.stillAdmin', { name, ...through(how) }) : t('app.members.tookAdmin', { name }));
       if (member.id !== session.user.id || keeps) return;
-      access.reread();
-      shell?.reload();
+      rightsChanged();
     });
 
   const groupNames = (ids: readonly string[]) =>
