@@ -281,6 +281,16 @@ describe('the sidebar', () => {
   const nav = () => screen.findByRole('navigation', { name: 'Navigation' });
   beforeEach(() => window.localStorage.clear());
 
+  it('has a window with a sidebar on its button, the same whether it is collapsed or not', async () => {
+    renderApp('/o/a/my', shellApi());
+    const button = await within(await nav()).findByRole('button', { name: 'Collapse sidebar' });
+    const icon = button.querySelector('svg')?.outerHTML;
+    expect(icon).toContain('<path');
+    await userEvent.setup().click(button);
+    expect(button.getAttribute('aria-label')).toBe('Expand sidebar');
+    expect(button.querySelector('svg')?.outerHTML).toBe(icon);
+  });
+
   it('is collapsed to its icons and expanded again by one button, which keeps the focus', async () => {
     renderApp('/o/a/my', shellApi());
     const button = await within(await nav()).findByRole('button', { name: 'Collapse sidebar' });

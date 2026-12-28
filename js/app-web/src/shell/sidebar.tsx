@@ -5,7 +5,6 @@
  * phone, a bar at the bottom with the product's first four pages, or three and "More", which opens the rest and the
  * organization's pages. The current product is the address's, else the one used last, else the first.
  */
-import MenuOpenOutlined from '@mui/icons-material/MenuOpenOutlined';
 import MoreHorizOutlined from '@mui/icons-material/MoreHorizOutlined';
 import BottomNavigation from '@mui/material/BottomNavigation';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
@@ -34,7 +33,7 @@ import { useSignedIn } from '../session/session';
 import { CONTROL_TOUCH, TOUCH } from '../theme/theme';
 import { FLOATING } from '../ui/floating';
 import { HEADER_HEIGHT, PHONE_BAR_HEIGHT } from './heights';
-import { NavIcon } from './icons';
+import { NavIcon, SidebarIcon } from './icons';
 import { lettersOf } from './letters';
 import { NOT_ON_THE_SHEET } from './paper';
 
@@ -371,7 +370,7 @@ export function Sidebar() {
             [TOUCH]: { width: CONTROL_TOUCH, height: CONTROL_TOUCH, ml: `${(TOGGLE - CONTROL_TOUCH) / 2}px` },
           }}
         >
-          <MenuOpenOutlined sx={{ fontSize: 19, transform: collapsed ? 'scaleX(-1)' : 'none' }} />
+          <SidebarIcon sx={{ fontSize: 19 }} />
         </IconButton>
       </Tooltip>
       {current && (

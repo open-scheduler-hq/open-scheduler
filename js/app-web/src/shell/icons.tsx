@@ -23,7 +23,7 @@ import SearchOutlined from '@mui/icons-material/SearchOutlined';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import ViewTimelineOutlined from '@mui/icons-material/ViewTimelineOutlined';
 import WorkspacesOutlined from '@mui/icons-material/WorkspacesOutlined';
-import type { SvgIconProps } from '@mui/material/SvgIcon';
+import SvgIcon, { type SvgIconProps } from '@mui/material/SvgIcon';
 import type { ComponentType } from 'react';
 import type { ShownProduct } from '../products/shell-data';
 
@@ -59,6 +59,18 @@ const ICONS = new Map<string, ComponentType<SvgIconProps>>([
 export function NavIcon({ name, ...icon }: { name: string } & SvgIconProps) {
   const Icon = ICONS.get(name) ?? CircleOutlined;
   return <Icon aria-hidden="true" {...icon} />;
+}
+
+/** A window with a sidebar, for the button that collapses and expands ours; as thick as Material's outlined icons. */
+export function SidebarIcon(props: SvgIconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path
+        fillRule="evenodd"
+        d="M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3m4 2v12h8a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1zM6 6a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h2V6z"
+      />
+    </SvgIcon>
+  );
 }
 
 /** The name of a product's own icon: a plugin's product has its first page's. */
