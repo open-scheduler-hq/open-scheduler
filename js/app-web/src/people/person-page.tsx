@@ -19,6 +19,7 @@ import { usePlugins } from '../plugins/load';
 import { LeaveAllowances } from '../products/leave/allowances';
 import { useStatus } from '../products/parts/section';
 import { Facts } from '../reads/describe';
+import type { KeptSearch } from '../routing/kept-search';
 import { useClients } from '../session/session';
 import { BackLink } from '../ui/back-link';
 import { ConfirmButton } from '../ui/confirm-button';
@@ -45,6 +46,12 @@ const Columns = styled('div')(({ theme }) => ({
     '& > :last-child > :not(* + *)': { marginTop: 0 },
   },
 }));
+
+/** How People was narrowed when the person was opened there: their page leads back to it so. */
+export interface FromList extends KeptSearch {
+  /** The list's query (routing/dialog-address.ts). */
+  list?: string;
+}
 
 export function PersonPage() {
   const { t, translator } = useI18n();
@@ -78,6 +85,9 @@ export function PersonPage() {
   const person = answer?.id === id ? answer : (read.data ?? null);
   const pending = (invitations.data ?? []).find((item) => item.person_id === id) ?? null;
   const base = `/o/${encodeURIComponent(org)}`;
+  const from = state as FromList | null;
+  const list = from?.list ? `${base}/people?${from.list}` : `${base}/people`;
+  const back: KeptSearch = from?.search ? { search: from.search } : {};
 
   if (read.problem?.code === 'products.not_a_person' || read.problem?.status === 404) {
     return (
@@ -126,7 +136,7 @@ export function PersonPage() {
         }),
       );
       if (done.outcome === 'deleted') {
-        navigate(`${base}/people`, { state: { note: t('app.people.removed') } });
+        navigate(list, { state: { ...back, note: t('app.people.removed') } });
         return;
       }
       setAnswer(null);
@@ -145,7 +155,9 @@ export function PersonPage() {
       actions={person && (manage || plan) && <Button onClick={() => setEditing(true)}>{t('app.people.edit')}</Button>}
       wide
     >
-      <BackLink to={`${base}/people`}>{t('app.people.backToList')}</BackLink>
+      <BackLink to={list} state={back}>
+        {t('app.people.backToList')}
+      </BackLink>
       <Loaded loading={read.loading && !person} problem={read.problem} reload={read.reload}>
         {person && (
           <>

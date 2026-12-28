@@ -7,10 +7,15 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { FieldBox } from '../ui/field-shell';
 import { SEARCH_DELAY } from './finder';
 
-export function SearchBox(props: { label: string; onSearch(query: string): void }) {
+export function SearchBox(props: {
+  label: string;
+  /** What it holds at first: what was searched for before (routing/kept-search.ts). */
+  initial?: string;
+  onSearch(query: string): void;
+}) {
   const id = useId();
-  const [text, setText] = useState('');
-  const last = useRef('');
+  const [text, setText] = useState(props.initial ?? '');
+  const last = useRef(text);
   const search = useRef(props.onSearch);
   search.current = props.onSearch;
 

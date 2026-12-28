@@ -127,8 +127,11 @@ function withDetailsOf(now: URLSearchParams, next: URLSearchParams): URLSearchPa
 
 export type PageQuery = readonly [
   query: URLSearchParams,
-  /** With a function, the next one is made from what was written last, which may not be drawn yet. */
-  write: (next: URLSearchParams | ((now: URLSearchParams) => URLSearchParams)) => void,
+  /**
+   * With a function, the next one is made from what was written last, which may not be drawn yet. `kept` goes into the
+   * page's step of the history, beside what it holds already, and not into the address (kept-search.ts).
+   */
+  write: (next: URLSearchParams | ((now: URLSearchParams) => URLSearchParams), kept?: object) => void,
 ];
 
 /** `query` with what was chosen: a name without a value goes. */
@@ -163,17 +166,20 @@ export function usePageQuery(): PageQuery {
   });
   /** What was written last, until it is drawn: the router draws a new address when it has the time. */
   const last = useRef<string | null>(null);
+  const lastKept = useRef<object | null>(null);
   // Whatever is drawn now came after it, or is it: React draws the addresses that wait together.
   // biome-ignore lint/correctness/useExhaustiveDependencies: for each step of the history, also to the same address.
   useLayoutEffect(() => {
     last.current = null;
+    lastKept.current = null;
   }, [key]);
-  const write: PageQuery[1] = (next) => {
+  const write: PageQuery[1] = (next, kept) => {
     const made = typeof next === 'function' ? next(new URLSearchParams(last.current ?? text)) : next;
     const written = withDetailsOf(query, made);
     under.current = over ? written : null;
     last.current = String(written);
-    setQuery(written, { replace: true, state });
+    if (kept) lastKept.current = { ...(lastKept.current ?? state), ...kept };
+    setQuery(written, { replace: true, state: lastKept.current ?? state });
   };
   return [useMemo(() => new URLSearchParams(text), [text]), write];
 }

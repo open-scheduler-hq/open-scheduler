@@ -105,11 +105,12 @@ test('People: the lists, an import, a week and a location, a new location, an in
   await theirName.fill(`Dana ${tag}`);
   await expectBackAsks(page, person, t);
   await expect(theirName).toHaveValue(`Dana ${tag}`);
-  await expect(page).toHaveURL(new RegExp(`/o/${org}/people/new$`));
+  // The list under it is still that team's.
+  await expect(page).toHaveURL(new RegExp(`/o/${org}/people/new\\?team=[^&]+$`));
   await page.goBack();
   await person.getByRole('button', { name: t('app.discard.yes'), exact: true }).click();
   await expect(person).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`/o/${org}/people$`));
+  await expect(page).toHaveURL(new RegExp(`/o/${org}/people\\?team=[^&]+$`));
   await expectChosen(page.getByRole('combobox', { name: teamLabel }), team);
 
   // A location, then Bo's week (Monday to Thursday) and location.
@@ -145,6 +146,12 @@ test('People: the lists, an import, a week and a location, a new location, an in
   await choose(details.getByRole('combobox', { name: t('app.people.field.location') }), berlin);
   await details.getByRole('button', { name: t('app.people.save'), exact: true }).click();
   await expect(status(t('app.people.saved'))).toBeVisible();
+
+  // Back to the list as it was: still the one searched for, whose name isn't in the address.
+  await page.getByRole('link', { name: t('app.people.backToList') }).click();
+  await expect(page.getByRole('searchbox', { name: t('app.people.search') })).toHaveValue(bo.name);
+  await expect(list.getByRole('link')).toHaveText([bo.name]);
+  await expect(page).toHaveURL(new RegExp(`/o/${org}/people$`));
 
   await page.goto(`/o/${org}/people`);
   await choose(page.getByRole('combobox', { name: t('app.people.field.location') }), berlin);

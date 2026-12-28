@@ -115,6 +115,129 @@ describe('the People list', () => {
     });
   });
 
+  describe('who comes back to it from a person', () => {
+    const reads = (world: ReturnType<typeof peopleWorld>) =>
+      world.requests.filter((request) => request.method === 'GET' && request.path === PEOPLE);
+    const shown = () => ({
+      search: (screen.getByRole('searchbox', { name: 'Search people' }) as HTMLInputElement).value,
+      team: (screen.getByRole('combobox', { name: 'Team' }) as HTMLSelectElement).value,
+      former: (screen.getByRole('checkbox', { name: 'Show former staff' }) as HTMLInputElement).checked,
+    });
+
+    /** The list, narrowed to the Bo of Sales, former staff too; then Bo's page. */
+    async function toBo() {
+      const world = peopleWorld({
+        people: [ANA, BO],
+        can: MANAGER,
+        more: { [`POST ${PEOPLE}/{person_id}/remove`]: () => json({ outcome: 'deleted' }) },
+      });
+      const app = renderApp('/o/a/people', world);
+      await rowOf('Bo');
+      await filterBy('Team', 'Sales');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Show former staff' }));
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search people' }), { target: { value: 'Bo' } });
+      await waitFor(() => expect(reads(world).at(-1)?.query.get('q')).toBe('Bo'));
+      const list = app.location();
+      fireEvent.click(await within(await table()).findByRole('link', { name: 'Bo' }));
+      await screen.findByRole('heading', { level: 1, name: 'Bo' });
+      return { world, app, list };
+    }
+
+    it('finds it narrowed as it was, by Back; a name searched for is never in the address', async () => {
+      const { world, app, list } = await toBo();
+      expect(list).toBe('/o/a/people?team=sales&former=1');
+      const before = reads(world).length;
+      app.go(-1);
+      await screen.findByRole('heading', { level: 1, name: 'People' });
+      await waitFor(() => expect(shown()).toEqual({ search: 'Bo', team: 'sales', former: true }));
+      // Read so at once: not the whole list first.
+      const first = reads(world)[before];
+      expect([first?.query.get('q'), first?.query.get('team'), first?.query.get('include_former')]).toEqual([
+        'Bo',
+        'sales',
+        'true',
+      ]);
+      expect(app.visited().join(' ')).not.toContain('Bo');
+    });
+
+    it('finds it so once the person is removed', async () => {
+      const { app, list } = await toBo();
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove Bo' }));
+      expect(await screen.findByText('Removed.')).toBeTruthy();
+      expect(app.location()).toBe(list);
+      await waitFor(() => expect(shown()).toEqual({ search: 'Bo', team: 'sales', former: true }));
+    });
+
+    it('finds it so by the page’s own link too', async () => {
+      const { app, list } = await toBo();
+      fireEvent.click(screen.getByRole('link', { name: 'Back to People' }));
+      await screen.findByRole('heading', { level: 1, name: 'People' });
+      expect(app.location()).toBe(list);
+      await waitFor(() => expect(shown()).toEqual({ search: 'Bo', team: 'sales', former: true }));
+    });
+  });
+
+  it('starts afresh when the navigation leads to it, also from itself', async () => {
+    const app = renderApp('/o/a/people', peopleWorld({ people: [ANA, BO], can: MANAGER }));
+    await rowOf('Bo');
+    await filterBy('Team', 'Sales');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search people' }), { target: { value: 'Bo' } });
+    await waitFor(() => expect((app.current()?.state as { search?: string } | null)?.search).toBe('Bo'));
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Navigation' })).getByRole('link', { name: 'People' }),
+    );
+    await waitFor(() => expect(app.location()).toBe('/o/a/people'));
+    expect((screen.getByRole('searchbox', { name: 'Search people' }) as HTMLInputElement).value).toBe('');
+    expect((screen.getByRole('combobox', { name: 'Team' }) as HTMLSelectElement).value).toBe('');
+    // Back finds it narrowed again, the search with the filter; Forward the whole list.
+    app.go(-1);
+    await waitFor(() => expect(app.location()).toBe('/o/a/people?team=sales'));
+    expect((screen.getByRole('searchbox', { name: 'Search people' }) as HTMLInputElement).value).toBe('Bo');
+    app.go(1);
+    await waitFor(() => expect(app.location()).toBe('/o/a/people'));
+    expect((screen.getByRole('searchbox', { name: 'Search people' }) as HTMLInputElement).value).toBe('');
+  });
+
+  it('keeps a search under the dialog that adds somebody, also one typed just before', async () => {
+    const api = peopleWorld({ people: [ANA, BO], can: MANAGER });
+    const app = renderApp('/o/a/people', api);
+    await rowOf('Bo');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search people' }), { target: { value: 'Bo' } });
+    fireEvent.click(await screen.findByRole('link', { name: 'Add a person' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a person' });
+    await waitFor(() => expect(api.requests.some((request) => request.query.get('q') === 'Bo')).toBe(true));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(app.location()).toBe('/o/a/people'));
+    expect((screen.getByRole('searchbox', { name: 'Search people' }) as HTMLInputElement).value).toBe('Bo');
+    await waitFor(() => expect((app.current()?.state as { search?: string } | null)?.search).toBe('Bo'));
+  });
+
+  it.each(['the search first', 'the search last'])('keeps both of two choices made at once, %s', async (order) => {
+    const app = renderApp('/o/a/people', peopleWorld({ people: [ANA, BO], can: MANAGER }));
+    await rowOf('Bo');
+    const box = screen.getByRole('searchbox', { name: 'Search people' });
+    fireEvent.change(box, { target: { value: 'Bo' } });
+    const steps = [
+      () => fireEvent.keyDown(box, { key: 'Enter' }),
+      () => fireEvent.click(screen.getByRole('checkbox', { name: 'Show former staff' })),
+    ];
+    // Before the first is drawn.
+    act(() => {
+      for (const step of order === 'the search first' ? steps : steps.reverse()) step();
+    });
+    await waitFor(() => expect(app.location()).toBe('/o/a/people?former=1'));
+    expect((app.current()?.state as { search?: string } | null)?.search).toBe('Bo');
+  });
+
+  it('leaves out a team of its address that isn’t there any more', async () => {
+    const world = peopleWorld({ people: [ANA, BO], can: MANAGER });
+    renderApp('/o/a/people?team=gone', world);
+    expect(await rowOf('Ana')).toBeTruthy();
+    const last = () => world.requests.filter((request) => request.method === 'GET' && request.path === PEOPLE).at(-1);
+    await waitFor(() => expect(last()?.query.get('team')).toBeNull());
+  });
+
   it('filters by what is picked from the lists with a mouse', async () => {
     mouse();
     const api = peopleWorld({ people: [ANA] });

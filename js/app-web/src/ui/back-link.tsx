@@ -8,12 +8,13 @@ import Button from '@mui/material/Button';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
-export function BackLink(props: { to: string; children: ReactNode }) {
+export function BackLink(props: { to: string; state?: unknown; children: ReactNode }) {
   return (
     <Box className="back-link" sx={{ mb: 1 }}>
       <Button
         component={Link}
         to={props.to}
+        state={props.state}
         variant="text"
         size="small"
         startIcon={<ArrowBackOutlined />}

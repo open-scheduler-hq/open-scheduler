@@ -27,7 +27,8 @@ import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
 import { useShell } from '../products/shell-data';
 import { Rows } from '../reads/rows';
-import { useRouteDialog } from '../routing/dialog-address';
+import { usePageQuery, useRouteDialog, withChosen } from '../routing/dialog-address';
+import { useKeptSearch } from '../routing/kept-search';
 import { useClients, useSession } from '../session/session';
 import { NARROW_PX } from '../shell/narrow';
 import { TOUCH } from '../theme/theme';
@@ -48,7 +49,7 @@ import { canInvite, canWritePeople, useDirectory } from './directory';
 import { type Invited, invitePeople } from './invite';
 import { NewPersonDialog } from './new-person';
 import { Lines, Part } from './parts';
-import { PersonPage } from './person-page';
+import { type FromList, PersonPage } from './person-page';
 import { fieldLabel, optionsOf, optionText, usePersonType } from './person-type';
 
 export const PEOPLE_PAGE = 100;
@@ -112,6 +113,8 @@ const PersonRow = memo(function PersonRow(props: {
   id: string;
   name: string;
   to: string;
+  /** For the way back from their page. */
+  from: FromList;
   mark: string | null;
   team: string;
   jobRole: string;
@@ -141,7 +144,12 @@ const PersonRow = memo(function PersonRow(props: {
           <PersonAvatar name={name} size={28} />
           {/* A long name takes a second line beside the picture, not under it. */}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px', minWidth: 0 }}>
-            <MuiLink component={Link} to={props.to} sx={{ minWidth: 0, fontWeight: 550, overflowWrap: 'anywhere' }}>
+            <MuiLink
+              component={Link}
+              to={props.to}
+              state={props.from}
+              sx={{ minWidth: 0, fontWeight: 550, overflowWrap: 'anywhere' }}
+            >
               {name}
             </MuiLink>
             {props.mark && <Tag>{props.mark}</Tag>}
@@ -178,11 +186,25 @@ export function PeoplePage() {
   const inviting = canInvite(directory);
   const type = usePersonType();
   const locations = useApi((signal) => unwrap(products.GET('/v1/plugins/products/locations', { signal })), [products]);
-  const [query, setQuery] = useState('');
-  const [team, setTeam] = useState('');
-  const [jobRole, setJobRole] = useState('');
-  const [location, setLocation] = useState('');
-  const [former, setFormer] = useState(false);
+  // Kept where Back finds them: the filters in the address, what is searched for (a name) with the page's step only.
+  const dialog = useRouteDialog('person', ['me']);
+  const address = usePageQuery();
+  const [chosen, write] = address;
+  const searched = useKeptSearch(address, dialog.value !== null);
+  const query = searched.text;
+  /** The filter `name` of the address, unless it is known by now that there is no such choice (any more). */
+  const filterOf = (name: string, choices: readonly Choice[] | null | undefined) => {
+    const value = chosen.get(name) ?? '';
+    return !choices || choices.some((choice) => choice.value === value) ? value : '';
+  };
+  const teams = type.data && optionsOf(type.data, 'team');
+  const jobRoles = type.data && optionsOf(type.data, 'job_role');
+  const locationChoices = locations.data?.items.map((item) => ({ value: item.id, label: item.name }));
+  const team = filterOf('team', teams);
+  const jobRole = filterOf('job_role', jobRoles);
+  const location = filterOf('location', locationChoices);
+  const former = chosen.get('former') !== null;
+  const choose = (name: string, value: string) => write((now) => withChosen(now, { [name]: value }));
   const paged = usePaged<Person>(
     (cursor, signal) =>
       unwrap(
@@ -258,8 +280,10 @@ export function PeoplePage() {
   const [said, setSaid] = useState<ReactNode>(typeof arrived === 'string' ? arrived : null);
   const line = useRef<HTMLParagraphElement>(null);
   const focusRow = useFocusRow(paged.items, line);
-  const dialog = useRouteDialog('person', ['me']);
   const me = useSearchParams()[0].get('me') !== null;
+
+  const narrowing = String(chosen);
+  const from = useMemo<FromList>(() => ({ list: narrowing, search: query }), [narrowing, query]);
 
   const notReady = directory?.ready === false || paged.problem?.code === 'products.people_not_ready';
   if (notReady) {
@@ -281,13 +305,13 @@ export function PeoplePage() {
   const allShown = people.length > 0 && people.every((person) => selected.has(person.id));
   // Only people managers get the column: a member is sent their own Email, and one cell of a column is no list.
   const showsEmail = managing && people.some((person) => typeof person.fields.email === 'string');
-  const filter = (name: string, value: string, set: (value: string) => void, options: Choice[]) => (
+  const filter = (name: string, value: string, options: readonly Choice[] | null | undefined) => (
     <SelectField
       name={name}
       label={fieldLabel(type.data, name, t)}
       value={value}
-      onChange={set}
-      options={[{ value: '', label: t('app.people.filterAll') }, ...options]}
+      onChange={(next) => choose(name, next)}
+      options={[{ value: '', label: t('app.people.filterAll') }, ...(options ?? [])]}
     />
   );
   const account = (person: Person): string | null => {
@@ -322,18 +346,18 @@ export function PeoplePage() {
     >
       <StatusLine ref={line}>{said}</StatusLine>
       <PeopleFilters>
-        <SearchBox label={t('app.people.search')} onSearch={setQuery} />
-        {filter('team', team, setTeam, optionsOf(type.data, 'team'))}
-        {filter('job_role', jobRole, setJobRole, optionsOf(type.data, 'job_role'))}
-        {filter(
-          'location',
-          location,
-          setLocation,
-          (locations.data?.items ?? []).map((item) => ({ value: item.id, label: item.name })),
-        )}
+        <SearchBox key={searched.round} label={t('app.people.search')} initial={query} onSearch={searched.write} />
+        {filter('team', team, teams)}
+        {filter('job_role', jobRole, jobRoles)}
+        {filter('location', location, locationChoices)}
         {/* On the line of the lists' controls, not of their names: its box in the middle of theirs. */}
         <Box sx={{ alignSelf: 'flex-end', pb: '7px', [TOUCH]: { pb: '10px' } }}>
-          <CheckboxField name="former" label={t('app.people.showFormer')} onChange={setFormer} />
+          <CheckboxField
+            name="former"
+            label={t('app.people.showFormer')}
+            checked={former}
+            onChange={(on) => choose('former', on ? '1' : '')}
+          />
         </Box>
       </PeopleFilters>
       {result && (
@@ -390,6 +414,7 @@ export function PeoplePage() {
                 id={person.id}
                 name={person.name}
                 to={pageOf(person)}
+                from={from}
                 mark={mark(person)}
                 team={optionText(type.data, 'team', person.fields.team)}
                 jobRole={optionText(type.data, 'job_role', person.fields.job_role)}
@@ -424,7 +449,7 @@ export function PeoplePage() {
             setSaid(
               <>
                 {t('app.people.new.added', { name: person.name })}{' '}
-                <MuiLink component={Link} to={pageOf(person)}>
+                <MuiLink component={Link} to={pageOf(person)} state={from}>
                   {t('app.people.new.open')}
                 </MuiLink>
               </>,
