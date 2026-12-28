@@ -288,7 +288,7 @@ test('Alice makes a webhook whose secret shows once, pings it, opens Plugins and
 
   // The plugins the server runs: CSV among them.
   await openSection(page, AREA, 'app.admin.plugins', t);
-  await expect(page.getByRole('region', { name: 'csv', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'CSV files', exact: true })).toBeVisible();
 
   // The bookings of a workspace as CSV, under the server's name, with a header row.
   await openSection(page, AREA, 'app.admin.data', t);

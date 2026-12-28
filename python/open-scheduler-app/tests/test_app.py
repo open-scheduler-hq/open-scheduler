@@ -137,6 +137,32 @@ def test_the_library_answers_signed_in_members(
     assert client.get("/api/v1/plugins/nothing/ui.js").status_code == 404  # public: no organization needed
 
 
+def test_each_plugin_says_its_name_and_what_it_is_for(
+    client: TestClient, database: Database, clock: FakeClock, tmp_path: Path
+) -> None:
+    """In English and German, as the page of plugins shows them; and each permission its name and its sentence."""
+    settings = app_state(client.app).settings  # type: ignore[arg-type]
+    alice = make_user(database, clock, "alice@x.example", "Alice")
+    acme = make_organization(database, clock, "Acme", alice).id
+    signed_in_client(client, database, settings, clock, alice, acme)
+    english, german = (
+        {plugin["name"]: plugin for plugin in client.get(f"/api/v1/plugins?locale={locale}").json()}
+        for locale in ("en", "de")
+    )
+    assert set(english) == {"ai", "csv", "email", "ics", "notices", "products"}
+    for name, plugin in english.items():
+        keys = [f"{name}.plugin.name", f"{name}.plugin.about"]
+        for permission in plugin["permissions"]:
+            key = f"{name}.permission.{permission.removeprefix(f'{name}.')}"
+            keys += [key, f"{key}.hint"]
+        for key in keys:
+            text, translated = plugin["messages"].get(key), german[name]["messages"].get(key)
+            assert text and translated, key
+            sentence = key.endswith((".about", ".hint"))
+            assert text.endswith(".") is translated.endswith(".") is sentence, key
+            assert text != translated, key  # else German fell back to English
+
+
 def test_the_librarys_reads_are_compressed_and_the_session_isnt(
     client: TestClient, database: Database, clock: FakeClock
 ) -> None:

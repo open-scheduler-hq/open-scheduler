@@ -5,7 +5,7 @@
  */
 import type { Schemas } from '@open-scheduler/core';
 import { useI18n } from '../i18n/provider';
-import { keyOrText } from '../plugins/load';
+import { keyOrText, pluginText } from '../plugins/load';
 import { FieldGroup } from '../ui/field';
 import { FormColumns, FormPart } from '../ui/form-columns';
 import { ADMINISTER } from './administrators';
@@ -112,7 +112,7 @@ export function PermissionBoxes(props: { permissions: readonly PermissionOut[]; 
   const [first, ...rest] = permissionGroups(props.permissions);
   const frame = (group: PermissionGroup) => (
     <RowFrame key={group.plugin ?? ''}>
-      <legend>{group.plugin ?? t('app.roles.corePermissions')}</legend>
+      <legend>{group.plugin ? pluginText(t, group.plugin).name : t('app.roles.corePermissions')}</legend>
       <ChoiceList>
         {group.permissions.map((permission) => {
           const text = permissionText(t, permission);

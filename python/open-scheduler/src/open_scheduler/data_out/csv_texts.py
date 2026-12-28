@@ -8,6 +8,9 @@ __all__ = ["MESSAGES", "TEXTS", "texts"]
 
 MESSAGES: Mapping[str, Mapping[str, str]] = {
     "en": {
+        "csv.plugin.name": "CSV files",
+        "csv.plugin.about": "Bookings, resources and quota balances as files for a spreadsheet, and resources imported "
+        "from one.",
         "csv.too_many_rows": "The export has more than {max, number} rows. Choose a shorter time range or add filters.",
         "csv.too_large": "The file is longer than {limit, number} characters. Split it into several files.",
         "csv.malformed": "The file can't be read as CSV. Check its quotes and save it as CSV text.",
@@ -24,6 +27,9 @@ MESSAGES: Mapping[str, Mapping[str, str]] = {
         "csv.too_many_groups": "The file would make more than {max, number} groups in the tree. Import it in parts.",
     },
     "de": {
+        "csv.plugin.name": "CSV-Dateien",
+        "csv.plugin.about": "Buchungen, Ressourcen und Salden der Kontingente als Dateien für eine "
+        "Tabellenkalkulation, und Ressourcen, die aus einer solchen Datei importiert werden.",
         "csv.too_many_rows": "Der Export hat mehr als {max, number} Zeilen. Wählen Sie einen kürzeren Zeitraum oder "
         "setzen Sie Filter.",
         "csv.too_large": "Die Datei ist länger als {limit, number} Zeichen. Teilen Sie sie in mehrere Dateien auf.",

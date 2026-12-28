@@ -218,7 +218,8 @@ class HookSpec:
     @hookspec
     def messages(self) -> dict[str, dict[str, str]]:
         """The plugin's texts, `{locale: {key: ICU text}}`, keys in its namespace, every key in English, the fallback
-        (M4 spec §9.2). `GET /v1/plugins` hands them to UIs."""
+        (M4 spec §9.2). `GET /v1/plugins` hands them to UIs, which call the plugin by `<plugin>.plugin.name` and say
+        what it is for by `<plugin>.plugin.about`."""
         raise NotImplementedError
 
     @hookspec

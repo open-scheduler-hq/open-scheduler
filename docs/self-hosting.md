@@ -757,9 +757,9 @@ be linked to and the browser's Back closes it:
   list says for each webhook how its last delivery went, and which are switched off.
 - **AI**: whether the organization uses the instance's key, its own or none, what AI may do there, and its use (see
   [AI](#ai)).
-- **Plugins**: each plugin the server runs, its version and what it adds (permissions, field types, rule kinds,
-  templates, notification channels, API endpoints, a user interface), and their settings panels for the
-  organization. Over them it says which ways notices go out.
+- **Plugins**: each plugin the server runs, what it's for, the name `OPEN_SCHEDULER_DISABLED_PLUGINS` knows it by, its
+  version and what it adds (permissions, field types, rule kinds, templates, notification channels, API endpoints, a
+  user interface), and their settings panels for the organization. Over them it says which ways notices go out.
 - **Data**: CSV exports of a workspace's bookings over some days, the resources (every workspace's or one's) and a
   quota's balances on a day, in the screen's language. Without the `csv` plugin it reads "CSV exports are turned off
   on this server."

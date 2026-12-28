@@ -7,6 +7,10 @@ __all__ = ["MESSAGES"]
 
 MESSAGES: Final[dict[str, dict[str, str]]] = {
     "en": {
+        "products.plugin.name": "Products",
+        "products.plugin.about": (
+            "Leave, Equipment & rooms and Resource planning, with the people and locations they share."
+        ),
         "products.people_not_ready": "People isn’t set up yet: enter the company’s country and time zone first.",
         "products.location_unknown": "There’s no such location.",
         "products.location_in_use": "People work at this location: move them to another one first.",
@@ -25,10 +29,21 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.not_a_leave_quota": "There’s no such allowance.",
         "products.not_a_location": "There’s no such location.",
         "products.permission.people_manage": "Manage people",
+        "products.permission.people_manage.hint": "Adds, changes and removes people, and sees their private details.",
         "products.permission.people_manage_planning": "Edit teams, job roles and skills",
+        "products.permission.people_manage_planning.hint": (
+            "Chooses them for each person, but not what there is to choose from; and Resource planning’s open roles."
+        ),
         "products.permission.location_manage": "Manage locations",
+        "products.permission.location_manage.hint": (
+            "Adds, changes and deletes locations, with their public holidays, time zone and working week."
+        ),
         "products.permission.people_invite": "Invite people",
+        "products.permission.people_invite.hint": "Invites the people in People to sign in.",
         "products.permission.directory_search": "Search the directory",
+        "products.permission.directory_search.hint": (
+            "Finds every member and group of the organization, to choose them in a form."
+        ),
         "products.leave.name": "Leave",
         "products.leave.description": (
             "Leave requests approved by the manager, then HR; allowances per location with carry-over and "
@@ -90,7 +105,13 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.planning.notice.missing.type": "a project",
         "products.planning.notice.missing.resource": "someone",
         "products.permission.catalogue_manage": "Manage the equipment catalogue",
+        "products.permission.catalogue_manage.hint": (
+            "Adds, changes and deletes the items and categories of Equipment & rooms."
+        ),
         "products.permission.equipment_out_of_service": "Take items out of service",
+        "products.permission.equipment_out_of_service.hint": (
+            "Blocks an item for a repair, for instance, also where it is booked."
+        ),
         "products.equipment_not_active": "Equipment & rooms isn’t added to this organization.",
         "products.not_a_category": "There’s no such category.",
         "products.not_an_item": "There’s no such item.",
@@ -237,6 +258,10 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         ),
     },
     "de": {
+        "products.plugin.name": "Produkte",
+        "products.plugin.about": (
+            "Urlaub, Geräte & Räume und Ressourcenplanung, mit den gemeinsamen Personen und Standorten."
+        ),
         "products.people_not_ready": "Personen sind noch nicht eingerichtet: Geben Sie zuerst Land und Zeitzone des "
         "Unternehmens an.",
         "products.location_unknown": "Diesen Standort gibt es nicht.",
@@ -259,10 +284,24 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.not_a_leave_quota": "Diesen Anspruch gibt es nicht.",
         "products.not_a_location": "Diesen Standort gibt es nicht.",
         "products.permission.people_manage": "Personen verwalten",
+        "products.permission.people_manage.hint": (
+            "Fügt Personen hinzu, ändert und entfernt sie und sieht ihre privaten Angaben."
+        ),
         "products.permission.people_manage_planning": "Teams, Tätigkeiten und Kenntnisse bearbeiten",
+        "products.permission.people_manage_planning.hint": (
+            "Wählt sie bei jeder Person aus, aber nicht, was zur Auswahl steht; dazu die offenen Stellen der "
+            "Ressourcenplanung."
+        ),
         "products.permission.location_manage": "Standorte verwalten",
+        "products.permission.location_manage.hint": (
+            "Legt Standorte an, ändert und löscht sie, mit Feiertagen, Zeitzone und Arbeitswoche."
+        ),
         "products.permission.people_invite": "Personen einladen",
+        "products.permission.people_invite.hint": "Lädt die Personen aus „Personen“ ein, sich anzumelden.",
         "products.permission.directory_search": "Im Verzeichnis suchen",
+        "products.permission.directory_search.hint": (
+            "Findet alle Mitglieder und Gruppen der Organisation, um sie in einem Formular auszuwählen."
+        ),
         "products.leave.name": "Urlaub",
         "products.leave.description": (
             "Urlaubsanträge, genehmigt von der Führungskraft und dann der Personalabteilung; Ansprüche pro "
@@ -320,7 +359,13 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.planning.notice.missing.type": "ein Projekt",
         "products.planning.notice.missing.resource": "jemandem",
         "products.permission.catalogue_manage": "Gerätekatalog verwalten",
+        "products.permission.catalogue_manage.hint": (
+            "Legt die Gegenstände und Kategorien von Geräte & Räume an, ändert und löscht sie."
+        ),
         "products.permission.equipment_out_of_service": "Gegenstände außer Betrieb nehmen",
+        "products.permission.equipment_out_of_service.hint": (
+            "Sperrt einen Gegenstand, etwa für eine Reparatur, auch wo er gebucht ist."
+        ),
         "products.equipment_not_active": "Geräte & Räume ist in dieser Organisation nicht hinzugefügt.",
         "products.not_a_category": "Diese Kategorie gibt es nicht.",
         "products.not_an_item": "Diesen Gegenstand gibt es nicht.",

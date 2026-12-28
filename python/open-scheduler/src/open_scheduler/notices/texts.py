@@ -89,10 +89,21 @@ _OVERDUE_ITEM: Final = {"en": "an item", "de": "ein Gegenstand"}
 """What an overdue loan's title says of its resources when it can't name them: a thing, not a person."""
 
 
+_PLUGIN: Final = {
+    "en": ("Booking notifications", "Tells people about bookings: requested, approved, changed, cancelled, overdue."),
+    "de": (
+        "Benachrichtigungen zu Buchungen",
+        "Informiert über Buchungen: angefragt, genehmigt, geändert, storniert, überfällig.",
+    ),
+}
+"""What the plugin is called and what it is for, as an admin's list of plugins shows them."""
+
+
 def _built_in() -> dict[str, dict[str, str]]:
     messages: dict[str, dict[str, str]] = {}
     for locale, titles in _TITLES.items():
         texts = messages.setdefault(locale, {})
+        texts["notices.plugin.name"], texts["notices.plugin.about"] = _PLUGIN[locale]
         texts["notices.booking.overdue.missing.resource"] = _OVERDUE_ITEM[locale]
         for kind, title in titles.items():
             texts[f"notices.{kind}.title"] = title
@@ -105,7 +116,7 @@ def _built_in() -> dict[str, dict[str, str]]:
 
 
 MESSAGES: Final[Mapping[str, Mapping[str, str]]] = _built_in()
-"""The built-in plugin `notices`'s messages: its kinds' texts in English and German."""
+"""The built-in plugin `notices`'s messages: its name, and its kinds' texts, in English and German."""
 
 
 def placeholders(text: str) -> set[str]:

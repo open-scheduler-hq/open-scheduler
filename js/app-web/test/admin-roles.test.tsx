@@ -47,7 +47,10 @@ function api(routes: Record<string, Handler> = {}, options: Parameters<typeof ad
     {
       ...namesRoutes([memberOut({ id: 'u-bob', display_name: 'Bob' })]),
       'GET /api/v1/plugins': () =>
-        json([pluginOut('demo', { 'demo.permission.comment': 'Comment on bookings' }), pluginOut('tickets')]),
+        json([
+          pluginOut('demo', { 'demo.permission.comment': 'Comment on bookings', 'demo.plugin.name': 'Demo desk' }),
+          pluginOut('tickets'),
+        ]),
       'GET /api/v1/roles/permissions': () => json(PERMISSIONS),
       'GET /api/v1/roles/{role_id}': (request) => {
         const role = ROLES.find((item) => item.id === request.params.role_id);
@@ -166,7 +169,7 @@ describe('the roles', () => {
         .getByRole('checkbox', { name: /^Hand loans over/ })
         .closest('label')?.textContent,
     ).toContain('Checks bookings out and takes them back');
-    const demo = within(dialog).getByRole('group', { name: 'demo' });
+    const demo = within(dialog).getByRole('group', { name: 'Demo desk' });
     fireEvent.click(await within(demo).findByRole('checkbox', { name: /Comment on bookings/ }));
     const tickets = within(dialog).getByRole('group', { name: 'tickets' });
     expect(within(tickets).getByRole('checkbox', { name: /tickets\.close/ })).toBeTruthy();

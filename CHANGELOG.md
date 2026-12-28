@@ -235,6 +235,10 @@ differently there too: see the end of Changed, and Fixed.
   on the timeline. It wanted the field's key typed in.
 - **The sidebar stays on the account's settings and the installation's**, on a phone the bar at the bottom: it went away
   on Profile and came back on Notifications, in the same menu.
+- **The page of plugins says what each is for**, and calls it and its permissions by name, as the roles do. It listed
+  codes: "csv", "products.people_manage". A plugin brings its name and its sentence among its texts.
+- **A role's product permissions say what they allow**, as the others do: "Search the directory" and "Manage people" had
+  only their names.
 - **Locations shows no arrows for the order while there is only one location.**
 - **Equipment & rooms: Reports leads on when last month has nothing**, as in a new catalogue: "Show this month".
 - **The inbox leads to its settings**: "Notification settings" beside its name, also when it's empty.

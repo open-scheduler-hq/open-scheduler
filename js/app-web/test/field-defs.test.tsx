@@ -179,6 +179,13 @@ describe('FieldDefsEditor', () => {
     expect(row(1).getByRole('textbox', { name: 'Settings (JSON)' })).toBeTruthy();
   });
 
+  it('calls a plugin’s group by the name it brings', async () => {
+    show([], { plugins: [pluginOut('products', { field_types: ['products.location'] })] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a field' }));
+    const select = row(1).getByLabelText('Type');
+    await waitFor(() => expect(select.querySelector('optgroup[label="Products"]')).not.toBeNull());
+  });
+
   it('sends what each kind of row holds', async () => {
     show([], { plugins: [pluginOut('demo', { field_types: ['demo.ticket'] })] });
     const add = await screen.findByRole('button', { name: 'Add a field' });

@@ -25,7 +25,11 @@ const DEMO = pluginOut('demo', {
   field_types: ['demo.ticket', 'demo.note'],
   messages: { 'demo.title': 'Demo settings' },
 });
-const CSV = pluginOut('csv', { version: '0.1.0', builtin: true });
+const CSV = pluginOut('csv', {
+  version: '0.1.0',
+  builtin: true,
+  messages: { 'csv.plugin.name': 'CSV files', 'csv.plugin.about': 'Bookings as files for a spreadsheet.' },
+});
 
 function host() {
   const mounted: { context: SettingsPanelContext; cleaned: boolean }[] = [];
@@ -65,7 +69,7 @@ function host() {
 }
 
 function api(routes: Record<string, Handler> = {}) {
-  return adminApi({ 'GET /api/v1/plugins': () => json([CSV, DEMO]), ...routes });
+  return adminApi({ 'GET /api/v1/plugins': () => json([CSV, DEMO, pluginOut('bare')]), ...routes });
 }
 
 describe('the plugins in the admin area', () => {
@@ -75,12 +79,49 @@ describe('the plugins in the admin area', () => {
     const demo = within(await screen.findByRole('region', { name: 'demo' }));
     expect(demo.getByText('Version 1.2.0')).toBeTruthy();
     expect(demo.queryByText('Built in')).toBeNull();
-    expect(demo.getByText('Field types (2): demo.ticket, demo.note')).toBeTruthy();
+    expect(demo.getByText('Field types (2): demo.ticket · demo.note')).toBeTruthy();
     expect(demo.getByText('Permissions (1): demo.audit')).toBeTruthy();
     expect(demo.getByText('A user interface module')).toBeTruthy();
-    const csv = within(screen.getByRole('region', { name: 'csv' }));
-    expect(csv.getByText('Built in')).toBeTruthy();
-    expect(csv.getByText('Adds nothing to these lists.')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'CSV files' })).getByText('Built in')).toBeTruthy();
+    const bare = within(screen.getByRole('region', { name: 'bare' }));
+    expect(bare.getByText('Adds nothing to these lists.')).toBeTruthy();
+  });
+
+  it('calls a plugin and its permissions by the names it brings, with what it is for', async () => {
+    const { plugins } = host();
+    const named = pluginOut('demo', {
+      version: '1.2.0',
+      permissions: ['demo.audit', 'demo.close'],
+      channels: ['demo.chat'],
+      messages: {
+        'demo.plugin.name': 'Demo desk',
+        'demo.plugin.about': 'Shows what a plugin can do.',
+        'demo.permission.audit': 'Read the audit',
+      },
+    });
+    renderApp(
+      '/o/a/admin/plugins',
+      api({
+        'GET /api/v1/plugins': () =>
+          json([
+            CSV,
+            pluginOut('email', { channels: ['email.email'], messages: { 'email.plugin.name': 'Email' } }),
+            named,
+          ]),
+      }),
+      { plugins },
+    );
+    const demo = within(await screen.findByRole('region', { name: 'Demo desk' }));
+    expect(demo.getByText('Shows what a plugin can do.')).toBeTruthy();
+    // Its own name too: what the server's settings know it by.
+    expect(demo.getByText('demo')).toBeTruthy();
+    expect(demo.getByText('Permissions (2): Read the audit · demo.close')).toBeTruthy();
+    expect(demo.getByText('Notification channels (1): demo.chat')).toBeTruthy();
+    const email = within(screen.getByRole('region', { name: 'Email' }));
+    expect(email.getByText('Notification channels (1): Email')).toBeTruthy();
+    const csv = within(screen.getByRole('region', { name: 'CSV files' }));
+    expect(csv.getByText(/spreadsheet/)).toBeTruthy();
+    expect(csv.queryByText('Adds nothing to these lists.')).toBeNull();
   });
 
   it('says which ways notices go out, and that another one needs a plugin', async () => {
@@ -150,7 +191,7 @@ describe('the plugins in the admin area', () => {
     await waitFor(() => expect(screen.queryByText(/names and settings couldn’t be loaded/)).toBeNull());
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('region', { name: 'csv' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'CSV files' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByText(/names and settings couldn’t be loaded/)).toBeNull();
   });

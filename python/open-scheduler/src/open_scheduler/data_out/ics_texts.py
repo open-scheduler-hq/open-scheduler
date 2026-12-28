@@ -11,6 +11,8 @@ MESSAGES: Mapping[str, Mapping[str, str]] = {
     "en": {
         "ics.busy": "Busy",
         "ics.no": "No",
+        "ics.plugin.name": "Calendar feeds",
+        "ics.plugin.about": "Bookings in other calendars, such as Google Calendar or Outlook.",
         "ics.private": "Private",
         "ics.private_not_allowed": "This server doesn't let calendar feeds include private bookings.",
         "ics.too_many_feeds": "You have {max, number} calendar feeds, the most there may be. Delete one to make "
@@ -20,6 +22,8 @@ MESSAGES: Mapping[str, Mapping[str, str]] = {
     "de": {
         "ics.busy": "Belegt",
         "ics.no": "Nein",
+        "ics.plugin.name": "Kalender-Feeds",
+        "ics.plugin.about": "Buchungen in anderen Kalendern, etwa Google Kalender oder Outlook.",
         "ics.private": "Privat",
         "ics.private_not_allowed": "Dieser Server lässt keine privaten Buchungen in Kalender-Feeds zu.",
         "ics.too_many_feeds": "Sie haben {max, number} Kalender-Feeds, mehr sind nicht möglich. Löschen Sie einen, "

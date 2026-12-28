@@ -18,7 +18,10 @@ const TYPES = [
   { id: 'bt-a', name: 'Lab booking' },
   { id: 'bt-b', name: 'Maintenance' },
 ];
-const KINDS = [{ name: 'demo.max_per_day', plugin: 'demo' }];
+const KINDS = [
+  { name: 'demo.max_per_day', plugin: 'demo' },
+  { name: 'products.qualified', plugin: 'products' },
+];
 const FIELDS = [
   { key: 'site', label: 'Site', type: 'select' },
   { key: 'room', label: 'Room', type: 'text' },
@@ -207,7 +210,10 @@ describe('RulesEditor', () => {
     show();
     await screen.findByRole('group', { name: 'Rules' });
     add('plugin');
-    fireEvent.change(row(1, 'Plugin rule').getByLabelText('Rule'), { target: { value: 'demo.max_per_day' } });
+    const rule = row(1, 'Plugin rule').getByLabelText('Rule');
+    // A plugin is called by the name it brings, else by its own.
+    expect([...rule.querySelectorAll('optgroup')].map((group) => group.label)).toEqual(['demo', 'Products']);
+    fireEvent.change(rule, { target: { value: 'demo.max_per_day' } });
     fireEvent.change(row(1, 'Plugin rule').getByLabelText('Settings (JSON)'), { target: { value: '{"max": 3}' } });
     expect(await save()).toEqual([
       { kind: 'plugin', name: 'demo.max_per_day', params: { max: 3 }, on_violation: 'reject' },

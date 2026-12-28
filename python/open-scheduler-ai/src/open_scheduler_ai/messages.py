@@ -6,6 +6,9 @@ from typing import Final
 __all__ = ["MESSAGES"]
 
 _EN: Final = {
+    "ai.plugin.name": "AI",
+    "ai.plugin.about": "Booking from a sentence, setting up a workspace from a description, and access for assistants "
+    "(MCP).",
     "ai.not_configured": "AI isn't set up for this organization.",
     "ai.no_secret_key": "This server has no secret key to protect stored keys: its operator must set one first.",
     "ai.base_url_not_allowed": "This address isn't one the instance allows; ask the instance's administrator.",
@@ -49,6 +52,9 @@ _EN: Final = {
     ),
 }
 _DE: Final = {
+    "ai.plugin.name": "KI",
+    "ai.plugin.about": "Buchen mit einem Satz, das Einrichten eines Arbeitsbereichs aus einer Beschreibung und der "
+    "Zugang für Assistenten (MCP).",
     "ai.not_configured": "KI ist für diese Organisation nicht eingerichtet.",
     "ai.no_secret_key": (
         "Dieser Server hat keinen geheimen Schlüssel, um gespeicherte Schlüssel zu schützen: "

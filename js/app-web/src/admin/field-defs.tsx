@@ -22,6 +22,7 @@ import { unwrap } from '../api/problems';
 import type { PluginOut } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
+import { pluginText } from '../plugins/load';
 import { useClients } from '../session/session';
 import { CheckboxField, Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { useFormState } from '../ui/form';
@@ -60,7 +61,7 @@ export function useFieldTypes(options: { principalsAllowed?: boolean } = {}): {
     label: t(`app.fieldType.${type}`),
   }));
   const added = (plugins.data ?? []).flatMap((plugin) =>
-    plugin.field_types.map((type) => ({ value: type, label: type, group: plugin.name })),
+    plugin.field_types.map((type) => ({ value: type, label: type, group: pluginText(t, plugin.name).name })),
   );
   return { types: [...core, ...added], problem: plugins.problem, reload: plugins.reload };
 }

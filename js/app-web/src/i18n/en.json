@@ -1697,6 +1697,8 @@
   "app.preview.per.resource": "per resource",
   "app.preview.per.workspace": "for the whole workspace",
   "ai.off": "The AI plugin isn't installed or is switched off on this server.",
+  "ai.plugin.name": "AI",
+  "ai.plugin.about": "Booking from a sentence, setting up a workspace from a description, and access for assistants (MCP).",
   "ai.not_configured": "AI isn't set up for this organization.",
   "ai.no_secret_key": "This server has no secret key to protect stored keys: its operator must set one first.",
   "ai.base_url_not_allowed": "This address isn't one the instance allows; ask the instance's administrator.",
@@ -3236,5 +3238,6 @@
   "products.permission.people_invite": "Invite people",
   "products.permission.directory_search": "Search the directory",
   "products.permission.catalogue_manage": "Manage the equipment catalogue",
-  "products.permission.equipment_out_of_service": "Take items out of service"
+  "products.permission.equipment_out_of_service": "Take items out of service",
+  "products.plugin.name": "Products"
 }

@@ -131,6 +131,20 @@ def send_now(
     )
 
 
+MESSAGES: Final = {
+    "en": {
+        "email.plugin.name": "Email",
+        "email.plugin.about": "Sends notifications by email, once email is set up for the instance.",
+    },
+    "de": {
+        "email.plugin.name": "E-Mail",
+        "email.plugin.about": (
+            "Verschickt Benachrichtigungen per E-Mail, sobald E-Mail für die Instanz eingerichtet ist."
+        ),
+    },
+}
+
+
 class EmailPlugin:
     """The plugin object `create_app` gives the library; `attach` gives it the app's state, made after it."""
 
@@ -142,6 +156,10 @@ class EmailPlugin:
 
     def attach(self, state: "AppState") -> None:
         self._state = state
+
+    @hookimpl
+    def messages(self) -> dict[str, dict[str, str]]:
+        return {locale: dict(texts) for locale, texts in MESSAGES.items()}
 
     @hookimpl
     def job_kinds(self) -> list[JobKind]:

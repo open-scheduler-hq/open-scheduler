@@ -1,6 +1,6 @@
 /**
- * The server's plugins in the admin area (`/o/<id>/admin/plugins`): the ways notices go out; a card per
- * plugin with its version, whether it's built in, and what it adds; the tenant settings panels of the UI plugins,
+ * The server's plugins in the admin area (`/o/<id>/admin/plugins`): the ways notices go out; a card per plugin with
+ * what it is for, its version, whether it's built in, and what it adds; the tenant settings panels of the UI plugins,
  * each under the server plugin it requires (the others under "Other panels"), each on its own page
  * (`plugins/panels/:panel`), mounted with core's `mountSettingsPanel` without a workspace, as part F's user panels.
  */
@@ -16,7 +16,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
 import { PluginsFailed } from '../plugins/failed';
-import { nameOf, usePlugins, useSaysFailed } from '../plugins/load';
+import { keyOrText, nameOf, pluginText, usePlugins, useSaysFailed } from '../plugins/load';
 import { useClients } from '../session/session';
 import { BackLink } from '../ui/back-link';
 import { Empty } from '../ui/empty';
@@ -25,6 +25,7 @@ import { Page } from '../ui/page';
 import { Tag } from '../ui/tag';
 import { Named } from './entry';
 import { Part } from './part';
+import { permissionText } from './permissions';
 
 /** The lists a plugin adds to, in the order the card shows them. */
 const ADDITIONS = ['permissions', 'field_types', 'rule_kinds', 'templates', 'channels'] as const;
@@ -62,32 +63,47 @@ function PluginCard(props: { plugin: PluginOut; panels: readonly { id: string; t
   const { t } = useI18n();
   const id = useId();
   const { plugin } = props;
+  const { name, about } = pluginText(t, plugin.name);
   const adds = ADDITIONS.filter((key) => plugin[key].length > 0);
+  /** Permissions and channels as the other pages call them; the rest are names a template or a rule is written with. */
+  const nameIn = (key: (typeof ADDITIONS)[number], item: string) => {
+    if (key === 'permissions') return permissionText(t, { name: item, plugin: plugin.name }).label;
+    return key === 'channels' ? keyOrText(t, `app.notifications.channel.${item}`, item) : item;
+  };
   return (
     <PluginBox component="section" aria-labelledby={id}>
       <Named as="div">
         <Typography variant="h2" id={id}>
-          {plugin.name}
+          {name}
         </Typography>
         {plugin.builtin && <Tag>{t('app.plugins.builtin')}</Tag>}
+        {name !== plugin.name && (
+          <Typography component="code" variant="body2" sx={{ color: 'text.secondary' }}>
+            {plugin.name}
+          </Typography>
+        )}
         {plugin.version && (
           <Typography component="span" variant="body2" sx={{ color: 'text.secondary' }}>
             {t('app.plugins.version', { version: plugin.version })}
           </Typography>
         )}
       </Named>
+      {about && <Typography>{about}</Typography>}
       {adds.length > 0 || plugin.routes || plugin.ui ? (
         <Adds>
           {adds.map((key) => (
             <li key={key}>
-              {t(`app.plugins.adds.${key}`, { count: plugin[key].length, names: plugin[key].join(', ') })}
+              {t(`app.plugins.adds.${key}`, {
+                count: plugin[key].length,
+                names: plugin[key].map((item) => nameIn(key, item)).join(' · '),
+              })}
             </li>
           ))}
           {plugin.routes && <li>{t('app.plugins.adds.routes')}</li>}
           {plugin.ui && <li>{t('app.plugins.adds.ui')}</li>}
         </Adds>
       ) : (
-        <Typography sx={{ color: 'text.secondary' }}>{t('app.plugins.addsNothing')}</Typography>
+        !about && <Typography sx={{ color: 'text.secondary' }}>{t('app.plugins.addsNothing')}</Typography>
       )}
       {props.panels.length > 0 && (
         <>

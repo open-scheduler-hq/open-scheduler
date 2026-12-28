@@ -213,3 +213,14 @@ export function nameOf(
 ): string {
   return keyOrText(t, key) || t(`app.unnamed.${part}`);
 }
+
+/**
+ * What a plugin is called and what it is for, by its texts `<plugin>.plugin.name` and `<plugin>.plugin.about`: without
+ * them its own name, which the server's settings know it by, and nothing.
+ */
+export function pluginText(t: (code: string) => string, plugin: string): { name: string; about: string | null } {
+  return {
+    name: keyOrText(t, `${plugin}.plugin.name`, plugin),
+    about: keyOrText(t, `${plugin}.plugin.about`, '') || null,
+  };
+}

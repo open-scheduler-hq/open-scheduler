@@ -1697,6 +1697,8 @@
   "app.preview.per.resource": "je Ressource",
   "app.preview.per.workspace": "für den ganzen Arbeitsbereich",
   "ai.off": "Das KI-Plugin ist auf diesem Server nicht installiert oder ausgeschaltet.",
+  "ai.plugin.name": "KI",
+  "ai.plugin.about": "Buchen mit einem Satz, das Einrichten eines Arbeitsbereichs aus einer Beschreibung und der Zugang für Assistenten (MCP).",
   "ai.not_configured": "KI ist für diese Organisation nicht eingerichtet.",
   "ai.no_secret_key": "Dieser Server hat keinen geheimen Schlüssel, um gespeicherte Schlüssel zu schützen: Der Betreiber muss zuerst einen festlegen.",
   "ai.base_url_not_allowed": "Diese Adresse ist auf dieser Instanz nicht erlaubt; fragen Sie die Administration der Instanz.",
@@ -3236,5 +3238,6 @@
   "products.permission.people_invite": "Personen einladen",
   "products.permission.directory_search": "Im Verzeichnis suchen",
   "products.permission.catalogue_manage": "Gerätekatalog verwalten",
-  "products.permission.equipment_out_of_service": "Gegenstände außer Betrieb nehmen"
+  "products.permission.equipment_out_of_service": "Gegenstände außer Betrieb nehmen",
+  "products.plugin.name": "Produkte"
 }

@@ -2146,8 +2146,10 @@ English text, in ICU message syntax filled in from the params. A check may also 
 `field.invalid_type` or `booking.too_long`, which has the core's text. `GET /v1/plugins?locale=de-AT` gives each
 plugin's texts for a locale, falling back key by key to `de`, then to English. The app's role screens name a plugin's
 permission by its text `<plugin>.permission.<rest>` (`tickets.permission.close` for `tickets.close`), with
-`<plugin>.permission.<rest>.hint` as its sentence; without one, the permission's own name shows. Continuing the
-example:
+`<plugin>.permission.<rest>.hint` as its sentence; without one, the permission's own name shows. The plugin itself is
+called by `<plugin>.plugin.name` there, and on the app's page of plugins, which adds `<plugin>.plugin.about`, a sentence
+on what it's for; without them it's called by its own name. (So don't name a notice kind `<plugin>.plugin`: its texts
+would have the same keys.) Continuing the example:
 
 ```python
 import re
