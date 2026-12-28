@@ -61,7 +61,9 @@ describe('a workspace’s settings panel', () => {
     });
     const fake = api({ 'GET /api/v1/plugins': () => slow.then(() => json([])) });
     renderApp(`${BASE}/panels/demo.space`, fake, { plugins: host().plugins });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Settings' });
+    // A moment after it is drawn it has the focus: the reader takes it from there.
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     expect(screen.getAllByRole('heading', { name: 'Lab' })).toHaveLength(1);
     const tree = screen.getByRole('link', { name: 'Tree' });
     tree.focus();
