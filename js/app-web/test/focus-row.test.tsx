@@ -113,6 +113,19 @@ describe('useFocusRow', () => {
     expect(document.activeElement).toBe(row('Cem'));
   });
 
+  it('leaves the focus to who has gone on to another dialog before the list came', async () => {
+    const ways = world();
+    const opener = await saving();
+    await closes(ways);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(opener); // as a screen reader does: no press, no key
+    fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Name' }), { key: 'D' });
+    act(() => ways.shows());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('takes the second press of a double click on “Save” for no going on', async () => {
     const ways = world();
     await saving();

@@ -184,8 +184,9 @@ test('nobody who is off is cut off beside the Team calendar’s title, and namin
   }
 
   // One strip that can't be read leaves the other's button whole: what it is about, and how many.
+  // The notice stands clear of the page's button, and in the window.
   await page.route('**/api/v1/plugins/products/locations*', (route) => route.abort());
-  for (const size of sizes) {
+  for (const size of phone ? sizes : [...[920, 1200, 1340].map((width) => ({ width, height: 800 })), ...sizes]) {
     if (size) await page.setViewportSize(size);
     await page.goto(`/o/${organization}/leave/calendar`);
     await expect(main.getByRole('button', { name: t('app.retry'), exact: true })).toBeVisible();
@@ -196,6 +197,17 @@ test('nobody who is off is cut off beside the Team calendar’s title, and namin
       return [...element.children].filter((part) => part.getBoundingClientRect().right > right).length;
     });
     expect.soft(out, `${size?.width} px`).toBe(0);
+    const hidden = await main.locator('.read-problem:visible').evaluate((notice) => {
+      const button = document.querySelector('[data-page-actions]')?.getBoundingClientRect();
+      const strip = notice.closest('section')?.getBoundingClientRect();
+      return [notice, ...notice.querySelectorAll('button')].filter((part) => {
+        const { top, right, bottom, left } = part.getBoundingClientRect();
+        const under =
+          button && right > button.left && left < button.right && bottom > button.top && top < button.bottom;
+        return under || right > (strip?.right ?? 0) + 1 || right > innerWidth;
+      }).length;
+    });
+    expect.soft(hidden, `the notice, ${size?.width} px`).toBe(0);
     expect.soft((await measured(page)).across, `${size?.width} px`).toBeLessThanOrEqual(0);
   }
 });

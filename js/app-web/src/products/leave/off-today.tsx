@@ -234,7 +234,9 @@ const Beside = styled('div')(({ theme }) => ({
   display: 'flex',
   alignItems: 'flex-start',
   gap: '8px 24px',
-  [theme.breakpoints.down('md')]: { flexDirection: 'column' },
+  // What went wrong with one of them takes a line of its own where it has no room beside the other.
+  '&:has(.read-problem)': { flexWrap: 'wrap' },
+  [theme.breakpoints.down('md')]: { '&, &:has(.read-problem)': { flexFlow: 'column' } },
 }));
 
 /**
@@ -300,8 +302,15 @@ function Strip(props: {
         alignItems: 'flex-start',
         gap: 1.5,
         minWidth: 0,
-        // What went wrong takes no more of the line than the other strip.
-        ...(short && read.problem ? { flex: { md: '1 1 0' } } : {}),
+        // What went wrong is as wide as it needs to be read, under the title where that leaves it no room.
+        ...(short && read.problem
+          ? {
+              flexWrap: 'wrap',
+              flex: { md: '3 1 27rem' },
+              maxWidth: '100%',
+              '& > .read-problem': { flex: '1 1 15rem', minWidth: 0 },
+            }
+          : {}),
       }}
     >
       <Typography
