@@ -153,13 +153,15 @@ def find_items(
     cursor: str | None,
     limit: int,
     only: Collection[uuid.UUID] | None = None,
+    earliest: datetime | None = None,
 ) -> FoundPage:
     """The page of items from `cursor` on, of `category` and under `site` when given, and among `only`; `free`: only
     those without issues;
-    `q`: only those with it in their name or their place, ignoring case and the spaces around it. Reads on until
-    `limit` items are found or `MAX_LOOKED` were looked at."""
+    `q`: only those with it in their name or their place, ignoring case and the spaces around it; `earliest`: the first
+    start that is taken, now unless it's given. Reads on until `limit` items are found or `MAX_LOOKED` were looked
+    at."""
     now = session.now()
-    if start < now:
+    if start < (earliest or now):
         raise _invalid("start", "past")
     if end <= start:
         raise _invalid("end", "not_after_start")

@@ -182,6 +182,14 @@ class Usable:
     today: date
 
     @property
+    def whole_days(self) -> bool:
+        return self.booking_type.granularity in ("day", "half_day")
+
+    def earliest(self, now: datetime) -> datetime:
+        """The first start that can still be asked for: now, or by the day today, though its midnight is over."""
+        return datetime.combine(self.today, time.min, zone(self.time_zone)) if self.whole_days else now
+
+    @property
     def needs_approval(self) -> bool:
         return self.link.needs_approval or self.booking_type.approval != "none"
 
@@ -300,7 +308,7 @@ def show_link(session: SchedulerSession, opened: Opened, *, by_email: bool) -> L
         soonest=soonest,
         farthest=farthest,
         minute_step=booking_type.minute_step or 1,
-        whole_days=booking_type.granularity in ("day", "half_day"),
+        whole_days=usable.whole_days,
         needs_approval=usable.needs_approval or not by_email,
         by_email=by_email,
         privacy_url=link.privacy_url,
@@ -402,12 +410,13 @@ def _find(
         cursor=cursor,
         limit=MOST_ITEMS,
         only=[only] if only is not None else None,
+        earliest=usable.earliest(session.now()),
     )
 
 
 def check_times(usable: Usable, start: datetime, end: datetime, now: datetime) -> None:
     """422 at the field for times no link takes: over, turned round, or longer than anything is booked."""
-    if start < now:
+    if start < usable.earliest(now):
         raise ValidationFailed([Issue("value.invalid", ("start",), {"reason": "past"})])
     if end <= start:
         raise ValidationFailed([Issue("value.invalid", ("end",), {"reason": "not_after_start"})])

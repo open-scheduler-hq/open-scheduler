@@ -457,6 +457,32 @@ def test_an_address_that_grows_when_it_is_compared_is_refused(front: Front, room
     assert refused["errors"][0]["path"] == ["email"]
 
 
+def test_what_is_booked_by_the_day_can_be_booked_today(front: Front) -> None:
+    """The page opens on today, whose midnight is over; what is confirmed later that day holds, a day later no more."""
+    item = front.shop.item("Van", "loan")
+    all_day = {day: [{"start": "00:00", "end": "24:00"}] for day in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}
+    front.shop.call("PUT", f"{API}/hours", {"weeks": [{"days": all_day}]}, status=200, user="ada")
+    listed = f"/booking-types?workspace_id={front.shop.call('GET', API, status=200, user='ada')['workspace_id']}"
+    [loans] = [t for t in front.shop.call("GET", listed, status=200, user="ada")["items"] if t["name"] == "Loan items"]
+    front.shop.call("PATCH", f"/booking-types/{loans['id']}", {"granularity": "day"}, status=200, user="ada")
+    link = front.code(item)
+    shown = front.send("/link", {"link": link}, status=200)
+    assert (shown["whole_days"], shown["today"]) == (True, "2027-03-10")
+    yesterday, today, tomorrow = (f"2027-03-{day:02}T23:00:00Z" for day in (8, 9, 10))
+    free = front.send("/items", {"link": link, "start": today, "end": tomorrow}, status=200)
+    assert (len(free["items"]), free["issues"]) == (1, [])
+    refused = front.ask(link, item, yesterday, today, status=422)
+    assert refused["errors"][0]["path"] == ["start"]
+    front.ask(link, item, today, tomorrow)
+    front.ask(link, item, today, tomorrow, email="max@visitor.example")
+    mine, late = (code_of(email.url) for email in front.mail())
+    front.clock.on(hours=10)
+    assert front.send("/visit/confirm", {"visit": mine}, status=200)["state"] == "requested"
+    front.clock.on(hours=6)
+    refused = front.send("/visit/confirm", {"visit": late}, status=409)
+    assert refused["params"]["issues"] == [{"code": "value.invalid", "params": {"reason": "past"}}]
+
+
 @pytest.mark.parametrize("day", ["0001-01-01", "9999-12-31"])
 def test_a_day_no_calendar_holds_is_refused_at_its_field(front: Front, room: str, day: str) -> None:
     link = front.code(room)
