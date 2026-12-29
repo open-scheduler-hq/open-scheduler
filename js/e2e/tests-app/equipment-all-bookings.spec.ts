@@ -70,9 +70,12 @@ for (const run of RUNS) {
       await page.goto(`/o/${organization}/equipment/all`);
       await expect(page.getByRole('heading', { level: 1, name: t('products.equipment.page.all') })).toBeVisible();
 
-      // Every item under its site and group, on today, by the day; a week and a month too. The retired one isn't booked
-      // today, so it has no row.
+      // Every item under its site and group, on today, by the day; a week and a month too. The one retired yesterday has
+      // a row while it is booked around the period, and none in a year without a booking of it.
+      await page.goto(`/o/${organization}/equipment/all?date=${addDays(day, 365)}`);
       await expect(treeRows(page)).toHaveText(everything);
+      await page.goto(`/o/${organization}/equipment/all`);
+      await expect(treeRows(page)).toHaveText([...everything, retired]);
       await expect(button('app.equipment.plan.day')).toHaveAttribute('aria-pressed', 'true');
       await fits(page);
       for (const view of ['week', 'month', 'day']) {
@@ -206,7 +209,7 @@ test('All bookings: drawn in the month, a booking runs from opening to closing; 
     await drawDays(page, SHELF, first, last);
     await expect(dialog).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
-  await expect(dialog.getByRole('status')).toHaveText(t('app.equipment.book.free'));
+  await expect(dialog.getByText(t('app.equipment.book.free'), { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: t('app.equipment.book.submit'), exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const found = await every<{ start: string; end: string; resources: { resource_id: string }[] }>(
@@ -244,7 +247,7 @@ test('All bookings: drawn in the month, a booking runs from opening to closing; 
   await drag();
   await expect(question.locator('.os-dialog-body p')).toHaveText([
     `${guest.name} · Team sync`,
-    `${guest.name} · ${ROOMS[0]}`,
+    ROOMS[0],
     /^Before: /,
     /^After: /,
     `${guest.name} will be told.`,
