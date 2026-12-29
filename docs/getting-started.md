@@ -2077,10 +2077,10 @@ changed inside them.
 even when the plugin decided they may: a plugin that lets someone tag their bookings may still need to change a record
 they can't. `session.as_plugin()` writes as the plugin, in the caller's `session.write()`, after `authorize()`
 allowed one of the plugin's own actions in that write: checks inside the block answer as for the plugin's jobs. A
-route that only reads does the same in its `session.read()`, and so waits for nobody's write. It
-works only on a session that serves the plugin's own route, not inside another `as_plugin()`, and is a `RuntimeError`
-otherwise. Inside it, the services return what they return to the plugin's jobs, private values included, so don't
-hand that to the user as it is. Records and events keep the user as their actor, and the events name the plugin in
+route that only reads does the same in its `session.read()`, where nothing can be written, and so waits for nobody's
+write. It works only on a session that serves the plugin's own route, not inside another `as_plugin()`, and is a
+`RuntimeError` otherwise. Inside it, the services return what they return to the plugin's jobs, private values included,
+so don't hand that to the user as it is. Records and events keep the user as their actor, and the events name the plugin in
 `via`; the plugin's handlers skip events with its own `via`, as they skip its jobs' writes. Use it to keep derived
 records in step, never to skip a check the user should face. A booking written with `override_rules` inside the block is
 also saved over a capacity conflict, which comes back as an overridden warning: for a booking that has to stand beside

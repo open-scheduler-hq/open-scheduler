@@ -287,8 +287,8 @@ class SchedulerSession:
         join it, so they commit or roll back with it, and their reads and checks see its changes; one that raises
         leaves nothing of what it did, so the caller may catch the error and carry on. `savepoint()` undoes several
         calls, and the block's own rows, together. SQLite lets one write in at a time: `wait`, how many seconds at most
-        to wait for another (None: half a minute; 0 for what may as well be written later), then it's refused, which
-        `open_scheduler.storage.database_busy(error)` tells."""
+        to wait for another (None: half a minute; a moment for what may as well be written later); then it's refused,
+        which `open_scheduler.storage.database_busy(error)` tells."""
         with self._ctx.write(dry_run=dry_run, wait=wait) as s:
             yield s
 
@@ -320,7 +320,7 @@ class SchedulerSession:
             plugin = self._ctx.plugin
             if plugin is not None and action in self._ctx.plugins.actions and action.partition(".")[0] == plugin:
                 checked: set[str] = s.info.setdefault(PLUGIN_CHECKED_KEY, set())
-                checked.add(plugin)  # `as_plugin()` may follow, in this write (M10 spec §3.3)
+                checked.add(plugin)  # `as_plugin()` may follow, in this operation (M10 spec §3.3)
 
     def verified_member_by_email(self, email: str) -> str | None:
         """The host's verified member with `email` (`hooks.VerifiedMemberLookup`, M10 spec §4.2), asked with this

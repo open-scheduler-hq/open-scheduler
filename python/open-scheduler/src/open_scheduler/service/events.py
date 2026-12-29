@@ -53,7 +53,7 @@ MIN_RETENTION = timedelta(hours=1)
 
 _PENDING = "open_scheduler.pending_events"
 AS_PLUGIN_KEY: Final = "open_scheduler.as_plugin"
-"""In a write's session `info` while `session.as_plugin()` runs: the plugin's name (M10 spec §3.3)."""
+"""In a read's or write's session `info` while `session.as_plugin()` runs: the plugin's name (M10 spec §3.3)."""
 # They change with every write, or with the clock (`overdue`), so alone they're no change.
 _UNCOUNTED = frozenset({"updated_at", "version", "overdue"})
 

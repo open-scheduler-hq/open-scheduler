@@ -74,7 +74,7 @@ def operation_running() -> bool:
 
 CONTEXT_KEY: Final = "open_scheduler.context"  # in an operation's session `info`: the context whose operation it is
 WRITE_KEY: Final = "open_scheduler.write"  # in a write's session `info`: True
-PLUGIN_CHECKED_KEY: Final = "open_scheduler.plugin_checked"  # plugins whose own action was allowed in this write
+PLUGIN_CHECKED_KEY: Final = "open_scheduler.plugin_checked"  # plugins whose own action this operation allowed
 _ASSIGNMENTS = "open_scheduler.assignments"
 _RESOURCE_USERS = "open_scheduler.resource_users"
 _UNLINKED_PEOPLE = "open_scheduler.unlinked_people"  # resources that are people without a user (M3 spec §2.3)
