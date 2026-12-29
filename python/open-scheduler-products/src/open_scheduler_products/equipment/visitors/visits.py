@@ -71,7 +71,7 @@ CLIENT_ASKS: Final = 10  # an hour, from one client
 ADDRESS_EMAILS: Final = 3  # an hour, to one address
 ADDRESS_AHEAD: Final = 5  # bookings not over yet, for one address
 KEY_LENGTH: Final = 320  # `osp_products_visit.email_key`
-LABEL: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")  # between a domain name's dots
+LABEL: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")  # between a domain name's dots
 HOUR: Final = timedelta(hours=1)
 UNCONFIRMED: Final = timedelta(hours=24)
 KEPT: Final = timedelta(days=30)  # after the booking ends
@@ -171,30 +171,35 @@ def _one_line(value: str) -> str:
     return value
 
 
-def _letters(email: str) -> str:
-    """Whose an address is: letter for letter, apart from upper and lower case. Only the same person sees, cancels or
-    deletes what was asked for with it."""
-    return email.strip().lower()
+def _domain(value: str) -> str | None:
+    """A domain name as an email's envelope has it, in lower case: letters, digits and hyphens between its dots, one in
+    other letters than ours as IDNA 2008 allows it (`xn--…`). So `müller.example` and its `xn--…` are one, and so are
+    all the full stops IDNA knows (`。`). None for anything else, such as a name without a dot, or numbers: a domain's
+    last part isn't one, and `127.0.0.1` is the server's own address."""
+    found = value.lower()
+    if not found.isascii():
+        try:
+            found = idna.encode(unicodedata.normalize("NFC", found), uts46=False).decode("ascii")
+        except (idna.IDNAError, UnicodeError):
+            return None
+    labels = found.split(".")
+    fits = len(found) <= 253 and len(labels) > 1 and all(LABEL.fullmatch(label) for label in labels)
+    return found if fits and not labels[-1].isdigit() else None
+
+
+def _mailbox(email: str) -> str:
+    """Whose an address is: what stands before the @ letter for letter, apart from upper and lower case, at its domain,
+    however that is written (`_domain`). Only the same person sees, cancels or deletes what was asked for with it."""
+    local, _, domain = email.strip().rpartition("@")
+    return f"{local.lower()}@{_domain(domain) or domain.lower()}"
 
 
 def _key(email: str) -> str:
     """The address as the emails to it are counted: one in wide letters is `vera@…` too. **For counting alone**: that
-    and `straße@…` may be other people's mailboxes than `vera@…` and `strasse@…` (`_letters`). `vera+1@…` counts as
+    and `straße@…` may be other people's mailboxes than `vera@…` and `strasse@…` (`_mailbox`). `vera+1@…` counts as
     another, though both may reach one mailbox: who means it always finds one more, so what holds a person is the
-    approver, not a count. Whoever has the same letters has the same key."""
-    return unicodedata.normalize("NFKC", _letters(email)).casefold()
-
-
-def _a_domain(value: str) -> bool:
-    """A domain name with a dot: letters, digits and hyphens. One in other letters than ours is as IDNA 2008 allows it,
-    which is how an email's envelope has it; as `xn--…` any works."""
-    if not value.isascii():
-        try:
-            value = idna.encode(unicodedata.normalize("NFC", value.lower()), uts46=False).decode("ascii")
-        except (idna.IDNAError, UnicodeError):
-            return False
-    labels = value.split(".")
-    return len(value) <= 253 and len(labels) > 1 and all(LABEL.fullmatch(label) for label in labels)
+    approver, not a count. One mailbox always has one key."""
+    return unicodedata.normalize("NFKC", _mailbox(email)).casefold()
 
 
 def _an_email(value: str) -> str:
@@ -203,7 +208,7 @@ def _an_email(value: str) -> str:
     before the @: who makes a link of an address encodes it."""
     local, at, domain = value.rpartition("@")
     odd = any(c.isspace() or not c.isprintable() or c in '<>()[]\\,;:"@' for c in local)
-    if not at or not local or len(local) > 64 or odd or not _a_domain(domain) or len(_key(value)) > KEY_LENGTH:
+    if not at or not local or len(local) > 64 or odd or _domain(domain) is None or len(_key(value)) > KEY_LENGTH:
         raise PydanticCustomError("value.invalid", "not an email address", {"reason": "not_an_email"})
     return value
 
@@ -364,7 +369,7 @@ def _one_person(visit: VisitRow, other: VisitRow) -> bool:
         return True
     if visit.confirmed_at is None or visit.email is None or other.email is None:
         return False
-    return _letters(visit.email) == _letters(other.email)
+    return _mailbox(visit.email) == _mailbox(other.email)
 
 
 def _guest_of(s: OSSession, visit: VisitRow) -> uuid.UUID | None:

@@ -449,6 +449,9 @@ def test_a_visitor_cant_say_what_only_the_server_decides(front: Front, room: str
         f"v@{'x' * 64}.example",
         "v@ｘ.example",
         "v@i❤.example",
+        "v@127.0.0.1",
+        "v@127。0。0。1",
+        "v@x.example.7",
     ],
 )
 def test_what_isnt_an_address_is_refused_at_its_field(front: Front, room: str, email: str) -> None:
@@ -477,12 +480,11 @@ def test_an_address_of_any_country_is_taken_as_it_was_typed(front: Front, room: 
 
 
 def test_an_address_that_grows_when_it_is_compared_is_refused(front: Front, room: str) -> None:
-    """`ß` is compared as `ss`: there is room for 320 characters, whatever the database."""
-    link, local = front.code(room), "ß" * 63
-    front.ask(link, room, email=f"{local}@{'.'.join(['a' * 60] * 3)}.example")
-    longer = f"{local}@{'.'.join(['ß' * 45] * 4)}.example"
-    assert len(longer) < 256
-    refused = front.ask(link, room, status=422, email=longer[:-5])
+    """`ﬃ` is compared as `ffi`: there is room for 320 characters, whatever the database."""
+    link, local = front.code(room), "ﬃ" * 60
+    fits = f"{local}@{'.'.join(['a' * 60] * 2)}.example"
+    front.ask(link, room, email=fits)
+    refused = front.ask(link, room, status=422, email=fits.replace("@", "@longer-by-this."))
     assert refused["errors"][0]["path"] == ["email"]
 
 
@@ -766,6 +768,46 @@ def test_an_address_that_only_looks_alike_is_somebody_elses(front: Front, room: 
     front.visit(other, status=404)
     assert (front.visit(first)["state"], names(front)) == ("requested", ["Hers"])
     assert sorted(booking["status"] for booking in front.bookings()) == ["cancelled", "requested"]
+
+
+ONE_MAILBOX = [
+    ("vera@mail.visitor.example", "vera@mail。visitor.example"),
+    ("vera@mail.visitor.example", "Vera@mail．visitor｡Example"),
+    ("vera@müller.example", "vera@xn--mller-kva.example"),
+    ("vera@xn--mller-kva.example", "VERA@MU\u0308LLER.example"),
+]
+
+
+@pytest.mark.parametrize(("first", "second"), ONE_MAILBOX)
+def test_a_mailbox_is_one_however_its_domain_is_written(front: Front, room: str, first: str, second: str) -> None:
+    """Email to both reaches the same person, so they see, hold and delete one lot; it goes to the address as typed."""
+    link = front.code(room)
+    mine = front.confirmed(link, room, email=first)
+    front.ask(link, room, ELEVEN, NOON, email=second)
+    [email] = front.mail()
+    assert email.to == second
+    other = code_of(email.url)
+    front.send("/visit/confirm", {"visit": other}, status=200)
+    assert len({booking["booked_for"] for booking in front.bookings()}) == 1
+    assert front.visit(mine)["forgetting"] == {"now": 2, "cancels": 2, "later": 0}
+    front.ask(link, room, NOON, "2027-03-15T12:00:00Z", email=first)
+    front.ask(link, room, NOON, "2027-03-15T12:00:00Z", email=second)
+    assert len(front.mail()) == 1  # the hour's third, by all their spellings
+    front.send("/visit/forget", {"visit": other}, status=200)
+    front.visit(mine, status=404)
+    assert names(front) == []
+
+
+def test_a_domain_of_other_letters_is_another_mailbox(front: Front, room: str) -> None:
+    """IDNA 2008 keeps `ß`: `straße.example` isn't `strasse.example`, neither for a person nor for the count."""
+    link = front.code(room)
+    mine = front.confirmed(link, room, email="vera@straße.example")
+    front.confirmed(link, room, ELEVEN, NOON, email="vera@strasse.example")
+    assert front.visit(mine)["forgetting"] == {"now": 1, "cancels": 1, "later": 0}
+    for _ in range(2):
+        for domain in ("straße", "strasse"):
+            front.ask(link, room, NOON, "2027-03-15T12:00:00Z", email=f"vera@{domain}.example")
+    assert len(front.mail()) == 4
 
 
 def test_an_admin_deletes_nothing_of_whose_address_only_looks_alike(front: Front, room: str) -> None:
