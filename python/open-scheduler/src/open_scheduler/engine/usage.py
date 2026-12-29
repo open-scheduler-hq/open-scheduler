@@ -4,7 +4,7 @@ The service stores the result as usage rows when it writes a booking, so a later
 the past.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -33,31 +33,43 @@ def booking_usage(
     tz: ZoneInfo,
     holidays: HolidayLookup = holiday_names,
     capacities: Mapping[str, Decimal] | None = None,
+    groups: Collection[str] | None = None,
 ) -> dict[str, dict[date, Decimal]]:
     """What `booking` uses of `quota`, per subject and local date in `tz`; dates that use nothing are left out.
 
     Only active bookings of the quota's types use it. Subjects: each resource, on its own calendar (`per: resource`);
-    the user it's for (`per: user`, none for nobody) or `""` (`per: workspace`), working when any of the booking's
-    resources works. A
-    resource without a calendar, or missing from `calendars`, works all the time.
+    the user it's for (`per: user`, none for nobody), each of that user's `groups` the quota covers (`per: group`: the
+    booking counts whole in every one) or `""` (`per: workspace`), working when any of the booking's resources works.
+    A resource without a calendar, or missing from `calendars`, works all the time.
+
+    `groups`: the groups of the user it's for. Only a quota `per: group` reads them, and it raises without them: a
+    caller that didn't look them up must not let a booking past its limit.
 
     With `weight: "share"` on an hours unit (M8 spec §4.4), each resource's time counts times the booking's amount on
     it over its capacity (`capacities`, by resource id; a missing or non-positive capacity, or no amount, counts
-    whole), and the user's or the workspace's usage adds up each resource's share instead of counting the time once.
+    whole), and the user's, a group's or the workspace's usage adds up each resource's share instead of counting the
+    time once.
     """
     if not booking.active or booking.booking_type_id not in quota.booking_type_ids:
         return {}
     resources = list(dict.fromkeys(allocation.resource_id for allocation in booking.allocations))
-    groups: dict[str, list[Calendar | None]]
+    counted: dict[str, list[Calendar | None]]
     match quota.per:
         case QuotaPer.RESOURCE:
-            groups = {resource: [calendars.get(resource)] for resource in resources}
+            counted = {resource: [calendars.get(resource)] for resource in resources}
         case QuotaPer.USER:
             if booking.booked_for is None:
                 return {}
-            groups = {booking.booked_for: [calendars.get(resource) for resource in resources]}
+            counted = {booking.booked_for: [calendars.get(resource) for resource in resources]}
+        case QuotaPer.GROUP:
+            if booking.booked_for is None or not quota.group_ids:
+                return {}
+            if groups is None:
+                raise ValueError(f"quota {quota.id} counts per group: the groups of the booking's person are missing")
+            everyones = [calendars.get(resource) for resource in resources]
+            counted = {group: everyones for group in sorted(quota.group_ids.intersection(groups))}
         case QuotaPer.WORKSPACE:
-            groups = {"": [calendars.get(resource) for resource in resources]}
+            counted = {"": [calendars.get(resource) for resource in resources]}
     result: dict[str, dict[date, Decimal]] = {}
     measured: dict[tuple[int, ...], dict[date, Decimal]] = {}
 
@@ -72,7 +84,7 @@ def booking_usage(
 
     if quota.weight == "share" and quota.unit in (QuotaUnit.HOURS, QuotaUnit.WORKING_HOURS):
         shares = _shares(booking, capacities or {})
-        for subject in groups:
+        for subject in counted:
             members = [subject] if quota.per is QuotaPer.RESOURCE else resources
             parts = [
                 {day: amount * shares[resource] for day, amount in measure([calendars.get(resource)]).items()}
@@ -87,7 +99,7 @@ def booking_usage(
             }:
                 result[subject] = amounts
         return result
-    for subject, group in groups.items():
+    for subject, group in counted.items():
         if amounts := measure(group):
             result[subject] = dict(amounts)
     return result
