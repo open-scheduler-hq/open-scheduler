@@ -53,6 +53,7 @@ __all__ = [
     "equipment_workspace_id",
     "item_of",
     "lock_catalogue",
+    "lock_imports",
     "maintenance_type",
     "mark_item",
     "name_free",
@@ -158,22 +159,36 @@ def category_types(s: Session) -> dict[uuid.UUID, uuid.UUID]:
 
 
 def lock_catalogue(s: Session, workspace_id: uuid.UUID) -> None:
-    """Make the writes that add or rename a category, or import items with their places, take turns until the write
-    ends: two at once would each find a name free, or a place missing, and make it twice. A PostgreSQL transaction
-    lock of the catalogue's own, so nobody who books or changes an item waits for it; SQLite's writes take turns
-    anyway. Call it before what it guards is read."""
+    """Make the writes that add or rename a category, imports among them, take turns until the write ends: two at once
+    would each find a name free and take it. Call it before what it guards is read, and after `lock_imports`."""
+    _take_turns(s, f"open_scheduler.equipment.catalogue:{workspace_id}")
+
+
+def lock_imports(s: Session, workspace_id: uuid.UUID) -> None:
+    """Make the imports of items with their places take turns, their checks too, until the write ends: two at once would
+    each find a place missing and make it twice. A check writes the items as well, to undo them, so without its turn it
+    could end up waiting for an import that waits for it, and PostgreSQL would end one of the two."""
+    _take_turns(s, f"open_scheduler.equipment.imports:{workspace_id}")
+
+
+def _take_turns(s: Session, key: str) -> None:
+    """Hold `key` until the write ends: a PostgreSQL transaction lock of the catalogue's own, so nobody who books or
+    changes an item waits for it. SQLite's writes take turns anyway."""
     if s.get_bind().dialect.name == "postgresql":
-        key = f"open_scheduler.equipment.catalogue:{workspace_id}"
         s.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
     s.info.pop(_TYPES, None)  # another write may have added a category while this one waited
 
 
-def name_free(s: Session, name: str, workspace_id: uuid.UUID, own: EquipmentCategoryRow | None = None) -> None:
-    """Hold the catalogue (`lock_catalogue`), so that the name stays free until the write ends, and refuse one that is
-    taken: 409 `products.category_name_taken` when another resource type of the tenant (another category's, People's
-    person type, one made in Advanced) or another booking type of Equipment's workspace (Maintenance) has `name`,
-    ignoring case and spaces: a category's name is both. The category `own`'s two names stay its own."""
-    lock_catalogue(s, workspace_id)
+def name_free(
+    s: Session, name: str, workspace_id: uuid.UUID, own: EquipmentCategoryRow | None = None, *, hold: bool = True
+) -> None:
+    """Hold the catalogue (`lock_catalogue`), so that the name stays free until the write ends (without `hold`, for a
+    check that keeps nothing, it's only looked at), and refuse one that is taken: 409 `products.category_name_taken`
+    when another resource type of the tenant (another category's, People's person type, one made in Advanced) or another
+    booking type of Equipment's workspace (Maintenance) has `name`, ignoring case and spaces: a category's name is both.
+    The category `own`'s two names stay its own."""
+    if hold:
+        lock_catalogue(s, workspace_id)
     kinds = s.execute(select(ResourceType.id, ResourceType.name))
     booked = s.execute(select(BookingType.id, BookingType.name).where(BookingType.workspace_id == workspace_id))
     mine: set[uuid.UUID] = set() if own is None else {own.resource_type_id, own.booking_type_id}
@@ -227,11 +242,13 @@ def add_category(
     *,
     language: str = "en",
     external_id: str | None = None,
+    dry_run: bool = False,
 ) -> EquipmentCategoryRow:
     """Make a category, in the write that is running. Both its types get `external_id` (the wizard's presets, or a
     category left behind), else one of their own; a resource type or a booking type of the workspace that has it
     already is taken as it is: the sample organization's, or a type an earlier Equipment left with its items.
-    Maintenance may block its items too."""
+    Maintenance may block its items too. With `dry_run`, for a check that undoes it all, Maintenance's row stays alone:
+    whoever adds another category at the same time changes it too, and would wait for the check."""
     external_id = external_id or _own_external_id(preset)
     hours = session.calendars.list(external_id=HOURS_ID, limit=1).items
     kinds = session.resource_types.list(external_id=external_id, limit=1).items
@@ -261,7 +278,7 @@ def add_category(
             )
         )
     )
-    maintenance = maintenance_type(session, workspace_id)
+    maintenance = None if dry_run else maintenance_type(session, workspace_id)
     if maintenance is not None:
         blocked = session.booking_types.get(maintenance).resource_type_ids
         if kind.id not in blocked:

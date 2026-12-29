@@ -1,7 +1,8 @@
 """Importing items (M10 spec §6.3, §3.13): the core's resource import of a category's type as the caller, matched by
 external id, into Equipment's tree (a row's `path` names its groups); all rows or none. A file with several categories
-comes in parts, each one category's rows, in one write that also makes the categories it lacks. Imports take turns with
-each other and with the writes that add or rename a category (`lock_catalogue`)."""
+comes in parts, each one category's rows, in one write that also makes the categories it lacks. Imports, and
+their checks, take turns with each other (`lock_imports`); one that may make categories also does with the writes that
+add or rename one (`lock_catalogue`)."""
 
 import uuid
 from typing import Annotated
@@ -17,7 +18,15 @@ from open_scheduler.errors import ValidationFailed
 from open_scheduler.schemas import IMPORT_MAX_CHARS, ResourceImportOut, ResourceImportRowOut
 from open_scheduler.service import SchedulerSession
 
-from .categories import CategoryIn, add_category, category_row, equipment_workspace_id, lock_catalogue, name_free
+from .categories import (
+    CategoryIn,
+    add_category,
+    category_row,
+    equipment_workspace_id,
+    lock_catalogue,
+    lock_imports,
+    name_free,
+)
 
 __all__ = [
     "MAX_PARTS",
@@ -108,7 +117,7 @@ def import_items(session: SchedulerSession, data: ItemsImportIn, *, permission: 
     with session.write() as s:
         workspace = equipment_workspace_id(session)
         session.authorize(permission)
-        lock_catalogue(s, workspace)
+        lock_imports(s, workspace)
         row = category_row(s, data.category_id)
         return import_resources(
             session,
@@ -130,8 +139,10 @@ def import_catalogue(session: SchedulerSession, data: CatalogueImportIn, *, perm
             workspace = equipment_workspace_id(session)
             session.authorize(permission)
             _within_limits(data.parts)
-            lock_catalogue(s, workspace)
-            answer = _import_parts(session, workspace, data.parts)
+            lock_imports(s, workspace)
+            if not data.dry_run:  # a check keeps no category: whoever adds one needn't wait for it
+                lock_catalogue(s, workspace)
+            answer = _import_parts(session, workspace, data.parts, dry_run=data.dry_run)
             if data.dry_run or not answer.applied:
                 raise _KeepNothing(answer)
     except _KeepNothing as kept:
@@ -157,12 +168,14 @@ def _within_limits(parts: list[ImportPartIn]) -> None:
         raise ValidationFailed([Issue("csv.too_many_rows", ("parts",), {"limit": csv_import.MAX_ROWS})])
 
 
-def _import_parts(session: SchedulerSession, workspace: uuid.UUID, parts: list[ImportPartIn]) -> CatalogueImportOut:
+def _import_parts(
+    session: SchedulerSession, workspace: uuid.UUID, parts: list[ImportPartIn], *, dry_run: bool
+) -> CatalogueImportOut:
     tree: ImportTree | None = None
     clean = True
     answers: list[ImportPartOut] = []
     for index, part in enumerate(parts):
-        kind = _category(session, workspace, part)
+        kind = _category(session, workspace, part, dry_run=dry_run)
         tree = tree or ImportTree(session, workspace)
         try:
             answer = import_resources(
@@ -184,13 +197,14 @@ def _import_parts(session: SchedulerSession, workspace: uuid.UUID, parts: list[I
     return CatalogueImportOut(applied=clean, parts=answers)
 
 
-def _category(session: SchedulerSession, workspace: uuid.UUID, part: ImportPartIn) -> uuid.UUID:
+def _category(session: SchedulerSession, workspace: uuid.UUID, part: ImportPartIn, *, dry_run: bool) -> uuid.UUID:
     """The part's category, made when it names a new one: its resource type's id."""
     with session.read() as s:
         if part.category_id is not None:
             return category_row(s, part.category_id).resource_type_id
         new = part.new_category
         assert new is not None  # ImportPartIn takes one of the two
-        name_free(s, new.name, workspace)
+        name_free(s, new.name, workspace, hold=not dry_run)
     with session.as_plugin():
-        return add_category(session, workspace, new.name, new.preset, language=new.language).resource_type_id
+        row = add_category(session, workspace, new.name, new.preset, language=new.language, dry_run=dry_run)
+        return row.resource_type_id

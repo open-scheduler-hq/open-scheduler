@@ -9,6 +9,7 @@ import pytest
 
 from open_scheduler.hooks import User
 from open_scheduler.storage import Database
+from open_scheduler_products.equipment import catalogue_import
 from open_scheduler_products.equipment.catalogue_import import CatalogueImportIn, import_catalogue
 from open_scheduler_products.equipment.routes import CATALOGUE
 
@@ -145,3 +146,66 @@ def test_whoever_books_doesnt_wait_for_an_import(shop: Shop) -> None:
         importer.join()
         adder.join()
     assert [status for status, _ in added] == [201]
+
+
+def test_whoever_adds_a_category_doesnt_wait_for_a_check(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A check of thousands of rows takes a minute or two and keeps nothing: categories and bookings go on meanwhile."""
+    laptop = shop.item("Laptop 1", "loan")
+    checked, done = threading.Event(), threading.Event()
+    real = catalogue_import.import_resources
+
+    def slowly(*args: Any, **options: Any) -> Any:
+        answer = real(*args, **options)
+        checked.set()
+        done.wait(20)
+        return answer
+
+    monkeypatch.setattr(catalogue_import, "import_resources", slowly)
+    answers: list[tuple[int, Any]] = []
+    added: list[tuple[int, Any]] = []
+    checking = _post(shop, IMPORT, _new("Cameras", _rows("A")) | {"dry_run": True})
+    adding = _post(shop, f"{API}/categories", {"name": "Tablets"})
+    checker = threading.Thread(target=lambda: answers.append(checking()))
+    adder = threading.Thread(target=lambda: added.append(adding()))
+    checker.start()
+    try:
+        assert checked.wait(10)
+        shop.book("loan", laptop, "2026-12-14T08:00:00Z", "2026-12-15T08:00:00Z")
+        adder.start()
+        adder.join(5)
+        assert [status for status, _ in added] == [201]
+        assert checker.is_alive()
+    finally:
+        done.set()
+        checker.join()
+        adder.join()
+    assert [(status, body["applied"]) for status, body in answers] == [(200, False)]
+    assert "cameras" not in _names(shop) and "tablets" in _names(shop)
+
+
+def test_a_check_beside_the_import_of_the_same_file_answers(shop: Shop) -> None:
+    body = {"category_id": shop.types["loan"], "csv": _rows("A")}
+    new = _new("Cameras", _rows("C"))
+    outcomes = _at_once(
+        _post(shop, ITEMS, body),
+        _post(shop, ITEMS, body | {"dry_run": True}),
+        _post(shop, IMPORT, new),
+        _post(shop, IMPORT, new | {"dry_run": True}),
+    )
+    statuses = [status for status, _ in outcomes]
+    assert statuses[:3] == [200, 200, 200], outcomes
+    assert statuses[3] in (200, 409), outcomes  # 409: the category was there already
+    assert _names(shop).count("cameras") == 1
+    assert len(_groups(shop)) == len(set(_groups(shop)))
+
+
+def test_a_check_never_costs_an_import_of_the_same_items(shop: Shop) -> None:
+    """Both write the items, the check to undo them: in two orders each would wait for the other's, and PostgreSQL
+    would end one of them, the import as well as the check."""
+    head, *rows = _rows("A", 300).splitlines()
+    other_way = "\n".join([head, *reversed(rows)]) + "\n"
+    for kind in ("loan", "instrument"):
+        body = {"category_id": shop.types[kind], "csv": "\n".join([head, *rows]).replace("A-", f"{kind}-") + "\n"}
+        check = {**body, "csv": other_way.replace("A-", f"{kind}-"), "dry_run": True}
+        outcomes = _at_once(_post(shop, ITEMS, body), _post(shop, ITEMS, check))
+        assert [(status, answer.get("applied")) for status, answer in outcomes] == [(200, True), (200, False)]
