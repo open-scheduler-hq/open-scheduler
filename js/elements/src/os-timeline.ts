@@ -40,10 +40,10 @@ import type {
   EventModel,
   ProjectModelCommunity,
   ResourceModel,
+  Scheduler,
   SchedulerConfig,
   ViewPreset,
 } from '@bryntum/scheduler-community';
-import { Scheduler } from '@bryntum/scheduler-community';
 // Bryntum's German texts; English is built in.
 import '@bryntum/scheduler-community/lib/Scheduler/localization/De.js';
 import '@bryntum/scheduler-community/lib/Scheduler/localization/EnGb.js';
@@ -158,6 +158,7 @@ import { type Ground, nearer, pixels, type Span } from './reach';
 import { RowHeight, TIMELINE_ROW } from './row-height';
 import { skipScrollMeasure } from './scroll-measure';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
+import { SteadyScheduler } from './steady-scheduler';
 import { storeEvent } from './store';
 import { syllables } from './syllables';
 import { parseTheme, showTheme } from './theme';
@@ -969,7 +970,7 @@ export class OsTimeline extends HTMLElement {
 
   #createScheduler(view: View, visible: Range): Scheduler {
     const rowHeight = this.#pageRow?.read();
-    const scheduler = new Scheduler({
+    const scheduler = new SteadyScheduler({
       appendTo: this.#container,
       rootElement: this.#root,
       height: '100%',

@@ -5,7 +5,16 @@
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { inBackground } from '../background';
-import { bookedByTheMinute, onScreen, open, requestsTo, showsAllOf, showWorkspace, VACATION_ROWS } from './helpers';
+import {
+  bookedByTheMinute,
+  onScreen,
+  open,
+  requestsTo,
+  showsAllOf,
+  showWorkspace,
+  treeRows,
+  VACATION_ROWS,
+} from './helpers';
 
 const DAY_MS = 86_400_000;
 
@@ -868,3 +877,57 @@ test('the month and the week that begin on screen are named where they begin', a
   await expect(names.filter({ hasText: /^KW 53 · Dez\.? 2026$/ })).toBeInViewport({ ratio: 1 });
   await expect(names.filter({ hasText: /^KW 1 · Jan\.? 2027$/ })).toBeAttached();
 });
+
+/** How a phone-wide window gets as wide as a screen: at once, dragged slowly, or while the element is hidden. */
+const WIDENED = {
+  'made as wide as a screen': async (page: Page) => {
+    await page.setViewportSize({ width: 1400, height: 800 });
+  },
+  'dragged as wide as a screen': async (page: Page) => {
+    for (let width = 400; width <= 1400; width += 25) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(16);
+    }
+  },
+  'made as wide as a screen while the element is hidden': async (page: Page) => {
+    const show = await hide(page);
+    await page.setViewportSize({ width: 1400, height: 800 });
+    await page.waitForTimeout(400);
+    await show();
+  },
+};
+
+for (const [view, narrow, wide, period, dayWidth] of [
+  ['month', '2026-12-17', '2026-12-01', 'December 2026', 40],
+  ['week', '2026-12-18', '2026-12-13', 'Week 50, 2026', 100],
+] as const) {
+  for (const [widened, widen] of Object.entries(WIDENED)) {
+    test(`a ${view} in a phone-wide window ${widened} stays in its days, scrolled on or not`, async ({ page }) => {
+      // The screen stays as it is while a window on it is dragged; Playwright's has the window's size.
+      await page.addInitScript(() => {
+        Object.defineProperties(Screen.prototype, { width: { get: () => 1440 }, height: { get: () => 900 } });
+      });
+      await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z')); // a Friday
+      await page.setViewportSize({ width: 390, height: 800 });
+      await open(page, 'locale=en&view=year');
+      for (const days of [0, 1.5, 10.5]) {
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.goto(`/?locale=en&view=${view}`);
+        await expect(treeRows(page).first()).toBeVisible();
+        await opensOn(page, narrow);
+        if (days > 0) {
+          await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node, by) => {
+            node.scrollLeft += by;
+          }, days * dayWidth);
+        }
+        await page.waitForTimeout(600);
+        const [scrolled] = await onScreen(page);
+        await widen(page);
+        await page.waitForTimeout(1000); // a jump may come late
+        // Scrolled on, a little or a lot, the user stays where they are, to the hour.
+        expect((await onScreen(page))[0], `${days} days on`).toBe(days > 0 ? scrolled : `${wide} 00:00`);
+        if (days === 0) await expect(title(page)).toHaveText(period);
+      }
+    });
+  }
+}

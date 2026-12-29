@@ -492,8 +492,12 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
   a month want; the year needs its days fitted, so the timeline replaces the model's `calculateTickSize` for it. A drag
   sets the resolution to its type's: with a type booked by the minute, a year of 1,205 px was 525,600 px wide for a
   moment when the window's width changed while the bar was held.
-- **`infiniteScroll` builds its span from the width** (about five screens around the date): made 1 px wide, as in a tab
-  in the background, it holds a few days, and the axis stands somewhere else once the element gets its width.
+- **`infiniteScroll` builds its span from the width** (about five times it on either side of the date): made 1 px wide,
+  as in a tab in the background, it holds a few days, and the axis stands somewhere else once the element gets its
+  width. `checkTimeAxisScroll` moves the span once less than one width is left on a side (`bufferCoef` ×
+  `bufferThreshold`), so an axis that gets three times as wide is near its end all at once, and `maintainVisibleStart`
+  then scrolls to a place the elements aren't long enough for yet: the view lands months away. Our `SteadyScheduler`
+  answers both settings by the screen's size, which stays as a window is dragged, so another width never moves the span.
 - **A scheduler made while its element is hidden** (`display: none`) has one tick, stretched to the axis's width once
   it's shown (`tickSize` 1,105 px where the preset asks for 40), until the first `scrollToDate`.
 - **Hidden in the middle of a `scrollToDate`** and shown again, the axis has its scroll position back, but Bryntum

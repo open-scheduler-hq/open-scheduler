@@ -247,6 +247,8 @@ differently there too: see the end of Changed, and Fixed.
 - **Filter and Resources open while the page still loads.** Pressed that early, their panel closed again by itself, or
   stayed without its lists. It now stays open and gets its lists as they come, with what you typed. Typing in it then no
   longer loses the booking types the page had picked.
+- **A timeline made much wider keeps its days.** A month or a week opened in a phone-wide window that was then made as
+  wide as a screen, at once, by dragging it or while the timeline was hidden, went to another month and stayed there.
 - **The timeline's header names a month or a week where it begins.** The name stood in the middle of it, so the next
   month's was out of sight while its first days were on screen. A week is named in the page's language, "KW 1 · Jan.
   2027" in German; it said "w.01 Dez 2027" there.
