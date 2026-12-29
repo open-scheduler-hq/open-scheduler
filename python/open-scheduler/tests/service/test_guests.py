@@ -7,7 +7,8 @@ from datetime import datetime
 
 import pytest
 from fastapi import Request
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import select, update
 
 from open_scheduler.engine import BookingStatus
 from open_scheduler.engine.approval import field_principals
@@ -15,10 +16,19 @@ from open_scheduler.errors import Conflict, Forbidden, NotFound, RuleRejected
 from open_scheduler.hooks import AuthCheck, User, VisitorEmail, VisitorHost, guest_user_id, is_guest, reserved_user_id
 from open_scheduler.permissions import decide
 from open_scheduler.plugins import hookimpl
-from open_scheduler.schemas import AllocationIn, BookingIn, BookingPatch, QuotaIn, SeriesIn, SeriesPatch
+from open_scheduler.schemas import (
+    AllocationIn,
+    BookingIn,
+    BookingPatch,
+    QuotaIn,
+    ResourceIn,
+    ResourcePatch,
+    SeriesIn,
+    SeriesPatch,
+)
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
-from open_scheduler.storage.models import Event, Job, NoticeRecipient
+from open_scheduler.storage.models import Event, Job, NoticeRecipient, Resource
 
 from .build import booking_type, place, resource, workspace
 from .privacy_build import hookless
@@ -186,6 +196,32 @@ def test_nobody_else_books_for_a_guest(scheduler: Scheduler, lab: Lab) -> None:
         with pytest.raises(Forbidden) as refused:
             s.series.update(series.id, SeriesPatch(booked_for=GUEST))
         assert refused.value.code == "plugin.only"
+
+
+@pytest.mark.parametrize("user_id", [GUEST, "open-scheduler", "plugin:desk"])
+def test_no_resource_is_a_guest_nor_another_of_the_librarys_own(user_id: str) -> None:
+    for model, body in ((ResourceIn, {"resource_type_id": uuid.uuid4(), "name": "Vera"}), (ResourcePatch, {})):
+        with pytest.raises(ValidationError) as refused:
+            model.model_validate({**body, "user_id": user_id})
+        [error] = refused.value.errors()
+        assert (error["loc"], error["type"], error.get("ctx")) == (
+            ("user_id",),
+            "value.invalid",
+            {"reason": "reserved"},
+        )
+
+
+def test_a_booking_for_whom_its_row_is_isnt_a_guests_either(scheduler: Scheduler, db: Database, lab: Lab) -> None:
+    """A row that names a guest, stored before that was refused: a booking on it that names nobody is for its user."""
+    with db.session("acme") as stored, stored.begin():
+        stored.execute(update(Resource).where(Resource.id == lab.room.id).values(user_id=GUEST))
+    body = lab.body(NOW + hours(1), NOW + hours(2))
+    weekly = {**body.model_dump(exclude_unset=True), "rule": "FREQ=WEEKLY;COUNT=2"}
+    with scheduler.session("acme", MIA) as s:
+        for book in (lambda: s.bookings.create(body), lambda: s.series.create(SeriesIn.model_validate(weekly))):
+            with pytest.raises(Forbidden) as refused:
+                book()
+            assert refused.value.code == "plugin.only"
 
 
 def test_a_member_changes_a_guests_booking_and_it_stays_theirs(scheduler: Scheduler, lab: Lab) -> None:

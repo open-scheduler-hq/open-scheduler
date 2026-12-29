@@ -152,9 +152,9 @@ class Series:
             _covering(occurrences, allocations)
             if "booked_for" in data.model_fields_set:
                 booked_for = data.booked_for
-                steps.guard_guest(self._ctx, s, booked_for)
             else:
                 booked_for = access.default_booked_for(s, [r for r, _ in allocations], self._ctx.user.id)
+            steps.guard_guest(self._ctx, s, booked_for)
             defs = field_defs(booking_type.field_defs)
             types = self._ctx.plugins.field_types
             fields, field_issues = kept_values(defs, types, {}, data.fields)  # M4 spec §7

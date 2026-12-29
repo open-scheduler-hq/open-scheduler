@@ -36,6 +36,7 @@ from .engine.fields import FieldDef, FieldOption, FieldType, json_object_check
 from .engine.localtime import MAX_ZONE_LENGTH, UnknownZone, zone
 from .engine.texts import TEXT_LOCALE_PATTERN, best_tag
 from .engine.types import Blocks, OnConflict
+from .hooks import reserved_user_id
 
 __all__ = [
     "EARLIEST_DATE",
@@ -322,6 +323,15 @@ Description = Annotated[str, Field(max_length=10_000)]
 ExternalId = Annotated[str, Field(min_length=1, max_length=255)]
 UserId = Annotated[str, Field(min_length=1, max_length=255)]  # a user as the host knows them (M3 spec §2)
 GroupId = Annotated[str, Field(min_length=1, max_length=255)]  # a group as the host knows it (M3 spec §3.2)
+
+
+def _hosts_own(value: str) -> str:
+    if reserved_user_id(value):  # a row that is a guest or a plugin would let anyone book for them by leaving it out
+        raise PydanticCustomError("value.invalid", "this user id is reserved for the library", {"reason": "reserved"})
+    return value
+
+
+ResourceUserId = Annotated[UserId, AfterValidator(_hosts_own)]  # whom a resource is: somebody the host knows
 Metadata = Annotated[dict[str, Any], AfterValidator(_metadata_size)]
 Fields = dict[str, Any]
 Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -809,7 +819,7 @@ class ResourceIn(_In):
     capacity: Amount | None = None  # left out: the type's default_capacity
     fields: Fields = Field(default_factory=dict)
     calendar_id: uuid.UUID | None = None  # None: the type's calendar, if it has one (M2 spec §3.4)
-    user_id: UserId | None = None  # the user this resource is, for people (M3 spec §2.1)
+    user_id: ResourceUserId | None = None  # the user this resource is, for people (M3 spec §2.1)
     active_until: date | None = Field(default=None, description=_ACTIVE_UNTIL_DOC)
     description: Description | None = None
     metadata: Metadata = Field(default_factory=dict)
@@ -824,7 +834,7 @@ class ResourcePatch(_Patch):
     capacity: Amount | None = None
     fields: Fields | None = None
     calendar_id: uuid.UUID | None = None
-    user_id: UserId | None = None
+    user_id: ResourceUserId | None = None
     active_until: date | None = Field(default=None, description=_ACTIVE_UNTIL_DOC)
     description: Description | None = None
     metadata: Metadata | None = None
