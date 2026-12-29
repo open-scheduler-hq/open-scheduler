@@ -177,3 +177,46 @@ def test_a_quota_created_during_a_booking_delete_finishes(scheduler: Scheduler, 
     )
     assert results == ["ok", "ok"]  # not an IntegrityError (a 500) for usage of the deleted booking
     assert balance_of(s, made[0], office.alice, JAN_4).used == 0
+
+
+def test_a_quota_deleted_before_another_changes_waits_for_a_booking_write_first(
+    scheduler: Scheduler, s: SchedulerSession
+) -> None:
+    """One write may delete a quota and make another count its type: it holds the counting before the first, or a
+    booking of the type that holds the counting and waits for the deleted quota's row would deadlock with it."""
+    office = make_office(s)
+    quota = annual_leave(s, office)
+    other_quota = annual_leave(s, office, name="Other", booking_type_ids=[office.training.id])
+    deleted, booked = threading.Event(), threading.Event()
+    outcomes: dict[str, str] = {}
+
+    def both(other: SchedulerSession) -> None:
+        with other.write():
+            other.quotas.delete(quota.id)
+            deleted.set()
+            booked.wait(1)  # it waits for this write, whichever lock it asks for first
+            types = [office.training.id, office.vacation.id]
+            other.quotas.update(other_quota.id, QuotaPatch(booking_type_ids=types))
+
+    def book(other: SchedulerSession) -> None:
+        assert deleted.wait(10)
+        if scheduler.db.dialect_name == "postgresql":  # on SQLite it couldn't start before the other ends
+            days_off(other, office, office.alice, JAN_4, date(2027, 1, 8))
+        booked.set()
+
+    def run(name: str, write: Callable[[SchedulerSession], object]) -> None:
+        try:
+            with scheduler.session("acme", ALICE) as other:
+                write(other)
+            outcomes[name] = "ok"
+        except Exception as error:
+            outcomes[name] = type(error).__name__
+
+    threads = [threading.Thread(target=run, args=args) for args in (("quotas", both), ("booking", book))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+    assert outcomes == {"quotas": "ok", "booking": "ok"}
+    if scheduler.db.dialect_name == "postgresql":
+        assert balance_of(s, other_quota, office.alice, JAN_4).used == 5

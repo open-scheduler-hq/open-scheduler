@@ -284,7 +284,7 @@ class _QuotaAccess:
         counted: tuple[BookingTypeOut, ...] | None = None,
     ) -> Quota:
         """The quota, authorized for `quota.write` (M10 spec §3.1), locked, read again, and authorized again as it is
-        now. `counting`: the write changes which types it counts, so it first holds its workspace's quota counting
+        now. `counting`: the write changes which types are counted, so it first holds its workspace's quota counting
         exclusive (`Database.lock_quota_counting`)."""
         quota = get_or_404(s, Quota, quota_id)
         get_or_404(s, Workspace, quota.workspace_id)
@@ -509,7 +509,8 @@ class Quotas(_QuotaAccess):
     def delete(self, id: uuid.UUID) -> None:
         """Deleting a quota deletes its grants, allowances and usage."""
         with self._ctx.write() as s:
-            quota = self._writable(s, id, op="delete", body=None, part_of_quota=False)
+            # Holding the counting, as creating one does: one write may delete a quota and make another count its type.
+            quota = self._writable(s, id, op="delete", body=None, part_of_quota=False, counting=True)
             # Its grants, allowances and usage go with it: only its own event (M3 spec §5.2).
             events.deleted(s, "quota", quota_out(quota), workspace_id=quota.workspace_id)
             for model in (QuotaUsage, QuotaGrant, QuotaAllowance):
