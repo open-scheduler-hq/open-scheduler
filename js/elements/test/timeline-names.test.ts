@@ -35,7 +35,7 @@ function rules(css: string): Rule[] {
 const NARROW = '.os-toolbar-narrow ~ .os-root';
 const ALL = rules(CSS);
 const CELLS = ALL.filter((rule) => rule.selectors.some((selector) => /\.b-tree-cell-value\b/.test(selector)));
-/** Narrow, a name with a plugin's note under it (`resourceNote`). */
+/** A name with a plugin's note under it (`resourceNote`): on a wide element, then narrow. */
 const NOTED = CELLS.filter((rule) =>
   rule.selectors.every((selector) => selector.endsWith(':has(> .os-resource-note)')),
 );
@@ -86,13 +86,26 @@ describe("a timeline's names", () => {
 
   it('keep their two lines where a plugin says something under them, which has the third', () => {
     expect(NOTED.map((rule) => [rule.selectors.length, Object.fromEntries(rule.declarations)])).toEqual([
+      [1, { 'line-height': 'min(1lh, 33px)' }],
       [1, { '-webkit-line-clamp': '3', 'line-clamp': '3' }],
     ]);
-    expect(NOTED[0]?.selectors[0]?.startsWith(NARROW)).toBe(true);
+    expect(NOTED.map((rule) => rule.selectors[0]?.startsWith(NARROW))).toEqual([false, true]);
     const [note] = ALL.filter((rule) => rule.selectors.includes('.os-resource-note'));
     // Three lines fit the row: the note's is smaller than the name's.
     expect(note?.declarations.get('display')).toBe('block');
     expect(Number.parseFloat(note?.declarations.get('font-size') ?? '')).toBeLessThanOrEqual(0.8);
+  });
+
+  it('fit the row with what a plugin says under them, in a text twice as large too', () => {
+    const wide = ALL.filter((rule) => rule.selectors.includes('.b-tree-cell-value:has(> .os-resource-note)'));
+    const note = ALL.filter((rule) => rule.selectors.includes('.os-resource-note'));
+    const most = [...wide, ...note].map((rule) => {
+      const [, part, pixels] = rule.declarations.get('line-height')?.match(/^min\(([\d.]+)lh, (\d+)px\)$/) ?? [];
+      return [Number(part), Number(pixels)];
+    });
+    // As they'd be else, the note's smaller by its text; together never higher than Bryntum's row.
+    expect(most.map(([part]) => part)).toEqual([1, 0.8]);
+    expect(most.reduce((sum, [, pixels = Number.NaN]) => sum + pixels, 0)).toBeLessThanOrEqual(60);
   });
 
   it('stay on one line on a wide element, as before', () => {

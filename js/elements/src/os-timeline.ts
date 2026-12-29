@@ -941,7 +941,7 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * A resource row's tooltip on the tree column: its name, first picture and fields, after
+   * A resource row's tooltip on the tree column: its name, what a plugin says under it, first picture and fields, after
    * a 500 ms hover; none for a group row. Its picture comes through the element's client, never an `<img>` URL.
    */
   #createResourceTip(scheduler: Scheduler): Tooltip {
@@ -964,7 +964,8 @@ export class OsTimeline extends HTMLElement {
         const picture = resourcePicture(resource, types);
         const url = picture && this.#images ? await this.#images.url(picture) : null;
         const locale = this.#options?.locale ?? 'en';
-        const deps = { locale, encode: StringHelper.encodeHtml, names: principalNames(read) };
+        const note = this.#plugins.resourceNote(() => resource);
+        const deps = { locale, encode: StringHelper.encodeHtml, names: principalNames(read), note };
         return resourceTooltipHtml(resource, types, deps, url);
       },
     });

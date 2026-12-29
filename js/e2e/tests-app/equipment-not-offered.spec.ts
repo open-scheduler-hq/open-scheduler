@@ -1,8 +1,8 @@
 /**
  * An item that takes no new bookings (M10 spec §6.3): a room retired since it was booked has its row on All bookings and
  * on Rooms' timeline while something is booked in it. A time drawn there, and another room's booking dropped there, are
- * refused with a sentence before anything is asked; what is booked there moves within the row and to another room's. In
- * an organization of its own, open day and night, on the next day.
+ * refused with a sentence before anything is asked; what is booked there moves within the row and to another room's. Its
+ * note stays whole in a large text. In an organization of its own, open day and night, on the next day.
  */
 import { addDays, PEOPLE, signedIn } from './api';
 import { dragTo, drawHours, ROOMS, shop, still, todayHere } from './equipment-plan';
@@ -91,3 +91,45 @@ for (const [name, path] of [
     expect((await stored(left.id)).room).toBe(rooms[1].id);
   });
 }
+
+test('at a text of 200% the row holds the name and its note, and pointing at it says all of the note', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'chromium', 'the browser’s text size, through its own protocol');
+  const t = textsOf('en');
+  const alice = await signedIn(PEOPLE.alice);
+  const { organization, add, library } = await shop(alice, `Large text ${tagOf('en', info)}`, 'en');
+  const day = addDays(todayHere(), 1);
+  const hall = await add(HALL, 'room');
+  await library('POST', '/bookings', {
+    booking_type_id: hall.type,
+    start: `${day}T08:00:00Z`,
+    end: `${day}T10:00:00Z`,
+    resources: [{ resource_id: hall.id }],
+  });
+  await library('PATCH', `/resources/${hall.id}`, { active_until: addDays(todayHere(), -1) });
+
+  await signIn(page, PEOPLE.alice, t);
+  const client = await page.context().newCDPSession(page);
+  const row = treeRows(page).filter({ hasText: HALL });
+  const note = row.locator('.os-resource-note');
+  for (const size of [16, 32]) {
+    await client.send('Page.setFontSizes', { fontSizes: { standard: size, fixed: size } });
+    await page.goto(`/o/${organization}/equipment/all?date=${day}`);
+    await expect(note).toHaveText(t('app.equipment.plan.retired'));
+    await expect
+      .poll(async () => {
+        const [outer, name, under] = [
+          await row.boundingBox(),
+          await row.locator('.b-tree-cell-value').boundingBox(),
+          await note.boundingBox(),
+        ];
+        if (!outer || !name || !under) return 'not drawn';
+        const [top, bottom] = [name.y - outer.y, outer.y + outer.height - (under.y + under.height)];
+        return top >= -0.5 && bottom >= -0.5 ? 'fits' : `${top} above, ${bottom} below`;
+      })
+      .toBe('fits');
+  }
+  await row.locator('.b-tree-cell').hover();
+  await expect(page.locator('.os-resource-tip-note')).toHaveText(t('app.equipment.plan.retired'));
+});

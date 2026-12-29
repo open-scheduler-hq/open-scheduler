@@ -171,6 +171,12 @@
   text-overflow: ellipsis;
 }
 
+/* A name and what a plugin says under it are as high as they'd be else, but together never higher than Bryntum's row
+   (60 px), which cut both lines in half at a text of 200%. The tooltip says all of it. */
+.b-tree-cell-value:has(> .os-resource-note) {
+  line-height: min(1lh, 33px);
+}
+
 /* Narrow, a name takes two lines before its ellipsis: on one line the 120 px cut it after a few letters. It breaks
    between words; a word longer than the line is hyphenated by the browser in the page's language, or, where it can't,
    at the element's own marks ("Entwick-lung"). Only a word without either is broken anywhere rather than run out of
@@ -203,6 +209,7 @@
 /* What a plugin says under a name (`resourceNote`), on a line of its own; narrow, below the name's two lines. */
 .os-resource-note {
   display: block;
+  line-height: min(0.8lh, 27px);
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 0.8em;
@@ -1243,6 +1250,11 @@
 /* A resource's tooltip (M8 spec §6.1): its name, its picture at most 160 × 120, its fields. */
 .os-resource-tip-name {
   font-weight: 600;
+}
+
+.os-resource-tip-note {
+  margin-top: 2px;
+  opacity: 0.75;
 }
 
 .os-resource-tip-picture {

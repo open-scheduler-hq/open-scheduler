@@ -1,5 +1,5 @@
 /**
- * A resource's tooltip on the timeline (M8 spec §6.1): its name, its first picture and its
+ * A resource's tooltip on the timeline (M8 spec §6.1): its name, what a plugin says under it, its first picture and its
  * other fields with values, in its type's order. The picture comes as a `blob:` URL the element made with its API
  * client (an `<img>` can't send a bearer token); until it's there, the tooltip has none.
  */
@@ -10,6 +10,8 @@ export interface ResourceTipDeps {
   encode: (text: string) => string;
   /** Users', groups' and resources' names by `kind:id`, for `principals` and `resource` fields. */
   names?: ReadonlyMap<string, string>;
+  /** What a plugin says under the name (`resourceNote`): its row may have too little room for all of it. */
+  note?: string;
 }
 
 function typeOf(resource: Resource, types: readonly ResourceType[]): ResourceType | undefined {
@@ -47,8 +49,9 @@ export function resourceTooltipHtml(
   deps: ResourceTipDeps,
   pictureUrl?: string | null,
 ): string {
-  const { encode, locale, names } = deps;
+  const { encode, locale, names, note } = deps;
   const parts = [`<div class="os-resource-tip-name">${encode(resource.name)}</div>`];
+  if (note) parts.push(`<div class="os-resource-tip-note">${encode(note)}</div>`);
   if (pictureUrl?.startsWith('blob:')) {
     parts.push(`<img class="os-resource-tip-picture" src="${encode(pictureUrl)}" alt="">`);
   }

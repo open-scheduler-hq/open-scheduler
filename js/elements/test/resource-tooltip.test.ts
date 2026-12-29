@@ -101,6 +101,16 @@ describe('the resource tooltip', () => {
     expect(drawn(bad).querySelector('img')).toBeNull();
   });
 
+  it('says in full what a plugin says under the name, which a narrow column or a large text cuts there', () => {
+    const tip = (note: string) =>
+      drawn(resourceTooltipHtml(scope({ room: 'B 2.14' }), [TYPE], { locale: 'en', encode, note }));
+    const said = tip('No longer <offered>');
+    expect(said.querySelector('.os-resource-tip-name + .os-resource-tip-note')?.textContent).toBe(
+      'No longer <offered>',
+    );
+    expect(tip('').querySelector('.os-resource-tip-note')).toBeNull();
+  });
+
   it('encodes what the resource says', () => {
     const host = drawn(
       resourceTooltipHtml(scope({ room: '<img src=x onerror=alert(1)>' }, '<b>Scope</b>'), [TYPE], {
