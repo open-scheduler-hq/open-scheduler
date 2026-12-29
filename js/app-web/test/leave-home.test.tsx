@@ -3,6 +3,7 @@ import { createRegistry } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { balanceOut, page as onePage, quotaOut, resourceTypeOut } from './admin';
+import { appMessages } from './app-texts';
 import { choose } from './controls';
 import { json, refused } from './fake-api';
 import {
@@ -217,6 +218,16 @@ describe('the allowances', () => {
     expect(within(shown).getByRole('progressbar', { name: 'Vacation days' }).getAttribute('aria-valuetext')).toBe(
       'Used: 7.5 days, Requested: 2 days, 9.5 days left',
     );
+  });
+
+  it('are read out in German in the words that the table of balances has', async () => {
+    const balance = balanceOut('p-alice', { ...YEAR, allowance: 30, used: 5, requested: 2, remaining: 25 });
+    const more = { 'GET /api/v1/quotas/{quota_id}/balances': () => onePage([balance]) };
+    renderApp('/o/a/leave', world({ language: 'de', more }));
+    const read = (await screen.findByRole('progressbar')).getAttribute('aria-valuetext');
+    expect(read).toBe('Verbraucht: 3 Tage, Beantragt: 2 Tage, 25 Tage übrig');
+    const { 'app.quotas.balance.used': used, 'app.quotas.balance.requested': requested } = appMessages.de;
+    expect([used, requested]).toEqual(['Verbraucht', 'Beantragt']);
   });
 
   it('show the next leave year beside this one once something is booked in it', async () => {

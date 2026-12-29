@@ -157,7 +157,7 @@
   "ui.balances.allowance_of_full": "Anspruch: {amount} von {full}",
   "ui.balances.granted": "Hinzugefügt: {amount}",
   "ui.balances.deducted": "Abgezogen: {amount}",
-  "ui.balances.used": "Genommen: {amount}",
+  "ui.balances.used": "Verbraucht: {amount}",
   "ui.balances.requested": "Beantragt: {amount}",
   "ui.balances.expires": "{amount} verfallen am {date}",
   "ui.balances.show_all": "Alle anzeigen",
