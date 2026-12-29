@@ -5,7 +5,6 @@
 import EventAvailableOutlined from '@mui/icons-material/EventAvailableOutlined';
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
-import type { Problem } from '@open-scheduler/core';
 import type { OsBookingForm } from '@open-scheduler/elements';
 import { Balances, BookingForm } from '@open-scheduler/react';
 import { type ComponentProps, type ReactNode, useCallback, useRef, useState } from 'react';
@@ -17,7 +16,6 @@ import { useWorkspaceBalances } from './workspace-balances';
 
 export const API_BASE = '/api';
 
-type Refused = CustomEvent<{ problem: Problem; message: string }>;
 type Draft = NonNullable<ComponentProps<typeof BookingForm>['draft']>;
 
 /**
@@ -53,7 +51,6 @@ export function NewBookingDialog(props: {
   onDismiss(): void;
   /** Closed by the form itself, with what was made: for a series, whether any of its bookings waits. */
   onDone(made?: { status: string }): void;
-  onRefused(event: Refused): void;
 }) {
   const { t, tag } = useI18n();
   const { connection } = useClients();
@@ -102,7 +99,8 @@ export function NewBookingDialog(props: {
               props.onDone({ status: made.some(({ status }) => status === 'requested') ? 'requested' : 'confirmed' });
             }}
             onDraftChange={(event) => setPicked(event.detail.resources)}
-            onError={props.onRefused}
+            // The form says itself what it couldn't read; the session's end, and the like, are the app's.
+            onError={({ detail: { problem } }) => void connection.answered(problem.status, problem)}
           />
           {booked && (
             <Balances
@@ -154,13 +152,7 @@ export function BookIn(props: {
 
 function Booking(props: { workspace: string; resource: string; onBooked(said: string): void; onClose(): void }) {
   const { t, translator } = useI18n();
-  const { connection } = useClients();
   const { quotas } = useWorkspaceBalances(props.workspace);
-  // The form says itself what it was refused; the session's end, and the like, are the app's.
-  const refused = (event: Refused) => {
-    const { problem } = event.detail;
-    void connection.answered(problem.status, problem);
-  };
   return (
     <NewBookingDialog
       workspace={props.workspace}
@@ -173,7 +165,6 @@ function Booking(props: { workspace: string; resource: string; onBooked(said: st
         if (made === undefined) return;
         props.onBooked(t(made.status === 'requested' ? 'app.resource.requested' : 'app.resource.booked'));
       }}
-      onRefused={refused}
     />
   );
 }

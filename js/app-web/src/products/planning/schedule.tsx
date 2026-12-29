@@ -25,7 +25,6 @@ import {
   type BookingAction,
   canonicalLocale,
   type Filter,
-  type Problem,
   PSEUDO_LOCALE,
   toPicker,
   type Warning,
@@ -37,6 +36,7 @@ import { unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { API_BASE } from '../../pages/new-booking';
+import { Refused, useRefusals } from '../../pages/refusals';
 import { readWorkspaceUrl } from '../../pages/workspace-url';
 import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';
@@ -45,7 +45,6 @@ import { useClients } from '../../session/session';
 import { AddButton } from '../../ui/add-button';
 import { SelectField } from '../../ui/field';
 import { Loaded } from '../../ui/loaded';
-import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import { At, Plan } from '../../ui/plan-page';
 import type { BuiltinPageProps } from '../builtin';
@@ -59,7 +58,6 @@ import { SwapDialog, swappedText } from './swap';
 import { planningRegistry } from './words';
 
 type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
-type Refused = CustomEvent<{ problem: Problem; message: string }>;
 type Saved = CustomEvent<{ warnings: readonly Warning[] }>;
 type Opened = CustomEvent<{ booking: Booking; allowed: readonly BookingAction[] }>;
 type TimelineElement = HTMLElement & { reload?(): Promise<void>; openBooking?(id: string): void };
@@ -214,7 +212,7 @@ function Schedule(
   const url = readWorkspaceUrl(search, false, 'timeline', ['timeline']);
   const [filter, setFilter] = useState<Filter | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const refusals = useRefusals();
   /** Whether the people could not be read the last time that ended. */
   const [unread, setUnread] = useState(false);
   /** What the last change on the timeline was warned of. */
@@ -229,14 +227,6 @@ function Schedule(
   const role = data.roles.find((item) => item.id === swapping?.role && item.activeUntil === null);
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
-  const refused = useCallback(
-    async (event: Refused) => {
-      event.preventDefault(); // the page says it: the timeline needn't too
-      const { problem, message } = event.detail;
-      if ((await connection.answered(problem.status, problem)) !== 'handled') setRefusal(message);
-    },
-    [connection],
-  );
   const readTimeline = () => {
     timeline.current?.reload?.().catch(() => undefined);
   };
@@ -277,14 +267,14 @@ function Schedule(
   };
   /** Something was changed on the timeline itself, which says what the server warned of. */
   const changed = (warned: readonly Warning[]) => {
-    setRefusal(null);
+    refusals.say(null);
     setNote(null);
     setWarnings(warned);
   };
   const done = (said: string) => {
     onAsked(null);
     setWarnings(NONE);
-    setRefusal(null);
+    refusals.say(null);
     setNote(said);
     readTimeline();
   };
@@ -381,11 +371,9 @@ function Schedule(
         </Box>
       )}
       <StatusLine>{status}</StatusLine>
-      {refusal && (
-        <Box sx={{ mb: 1.5 }}>
-          <Notice kind="error">{refusal}</Notice>
-        </Box>
-      )}
+      <Box sx={{ '&:not(:empty)': { mb: 1.5 } }}>
+        <Refused of={[refusals]} />
+      </Box>
       <Plan>
         <Timeline
           ref={timeline}
@@ -409,8 +397,7 @@ function Schedule(
           onOpenResource={(event) => resourceDetails.open(event.detail.resource)}
           onBookingSaved={(event: Saved) => changed(event.detail.warnings)}
           onBookingDeleted={() => changed(NONE)}
-          onBookingRejected={refused}
-          onError={refused}
+          {...refusals.heard}
         />
       </Plan>
     </>

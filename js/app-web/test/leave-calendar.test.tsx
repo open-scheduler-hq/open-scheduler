@@ -5,6 +5,7 @@ import type { leaveRegistry } from '../src/products/leave/words';
 import { type FakeRequest, json, refused } from './fake-api';
 import { expectLeaveWords, HR, isDryRun, type LeaveWorld, leave, leaveWorld, liveStream, NODES } from './leave';
 import { locationOut } from './people';
+import { expectSaysRefusals } from './refusals';
 import { renderApp } from './render';
 import { expectAsks, expectInFoot } from './ways-out';
 
@@ -317,6 +318,12 @@ describe('the timeline', () => {
     expect(said.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     act(() => (seen.props.onBookingSaved as () => void)());
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says each refusal anew, and a failed read until the next that works', async () => {
+    renderApp('/o/a/leave/calendar', world());
+    await screen.findByTestId('timeline');
+    await expectSaysRefusals(() => seen.props);
   });
 
   it('takes a double click as that one day', async () => {

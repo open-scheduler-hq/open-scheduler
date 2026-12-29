@@ -5,6 +5,7 @@ import { CALENDAR_VIEWS } from '../../elements/src/calendar-options';
 import { VIEWS } from '../../elements/src/options';
 import { CALENDAR_SCALES, TIMELINE_SCALES } from '../src/pages/workspace-url';
 import { json, refused } from './fake-api';
+import { expectSaysRefusals } from './refusals';
 import { apiFor, renderApp, sessionOut } from './render';
 import { productOut, world } from './shelf';
 
@@ -260,6 +261,36 @@ describe('a workspace', () => {
     },
   );
 
+  it.each(['timeline', 'calendar', 'list'])(
+    'says each refusal of the %s anew, and a failed read until the next that works',
+    async (view) => {
+      renderApp(`/o/a/w/w-1?view=${view}`, api());
+      await screen.findByTestId(view);
+      await expectSaysRefusals(() => props(view));
+    },
+  );
+
+  it('forgets a failed read with the view it was of', async () => {
+    renderApp('/o/a/w/w-1?view=timeline', api());
+    await screen.findByTestId('timeline');
+    fire('timeline', 'onError', { problem: { status: 503, code: 'database.busy' }, message: 'Busy just now.' });
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    await screen.findByTestId('list');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('leaves what the booking form couldn’t read to the form, which says it', async () => {
+    renderApp('/o/a/w/w-1', api());
+    await screen.findByTestId('timeline');
+    fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New booking' });
+    fire('form', 'onError', { problem: { status: 503, code: 'database.busy' }, message: 'Busy just now.' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('forgets a refusal with the view it was of', async () => {
     renderApp('/o/a/w/w-1?view=timeline', api());
     await screen.findByTestId('timeline');
@@ -368,6 +399,22 @@ describe('balances', () => {
       apiBase: '/api',
       locale: 'en',
     });
+  });
+
+  it('says why they couldn’t be read until they are, whatever the timeline reads meanwhile', async () => {
+    renderApp('/o/a/w/w-1', withQuotas([QUOTA]));
+    await screen.findByTestId('balances:own-balances');
+    const problem = { status: 503, code: 'database.busy' };
+    fire('balances:own-balances', 'onError', { problem, message: 'Busy just now.' });
+    expect((await screen.findByRole('alert')).textContent).toBe('Busy just now.');
+    fire('timeline', 'onLoaded', {});
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    fire('timeline', 'onError', { problem, message: 'Busy just now.' }); // once, though neither could be read
+    await act(async () => {});
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    fire('timeline', 'onLoaded', {});
+    fire('balances:own-balances', 'onLoaded', {});
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('reads them again after changes made elsewhere, over the view’s stream and none of their own', async () => {

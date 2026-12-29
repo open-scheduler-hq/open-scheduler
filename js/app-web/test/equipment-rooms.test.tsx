@@ -33,6 +33,7 @@ import { csvMessages, type Handler, json, productsMessages, refused } from './fa
 import { besideTitle, exportedIn, subscribedIn, toolbarOf, viewContext } from './plan-buttons';
 import { letsMove } from './plan-moves';
 import { mediaOf, windowOf } from './pointer';
+import { expectSaysRefusals } from './refusals';
 import { renderApp } from './render';
 
 /** What the page gave the calendar or the timeline last, and how often it asked the one shown to read again. */
@@ -439,6 +440,12 @@ describe('the page’s bar', () => {
     await waitFor(() => expect(view.location()).toBe('/o/a/equipment/calendar?view=day&date=2027-03-18'));
   });
 
+  it('says each refusal of the calendar anew, and a failed read until the next that works', async () => {
+    renderApp('/o/a/equipment/calendar', world());
+    await calendar();
+    await expectSaysRefusals(() => seen.props);
+  });
+
   it('says a refusal of the calendar’s as a sentence', async () => {
     renderApp('/o/a/equipment/calendar', world());
     await calendar();
@@ -559,6 +566,22 @@ describe('the timeline', () => {
     expect(await alert()).toBe(archived);
     // Within its row it moves as before, and to a room that is offered.
     expect([letsMove(seen.props, monday), letsMove(seen.props, monday, ['r-gone', 'r-ada'])]).toEqual([true, true]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('takes back what it refused with what it was of: another view, another room', async () => {
+    renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    const refuse = async () => {
+      draw('2028-01-03T09:00:00Z', '2028-01-03T10:00:00Z', ['r-lovelace']);
+      expect(await screen.findByRole('alert')).toBeTruthy();
+    };
+    await refuse();
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
+    await calendar();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await refuse();
+    fireEvent.change(roomSelect(), { target: { value: 'r-turing' } });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

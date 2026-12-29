@@ -28,6 +28,7 @@ import { type Handler, json } from './fake-api';
 import { besideTitle, exportedIn, subscribedIn, toolbarOf, viewContext } from './plan-buttons';
 import { letsMove } from './plan-moves';
 import { mediaOf, windowOf } from './pointer';
+import { expectSaysRefusals } from './refusals';
 import { renderApp } from './render';
 
 /** What the page gave the timeline last, and how often it asked it to read again. */
@@ -547,6 +548,7 @@ describe('a booking dropped on the row of an item that takes no new bookings', (
     expect(moves(MONDAY)).toBe(true);
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
 });
 
 describe('a booking', () => {
@@ -804,6 +806,12 @@ describe('the words', () => {
     renderApp(PAGE, world({ language }));
     await timeline();
     expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
+  });
+
+  it('says each refusal anew, and a failed read until the next that works', async () => {
+    renderApp(PAGE, world());
+    await timeline();
+    await expectSaysRefusals(() => seen.props);
   });
 
   it.each(['onBookingRejected', 'onError'] as const)('says a refusal once, as a sentence (%s)', async (what) => {

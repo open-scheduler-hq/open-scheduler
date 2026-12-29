@@ -34,6 +34,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Clients } from '../../api/clients';
 import { useI18n } from '../../i18n/provider';
+import { Refused } from '../../pages/refusals';
 import { browserStorage, readRemembered, remember } from '../../pages/remembered-view';
 import { dateIn, useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
@@ -218,6 +219,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; tod
     latest.current = search;
   }, [search]);
   const go = (next: { room?: string; view?: RoomsView; date?: string; show?: RoomsShow }) => {
+    if (next.room !== undefined || next.show !== undefined) refusals.clear();
     const moved = new URLSearchParams(latest.current);
     for (const [name, value] of Object.entries(next)) if (value !== undefined) moved.set(name, value);
     latest.current = moved;
@@ -238,7 +240,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; tod
     const drawnRoom = all.find((item) => item.id === resources[0]) ?? room;
     const times = drawnTimes(start, end, data.zone, step(drawnRoom));
     const refused = refusalOf(drawnRoom.id, times.end);
-    setRefusal(refused);
+    refusals.say(refused);
     if (!refused) setBooking({ room: drawnRoom, ...times, editTimes: false });
   };
   const own = (stored: Booking) => (stored.booked_for ?? stored.created_by) === user;
@@ -269,6 +271,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; tod
     const asked = { workspace: props.workspace, id, bookingType, step: step(room), calendar };
     const hour = await nextHour(library, asked, data.zone, date > today ? date : null);
     opening.current = false;
+    refusals.say(null);
     setBooking({ room, ...hour, editTimes: true });
   };
   const viewChanged = (event: CustomEvent<Moved>) => {
@@ -293,7 +296,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; tod
     date,
     refusalOf,
   });
-  const { refusal, setRefusal } = plan;
+  const { refusals } = plan;
   const common = {
     ...plan.common,
     onNewBooking: drawn,
@@ -341,7 +344,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; tod
             {t('app.booking.changed')}
           </Notice>
         )}
-        {refusal && <Notice kind="error">{refusal}</Notice>}
+        <Refused of={[refusals]} />
       </Said>
       <Plan
         sx={WEEK_DAYS}
@@ -388,7 +391,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; tod
           onBooked={(made, series) => {
             setDone({ booking: made, name: booking.room.name, series });
             setBooking(null);
-            setRefusal(null);
+            refusals.say(null);
             reload();
           }}
           onRefused={reload}
@@ -405,7 +408,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; tod
             onChanged={(changed, said) => {
               setDone({ booking: changed, name: changing.room.name, said });
               setChanging(null);
-              setRefusal(null);
+              refusals.say(null);
               reload();
             }}
             onStale={() => {

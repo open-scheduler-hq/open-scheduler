@@ -10,12 +10,13 @@
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import type { Booking, BookingAction, Filter, Problem } from '@open-scheduler/core';
+import type { Booking, BookingAction, Filter } from '@open-scheduler/core';
 import { Timeline } from '@open-scheduler/react';
 import { useCallback, useState } from 'react';
 import { StatusLine } from '../../admin/status-line';
 import { useI18n } from '../../i18n/provider';
 import { API_BASE } from '../../pages/new-booking';
+import { Refused, useRefusals } from '../../pages/refusals';
 import { readWorkspaceUrl } from '../../pages/workspace-url';
 import { NobodyYet } from '../../people/nobody-yet';
 import { usePlugins } from '../../plugins/load';
@@ -24,7 +25,6 @@ import { useSettled } from '../../reads/use-settled';
 import { useBookingDialog, usePageQuery, useResourceDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { Loaded } from '../../ui/loaded';
-import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import { At, Plan } from '../../ui/plan-page';
 import { barOf, FromBar } from '../parts/from-bar';
@@ -92,7 +92,7 @@ function Calendar(
   /** The leave in the form that changes it, as it was when that opened. */
   const [changing, setChanging] = useState<{ booking: Booking; bar: HTMLElement | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const refusals = useRefusals();
   const [filter, setFilter] = useState<Filter | null>(null);
   const off = useOffToday(workspace, data.zone);
   const nextWeek = useOffNextWeek(workspace, data.zone, off.today);
@@ -104,14 +104,6 @@ function Calendar(
   const changedElsewhere = useSettled(readOff);
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
-  const refused = useCallback(
-    async (event: CustomEvent<{ problem: Problem; message: string }>) => {
-      event.preventDefault(); // the page says it: the timeline needn't too
-      const { problem, message } = event.detail;
-      if ((await connection.answered(problem.status, problem)) !== 'handled') setRefusal(message);
-    },
-    [connection],
-  );
   const drawn = (event: Drawn) => {
     event.preventDefault();
     if (!mayAsk(data)) return;
@@ -156,7 +148,7 @@ function Calendar(
     setSearch(next);
   };
   const changed = () => {
-    setRefusal(null);
+    refusals.say(null);
     readOff();
   };
   useBookingChanged(changed);
@@ -182,11 +174,9 @@ function Calendar(
         </Box>
       )}
       <StatusLine>{note}</StatusLine>
-      {refusal && (
-        <Box sx={{ mb: 1.5 }}>
-          <Notice kind="error">{refusal}</Notice>
-        </Box>
-      )}
+      <Box sx={{ '&:not(:empty)': { mb: 1.5 } }}>
+        <Refused of={[refusals]} />
+      </Box>
       <Plan>
         <Timeline
           workspace={workspace}
@@ -210,8 +200,7 @@ function Calendar(
           onBookingSaved={changed}
           onBookingDeleted={changed}
           onLiveChange={changedElsewhere}
-          onBookingRejected={refused}
-          onError={refused}
+          {...refusals.heard}
         />
       </Plan>
       {asking && (

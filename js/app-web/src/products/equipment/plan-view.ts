@@ -5,23 +5,23 @@
  * before a booking moves, and none is dropped on the row of an item that takes no new bookings (not-offered.ts). Their
  * menu has no "Delete": the booking's details cancel it, with a word on why.
  */
-import type { Problem, Registry } from '@open-scheduler/core';
-import { useCallback, useState } from 'react';
+import type { Registry } from '@open-scheduler/core';
+import { useCallback } from 'react';
 import { useI18n } from '../../i18n/provider';
 import { API_BASE } from '../../pages/new-booking';
+import { useRefusals } from '../../pages/refusals';
 import { useClients } from '../../session/session';
 import type { PlanView } from './plan-times';
 
 /** The timeline's week: 12 px for an hour, to see one and to hit it; the days that don't fit are scrolled to. */
 export const WEEK_DAYS = { '--os-day-width': '288px' };
 
-type Refused = CustomEvent<{ problem: Problem; message: string }>;
 type Moving = CustomEvent<{ end: Date; toResourceId?: string }>;
 
 /** The element, whichever shows. */
 export type PlanElement = HTMLElement & { reload?(): Promise<void>; openBooking?(id: string): void };
 
-/** The element's properties, and the last refusal; it goes with the next change that is saved, or by `setRefusal`. */
+/** The element's properties, and what was refused. */
 export function usePlanView(plan: {
   workspace: string;
   zone: string;
@@ -33,21 +33,13 @@ export function usePlanView(plan: {
 }) {
   const { tag } = useI18n();
   const { connection } = useClients();
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const refusals = useRefusals();
+  const { say } = refusals;
   const getHeaders = useCallback(() => connection.headers(), [connection]);
-  const refused = useCallback(
-    async (event: Refused) => {
-      event.preventDefault(); // the page says it: the element needn't too
-      const { problem, message } = event.detail;
-      if ((await connection.answered(problem.status, problem)) !== 'handled') setRefusal(message);
-    },
-    [connection],
-  );
-  const changed = () => setRefusal(null);
   const moving = (event: Moving) => {
     const { toResourceId: to, end } = event.detail;
     const why = to === undefined ? null : plan.refusalOf(to, end.toISOString());
-    setRefusal(why);
+    say(why);
     if (why) event.preventDefault();
   };
   const common = {
@@ -64,10 +56,9 @@ export function usePlanView(plan: {
     view: plan.view,
     date: plan.date,
     onMoveBooking: moving,
-    onBookingSaved: changed,
-    onBookingDeleted: changed,
-    onBookingRejected: refused,
-    onError: refused,
+    onBookingSaved: () => say(null),
+    onBookingDeleted: () => say(null),
+    ...refusals.heard,
   } as const;
-  return { common, refusal, setRefusal };
+  return { common, refusals };
 }

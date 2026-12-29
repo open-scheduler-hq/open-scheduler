@@ -24,6 +24,7 @@ import { Timeline } from '@open-scheduler/react';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '../../i18n/provider';
+import { Refused } from '../../pages/refusals';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
 import { useBookingChanged } from '../../reads/booking-changed';
@@ -32,7 +33,6 @@ import { useClients } from '../../session/session';
 import { Empty } from '../../ui/empty';
 import { SelectField } from '../../ui/field';
 import { Loaded } from '../../ui/loaded';
-import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
 import { At, Plan } from '../../ui/plan-page';
 import type { BuiltinPageProps } from '../builtin';
@@ -171,7 +171,7 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Pla
     const step = kind?.minuteStep ?? 1;
     const times = drawnTimes(start, end, data.zone, step);
     const refused = refusalOf(item.id, times.end);
-    setRefusal(refused);
+    refusals.say(refused);
     if (refused) return;
     const [first, last] = [localOf(times.start, data.zone).day, lastDayOf(times.end, data.zone)];
     if (view === 'month') void openDays(item, step, first, last);
@@ -222,7 +222,7 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Pla
     date,
     refusalOf,
   });
-  const { refusal, setRefusal } = plan;
+  const { refusals } = plan;
 
   return (
     <>
@@ -245,7 +245,7 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Pla
       <At place="actions">{found.length > 0 && <PlanButtons buttons={actions.buttons} />}</At>
       <Said>
         {done && <Booked booking={done.booking} name={done.name} series={done.series} />}
-        {refusal && <Notice kind="error">{refusal}</Notice>}
+        <Refused of={[refusals]} />
       </Said>
       {found.length === 0 ? (
         // Naming no resource would show them all.
@@ -294,7 +294,7 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Pla
           onBooked={(made, series) => {
             setDone({ booking: made, name: booking.item.name, series });
             setBooking(null);
-            setRefusal(null);
+            refusals.say(null);
             reload();
           }}
           onRefused={reload}

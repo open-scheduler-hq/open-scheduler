@@ -41,6 +41,7 @@ import {
   planningWorld,
   RESOURCES,
 } from './planning';
+import { expectSaysRefusals } from './refusals';
 import { renderApp } from './render';
 
 const seen: {
@@ -179,6 +180,12 @@ describe('the timeline', () => {
     act(() => void (seen.props.onBookingRejected as (event: Event) => unknown)(event));
     expect(event.defaultPrevented).toBe(true); // the timeline doesn't say it too
     expect((await screen.findByRole('alert')).textContent).toBe('Over 100% on those days.');
+  });
+
+  it('says each refusal anew, and a failed read until the next that works', async () => {
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
+    await screen.findByTestId('timeline');
+    await expectSaysRefusals(() => seen.props);
   });
 });
 

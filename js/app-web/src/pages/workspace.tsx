@@ -19,7 +19,7 @@ import { styled } from '@mui/material/styles';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import type { Filter, Problem } from '@open-scheduler/core';
+import type { Filter } from '@open-scheduler/core';
 import { Balances, BookingList, Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -41,6 +41,7 @@ import { BookIt, draftLine } from './book-it';
 import { API_BASE, NewBookingDialog } from './new-booking';
 import { NotFound } from './not-found';
 import { CancelProposal, useDiscard, useProposal } from './proposal';
+import { Refused, useRefusals } from './refusals';
 import { browserStorage, readRememberedView, rememberView } from './remembered-view';
 import { useWorkspaceBalances } from './workspace-balances';
 import { useWorkspaceToday } from './workspace-today';
@@ -54,7 +55,6 @@ import {
   writeWorkspaceUrl,
 } from './workspace-url';
 
-type Refused = CustomEvent<{ problem: Problem; message: string }>;
 type ViewChanged = CustomEvent<{ view: string; date: string }>;
 
 /** The person's own balances above the view, their place gone with them where there is nothing to see. */
@@ -83,8 +83,9 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const resourceDetails = useResourceDialog();
   const [filter, setFilter] = useState<Filter | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  /** What an element last refused; it goes with the next change that is saved, or with the view. */
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const refusals = useRefusals();
+  /** The balances' own: they are read apart from the view. */
+  const unreadBalances = useRefusals();
   const bookFor = search.get('book');
   const [creating, setCreating] = useState(bookFor !== null);
   const [proposal, setProposal] = useState<Pick<AiProposeOut, 'draft' | 'labels'> | null>(null);
@@ -128,14 +129,6 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   }, [state.data, askedView, url.view, user, id]);
 
   const getHeaders = useCallback(() => connection.headers(), [connection]);
-  const refused = useCallback(
-    async (event: Refused) => {
-      event.preventDefault(); // the page says it: the view needn't too
-      const { problem, message: text } = event.detail;
-      if ((await connection.answered(problem.status, problem)) !== 'handled') setRefusal(text);
-    },
-    [connection],
-  );
   /** Writes what changed in the view into the address, beside what was written last: that may not be drawn yet. */
   const moved = (change: Partial<WorkspaceUrl>) =>
     setSearch((now) => {
@@ -163,7 +156,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   /** Closes the form; `done` also ends the assistant's proposal it came from (saved, or closed with its Close). */
   const closeForm = (done: boolean) => {
     if (done && fromAssistant) void discard(fromAssistant);
-    if (done) setRefusal(null);
+    if (done) refusals.say(null);
     setCreating(false);
     setProposal(null);
     setFromAssistant(null);
@@ -197,7 +190,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const cancelling = found?.kind === 'cancel' && found.workspace_id === id && proposalId === found.id ? found : null;
   const show = (view: WorkspaceView) => {
     setMessage(null);
-    setRefusal(null);
+    refusals.clear();
     goTo(writeWorkspaceUrl({ ...url, view, resources: lastPicked.current }), { replace: false });
   };
 
@@ -215,10 +208,9 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     getHeaders,
     filter,
     onFilterChange: (event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter),
-    onError: refused,
-    onBookingRejected: refused,
-    onBookingSaved: () => setRefusal(null),
-    onBookingDeleted: () => setRefusal(null),
+    ...refusals.heard,
+    onBookingSaved: () => refusals.say(null),
+    onBookingDeleted: () => refusals.say(null),
     onLiveChange: changedElsewhere,
   };
   return (
@@ -277,15 +269,14 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
               getHeaders={getHeaders}
               bridgeDays
               className="own-balances"
-              onError={refused}
+              onError={unreadBalances.heard.onError}
+              onLoaded={unreadBalances.heard.onLoaded}
             />
           </OwnBalances>
         )}
-        {refusal && (
-          <Box sx={{ mb: 1.5 }}>
-            <Notice kind="error">{refusal}</Notice>
-          </Box>
-        )}
+        <Box sx={{ '&:not(:empty)': { mb: 1.5 } }}>
+          <Refused of={[refusals, unreadBalances]} />
+        </Box>
         <Plan>
           {url.view === 'timeline' && (
             <Timeline
@@ -334,7 +325,6 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
             draft={proposal?.draft ?? undefined}
             onDismiss={() => closeForm(false)}
             onDone={() => closeForm(true)}
-            onRefused={refused}
           >
             {fromAssistant && (
               <Box sx={{ mb: 1.5 }}>
