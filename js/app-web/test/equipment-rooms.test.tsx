@@ -530,6 +530,16 @@ describe('the timeline', () => {
     expect([...raum.options].map((option) => option.textContent)).toEqual(offered);
   });
 
+  it('has no row for such a room that was taken out of the tree', async () => {
+    const lost = room('r-lost', 'Lost room', '2026-06-30');
+    renderApp(
+      '/o/a/equipment/calendar?show=timeline',
+      world({ resources: [...ADMIN_RESOURCES, ...ROOM_RESOURCES, lost] }),
+    );
+    await timeline();
+    expect(seen.props.resources).toEqual(ALL_ROOMS);
+  });
+
   it('refuses a time drawn on the row of such a room, and a booking dropped there from another', async () => {
     renderApp('/o/a/equipment/calendar?show=timeline', world(HALLS_ARCHIVED));
     await timeline();
