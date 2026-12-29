@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
     if (write && !searchParams.has('dry_run')) writes.push(`${request.method()} ${request.postData()}`);
   });
   // The month opens on a day that keeps the 30th on screen, so a new width would move it.
-  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  await page.clock.setFixedTime(new Date('2026-12-23T10:00:00Z'));
 });
 
 test.afterEach(async ({ page }) => {
@@ -133,7 +133,7 @@ test.describe('in a month, the view waits for the user to let go', () => {
     await page.waitForTimeout(600);
     expect((await onScreen(page))[0]).toBe(first);
     await setWidth(page, 880);
-    await showsAllOf(page, '2026-12-30');
+    await showsAllOf(page, '2026-12-23');
   });
 
   test('a resized bar ends on the day under the pointer', async ({ page }) => {

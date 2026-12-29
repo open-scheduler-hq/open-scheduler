@@ -136,10 +136,10 @@ test('on a phone, Today keeps the day picked in the week shown, though the week 
   await page.locator('os-timeline [name="view"]').selectOption('week');
   await reported;
   expect(await day.inputValue()).toBe('2026-12-14');
-  reported = viewChange(page, { view: 'week', date: '2026-12-16' });
+  reported = viewChange(page, { view: 'week', date: '2026-12-17' });
   if (!(await page.locator('os-timeline [name="today"]').isVisible())) await more.click();
   await page.locator('os-timeline [name="today"]').click();
-  await reported; // Wednesday and Thursday fit
+  await reported; // Thursday and Friday fit
   expect(await day.inputValue()).toBe('2026-12-14');
   // Another week: its first day on screen.
   reported = viewChange(page, { view: 'week', date: '2026-12-20' });
