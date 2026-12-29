@@ -6,7 +6,7 @@ const BASE = 'https://api.example';
 const WS = 'ws-1';
 const ALICE = 'res-alice';
 
-const quota = (id: string, per: 'resource' | 'user' | 'workspace', name = id) => ({
+const quota = (id: string, per: 'resource' | 'user' | 'group' | 'workspace', name = id) => ({
   id,
   workspace_id: WS,
   name,
@@ -76,6 +76,36 @@ describe('loadBalances', () => {
     expect(subject('q-res')?.get('date')).toBe('2028-02-01');
     expect(found.rows[0]?.prorated).toBe(true); // 13 of 30
     expect(found.rows[1]?.prorated).toBe(false);
+  });
+
+  it('reads one row for each of the reader’s groups a quota per group covers (M8 spec §14.9)', async () => {
+    const { client, asked } = server({
+      '/v1/quotas': () =>
+        json({
+          items: [
+            quota('q-ws', 'workspace'),
+            { ...quota('q-labs', 'group'), group_ids: ['lab-a', 'lab-b', 'lab-c'] },
+            { ...quota('q-gone', 'group'), group_ids: [] },
+          ],
+        }),
+      '/v1/me': () =>
+        json({
+          user: { id: 'u-alice', display_name: 'Alice', groups: ['staff', 'lab-c', 'lab-a'] },
+          tenant_admin: false,
+        }),
+      '/v1/quotas/q-ws/balances': () => json({ items: [balance('')] }),
+      '/v1/quotas/q-labs/balances': (url) => {
+        const subject = url.searchParams.get('subject') ?? '';
+        return json({ items: [balance(subject, { subject_name: subject === 'lab-a' ? 'Lab A' : 'Lab C' })] });
+      },
+    });
+    const { rows } = await loadBalances(client, { workspace: WS, bridgeDays: false }); // and without a resource
+    expect(rows.map((row) => [row.quota.id, row.balance.subject_name])).toEqual([
+      ['q-labs', 'Lab A'],
+      ['q-labs', 'Lab C'],
+      ['q-ws', undefined],
+    ]);
+    expect(asked.some((url) => url.searchParams.get('subject') === 'lab-b')).toBe(false);
   });
 
   it('asks for no `me` without a per-user quota, and has nothing without quotas', async () => {

@@ -196,6 +196,10 @@ function conflictLine(conflict: ConflictItem, context: FeedbackContext): { text:
 function usageLine(usage: Usage, context: FeedbackContext): FeedbackLine | undefined {
   const quota = context.quotas.get(usage.quota_id);
   if (!quota) return undefined;
+  const whose =
+    quota.per === 'group'
+      ? { group_name: usage.subject_name ?? usage.subject }
+      : { resource_name: subjectName(usage.subject, context.read) };
   return {
     tone: 'info',
     text: context.translator.t('ui.form.uses', {
@@ -205,7 +209,7 @@ function usageLine(usage: Usage, context: FeedbackContext): FeedbackLine | undef
       remaining: usage.remaining,
       period_start: usage.period_start,
       period_end: usage.period_end,
-      resource_name: subjectName(usage.subject, context.read),
+      ...whose,
     }),
   };
 }

@@ -47,6 +47,9 @@ interface Server {
   /** Balances answer 500. */
   broken?: boolean;
   streams: Request[];
+  /** The reader's groups, and the names the host gives. */
+  groups?: string[];
+  names?: Record<string, string>;
   push?: (text: string) => void;
 }
 
@@ -63,7 +66,14 @@ function serve(server: Server) {
       server.asked.push(asked);
       if (server.broken) return json({ status: 500, title: 'Internal Server Error', code: 'internal' }, 500);
       if (server.refused.includes(asked)) return json({ status: 403, title: 'Forbidden', code: 'forbidden' }, 403);
+      const subject = new URL(request.url).searchParams.get('subject') ?? '';
+      if (server.groups?.includes(subject)) {
+        return json({ items: [{ ...balance, subject, subject_name: server.names?.[subject] ?? null }] });
+      }
       return json({ items: [balance] });
+    }
+    if (path === '/v1/me') {
+      return json({ user: { id: 'u-alice', display_name: 'Alice', groups: server.groups ?? [] }, tenant_admin: false });
     }
     if (path === `/v1/workspaces/${WS}/bridge-days`) return json({ items: [] });
     if (path === `/v1/workspaces/${WS}/stream`) {
@@ -122,6 +132,20 @@ describe('<os-balances>', () => {
     expect(shown).toContain('Requested: 1 day');
     expect(shown).toContain('4 days expire on Mar 31, 2028');
     expect(balances.hidden).toBe(false);
+  });
+
+  it('names the group of a quota per group beside the quota, or gives its id', async () => {
+    server.quotas = [{ ...quota, id: 'q-lab', name: 'Instrument hours', per: 'group', group_ids: ['lab-a', 'lab-b'] }];
+    server.groups = ['lab-a', 'lab-b'];
+    server.names = { 'lab-a': 'Lab A' };
+    const titles = [...(make({}).shadowRoot?.querySelectorAll('.osb-row h3') ?? [])];
+    expect(titles).toEqual([]);
+    await settle();
+    const shown = document.querySelector('os-balances')?.shadowRoot?.querySelectorAll('.osb-row h3') ?? [];
+    expect([...shown].map((title) => title.textContent)).toEqual([
+      'Instrument hours · Lab A',
+      'Instrument hours · lab-b',
+    ]);
   });
 
   it('speaks German', async () => {

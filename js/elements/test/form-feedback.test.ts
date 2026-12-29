@@ -127,6 +127,32 @@ describe('feedbackLines', () => {
     ]);
   });
 
+  it('names the group whose balance a booking uses (M8 spec §14.9), and the one that is full', () => {
+    const line = { period_start: null, period_end: null, amount: 2, remaining: 5 };
+    const booking = {
+      ...storedBooking({ booking_type_id: LEAVE }),
+      warnings: [],
+      usage: [
+        { ...line, quota_id: 'q-labs', subject: 'lab-a', subject_name: 'Lab A' },
+        { ...line, quota_id: 'q-labs', subject: 'lab-b', subject_name: null },
+      ],
+    };
+    const known = context.quotas.get(QUOTA) as Quota;
+    const quotas = new Map([['q-labs', { ...known, id: 'q-labs', per: 'group', name: 'Instrument days' } as const]]);
+    const lines = feedbackLines({ ok: true, booking, warnings: [] }, { ...context, quotas });
+    expect(lines.map((item) => item.text)).toEqual([
+      'Uses 2 days of Instrument days for the group Lab A: 5 days left after this booking',
+      'Uses 2 days of Instrument days for the group lab-b: 5 days left after this booking',
+    ]);
+    const full = {
+      code: 'quota.exceeded',
+      params: { quota_id: 'q-labs', name: 'Instrument days', group_name: 'Lab A' },
+    };
+    expect(feedbackLines(refused({ errors: [{ ...full, path: [] }] }), context)).toEqual([
+      { tone: 'error', text: 'This exceeds “Instrument days” for the group Lab A.' },
+    ]);
+  });
+
   it('says once what two of the resources have to be told alike', () => {
     const limit = (at: string) => ({ code: 'booking.concurrent_limit', params: { max: 2, at, scope: 'Team A' } });
     const [first, then] = ['2027-01-18T08:00:00Z', '2027-01-18T09:00:00Z'];

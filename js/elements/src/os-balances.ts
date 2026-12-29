@@ -397,7 +397,8 @@ export class OsBalances extends HTMLElement {
     const unit = quota.unit;
     const item = element('li', 'osb-row');
     item.dataset.quota = quota.id;
-    item.append(element('h3', '', quota.name));
+    const group = quota.per === 'group' ? (balance.subject_name ?? balance.subject) : undefined;
+    item.append(element('h3', '', group === undefined ? quota.name : `${quota.name} · ${group}`));
     item.append(element('div', 'osb-left', t.t('ui.balances.left', { amount: this.#amount(balance.remaining, unit) })));
     const { period_start: start, period_end: end } = balance;
     if (start && end) {
