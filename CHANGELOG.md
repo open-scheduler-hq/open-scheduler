@@ -287,6 +287,10 @@ differently there too: see the end of Changed, and Fixed.
   not with a traceback. No migration is left half applied. A request that still runs after its 30 seconds, such as one
   that waits for a database that no longer answers, no longer keeps the server from ending. A second Ctrl+C while
   requests run ends it at once, and the log says how many were cut off, without tracebacks.
+- **`open-scheduler --help`, `--version`, each command's help and its usage errors answer at once.** With the app
+  installed they loaded all of it first, which took one to two seconds. For developers: `import open_scheduler_app`
+  loads its parts when they're asked for, and `CliCommands.add` takes `load`, a function that imports what a command
+  needs, called right before it runs, while Ctrl+C still ends the process at once.
 
 ### Fixed
 
