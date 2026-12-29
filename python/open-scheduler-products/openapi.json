@@ -4871,6 +4871,579 @@
         }
       }
     },
+    "/v1/plugins/products/equipment/links": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Booking Links",
+        "description": "The organization's booking links, by the names of their items and categories (Equipment's admins).",
+        "operationId": "products_get_booking_links",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingLinks"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Booking Link",
+        "description": "Make the booking link of an item or a category: whoever has its address may ask for a booking, without an\naccount. 409 `products.link_exists`, and `products.link_qualified` where a qualification is needed; 501\n`products.visitors_unsupported` on a server that takes no visitors.",
+        "operationId": "products_post_booking_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingLinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingLinkOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/links/{link_id}": {
+      "patch": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Patch Booking Link",
+        "description": "Change its limits, or switch it on and off.",
+        "operationId": "products_patch_booking_link",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingLinkPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingLinkOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Delete Booking Link",
+        "description": "Delete the link. The bookings made through it stay.",
+        "operationId": "products_delete_booking_link",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/links/{link_id}/new-address": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Booking Link Address",
+        "description": "A new address; the old one, on a poster too, stops working at once.",
+        "operationId": "products_post_booking_link_address",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingLinkOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/visitors": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Visitors",
+        "description": "Of the bookings asked about, those made through a booking link, with the visitor's name, email and note: for\nthose who may approve the booking, the desk and Equipment's admins. A booking the caller may not view, or not\nread this of, is left out.",
+        "operationId": "products_get_visitors",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1,
+              "maxItems": 50,
+              "description": "The bookings asked about, 1–50.",
+              "title": "Booking Id"
+            },
+            "description": "The bookings asked about, 1–50."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitorList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/equipment/visitors/{booking_id}": {
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Delete Visitor",
+        "description": "Delete the visitor's name, email and note, and cancel the booking unless it's over (Equipment's admins); 404\n`products.not_a_visit`, 409 `products.visit_out` while the item is out.",
+        "operationId": "products_delete_visitor",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins/products/planning": {
       "get": {
         "tags": [
@@ -5925,6 +6498,645 @@
           }
         }
       }
+    },
+    "/v1/plugins/products/visitors/link": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Shown Link",
+        "description": "What the link leads to, and what may be asked for through it.",
+        "operationId": "products_post_shown_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkShown"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/visitors/items": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Free Items",
+        "description": "The link's items that are free then, or why its one item can't be booked.",
+        "operationId": "products_post_free_items",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreeItems"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/visitors/times": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Free Times",
+        "description": "The free times of one of the link's items on a day of Equipment's zone.",
+        "operationId": "products_post_free_times",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FreeSpans"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/visitors/picture": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Picture",
+        "description": "The picture of one of the link's items.",
+        "operationId": "products_post_picture",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PictureIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {},
+              "image/jpeg": {},
+              "image/webp": {}
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/visitors/ask": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Ask",
+        "description": "Ask for a booking: 409 `products.visit_taken`, `products.visit_refused` (`params.issues`); 429\n`products.visit_too_many`. The answer is the same whatever the address: nothing says that it's known, or had\ntoo many emails.",
+        "operationId": "products_post_ask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Asked"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/visitors/visit": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Visit",
+        "description": "The visitor's own page: their booking, and all that is kept of them.",
+        "operationId": "products_post_visit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitShown"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/visitors/visit/confirm": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Confirm",
+        "description": "Confirm the address, and book what was asked for: 409 `products.visit_taken`, `products.visit_refused`,\n`products.visit_ahead`; 429 `products.visit_too_many`. Confirmed again, it shows the booking.",
+        "operationId": "products_post_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitShown"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/visitors/visit/cancel": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Cancel",
+        "description": "Cancel the booking: 409 `products.visit_out` while the item is out, `products.visit_over` once it's over.",
+        "operationId": "products_post_cancel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitShown"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/visitors/visit/forget": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Forget",
+        "description": "Delete all that is kept of the visitor, and cancel the booking unless it's over; 409 `products.visit_out`\nwhile the item is out.",
+        "operationId": "products_post_forget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6060,6 +7272,120 @@
         "title": "ApprovalStageIn",
         "description": "One approval stage (M8 spec §3.1): `key` names it in bookings' `approval_stage` and the history; `label` is what\nUIs show (\"Waiting for: <label>\"); `approvers`, who approves it."
       },
+      "AskIn": {
+        "properties": {
+          "link": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Link"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Item Id"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Locale",
+            "default": "en"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "link",
+          "item_id",
+          "start",
+          "end",
+          "name",
+          "email"
+        ],
+        "title": "AskIn",
+        "description": "`amount`: how many of the item's units; null: the category's default. `locale`: the page's language, which the\nemails are in."
+      },
+      "Asked": {
+        "properties": {
+          "next": {
+            "type": "string",
+            "enum": [
+              "email",
+              "visit"
+            ],
+            "title": "Next"
+          },
+          "visit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "next"
+        ],
+        "title": "Asked",
+        "description": "`next`: `email`, a link went to the address, or `visit`, the booking was asked for and `visit` is its page's\naddress, below the host's: without email the only way back to it. The first says nothing of the address: not whether\nit's known, has bookings or was sent too many emails."
+      },
       "Blocks": {
         "type": "string",
         "enum": [
@@ -6069,6 +7395,317 @@
         ],
         "title": "Blocks",
         "description": "Where a booking type's bookings count (spec §3.2)."
+      },
+      "BookingLinkIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "item",
+              "category"
+            ],
+            "title": "Kind"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "title": "Needs Approval",
+            "default": true
+          },
+          "max_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 527040.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Minutes"
+          },
+          "max_days_ahead": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Days Ahead"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "privacy_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "target_id"
+        ],
+        "title": "BookingLinkIn",
+        "description": "`target_id`: the item's id, or the category's resource type's. `needs_approval`: a visitor asks and an approver\ndecides, also where the category's own bookings need none; where they need it, or the host sends no email, visitors'\ndo whatever this says. `max_minutes`: the longest booking; `max_days_ahead`: how far ahead one may start;\n`last_day`: the link's last, in Equipment's zone; `privacy_url`: the organization's privacy notice, which the page\nlinks to."
+      },
+      "BookingLinkOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "item",
+              "category"
+            ],
+            "title": "Kind"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "ended": {
+            "type": "boolean",
+            "title": "Ended"
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "title": "Needs Approval"
+          },
+          "category_needs_approval": {
+            "type": "boolean",
+            "title": "Category Needs Approval"
+          },
+          "qualification_required": {
+            "type": "boolean",
+            "title": "Qualification Required"
+          },
+          "max_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Minutes"
+          },
+          "max_days_ahead": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Days Ahead"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "privacy_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Url"
+          },
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          },
+          "created_by": {
+            "type": "string",
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "target_id",
+          "name",
+          "url",
+          "active",
+          "ended",
+          "needs_approval",
+          "category_needs_approval",
+          "qualification_required",
+          "max_minutes",
+          "max_days_ahead",
+          "last_day",
+          "privacy_url",
+          "waiting",
+          "created_by",
+          "created_at"
+        ],
+        "title": "BookingLinkOut"
+      },
+      "BookingLinkPatch": {
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "title": "Needs Approval",
+            "default": true
+          },
+          "max_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 527040.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Minutes"
+          },
+          "max_days_ahead": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Days Ahead"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "privacy_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BookingLinkPatch",
+        "description": "Only what is sent changes; null takes a limit away. `active`: off, nobody can book through the link; the\nbookings made through it stay."
+      },
+      "BookingLinks": {
+        "properties": {
+          "offered": {
+            "type": "boolean",
+            "title": "Offered"
+          },
+          "email_ready": {
+            "type": "boolean",
+            "title": "Email Ready"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BookingLinkOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offered",
+          "email_ready",
+          "items"
+        ],
+        "title": "BookingLinks",
+        "description": "`offered`: whether links can be made here at all: a host must take visitors (M10 spec §6.5). `email_ready`:\nwhether it sends email; without, a visitor's address isn't confirmed and every booking needs approval."
       },
       "BookingOut": {
         "properties": {
@@ -7602,6 +9239,150 @@
         "title": "FreeIssueOut",
         "description": "What a booking of that time would draw on the resource: a code of the booking checks (`booking.too_soon`,\n`booking.conflict`, …) or `booking.refused`, when a rule refuses the user the resource; with the code's params."
       },
+      "FreeItem": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Item Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "place": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Place"
+          },
+          "picture": {
+            "type": "boolean",
+            "title": "Picture"
+          },
+          "left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Left",
+            "decimal_places": 4
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Capacity",
+            "decimal_places": 4
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "name",
+          "description",
+          "place",
+          "picture",
+          "left",
+          "capacity"
+        ],
+        "title": "FreeItem"
+      },
+      "FreeItems": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FreeItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/FreeIssueOut"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "issues",
+          "next_cursor"
+        ],
+        "title": "FreeItems",
+        "description": "`items`: those a booking of that time could be of. `issues`: why the link's one item, or the time itself, isn't\nbookable then: codes with their limits, never what is in the way."
+      },
+      "FreeSpan": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "FreeSpan",
+        "description": "A stretch of the day in which every booking that is long enough can be made."
+      },
+      "FreeSpans": {
+        "properties": {
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/FreeSpan"
+            },
+            "type": "array",
+            "title": "Spans"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spans"
+        ],
+        "title": "FreeSpans"
+      },
       "HolidayRegionIn": {
         "properties": {
           "country": {
@@ -7969,6 +9750,62 @@
         "title": "ItemsImportIn",
         "description": "`csv`: the file, comma or semicolon, its columns those of the core's import (`external_id`, `name`, `path`,\n`capacity`, `description`, `field.<key>`); `columns`: its own headers mapped to those; `dry_run`: check everything,\nkeep nothing."
       },
+      "ItemsIn": {
+        "properties": {
+          "link": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Link"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "link",
+          "start",
+          "end"
+        ],
+        "title": "ItemsIn",
+        "description": "`amount`: how many units; null: the category's default. `cursor`: the answer's before, for the next page."
+      },
       "LeaveDefaultIn": {
         "properties": {
           "amount": {
@@ -8112,6 +9949,22 @@
         "title": "LeaveYearIn",
         "description": "The first month of every allowance's leave year, and how many days a week full-time work is (null: as it is)."
       },
+      "LinkCode": {
+        "properties": {
+          "link": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Link"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "link"
+        ],
+        "title": "LinkCode"
+      },
       "LinkIn": {
         "properties": {
           "user_id": {
@@ -8127,6 +9980,206 @@
           "user_id"
         ],
         "title": "LinkIn"
+      },
+      "LinkShown": {
+        "properties": {
+          "organization": {
+            "type": "string",
+            "title": "Organization"
+          },
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "item",
+              "category"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "place": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Place"
+          },
+          "picture": {
+            "type": "boolean",
+            "title": "Picture"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "decimal_places": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacity"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "shortest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortest"
+          },
+          "longest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longest"
+          },
+          "soonest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Soonest"
+          },
+          "farthest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Farthest"
+          },
+          "minute_step": {
+            "type": "integer",
+            "title": "Minute Step"
+          },
+          "whole_days": {
+            "type": "boolean",
+            "title": "Whole Days"
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "title": "Needs Approval"
+          },
+          "by_email": {
+            "type": "boolean",
+            "title": "By Email"
+          },
+          "privacy_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "organization",
+          "tenant_id",
+          "kind",
+          "name",
+          "category",
+          "item_id",
+          "description",
+          "place",
+          "picture",
+          "capacity",
+          "time_zone",
+          "today",
+          "last_day",
+          "shortest",
+          "longest",
+          "soonest",
+          "farthest",
+          "minute_step",
+          "whole_days",
+          "needs_approval",
+          "by_email",
+          "privacy_url"
+        ],
+        "title": "LinkShown",
+        "description": "`kind`: `item`, whose id is `item_id`, or `category`, whose free items `POST /visitors/items` lists. `shortest`,\n`longest`, `soonest` and `farthest`: the category's rules as ISO 8601 durations, `farthest` and `longest` narrowed\nby the link's; an item of a category may have others of its own. `by_email`: the visitor confirms their address\nbefore anything is booked. `needs_approval`: an approver decides. `tenant_id`: for the address of the item's own\npage, which a printed QR code holds too, for whoever has an account."
       },
       "LocationIn": {
         "properties": {
@@ -9401,6 +11454,28 @@
         ],
         "title": "PersonalAllowanceIn",
         "description": "`amount`: a full-time, full-year figure, pro-rated as the quota says, like the location's default."
+      },
+      "PictureIn": {
+        "properties": {
+          "link": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Link"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Item Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "link",
+          "item_id"
+        ],
+        "title": "PictureIn"
       },
       "PlanWorkspaceOut": {
         "properties": {
@@ -11138,6 +13213,49 @@
         "title": "SwapSplitOut",
         "description": "An allocation of the role that crossed the period's edges and keeps the part before (or after) it. `new_ids`:\nthe person's new allocation for the part inside, then, when it crossed both edges, the role's for the part\nafter."
       },
+      "TimesIn": {
+        "properties": {
+          "link": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Link"
+          },
+          "item_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Item Id"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "link",
+          "item_id",
+          "day"
+        ],
+        "title": "TimesIn"
+      },
       "TypeAllowanceIn": {
         "properties": {
           "quota_id": {
@@ -11172,6 +13290,278 @@
         "type": "object",
         "title": "TypeAllowanceIn",
         "description": "`delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it."
+      },
+      "VisitCode": {
+        "properties": {
+          "visit": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Visit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "visit"
+        ],
+        "title": "VisitCode"
+      },
+      "VisitShown": {
+        "properties": {
+          "organization": {
+            "type": "string",
+            "title": "Organization"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "unconfirmed",
+              "requested",
+              "confirmed",
+              "declined",
+              "cancelled"
+            ],
+            "title": "State"
+          },
+          "item": {
+            "type": "string",
+            "title": "Item"
+          },
+          "place": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Place"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "decimal_places": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "handed_out": {
+            "type": "boolean",
+            "title": "Handed Out"
+          },
+          "returned": {
+            "type": "boolean",
+            "title": "Returned"
+          },
+          "overdue": {
+            "type": "boolean",
+            "title": "Overdue"
+          },
+          "can_cancel": {
+            "type": "boolean",
+            "title": "Can Cancel"
+          },
+          "can_forget": {
+            "type": "boolean",
+            "title": "Can Forget"
+          },
+          "forgetting_cancels": {
+            "type": "boolean",
+            "title": "Forgetting Cancels"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "email_confirmed": {
+            "type": "boolean",
+            "title": "Email Confirmed"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "asked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asked At"
+          },
+          "kept_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Kept Until"
+          },
+          "book": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book"
+          },
+          "privacy_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "organization",
+          "state",
+          "item",
+          "place",
+          "start",
+          "end",
+          "amount",
+          "time_zone",
+          "comment",
+          "handed_out",
+          "returned",
+          "overdue",
+          "can_cancel",
+          "can_forget",
+          "forgetting_cancels",
+          "name",
+          "email",
+          "email_confirmed",
+          "note",
+          "asked_at",
+          "kept_until",
+          "book",
+          "privacy_url"
+        ],
+        "title": "VisitShown",
+        "description": "The visitor's page, with all that is kept of them. `state` `cancelled` also stands for a booking that was\ndeleted or given to somebody else. `comment`: the approver's, or that of who cancelled it. `can_forget`: false while\nthe item is out; `forgetting_cancels`: the booking isn't over, so forgetting cancels it. `book`: the address to ask\nagain at, while the link is in use."
+      },
+      "VisitorList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VisitorOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "VisitorList"
+      },
+      "VisitorOut": {
+        "properties": {
+          "booking_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Booking Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "email_confirmed": {
+            "type": "boolean",
+            "title": "Email Confirmed"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "asked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asked At"
+          },
+          "kept_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Kept Until"
+          },
+          "can_forget": {
+            "type": "boolean",
+            "title": "Can Forget"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_id",
+          "name",
+          "email",
+          "email_confirmed",
+          "note",
+          "asked_at",
+          "kept_until",
+          "can_forget"
+        ],
+        "title": "VisitorOut",
+        "description": "Who a visitor's booking is for. `can_forget`: the caller may delete the visitor's data (Equipment's admins)."
       },
       "WarningOut": {
         "properties": {

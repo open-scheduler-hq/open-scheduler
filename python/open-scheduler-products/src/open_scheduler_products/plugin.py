@@ -14,6 +14,7 @@ from open_scheduler.hooks import AuthCheck, Write
 from open_scheduler.plugins import (
     Action,
     CustomFieldType,
+    EncryptedColumn,
     EventHandler,
     JobKind,
     NoticeKind,
@@ -38,6 +39,10 @@ from .equipment import product_template as equipment_template
 from .equipment import reminders as equipment_reminders
 from .equipment import samples_template as equipment_samples
 from .equipment.rules import rule_kinds
+from .equipment.visitors import cleaning as visitors_cleaning
+from .equipment.visitors import emails as visitors_emails
+from .equipment.visitors.codes import SEALED
+from .equipment.visitors.routes import visitor_routes
 from .importing import BODY_LIMIT
 from .leave import (
     LEAVE_PRODUCT_TEMPLATE,
@@ -50,6 +55,7 @@ from .leave import (
 from .linking import UNLINK_ACCOUNT
 from .locations import LOCATION_FIELD
 from .models import (
+    BookingLinkRow,
     DirectoryRow,
     EquipmentCategoryRow,
     EquipmentItemRow,
@@ -58,6 +64,7 @@ from .models import (
     LeaveAllowanceRow,
     LeaveDefaultRow,
     LeaveReminderRow,
+    LinkCodeRow,
     LinkConflictRow,
     LocationRow,
     PeopleCheckRow,
@@ -67,6 +74,7 @@ from .models import (
     PlanningProjectRow,
     QualificationRow,
     TeamNodeRow,
+    VisitRow,
 )
 from .planning import (
     PLANNING_PRODUCT_TEMPLATE,
@@ -96,6 +104,9 @@ TABLES: Final = (
     EquipmentItemRow,
     QualificationRow,
     EquipmentReminderRow,
+    BookingLinkRow,
+    VisitRow,
+    LinkCodeRow,
     PlanningPlanRow,
     PlanningClientRow,
     PlanningProjectRow,
@@ -144,11 +155,22 @@ class ProductsPlugin:
 
     @hookimpl
     def job_kinds(self) -> list[JobKind]:
-        return [*background.job_kinds(), *reminders.job_kinds(), *equipment_reminders.job_kinds()]
+        return [
+            *background.job_kinds(),
+            *reminders.job_kinds(),
+            *equipment_reminders.job_kinds(),
+            *visitors_emails.job_kinds(),
+            *visitors_cleaning.job_kinds(),
+        ]
 
     @hookimpl
     def schedules(self) -> list[Schedule]:
-        return [*background.schedules(), *reminders.schedules(), *equipment_reminders.schedules()]
+        return [
+            *background.schedules(),
+            *reminders.schedules(),
+            *equipment_reminders.schedules(),
+            *visitors_cleaning.schedules(),
+        ]
 
     @hookimpl
     def rule_kinds(self) -> list[RuleKind]:
@@ -160,7 +182,11 @@ class ProductsPlugin:
 
     @hookimpl
     def event_handlers(self) -> list[EventHandler]:
-        return background.event_handlers()
+        return [*background.event_handlers(), *visitors_emails.event_handlers()]
+
+    @hookimpl
+    def sealed_columns(self) -> list[EncryptedColumn]:
+        return list(SEALED)
 
     @hookimpl
     def field_types(self) -> list[CustomFieldType]:
@@ -169,7 +195,8 @@ class ProductsPlugin:
     @hookimpl
     def api_routes(self) -> PluginRoutes:
         imports = ("/people/import", "/equipment/items/import", "/equipment/import")
-        return PluginRoutes(router=routes(), body_limits={("POST", path): BODY_LIMIT for path in imports})
+        limits = {("POST", path): BODY_LIMIT for path in imports}
+        return PluginRoutes(router=routes(), public=visitor_routes(), body_limits=limits)
 
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:

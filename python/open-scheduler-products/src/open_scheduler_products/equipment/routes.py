@@ -74,6 +74,7 @@ from .qualifications import (
     my_qualifications,
     remove_qualification,
 )
+from .visitors.links import drop_links_of
 
 __all__ = ["add_equipment_routes"]
 
@@ -258,6 +259,7 @@ def add_equipment_routes(found: APIRouter) -> None:
             row = category_row(s, resource_type_id)
             with session.as_plugin():
                 delete_category(session, row)
+                drop_links_of(session, resource_type_id)
         return Response(status_code=204)
 
     # --- import and groups (M10 D3) ---

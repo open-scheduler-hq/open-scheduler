@@ -4,6 +4,7 @@ caller, so a rule that refuses them an item says so; and it adds what the engine
 isn't back still holds its units (`products.not_back_yet`). Nothing says whose booking is in the way."""
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -151,8 +152,10 @@ def find_items(
     q: str | None,
     cursor: str | None,
     limit: int,
+    only: Collection[uuid.UUID] | None = None,
 ) -> FoundPage:
-    """The page of items from `cursor` on, of `category` and under `site` when given; `free`: only those without issues;
+    """The page of items from `cursor` on, of `category` and under `site` when given, and among `only`; `free`: only
+    those without issues;
     `q`: only those with it in their name or their place, ignoring case and the spaces around it. Reads on until
     `limit` items are found or `MAX_LOOKED` were looked at."""
     now = session.now()
@@ -203,6 +206,7 @@ def find_items(
                 _Candidate(r, kinds[r.resource_type_id], paths[r.id], r.id in marked)
                 for r in resources
                 if r.user_id is None
+                and (only is None or r.id in only)
                 and (r.active_until is None or r.active_until >= last_day)
                 and (not needle or any(needle in text.casefold() for text in (r.name, *paths[r.id])))
             ),

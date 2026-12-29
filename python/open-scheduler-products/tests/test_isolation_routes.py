@@ -174,12 +174,14 @@ PARAMETRIZED: dict[str, tuple[str, dict[str, str]]] = {
             "qualification": "{qualification_id}",
         },
     ),
+    "test_visitors_isolation": ("/equipment", {"link": "{link_id}", "visitor": "{booking_id}"}),
     "test_planning_isolation": (
         "/planning",
         {"client": "{client_id}", "project": "{booking_type_id}", "role": "{role_id}"},
     ),
 }
 
+_VISITORS = "test_visitors_isolation::"
 # The routes the isolation modules probe outside their `ROUTES`, and the test that does.
 ELSEWHERE: dict[tuple[str, str], str] = {
     ("GET", "/people"): "test_people_isolation::test_lists_reports_and_imports_never_cross",
@@ -199,6 +201,17 @@ ELSEWHERE: dict[tuple[str, str], str] = {
     ("GET", "/equipment/qualifications/mine"): "test_equipment_isolation::test_lists_and_settings_never_cross",
     ("GET", "/equipment/outages"): "test_equipment_isolation::test_lists_and_settings_never_cross",
     ("GET", "/equipment/out-of-service"): "test_equipment_isolation::test_lists_and_settings_never_cross",
+    ("GET", "/equipment/links"): _VISITORS + "test_another_organizations_links_and_visitors_are_out_of_reach",
+    ("POST", "/equipment/links"): _VISITORS + "test_another_organizations_links_and_visitors_are_out_of_reach",
+    ("GET", "/equipment/visitors"): _VISITORS + "test_another_organizations_links_and_visitors_are_out_of_reach",
+    **{
+        ("POST", f"/visitors/{path}"): _VISITORS + "test_a_code_opens_its_own_organization_alone"
+        for path in ("link", "items", "times", "picture", "ask", "visit")
+    },
+    **{
+        ("POST", f"/visitors/visit/{path}"): _VISITORS + "test_a_links_code_opens_no_visit_and_a_visits_no_link"
+        for path in ("confirm", "cancel", "forget")
+    },
     ("GET", "/planning"): "test_planning_isolation::test_lists_and_settings_never_cross",
     ("POST", "/planning/clients"): "test_planning_isolation::test_lists_and_settings_never_cross",
     ("POST", "/planning/projects"): "test_planning_isolation::test_planning_isolation",

@@ -151,8 +151,15 @@ class Place:
 
 
 @contextmanager
-def place_at(db: Database, when: datetime = NOW, clock: Callable[[], datetime] | None = None) -> Generator[Place]:
-    hooks = PeopleHooks()
+def place_at(
+    db: Database,
+    when: datetime = NOW,
+    clock: Callable[[], datetime] | None = None,
+    *,
+    hooks: PeopleHooks | None = None,
+    secret_key: bytes | None = None,
+) -> Generator[Place]:
+    hooks = hooks or PeopleHooks()
     with tempfile.TemporaryDirectory() as directory:
         app = create_app(
             db,
@@ -162,6 +169,7 @@ def place_at(db: Database, when: datetime = NOW, clock: Callable[[], datetime] |
             run_jobs=False,
             clock=clock or (lambda: when),
             files=LocalFiles(directory),
+            secret_key=secret_key,
         )
         with TestClient(app, headers={"X-User": OWNER}) as client:
             scheduler: Scheduler = getattr(app.state, STATE_KEY)
