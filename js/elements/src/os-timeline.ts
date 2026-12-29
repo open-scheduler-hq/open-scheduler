@@ -146,6 +146,7 @@ import {
   dayOpensAt,
   isoDate,
   loadWindow,
+  midnightNear,
   opensAt,
   periodTitle,
   type Range,
@@ -208,6 +209,8 @@ const SCROLL_TRIES = 8;
  * 99.99999999999999. Over a year's days it's less than a pixel, which is what the smallest new width changes.
  */
 const SAME_TICK = 0.001;
+/** Pixels an edge of the axis may stand beside a midnight and count as there: a scroll lands on whole pixels. */
+const BESIDE = 2;
 
 /** Where the time axis starts on the page, and how wide it and its ticks are. */
 interface AxisPlace {
@@ -1948,16 +1951,19 @@ export class OsTimeline extends HTMLElement {
   #reportView(): void {
     const controller = this.#controller;
     const anchor = this.#anchor();
-    const shown = this.#scheduler?.visibleDateRange as { startDate: Date; endDate: Date } | undefined;
-    if (!controller || !shown || !anchor || this.#loaded === undefined) return;
+    const scheduler = this.#scheduler;
+    const shown = scheduler?.visibleDateRange as { startDate: Date; endDate: Date } | undefined;
+    if (!controller || !scheduler || !shown || !anchor || this.#loaded === undefined) return;
+    const beside =
+      (BESIDE * (shown.endDate.getTime() - shown.startDate.getTime())) / (this.#axisWidth(scheduler) || Infinity);
     const period = visibleRange(this.#view, anchor, this.#weekStart());
     const detail: OsTimelineEventMap['os-view-change'] = {
       view: this.#view,
       date: isoDate(anchor),
       start: controller.fromDisplay(period.start),
       end: controller.fromDisplay(period.end),
-      visibleStart: controller.fromDisplay(shown.startDate),
-      visibleEnd: controller.fromDisplay(shown.endDate),
+      visibleStart: controller.fromDisplay(midnightNear(shown.startDate, beside)),
+      visibleEnd: controller.fromDisplay(midnightNear(shown.endDate, beside)),
       groupBy: this.#groupBy,
       utilization: this.#utilization,
     };

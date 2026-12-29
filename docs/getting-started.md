@@ -3194,13 +3194,14 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
   the page's `date`, or today after "Today"), if it's in the year shown; else today's, or the year's first.
 - **The attributes** `view` and `date` set where the element starts, and changing either moves it there. The element
   doesn't change its own attributes as the user moves; it dispatches `os-view-change` once the move settles, with the
-  `view`, the `date` its period is taken from (`YYYY-MM-DD`, as the `date` attribute takes it), that whole
-  period as `start` and `end` (the day, week, month or year the title names, after a move and after a scroll alike),
-  what's on screen as `visibleStart` and `visibleEnd`, the `groupBy`, and the utilization strip's mode (`off`,
-  `percent` or `left`). What's on screen may be a part of the period, or reach past it: a page that loads data of its
-  own beside the timeline reads it for that range too. The first render isn't a change. Attributes that name the view and the day
-  already shown change nothing, so a page may copy each event back into `view` and `date` without undoing the user's
-  scroll. The demo page keeps `view` and `date` in its address this way, so a reload comes back to the same place.
+  `view`, the `date` its period is taken from (`YYYY-MM-DD`, as the `date` attribute takes it), that whole period as
+  `start` and `end` (the day, week, month or year the title names, after a move and after a scroll alike), what's on
+  screen as `visibleStart` and `visibleEnd` (midnight, where a day ends at the edge), the `groupBy`, and the
+  utilization strip's mode (`off`, `percent` or `left`). What's on screen may be a part of the period, or reach past
+  it: a page that loads data of its own beside the timeline reads it for that range too. The first render isn't a
+  change. Attributes that name the view and the day already shown change nothing, so a page may copy each event back
+  into `view` and `date` without undoing the user's scroll. The demo page keeps `view` and `date` in its address this
+  way, so a reload comes back to the same place.
 
 **Filtering.** The Filter button shows how many parts of the filter are in use and opens a panel with a search box,
 one list for each `select` field of the workspace's resources that isn't private (with "None" for resources without a

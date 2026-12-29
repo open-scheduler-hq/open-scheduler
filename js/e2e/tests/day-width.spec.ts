@@ -341,6 +341,32 @@ test('a bar held as the window gets narrower keeps its days until it’s let go'
   }
 });
 
+test('a week’s first and last day are told whole, whichever width its days share', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z'));
+  await page.setViewportSize({ width: 2150, height: 800 });
+  await dressedFrom(page, WIDE);
+  await open(page, 'locale=en&view=week&date=2026-12-24');
+  await page.evaluate(() => {
+    const told: string[][] = [];
+    Object.assign(window, { told });
+    document.addEventListener('os-view-change', (event) => {
+      const { visibleStart, visibleEnd } = (event as CustomEvent<{ visibleStart: Date; visibleEnd: Date }>).detail;
+      told.push([visibleStart, visibleEnd].map((at) => at.toISOString()));
+    });
+  });
+  const last = () => page.evaluate(() => (window as unknown as { told: string[][] }).told.at(-1));
+  // Midnights in Berlin, the zone the page shows.
+  for (const width of [2130, 2101, 2077, 2050, 2023, 1999, 1960, 1937]) {
+    await resized(page, width);
+    await control(page, 'forward').click();
+    await opensOn(page, '2026-12-27 00:00');
+    await expect.poll(last, String(width)).toEqual(['2026-12-26T23:00:00.000Z', '2027-01-02T23:00:00.000Z']);
+    await control(page, 'back').click();
+    await opensOn(page, '2026-12-20 00:00');
+    await expect.poll(last, String(width)).toEqual(['2026-12-19T23:00:00.000Z', '2026-12-26T23:00:00.000Z']);
+  }
+});
+
 test('a name column made wider or narrower leaves the days it moves beside their week', async ({ page }) => {
   await page.setViewportSize({ width: 2150, height: 800 });
   await dressedFrom(page, WIDE);

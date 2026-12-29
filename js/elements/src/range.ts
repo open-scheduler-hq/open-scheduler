@@ -102,6 +102,14 @@ export function dayOpensAt(day: Range, matters: Date, fits: number): Date {
   return new Date(start.getFullYear(), start.getMonth(), start.getDate(), Math.max(hour, 0));
 }
 
+/** The midnight at most `within` ms from `at`, else `at`: scrolled to a day, an axis stands a little beside it. */
+export function midnightNear(at: Date, within: number): Date {
+  const before = startOfDay(at);
+  const after = addDays(before, 1);
+  const midnight = at.getTime() - before.getTime() <= after.getTime() - at.getTime() ? before : after;
+  return Math.abs(midnight.getTime() - at.getTime()) <= within ? midnight : at;
+}
+
 /** The visible range in whole days plus a margin on each side, at most `MAX_WINDOW_DAYS` long. */
 export function loadWindow(view: View, visible: Range): Range {
   const margin = MARGIN_DAYS[view];

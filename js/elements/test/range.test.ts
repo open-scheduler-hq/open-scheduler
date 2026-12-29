@@ -7,6 +7,7 @@ import {
   isoDate,
   loadWindow,
   MAX_WINDOW_DAYS,
+  midnightNear,
   opensAt,
   periodTitle,
   step,
@@ -19,6 +20,16 @@ import {
 
 const DAY = 86_400_000;
 const day = (year: number, month: number, date: number, hours = 0) => new Date(year, month - 1, date, hours);
+
+describe('midnightNear', () => {
+  it('takes a moment as close to a midnight as asked for that midnight, and leaves any other', () => {
+    const midnight = day(2027, 1, 17);
+    const minutes = (count: number) => new Date(midnight.getTime() + count * 60_000);
+    for (const off of [-3, -1, 0, 1, 3]) expect(midnightNear(minutes(off), 3 * 60_000), String(off)).toEqual(midnight);
+    for (const off of [-4, 4, 720]) expect(midnightNear(minutes(off), 3 * 60_000), String(off)).toEqual(minutes(off));
+    expect(midnightNear(minutes(1), 0)).toEqual(minutes(1));
+  });
+});
 
 describe('visibleRange', () => {
   it('shows the whole month around the date', () => {
