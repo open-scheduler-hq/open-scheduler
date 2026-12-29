@@ -348,6 +348,18 @@
             "type": "string",
             "title": "Subject"
           },
+          "subject_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Name",
+            "description": "The group's name for a quota `per: group`, its id where the host names none; null for others."
+          },
           "period_start": {
             "anyOf": [
               {
@@ -7284,9 +7296,21 @@
             "enum": [
               "resource",
               "user",
+              "group",
               "workspace"
             ],
             "title": "Per"
+          },
+          "group_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Group Ids",
+            "description": "The groups a quota `per: group` covers, by the host's ids: 1 to 50, and none for any other quota. A booking counts whole in the balance of every one of them that the person it's for is in, and is refused as soon as one is full; a person in none of them isn't limited (M8 spec §14.9). Empty for a quota whose groups were all deleted: it limits nobody."
           },
           "period": {
             "type": "string",
@@ -7415,7 +7439,7 @@
           "period"
         ],
         "title": "QuotaIn",
-        "description": "How much bookings of `booking_type_ids` may use per `period`, per resource, user or workspace (M2 spec §6.1).\n`allowance` is what each subject gets per period; null: only what grants give."
+        "description": "How much bookings of `booking_type_ids` may use per `period`, per resource, user, group or workspace (M2 spec\n§6.1). `allowance` is what each subject gets per period; null: only what grants give."
       },
       "QuotaOut": {
         "properties": {
@@ -7456,9 +7480,18 @@
             "enum": [
               "resource",
               "user",
+              "group",
               "workspace"
             ],
             "title": "Per"
+          },
+          "group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Group Ids",
+            "description": "The groups a quota `per: group` covers, by the host's ids: 1 to 50, and none for any other quota. A booking counts whole in the balance of every one of them that the person it's for is in, and is refused as soon as one is full; a person in none of them isn't limited (M8 spec §14.9). Empty for a quota whose groups were all deleted: it limits nobody."
           },
           "period": {
             "type": "string",
@@ -7656,6 +7689,7 @@
                 "enum": [
                   "resource",
                   "user",
+                  "group",
                   "workspace"
                 ]
               },
@@ -7664,6 +7698,24 @@
               }
             ],
             "title": "Per"
+          },
+          "group_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Ids",
+            "description": "The groups a quota `per: group` covers, by the host's ids: 1 to 50, and none for any other quota. A booking counts whole in the balance of every one of them that the person it's for is in, and is refused as soon as one is full; a person in none of them isn't limited (M8 spec §14.9). Empty for a quota whose groups were all deleted: it limits nobody."
           },
           "period": {
             "anyOf": [
@@ -7860,7 +7912,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "QuotaRecomputeIn",
-        "description": "Recompute the stored usage of the quota's bookings (of `subject`, or all) from `from` on (null: all dates),\nwith today's calendars (M2 spec §6.2)."
+        "description": "Recompute the stored usage of the quota's bookings (of `subject`, or all) from `from` on (null: all dates),\nwith today's calendars (M2 spec §6.2) and, for a quota per group, the groups people are in today."
       },
       "QuotaRecomputeOut": {
         "properties": {
@@ -10666,6 +10718,18 @@
           "subject": {
             "type": "string",
             "title": "Subject"
+          },
+          "subject_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Name",
+            "description": "The group's name for a quota `per: group`, its id where the host names none; null for others."
           },
           "period_start": {
             "anyOf": [

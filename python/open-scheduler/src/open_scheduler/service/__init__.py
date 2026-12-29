@@ -753,9 +753,10 @@ class Scheduler:
         return delete_tenant(self, tenant_id)
 
     def purge_group(self, tenant_id: str, group_id: str) -> int:
-        """Take a group the host deleted out of every resource's `principals` fields of the tenant, as the library
-        (whom its `resource.updated` events name), asking no hook; an emptied field keeps an entry that matches no
-        one, as a purged user's does. How many resources changed. Raises `ValueError` for a tenant id that isn't 1 to
+        """Take a group the host deleted out of every resource's `principals` fields and every quota per group of the
+        tenant, as the library (whom its `resource.updated` and `quota.updated` events name), asking no hook. An
+        emptied field keeps an entry that matches no one, as a purged user's does; a quota left without groups limits
+        nobody. How many resources changed. Raises `ValueError` for a tenant id that isn't 1 to
         64 characters and a group id that isn't 1 to 255, or holds a NUL."""
         self.db.session(tenant_id).close()  # validates the tenant id
         if not 1 <= len(group_id) <= 255 or "\x00" in group_id:

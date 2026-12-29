@@ -19,7 +19,9 @@ from open_scheduler.storage import Database
 from open_scheduler.storage.models import Booking
 from open_scheduler.storage.tenant import OSSession
 
+from .build import alloc, at, book
 from .conftest import ALICE
+from .group_build import GroupHost, group_quota, make_bench
 from .quota_build import annual_leave, balance_of, days_off, make_office
 from .test_concurrency import race
 
@@ -220,3 +222,39 @@ def test_a_quota_deleted_before_another_changes_waits_for_a_booking_write_first(
     assert outcomes == {"quotas": "ok", "booking": "ok"}
     if scheduler.db.dialect_name == "postgresql":
         assert balance_of(s, other_quota, office.alice, JAN_4).used == 5
+
+
+def test_two_members_race_for_their_groups_last_hour(db: Database) -> None:
+    """The group's balance is one: whoever comes second is refused, though each books for themself."""
+    host = GroupHost()
+    scheduler = Scheduler(db, host, load_entry_points=False)
+    with scheduler.session("acme", host.user("alice")) as s:
+        bench = make_bench(s)
+        quota = group_quota(s, bench, "lab-a", "lab-b", allowance=1)
+
+        def one_hour(who: str) -> Callable[[SchedulerSession], object]:
+            return lambda other: book(other, bench.use, at(8), at(9), alloc(bench.scope, 1), booked_for=who)
+
+        assert race(scheduler, [one_hour("ann"), one_hour("ben")]) == ["RuleRejected", "ok"]
+        assert max(b.used for b in s.quotas.balances(quota.id, day=date(2026, 12, 14)).items) == 1
+
+
+def test_a_group_added_during_a_booking_write_counts_that_booking(db: Database) -> None:
+    """Either the booking is written first, and the new group's count finds it, or it waits and is counted itself."""
+    host = GroupHost()
+    scheduler = Scheduler(db, host, load_entry_points=False)
+    with scheduler.session("acme", host.user("alice")) as s:
+        bench = make_bench(s)
+        quota = group_quota(s, bench, "lab-b")
+        results = race(
+            scheduler,
+            [
+                lambda other: book(other, bench.use, at(8), at(9), alloc(bench.scope, 1), booked_for="ann"),
+                lambda other: other.quotas.update(quota.id, QuotaPatch(group_ids=["lab-a", "lab-b"])),
+            ],
+        )
+        assert results == ["ok", "ok"]
+        assert {b.subject: b.used for b in s.quotas.balances(quota.id, day=date(2026, 12, 14)).items} == {
+            "lab-a": 1,
+            "lab-b": 0,
+        }

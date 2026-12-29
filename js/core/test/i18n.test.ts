@@ -133,6 +133,8 @@ const CODES = [
   'substitute.too_long',
   'substitute.no_view',
   'quota.exceeded',
+  'quota.groups_unavailable', // quotas per group (M8 spec §14.9)
+  'quota.groups_unsupported',
   // M8 part C (quotas over time)
   'schedule.not_found',
   'quota.no_carry_over',
@@ -694,6 +696,26 @@ describe('quota messages', () => {
     expect(createTranslator('de').t('quota.exceeded', EXCEEDED)).toBe(
       'Damit wird „Annual leave“ für Alice vom 01.01.2027 bis 31.12.2027 überschritten: insgesamt 26 Tage, ' +
         'verfügbar: 25 Tage.',
+    );
+  });
+
+  it('name the group of a quota per group (M8 spec §14.9)', () => {
+    const { resource_id, resource_name, ...rest } = EXCEEDED;
+    const lab = { ...rest, name: 'Instrument hours', unit: 'hours', available: 40, used: 41, group_name: 'Lab A' };
+    expect(createTranslator('en').t('quota.exceeded', lab)).toBe(
+      'This exceeds “Instrument hours” for the group Lab A from Jan 1, 2027 to Dec 31, 2027: 41 hours in total, ' +
+        '40 hours available.',
+    );
+    expect(createTranslator('de').t('quota.exceeded', lab)).toBe(
+      'Damit wird „Instrument hours“ für die Gruppe Lab A vom 01.01.2027 bis 31.12.2027 überschritten: ' +
+        'insgesamt 41 Stunden, verfügbar: 40 Stunden.',
+    );
+    const uses = { name: 'Instrument hours', unit: 'hours', amount: 2, remaining: 5, group_name: 'Lab A' };
+    expect(createTranslator('en').t('ui.form.uses', uses)).toBe(
+      'Uses 2 hours of Instrument hours for the group Lab A: 5 hours left after this booking',
+    );
+    expect(createTranslator('de').t('ui.form.uses', uses)).toBe(
+      'Verbraucht 2 Stunden von Instrument hours für die Gruppe Lab A: danach bleiben 5 Stunden',
     );
   });
 

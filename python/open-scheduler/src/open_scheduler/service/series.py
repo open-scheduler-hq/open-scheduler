@@ -87,6 +87,7 @@ from .context import (
 )
 from .convert import booking_out, series_out, workspace_out
 from .event_facts import Facts, facts, of_booking, of_series, pair
+from .person_groups import PersonGroups
 from .quota_usage import drop_usage, lock_booking_quotas, write_usage
 from .rule_read import SessionRead
 from .visibility import Visibility
@@ -183,7 +184,10 @@ class Series:
                     self._ctx.authorize("booking.override", draft)
                 visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
             steps.lock_for_rules(self._ctx, s, workspace.id, [booking_type.id])
-            quotas = lock_booking_quotas(self._ctx.db, s, workspace.id, [booking_type.id])
+            people = PersonGroups(self._ctx, s)
+            quotas = lock_booking_quotas(
+                self._ctx.db, s, workspace.id, [booking_type.id], people=people, booked_for=template.booked_for
+            )
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues(
                 [

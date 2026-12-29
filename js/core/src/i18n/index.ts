@@ -226,6 +226,7 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     field: parts.at(-1) ?? '',
     hasPath: parts.length > 0 ? 'yes' : 'no',
     hasResource: present(params.resource_name),
+    hasGroup: present(params.group_name),
     hasPeriod: present(params.period_start),
     // a `concurrent` limit's scope, null when unnamed or private (M8 spec §2.4)
     hasScope: present(params.scope),

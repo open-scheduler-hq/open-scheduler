@@ -112,7 +112,8 @@ def _zone_of(s: OSSession, quota: Quota) -> Any:
 def _subjects(s: OSSession, quota: Quota, period: Period, *, force: bool) -> list[str]:
     """Decision 11: the quota's subjects as balances list them, plus every subject with a carry-over grant out of
     `period`. Unless `force`, a subject without such a grant is left out when the period ended before the quota was
-    set up, or, for `per: "resource"`, before the resource was: the system never saw that period."""
+    set up, or, for `per: "resource"`, before the resource was: the system never saw that period. A group taken out of
+    its quota keeps its grant as it is: with its usage gone, everything would look left over (M8 spec §14.9)."""
     from .quotas import every_subject  # quotas.py imports this module's functions lazily
 
     with_grant = set(
@@ -120,6 +121,8 @@ def _subjects(s: OSSession, quota: Quota, period: Period, *, force: bool) -> lis
             select(QuotaGrant.subject).where(QuotaGrant.quota_id == quota.id, QuotaGrant.carried_from == period[0])
         )
     )
+    if quota.per == "group":
+        with_grant.intersection_update(quota.group_ids)
     found = every_subject(s, quota) | with_grant
     if force:
         return sorted(found)

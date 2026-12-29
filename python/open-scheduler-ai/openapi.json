@@ -2615,6 +2615,18 @@
             "type": "string",
             "title": "Subject"
           },
+          "subject_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Name",
+            "description": "The group's name for a quota `per: group`, its id where the host names none; null for others."
+          },
           "period_start": {
             "anyOf": [
               {
