@@ -1255,7 +1255,7 @@ Calendar. The standalone bundle holds all four, with one copy of Bryntum.
 | `locale` | a BCP 47 tag such as `en`, `en-GB`, `de` or `de-AT`: German texts for German tags, English for the rest, and dates, numbers and the first day of the week as the tag has them (section 16) | `en` |
 | `theme` | `light`, `dark`, or `auto`, which follows the system's setting (section 16) | `light` |
 | `view` | `day`, `week`, `month` or `year` (section 16) | the workspace's `views.range`, else `month` |
-| `date` | a day of the period to show first, `YYYY-MM-DD` | today |
+| `date` | a day of the period to show first, `YYYY-MM-DD` | today, in the zone shown |
 | `time-zone` | the zone to show times in: an IANA name such as `America/New_York`, or `local` for the browser's | the workspace's |
 | `credentials` | `same-origin`, or `include` for an API on another origin that needs cookies | `same-origin` |
 | `live` | follow the workspace's changes as they happen (section 11); `false` or `off` turns it off | on |
@@ -3315,7 +3315,7 @@ they want to book:
 |---|---|---|
 | `api-base`, `workspace`, `locale`, `credentials` | as on `<os-timeline>` (section 8) | |
 | `view` | `day`, `week`, `month`, `year` or `agenda` (a month as a list of days) | `week`, or `agenda` when the element is under 600 px wide at its first render |
-| `date` | a day of the period to show first, `YYYY-MM-DD` | today |
+| `date` | a day of the period to show first, `YYYY-MM-DD` | today, in the zone shown |
 | `resources` | the ids of the resources whose bookings show, comma-separated | all of the workspace's |
 | `time-zone` | as on `<os-timeline>` | the workspace's |
 | `controls` | the toolbar's navigation, resource picker and filter; `false` or `off` hides them | on |

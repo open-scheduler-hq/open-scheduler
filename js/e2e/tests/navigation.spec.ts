@@ -745,3 +745,35 @@ test('another language raises no error on the page', async ({ page }) => {
   await page.waitForTimeout(300);
   expect(errors).toEqual([]);
 });
+
+test('without a date the timeline opens on today in the zone it shows, not in the browser’s', async ({ page }) => {
+  // Half past midnight on Wednesday in Berlin, the workspace's zone, which the first read tells; the browser's is UTC.
+  await page.clock.setFixedTime(new Date('2027-12-14T23:30:00Z'));
+  await open(page, 'locale=en&view=day');
+  await expect(title(page)).toHaveText('Wednesday, December 15, 2027');
+  // The page names the zone: ten in the evening on Tuesday in New York.
+  await page.clock.setFixedTime(new Date('2027-12-15T03:00:00Z'));
+  await page.goto('/?locale=en&view=day&zone=America/New_York');
+  await expect(title(page)).toHaveText('Tuesday, December 14, 2027');
+  // The last evening of a month: the month that has begun there.
+  await page.clock.setFixedTime(new Date('2027-11-30T23:30:00Z'));
+  await page.goto('/?locale=en&view=month');
+  await expect(title(page)).toHaveText('December 2027');
+});
+
+test('without a date, a timeline left open stays where the user went once another day has come', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-12-14T12:00:00Z'));
+  await open(page, 'locale=en&view=month');
+  await expect(title(page)).toHaveText('December 2027');
+  // The demo page copies the day shown into the tag; a page need not.
+  await page.evaluate(() => {
+    document.addEventListener('os-view-change', (event) => event.stopImmediatePropagation(), true);
+    document.querySelector('os-timeline')?.removeAttribute('date');
+  });
+  await control(page, 'forward').click();
+  await expect(title(page)).toHaveText('January 2028');
+  await page.clock.setFixedTime(new Date('2027-12-15T12:00:00Z'));
+  await page.locator('os-timeline').evaluate((element) => element.setAttribute('live', 'off'));
+  await page.waitForTimeout(500); // nothing is to come
+  await expect(title(page)).toHaveText('January 2028');
+});

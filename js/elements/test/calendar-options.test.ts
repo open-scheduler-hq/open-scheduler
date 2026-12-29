@@ -18,6 +18,7 @@ describe('readCalendarOptions (M5 spec §11)', () => {
         theme: 'light',
         view: null,
         date: new Date(2026, 11, 16),
+        dateGiven: false,
         credentials: 'same-origin',
         timeZone: null,
         live: true,
@@ -56,6 +57,7 @@ describe('readCalendarOptions (M5 spec §11)', () => {
         theme: 'auto',
         view: 'agenda',
         date: new Date(2027, 1, 3),
+        dateGiven: true,
         credentials: 'include',
         timeZone: 'America/New_York',
         live: false,
@@ -81,7 +83,13 @@ describe('readCalendarOptions (M5 spec §11)', () => {
       expect('options' in read && read.options.resources).toEqual([]);
     }
     const read = readCalendarOptions(reader({ ...REQUIRED, date: '2027-02-30' }), TODAY);
-    expect('options' in read && read.options.date).toEqual(new Date(2026, 11, 16));
+    expect('options' in read && read.options).toMatchObject({ date: new Date(2026, 11, 16), dateGiven: false });
+  });
+
+  it('opens on today in the zone the page names', () => {
+    const night = new Date('2026-12-16T04:30:00Z'); // still the 15th in New York
+    const read = readCalendarOptions(reader({ ...REQUIRED, 'time-zone': 'America/New_York' }), night);
+    expect('options' in read && read.options.date).toEqual(new Date(2026, 11, 15));
   });
 
   it('observes every attribute it reads', () => {

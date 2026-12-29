@@ -1,5 +1,5 @@
 /** The attributes of `<os-calendar>` (M5 spec §11), read into typed options with the documented defaults. */
-import { parseDate, parseIds, parseLocale } from './options';
+import { parseIds, parseLocale, readDay } from './options';
 import { parseTheme, type Theme } from './theme';
 
 /** Bryntum Calendar Community's modes the calendar offers (spec §11.1). */
@@ -18,6 +18,8 @@ export interface CalendarOptions {
   view: CalendarView | null;
   /** Local midnight of the day to start at. */
   date: Date;
+  /** Whether the page names the day; otherwise it is today, by the clock of the zone shown once that is known. */
+  dateGiven: boolean;
   credentials: RequestCredentials;
   /** The zone to show: an IANA name, or `local` for the browser's; null shows the workspace's zone. */
   timeZone: string | null;
@@ -63,7 +65,7 @@ export function readCalendarOptions(
       locale: parseLocale(read('locale')),
       theme: parseTheme(read('theme')),
       view: CALENDAR_VIEWS.find((known) => known === view) ?? null,
-      date: parseDate(read('date'), today),
+      ...readDay(read, today),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
       timeZone: text('time-zone') || null,
       live: !off('live'),

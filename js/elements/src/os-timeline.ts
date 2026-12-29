@@ -130,6 +130,7 @@ import { gestureOn } from './gesture';
 import { Narrow } from './narrow';
 import {
   ATTRIBUTES,
+  dayAsked,
   type HeaderSource,
   readOptions,
   type TimelineOptions,
@@ -390,6 +391,8 @@ export class OsTimeline extends HTMLElement {
   /** Whether the latest move is on its way: what's on screen meanwhile isn't where the user scrolled. */
   #moving = false;
   #opened: Opened | undefined;
+  /** Today by the clock known when the timeline was made, where the page names no day; until the first read. */
+  #openedOn: Date | undefined;
   /** Watches the time axis's width, which the days on screen depend on. */
   #axis: ResizeObserver | undefined;
   /** The axis's width when it last changed. */
@@ -818,9 +821,7 @@ export class OsTimeline extends HTMLElement {
     // (its weeks may start elsewhere).
     const anchor = this.#anchor();
     const shown = options.view === this.#view && anchor !== undefined && isoDate(anchor) === isoDate(options.date);
-    const moved =
-      (before === undefined || before.view !== options.view || before.date.getTime() !== options.date.getTime()) &&
-      !shown;
+    const moved = (before === undefined || before.view !== options.view || dayAsked(before, options)) && !shown;
     if (!this.#scheduler) {
       this.#view = options.view;
       const visible = visibleRange(options.view, options.date, this.#weekStart());
@@ -833,6 +834,7 @@ export class OsTimeline extends HTMLElement {
       this.#axis = new ResizeObserver(() => this.#axisChanged());
       this.#axis.observe(this.#scheduler.timeAxisSubGrid.element);
       this.#yearAround = options.date;
+      this.#openedOn = options.dateGiven ? undefined : options.date;
     } else if (moved) {
       this.#go(options.view, visibleRange(options.view, options.date, this.#weekStart()), options.date);
     } else if (before && before.locale !== options.locale && anchor) {
@@ -1331,6 +1333,7 @@ export class OsTimeline extends HTMLElement {
       const read = controller.timeline;
       if (read) this.#groupBy = this.#known(this.#groupBy, read);
       const regrouped = read ? this.#followViews(read.workspace) : undefined;
+      this.#followDay();
       // The grouping may have changed while the read was on its way, or not be the workspace's.
       const resources =
         this.#groupBy === asked ? data.resources : (controller.rows(this.#groupBy, this.#noValue) ?? data.resources);
@@ -2445,7 +2448,7 @@ export class OsTimeline extends HTMLElement {
       view: this.#view,
       groupBy: this.#groupBy,
       followed: this.#viewsFollowed,
-      date: this.#options?.date ?? new Date(),
+      date: this.#options?.dateGiven ? this.#options.date : this.#now(),
       anchor: this.#anchor(),
     });
     if (!followed) return undefined;
@@ -2458,6 +2461,14 @@ export class OsTimeline extends HTMLElement {
       void this.#session.requestLoad('range');
     }
     return followed.groupBy ? this.#regroup(followed.groupBy) : undefined;
+  }
+
+  /** The first read tells the workspace's zone, where today may be another day than the one opened on. */
+  #followDay(): void {
+    const [opened, around] = [this.#openedOn, this.#unmoved()?.around];
+    this.#openedOn = undefined;
+    if (!opened || !around || isoDate(around) !== isoDate(opened)) return; // the page's day, or the user moved on
+    if (isoDate(this.#now()) !== isoDate(opened)) this.#today();
   }
 
   // --- Overdue tails ---------------------------------------------------------------------

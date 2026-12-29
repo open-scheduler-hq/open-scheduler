@@ -387,6 +387,9 @@ differently there too: see the end of Changed, and Fixed.
 - **The calendar's today is the shown zone's.** It marked the browser's day and drew the line of the time at the
   browser's hour, so for a room in another time zone both were off by the difference, by up to a day. And in a page
   left open, today's mark moves on at midnight; it stayed on the day before until something else was loaded.
+- **The timeline and the calendar open on today in the zone shown.** Without a `date` they took the browser's day, so
+  Leave's team calendar and the planning schedule could open on the day, week or month before or after. And one that was
+  left open over midnight no longer goes back to today, away from where the user was, when the page changes a setting.
 - **A dragged booking keeps its times of day over a clock change.** On the timeline and in the calendar, a bar from 10:00
   to 11:00 the next day ended at 12:00 once it was dragged to March 27, 2027, in a browser set to Berlin time.
 - **A booking type's approval stages know Leave's "Manager" field.** The stage read "As saved (manager)", and a new stage

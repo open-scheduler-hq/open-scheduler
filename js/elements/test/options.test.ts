@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ATTRIBUTES, parseDate, parseLocale, readOptions } from '../src/options';
+import { ATTRIBUTES, dayAsked, parseDate, parseLocale, readOptions } from '../src/options';
 
 const TODAY = new Date(2026, 11, 2, 15, 30);
 
@@ -17,6 +17,7 @@ describe('readOptions', () => {
         theme: 'light',
         view: 'month',
         date: new Date(2026, 11, 2),
+        dateGiven: false,
         credentials: 'same-origin',
         timeZone: null,
         live: true,
@@ -28,6 +29,20 @@ describe('readOptions', () => {
         openResources: false,
       },
     });
+  });
+
+  it('opens on today in the zone the page names, whatever the browser’s day is', () => {
+    const noon = new Date('2026-12-02T11:30:00Z'); // the 3rd already on Kiritimati, 14 hours ahead
+    const night = new Date('2026-12-02T04:30:00Z'); // still the 1st in New York
+    const day = (zone: string, now: Date) => {
+      const read = readOptions(reader({ 'api-base': '/s', workspace: 'w1', 'time-zone': zone }), now);
+      return 'options' in read ? read.options.date : null;
+    };
+    expect(day('Pacific/Kiritimati', noon)).toEqual(new Date(2026, 11, 3));
+    expect(day('America/New_York', night)).toEqual(new Date(2026, 11, 1));
+    // The browser's own, for `local` and for a zone nobody knows.
+    expect(day('local', TODAY)).toEqual(new Date(2026, 11, 2));
+    expect(day('Europe/Atlantis', TODAY)).toEqual(new Date(2026, 11, 2));
   });
 
   it('reads an empty resources attribute, or one of commas only, as naming none: all rows show', () => {
@@ -80,6 +95,7 @@ describe('readOptions', () => {
         theme: 'dark',
         view: 'week',
         date: new Date(2027, 1, 28),
+        dateGiven: true,
         credentials: 'include',
         timeZone: 'Asia/Kolkata',
         live: false,
@@ -191,5 +207,20 @@ describe('parseDate', () => {
 
   it.each(['2026-02-30', '2026-13-01', '2026-1-5', '14.12.2026', '', null])('uses today for %j', (value) => {
     expect(parseDate(value, TODAY)).toEqual(new Date(2026, 11, 2));
+  });
+});
+
+describe('dayAsked', () => {
+  const [monday, tuesday] = [new Date(2026, 11, 7), new Date(2026, 11, 8)];
+
+  it('is another day the page names, or its taking the day away', () => {
+    expect(dayAsked({ date: monday, dateGiven: true }, { date: tuesday, dateGiven: true })).toBe(true);
+    expect(dayAsked({ date: monday, dateGiven: true }, { date: monday, dateGiven: true })).toBe(false);
+    expect(dayAsked({ date: monday, dateGiven: false }, { date: tuesday, dateGiven: true })).toBe(true);
+    expect(dayAsked({ date: monday, dateGiven: true }, { date: tuesday, dateGiven: false })).toBe(true);
+  });
+
+  it('is no new day that only the clock brought', () => {
+    expect(dayAsked({ date: monday, dateGiven: false }, { date: tuesday, dateGiven: false })).toBe(false);
   });
 });

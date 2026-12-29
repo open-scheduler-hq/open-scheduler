@@ -37,6 +37,10 @@ function entry(page: Page, id: string): Locator {
   return page.locator(`os-calendar .b-cal-event-wrap[data-event-id="${id}"]`);
 }
 
+function period(page: Page): Locator {
+  return page.locator('os-calendar .os-period');
+}
+
 function control(page: Page, name: string): Locator {
   return page.locator(`os-calendar [name="${name}"]`);
 }
@@ -588,6 +592,34 @@ test('a view drawn before midnight and not on screen then marks the new day once
     await control(page, 'view').selectOption(first);
     await expect.poll(() => markedIn(page, first), `${first} again`).toEqual(['2027-12-08']);
   }
+});
+
+test('without a date the calendar opens on today in the zone it shows, not in the browser’s', async ({ page }) => {
+  // Half past midnight on Wednesday in Berlin, the workspace's zone, which the first read tells; the browser's is UTC.
+  await page.clock.setFixedTime(new Date('2027-12-14T23:30:00Z'));
+  await openPage(page, CALENDAR, 'locale=en&view=day', 'Alice', 'os-calendar');
+  await expect(period(page)).toHaveText('Wednesday, December 15, 2027');
+  // The page names the zone: ten in the evening on Tuesday in New York.
+  await page.clock.setFixedTime(new Date('2027-12-15T03:00:00Z'));
+  await page.goto(`${CALENDAR}?locale=en&view=day&zone=America/New_York`);
+  await expect(period(page)).toHaveText('Tuesday, December 14, 2027');
+});
+
+test('without a date, a calendar left open stays where the user went once another day has come', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-12-14T12:00:00Z'));
+  await openPage(page, CALENDAR, 'locale=en&view=month', 'Alice', 'os-calendar');
+  await expect(period(page)).toHaveText('December 2027');
+  // The demo page copies the day shown into the tag; a page need not.
+  await page.evaluate(() => {
+    document.addEventListener('os-view-change', (event) => event.stopImmediatePropagation(), true);
+    document.querySelector('os-calendar')?.removeAttribute('date');
+  });
+  await control(page, 'forward').click();
+  await expect(period(page)).toHaveText('January 2028');
+  await page.clock.setFixedTime(new Date('2027-12-15T12:00:00Z'));
+  await page.locator('os-calendar').evaluate((element) => element.setAttribute('live', 'off'));
+  await page.waitForTimeout(500); // nothing is to come
+  await expect(period(page)).toHaveText('January 2028');
 });
 
 test('the filled circle in a day’s head is today’s; the day the calendar is on a week later looks different', async ({

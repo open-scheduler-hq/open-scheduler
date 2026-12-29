@@ -1,5 +1,5 @@
 /** The attributes of `<os-timeline>` (spec §6.3, M2 spec §10.2), read into typed options with the documented defaults. */
-import { canonicalLocale, type UtilizationMode } from '@open-scheduler/core';
+import { canonicalLocale, isZone, type UtilizationMode, wallClock } from '@open-scheduler/core';
 import { parseTheme, type Theme } from './theme';
 
 /** Extra request headers for a view's or a form's requests, e.g. `() => ({ Authorization: 'Bearer …' })`. */
@@ -19,6 +19,8 @@ export interface TimelineOptions {
   view: View;
   /** Local midnight of the day to start at. */
   date: Date;
+  /** Whether the page names the day; otherwise it is today, by the clock of the zone shown once that is known. */
+  dateGiven: boolean;
   credentials: RequestCredentials;
   /** The zone to show: an IANA name, or `local` for the browser's; null shows the workspace's zone. */
   timeZone: string | null;
@@ -91,15 +93,35 @@ export function parseIds(value: string | null): string[] {
   return [...new Set(ids.filter((id) => id !== ''))];
 }
 
-/** `YYYY-MM-DD` as local midnight; anything else (including impossible dates) means today. */
-export function parseDate(value: string | null, today: Date): Date {
+/** `YYYY-MM-DD` as local midnight; null for anything else, including impossible dates. */
+function namedDay(value: string | null): Date | null {
   const match = DATE.exec(value?.trim() ?? '');
   if (match) {
     const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
     const date = new Date(year, month - 1, day);
     if (date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) return date;
   }
-  return new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return null;
+}
+
+/** `YYYY-MM-DD` as local midnight; anything else (including impossible dates) means today. */
+export function parseDate(value: string | null, today: Date): Date {
+  return namedDay(value) ?? new Date(today.getFullYear(), today.getMonth(), today.getDate());
+}
+
+/** The day the tag names, or else today: in its `time-zone`, or by the browser's clock where it names none. */
+export function readDay(read: (name: string) => string | null, now: Date): { date: Date; dateGiven: boolean } {
+  const zone = read('time-zone')?.trim() ?? '';
+  const today = isZone(zone) ? wallClock(now, zone) : now;
+  return { date: parseDate(read('date'), today), dateGiven: namedDay(read('date')) !== null };
+}
+
+/** Whether the page asks for another day than before. Without a `date`, only the clock moves the day: that asks nothing. */
+export function dayAsked(
+  before: { date: Date; dateGiven: boolean },
+  after: { date: Date; dateGiven: boolean },
+): boolean {
+  return (before.dateGiven || after.dateGiven) && before.date.getTime() !== after.date.getTime();
 }
 
 export function readOptions(read: (name: string) => string | null, today: Date = new Date()): ReadResult {
@@ -113,7 +135,7 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       locale: parseLocale(read('locale')),
       theme: parseTheme(read('theme')),
       view: VIEWS.find((view) => view === text('view').toLowerCase()) ?? 'month',
-      date: parseDate(read('date'), today),
+      ...readDay(read, today),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
       timeZone: text('time-zone') || null,
       live: !['false', 'off'].includes(text('live').toLowerCase()),

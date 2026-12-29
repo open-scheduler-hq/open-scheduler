@@ -82,7 +82,7 @@ import { emit, type OsCalendarEventMap } from '../events';
 import { type FilterChoices, FilterPanel } from '../filter-panel';
 import { drawnDraft } from '../form/open';
 import { NARROW_PX } from '../narrow';
-import type { HeaderSource } from '../options';
+import { dayAsked, type HeaderSource } from '../options';
 import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from '../range';
 import { ResourcePicker } from '../resource-picker';
 import { skipScrollMeasure } from '../scroll-measure';
@@ -204,6 +204,8 @@ export class OsCalendar extends HTMLElement {
   /** Asks each minute whether the day has changed, which only a drawing shows. */
   #clock: ReturnType<typeof setInterval> | undefined;
   #drawnDay = '';
+  /** Today by the clock known when the calendar was made, where the page names no day; until the first read. */
+  #openedOn: Date | undefined;
   #reportedView: string | undefined;
   #viewMoved = false;
   /**
@@ -499,12 +501,11 @@ export class OsCalendar extends HTMLElement {
       calendar !== undefined &&
       wanted === this.#view &&
       isoDate(this.#shownDate() ?? options.date) === isoDate(options.date);
-    const moved =
-      (before === undefined || before.view !== options.view || before.date.getTime() !== options.date.getTime()) &&
-      !shown;
+    const moved = (before === undefined || before.view !== options.view || dayAsked(before, options)) && !shown;
     if (!calendar) {
       this.#view = wanted;
       this.#calendar = this.#createCalendar(wanted, options.date);
+      this.#openedOn = options.dateGiven ? undefined : options.date;
     } else if (moved) {
       this.#go(wanted, options.date);
     } else if (before && before.locale !== options.locale) {
@@ -842,7 +843,7 @@ export class OsCalendar extends HTMLElement {
     // shown. The days' heads over a week, with the entries of whole days, are a view of their own.
     type Drawn = { refresh?: () => void; allDayEvents?: Drawn };
     const repaint = () => {
-      for (const view of (this.#calendar as unknown as { views?: Drawn[] } | undefined)?.views ?? []) {
+      for (const view of (this.#calendar?.views ?? []) as unknown as Drawn[]) {
         view.refresh?.();
         view.allDayEvents?.refresh?.();
       }
@@ -952,6 +953,7 @@ export class OsCalendar extends HTMLElement {
       if (read) this.#keepKnown(read);
       this.#applyFilter();
       if (read) this.#followRange(read.workspace.views?.range ?? null);
+      this.#followDay();
       this.#renderControls();
       this.#viewSoon();
       return true;
@@ -1037,6 +1039,14 @@ export class OsCalendar extends HTMLElement {
     if (layout) layout.animateCardChange = false;
     this.#pickView(view);
     if (layout) layout.animateCardChange = slides;
+  }
+
+  /** The first read tells the workspace's zone, where today may be another day than the one opened on. */
+  #followDay(): void {
+    const [opened, shown] = [this.#openedOn, this.#shownDate()];
+    this.#openedOn = undefined;
+    if (!opened || !shown || isoDate(shown) !== isoDate(opened)) return; // the page's day, or the user moved on
+    if (isoDate(this.#now()) !== isoDate(opened)) this.#today();
   }
 
   #pickView(view: CalendarView): void {
