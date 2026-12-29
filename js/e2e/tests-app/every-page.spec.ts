@@ -164,7 +164,7 @@ const PRODUCTS: Record<string, Record<string, readonly string[]>> = {
     calendar: ['', '?show=timeline'],
     bookings: [''],
     desk: [''],
-    catalogue: ['', '?item=:item', '?category=:category', '?import=:category', '?qr=all'],
+    catalogue: ['', '?item=:item', '?category=:category', '?import=:category', '?import=all', '?qr=all'],
     qualifications: [''],
     reports: [''],
     settings: ['', '?item=:item', '?category=:category'],
