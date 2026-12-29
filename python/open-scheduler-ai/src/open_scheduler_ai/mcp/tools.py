@@ -804,8 +804,8 @@ TOOLS: Final = (
     ),
     Tool(
         "my_balances",
-        "The person's balances in a workspace for this period: each quota's allowance, what's used, requested and "
-        "remaining (vacation days, hours).",
+        "The person's balances in a workspace for this period: each quota's allowance, what's used, how much of that "
+        "is only requested so far, and what remains (vacation days, hours).",
         WorkspaceArgs,
         True,
         my_balances,

@@ -112,6 +112,8 @@ differently there too: see the end of Changed, and Fixed.
 - **`os-loaded`** (React: `onLoaded`): a timeline, calendar, list or balances tell your page that they have read what
   they show, so that a message about a failed read can go. **`resources-if-booked`** (React: `resourcesIfBooked`) on
   `<os-timeline>` names rows that show only while something is booked in them.
+- `@open-scheduler/core` exports `usedWithoutRequested(balance)`: what of a quota is used, without what is only
+  requested.
 
 - **For plugins: guests and `VisitorHost`** (experimental). A plugin books for people the host has no account for; a
   host that takes visitors answers the new hooks.
@@ -256,9 +258,9 @@ differently there too: see the end of Changed, and Fixed.
   stand on.
 - The app's menus, sheets and dialogs don't slide or fade for a person whose system asks for less motion.
 - What the app prints is dark on white, also while the page is dark.
-- The app loads only the texts of the person's language, and the pages of admins, of those who run a product, and
-  People when they are first opened. Its first page's scripts take about 500 KB compressed, texts included; in 0.1.1
-  they took about 420 KB.
+- **The app's first page loads faster**: its scripts take about 355 KB compressed, texts included; in 0.1.1 they took
+  about 420 KB. Only the texts of the person's language are loaded, and each area's pages when they are needed: the
+  products', the account's settings, those of admins, and People.
 - A booking form that `<os-timeline>`, `<os-list>` or `<os-calendar>` opens takes the colors your page set on that
   view (`--os-background`, `--os-surface`, `--os-text`, `--os-line` and the others), and its light or dark. It showed
   the defaults.
@@ -576,6 +578,8 @@ differently there too: see the end of Changed, and Fixed.
   only while something is booked in it.
 - **A message that something couldn't be loaded goes once it could be**, and a change refused twice is said twice.
 - **A booking link's dialog says why nobody can book through it**, as the list in Settings does.
+- **A quota's balances add up**: "Used" no longer includes what is only requested, which stands beside it, under
+  Advanced and in `<os-balances>`. The API's `used` still holds both.
 
 ## [0.1.1] - 2026-12-24
 
