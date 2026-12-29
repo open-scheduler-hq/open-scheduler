@@ -19,6 +19,7 @@ their own read [Writing a product plugin](../developers/products.md).
 - [Moving over from Snipe-IT](#moving-over-from-snipe-it)
 - [Qualifications](#qualifications)
 - [Out of service](#out-of-service)
+- [Booking links](#booking-links)
 - [Settings](#settings)
 - [Notices and emails](#notices-and-emails)
 - [Data out](#data-out)
@@ -72,7 +73,8 @@ to accounts. It doesn't need anyone in People.
 - **Inviting.** If your staff are in People (sidebar), tick the people to invite and press "Invite": each gets an email
   with a link that joins the organization. Otherwise invite each person from Organization admin → Members, "Invite
   someone". When the server sends no email, an organization admin passes each invitation's link on from Members.
-- **Students and guests** who only borrow can have an account without being in People.
+- **Students and guests** who only borrow can have an account without being in People. Somebody who books once needs
+  no account: give them a [booking link](#booking-links).
 - **Responsible** on an item, and the person a desk booking is "For", are picked from the organization's accounts.
 
 People in People and accounts are linked by a verified email; see [the Leave guide](leave.md#people) for People itself
@@ -302,6 +304,41 @@ Some items should be used only by people who were trained on them.
   "Out of service later" until it begins, where "Call it off" cancels it.
 - Find & book, the booking form, an item's details and Approvals say when an item is out of service at the time asked.
 
+## Booking links
+
+With a booking link, people without an account book an item: a visitor, a partner company, an employee who never signs
+in. It's an address you send or put on a website, and a QR code for a poster at the door.
+
+- **Making one.** Press "Booking link" in an item's details, or in the "Actions" menu of an item or a category in the
+  Catalogue, then "Make the link". The dialog then shows the address with "Copy", and the QR code with "Save the QR
+  code". A category's link offers all its items. An item or category has one link; Settings → "Booking links" lists all.
+- **Who can use it: anyone who has the address.** They see the item's name, description, picture, place and free times,
+  never who booked it or why it isn't free. An item that needs a qualification can't be booked through a link.
+- **Approval** is on at first, also where the category's own bookings need none: the equipment admins decide those.
+  Untick "Each booking needs approval" to have a booking stand as soon as the visitor confirms their email address.
+- **Limits.** Beside the category's own: the longest booking in hours, how many days ahead, and a last day.
+- **Your privacy notice.** Give its web address, and the page links to it. The page itself says what is kept and how long.
+- **Ending it.** Untick "The link works" to pause it. "New address" ends the old one, on a poster too. "Delete the link"
+  removes it. Bookings made through it stay each time.
+
+**What a visitor does.** They choose a time, give their name, email address and, if they like, a note. An email brings
+them to a page of their own, where they press "Confirm": only then is the item asked for or booked. The same page shows
+how it stands, cancels the booking and deletes their data. Emails tell them of an approval, a decline, a change, a
+cancellation and an overdue loan.
+
+**What you see.** Such a booking is for "Visitor" to everyone. Those who may approve it, desk staff and equipment admins
+also read the name, the email address and the note: on Approvals, on Today at the desk and in the booking's details.
+
+**What is kept.** The name, the email address and the note are deleted 30 days after the booking ends or was called off.
+Before that, an equipment admin can press "Save a copy" or "Delete the visitor's data" in the booking's details.
+Deleting them cancels a booking that isn't over; a loan that is out has to be returned first.
+
+**Without an email server** nobody confirms an address, so every booking through a link needs approval and approvers read
+"address not confirmed". The visitor's page is then the only way back to the booking, and the page tells them to copy
+its address.
+
+A link takes at most 30 requests an hour and 20 that wait for an approver at a time.
+
 ## Settings
 
 Settings are for equipment admins. Each section saves on its own.
@@ -326,6 +363,7 @@ Settings are for equipment admins. Each section saves on its own.
   - **Items with their own limits or hours** are listed below.
 - **An item's settings** (from its category's list): its category's limits or its own, its category's opening hours or
   its own.
+- **Booking links:** every link there is, with what waits, and its dialog ([Booking links](#booking-links)).
 
 ## Notices and emails
 

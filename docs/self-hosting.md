@@ -575,6 +575,9 @@ proxy_set_header X-Forwarded-Proto $scheme;
 
 Without a proxy, leave the setting as it is: it trusts only `127.0.0.1`.
 
+The limits on [booking links](products/equipment.md#booking-links) go by the same address: behind a proxy the app
+doesn't know of, all visitors together would soon reach the limit meant for one.
+
 ## Second factor
 
 Anyone can add an authenticator app (TOTP) to their account. `POST /api/app/v1/me/totp` makes a secret and answers it
@@ -833,7 +836,8 @@ factor), then is sent again; cancelling leaves the form as it was.
 
 Without SMTP the app sends no email: invitations and password resets give admins links to pass on
 (`POST /api/app/v1/organization/invitations/{id}/link`, `POST /api/app/v1/instance/users/{id}/reset-link`), new
-accounts stay unverified until an instance admin verifies them, and nobody is offered notices by email.
+accounts stay unverified until an instance admin verifies them, nobody is offered notices by email, and what visitors
+ask for through a [booking link](products/equipment.md#booking-links) always waits for an approver.
 `GET /api/app/v1/status` says whether emails go out (`smtp`).
 
 Give the SMTP server in the environment (`OPEN_SCHEDULER_SMTP_HOST` and the others, above) or let an instance admin save
@@ -1020,10 +1024,11 @@ until they're disabled in the app. When someone leaves, disable them here too (`
 ## The secret key
 
 The app seals the secrets it stores (second-factor secrets, the SMTP password and providers' client secrets an
-instance admin saves, queued emails, the AI keys of the instance and of organizations) with a key. Unless
-you give `OPEN_SCHEDULER_SECRET_KEY`, `app serve` or `app migrate` makes one at the first start and keeps it in the data
-folder as `secret-key` (mode 0600). The database records the key's fingerprint, and the app refuses to start with
-another key ("the database was set up with another secret key"), so a wrong folder or a lost key is noticed at once.
+instance admin saves, queued emails, the AI keys of the instance and of organizations, the addresses of booking links)
+with a key. Unless you give `OPEN_SCHEDULER_SECRET_KEY`, `app serve` or `app migrate` makes one at the first start and
+keeps it in the data folder as `secret-key` (mode 0600). The database records the key's fingerprint, and the app refuses
+to start with another key ("the database was set up with another secret key"), so a wrong folder or a lost key is
+noticed at once.
 
 - **Back it up** with the database: a restored database needs its key.
 - **To rotate:** move the key to `OPEN_SCHEDULER_SECRET_KEY_OLD`, set a new `OPEN_SCHEDULER_SECRET_KEY`, and run
