@@ -5,6 +5,7 @@ always in one order: the links, the visits, then the engine's."""
 
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -15,13 +16,14 @@ from sqlalchemy.exc import OperationalError
 from open_scheduler.errors import SchedulerError
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
-from open_scheduler_products.equipment.categories import delete_category
+from open_scheduler_products.equipment.categories import delete_category, lock_catalogue
 from open_scheduler_products.equipment.visitors import visits
 from open_scheduler_products.equipment.visitors.cleaning import clean
 from open_scheduler_products.equipment.visitors.codes import opened_link, opened_visit
 from open_scheduler_products.models import BookingLinkRow, EquipmentCategoryRow, VisitRow
 
 from .equipment_helpers import API, EQUIPMENT
+from .test_planning_capacity_concurrency import holds_up
 from .visitor_helpers import ELEVEN, NOON, TEN, Front, code_of, front_at
 
 
@@ -158,6 +160,27 @@ def test_deleting_a_category_takes_its_links_before_the_engines_rows(
     monkeypatch.setattr("open_scheduler_products.equipment.routes.delete_category", removing)
     front.shop.call("DELETE", f"{API}/categories/{front.shop.types['loan']}", status=204, user="ada")
     assert seen == [True]
+
+
+def test_deleting_a_category_waits_for_an_import_before_it_takes_its_links(front: Front, db: Database) -> None:
+    """An import takes a minute or two, and whoever asks for a booking through any link would wait for it too."""
+    if db.engine.dialect.name == "sqlite":
+        pytest.skip("SQLite has one writer")
+    category = front.shop.types["loan"]
+    front.code(category, "category")
+
+    def work() -> None:
+        front.shop.call("DELETE", f"{API}/categories/{category}", status=204, user="ada")
+
+    deleting, there = threading.Thread(target=work), threading.Event()
+    with front.shop.place.session() as session, session.write() as s:
+        lock_catalogue(s, uuid.UUID(front.shop.workspace))  # as an import does
+        deleting.start()
+        assert holds_up(db, s, there)
+        assert not links_are_held(front)
+    deleting.join(10)
+    kept = front.shop.call("GET", API, status=200)["categories"]
+    assert category not in {found["resource_type_id"] for found in kept}
 
 
 @pytest.mark.parametrize("writer", ["the clean-up", "removing Equipment"])

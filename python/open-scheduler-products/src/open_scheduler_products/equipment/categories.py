@@ -159,8 +159,11 @@ def category_types(s: Session) -> dict[uuid.UUID, uuid.UUID]:
 
 
 def lock_catalogue(s: Session, workspace_id: uuid.UUID) -> None:
-    """Make the writes that add or rename a category, imports among them, take turns until the write ends: two at once
-    would each find a name free and take it. Call it before what it guards is read, and after `lock_imports`."""
+    """Make the writes that add, rename or delete a category, imports among them, take turns until the write ends: two
+    at once would each find a name free and take it, and an import that adds items to one category and makes another
+    could wait for a deletion that waits for it. Call it before what it guards is read, after `lock_imports` and before
+    any row is locked, booking links too: an import takes a minute or two, and whoever waits for it shouldn't hold what
+    others need."""
     _take_turns(s, f"open_scheduler.equipment.catalogue:{workspace_id}")
 
 
@@ -372,10 +375,12 @@ def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> Non
     another category. A limit it shares counts the others from then on, and one named after it (`_limit_renamed`)
     takes the name of the first remaining category it counts.
 
-    Its booking type is locked before anything else, as a booking locks it before it looks at the quotas: a booking of
-    the category that is being written then ends first, and one that comes later finds no type."""
+    It holds the catalogue, then its booking type before any other row, as a booking locks that before it looks at the
+    quotas: a booking of the category that is being written then ends first, and one that comes later finds no type.
+    Items that are being added to it, by an import too, end first as well (`ResourceTypes.delete`)."""
     kind, booked, workspace_id = row.resource_type_id, row.booking_type_id, row.workspace_id
     with session.write() as s:
+        lock_catalogue(s, workspace_id)
         s.execute(select(BookingType.id).where(BookingType.id == booked).with_for_update()).all()
     maintenance = maintenance_type(session, workspace_id)
     with session.write() as s:

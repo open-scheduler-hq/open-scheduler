@@ -33,6 +33,7 @@ from .categories import (
     delete_category,
     equipment_workspace_id,
     item_of,
+    lock_catalogue,
     maintenance_type,
     mark_item,
     name_free,
@@ -257,7 +258,7 @@ def add_equipment_routes(found: APIRouter) -> None:
         """Delete a category with its booking type, own hours and qualifications; 409 `products.category_in_use`
         while it has items or bookings."""
         with session.write() as s:
-            _catalogue(session)
+            lock_catalogue(s, _catalogue(session))
             row = category_row(s, resource_type_id)
             with session.as_plugin():
                 drop_links_of(session, resource_type_id)  # before the engine's rows, as every writer of links

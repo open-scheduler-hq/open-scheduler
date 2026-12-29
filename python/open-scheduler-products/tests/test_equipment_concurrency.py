@@ -16,7 +16,12 @@ from open_scheduler.schemas import BookingIn
 from open_scheduler.service.quotas import Quotas
 from open_scheduler.storage import Database
 from open_scheduler_products.equipment import catalogue_import
-from open_scheduler_products.equipment.catalogue_import import CatalogueImportIn, import_catalogue
+from open_scheduler_products.equipment.catalogue_import import (
+    CatalogueImportIn,
+    ItemsImportIn,
+    import_catalogue,
+    import_items,
+)
 from open_scheduler_products.equipment.categories import CategoryInUse, category_row, delete_category
 from open_scheduler_products.equipment.routes import CATALOGUE
 
@@ -218,6 +223,38 @@ def test_a_check_never_costs_an_import_of_the_same_items(shop: Shop) -> None:
         assert [(status, answer.get("applied")) for status, answer in outcomes] == [(200, True), (200, False)]
 
 
+def _one_after_the_other(shop: Shop, first: Callable[[Callable[[Any], None]], Any], second: Callable[[], Any]) -> Any:
+    """What each of the two answered or raised. `first` stays where it calls `stay`, in its write, until the second
+    waits for it."""
+    there, done = threading.Event(), threading.Event()
+    waited: list[bool] = []
+    outcomes: list[Any] = [None, None]
+
+    def stay(s: Any) -> None:
+        if not there.is_set():
+            waited.append(holds_up(shop.place.scheduler.db, s, there, done))
+
+    def run(index: int, work: Callable[[], Any]) -> None:
+        try:
+            outcomes[index] = work()
+        except Exception as error:
+            outcomes[index] = error
+        finally:
+            done.set()
+
+    def coming() -> Any:
+        there.wait(10)
+        return second()
+
+    threads = [threading.Thread(target=run, args=args) for args in ((0, lambda: first(stay)), (1, coming))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert waited == [True], outcomes
+    return outcomes
+
+
 @pytest.mark.parametrize("deleted_first", [True, False])
 def test_a_category_deleted_and_a_booking_of_its_type_at_once(
     shop: Shop, monkeypatch: pytest.MonkeyPatch, deleted_first: bool
@@ -239,23 +276,16 @@ def test_a_category_deleted_and_a_booking_of_its_type_at_once(
             "end": "2027-05-03T10:00:00Z",
         }
     )
-    there, done = threading.Event(), threading.Event()
-    waited: list[bool] = []
-    outcomes: dict[str, Any] = {}
 
-    def stay(s: Any) -> None:
-        """The first one stays where it is until the other waits for it."""
-        if not there.is_set():
-            waited.append(holds_up(shop.place.scheduler.db, s, there, done))
-
-    def deleting() -> None:
+    def deleting(stay: Callable[[Any], None] | None = None) -> None:
         with shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session:  # as its route
             real = session.quotas.delete
 
             def gated(_: Quotas, id: uuid.UUID) -> None:
                 real(id)
                 with session.write() as s:
-                    stay(s)
+                    if stay is not None:
+                        stay(s)
 
             monkeypatch.setattr(Quotas, "delete", gated)
             with session.write() as s:
@@ -264,37 +294,86 @@ def test_a_category_deleted_and_a_booking_of_its_type_at_once(
                 with session.as_plugin():
                     delete_category(session, row)
 
-    def booking() -> None:
+    def booking(stay: Callable[[Any], None] | None = None) -> None:
         with shop.place.scheduler.session("acme", User(id="ada")) as session, session.write() as s:
             session.bookings.create(body)
+            if stay is not None:
+                stay(s)
+
+    first, second = _one_after_the_other(shop, *((deleting, booking) if deleted_first else (booking, deleting)))
+    assert first is None
+    if deleted_first:
+        assert isinstance(second, ValidationFailed)
+        assert [issue.code for issue in second.issues] == ["reference.not_found"]
+    else:
+        assert isinstance(second, CategoryInUse)
+
+
+@pytest.mark.parametrize("deleted_first", [True, False])
+@pytest.mark.parametrize("path", [ITEMS, IMPORT])
+def test_a_category_deleted_while_items_are_imported_into_it(shop: Shop, path: str, deleted_first: bool) -> None:
+    """Whoever comes second is told: that it has items, or that there is no such category."""
+    category = shop.types["loan"]
+    csv = _rows("A", 3)
+    part = {"category_id": category, "csv": csv}
+    importing = _post(shop, path, part if path == ITEMS else {"parts": [part]})
+    deleting = _post(shop, f"{API}/categories/{category}", {}, "DELETE")
+
+    def imported(stay: Callable[[Any], None]) -> Any:
+        with shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session, session.write() as s:
+            if path == ITEMS:
+                applied = import_items(session, ItemsImportIn.model_validate(part), permission=CATALOGUE).applied
+            else:
+                data = CatalogueImportIn.model_validate({"parts": [part]})
+                applied = import_catalogue(session, data, permission=CATALOGUE).applied
+            stay(s)
+            return applied
+
+    def deleted(stay: Callable[[Any], None]) -> None:
+        with shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session, session.write() as s:
+            session.authorize(CATALOGUE)
+            with session.as_plugin():
+                delete_category(session, category_row(s, uuid.UUID(category)))
             stay(s)
 
-    def run(work: Callable[[], None], first: bool) -> None:
-        if not first:
-            there.wait(10)
-        try:
-            work()
-            outcomes[work.__name__] = None
-        except Exception as error:
-            outcomes[work.__name__] = error
-        finally:
-            done.set()
-
-    threads = [
-        threading.Thread(target=run, args=(deleting, deleted_first)),
-        threading.Thread(target=run, args=(booking, not deleted_first)),
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(30)
-    first, second = ("deleting", "booking") if deleted_first else ("booking", "deleting")
-    assert waited == [True] and outcomes[first] is None, outcomes
     if deleted_first:
-        assert isinstance(outcomes[second], ValidationFailed)
-        assert [issue.code for issue in outcomes[second].issues] == ["reference.not_found"]
+        first, (status, answer) = _one_after_the_other(shop, deleted, importing)
+        kept = shop.call("GET", API, status=200)["categories"]
+        assert first is None and category not in {found["resource_type_id"] for found in kept}
+        if status == 200:  # it had read the category already
+            rows = answer["rows"] if path == ITEMS else answer["parts"][0]["rows"]
+            assert not answer["applied"]
+            assert {issue["code"] for row in rows for issue in row["errors"]} == {"reference.not_found"}
+        else:
+            assert (status, answer["code"]) == (404, "products.not_a_category")
     else:
-        assert isinstance(outcomes[second], CategoryInUse)
+        first, (status, answer) = _one_after_the_other(shop, imported, deleting)
+        assert (first, status, answer["code"]) == (True, 409, "products.category_in_use")
+
+
+def test_a_category_deleted_while_an_import_adds_to_it_and_makes_another(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Making a category and deleting one both change what Maintenance may block, so they take turns: the import holds
+    the category its first part added to, and would wait there for the deletion, which waits for that category."""
+    parts = [{"category_id": shop.types["loan"], "csv": _rows("A", 3)}, *_new("Cameras", _rows("B", 3))["parts"]]
+
+    def importing(stay: Callable[[Any], None]) -> Any:
+        def one_part(session: Any, **options: Any) -> Any:
+            answer = import_resources(session, **options)
+            with session.write() as s:
+                stay(s)
+            return answer
+
+        monkeypatch.setattr(catalogue_import, "import_resources", one_part)
+        with shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session:
+            data = CatalogueImportIn.model_validate({"parts": parts})
+            return import_catalogue(session, data, permission=CATALOGUE).applied
+
+    deleting = _post(shop, f"{API}/categories/{shop.types['loan']}", {}, "DELETE")
+    applied, (status, answer) = _one_after_the_other(shop, importing, deleting)
+    assert (applied, status, answer["code"]) == (True, 409, "products.category_in_use")
+    assert "cameras" in _names(shop)
 
 
 # --- beside writes that take no turn of the catalogue's ---------------------------------------------------------------
