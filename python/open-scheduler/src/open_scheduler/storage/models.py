@@ -451,9 +451,10 @@ class ApprovalSubstitute(Record, Base):
 
 
 class Quota(MainEntity, Base):
-    """How much of some booking types a resource, a user or the workspace may use per period (M2 spec §6.1).
+    """How much of some booking types a resource, a user, a group or the workspace may use per period (M2 spec §6.1).
 
-    `booking_type_ids` is a JSON list of id strings.
+    `booking_type_ids` is a JSON list of id strings, `group_ids` one of the host's group ids: the groups a quota
+    `per: group` covers (M8 spec §14.9). It's empty for every other quota, and for one whose groups were all deleted.
     """
 
     __tablename__ = "os_quota"
@@ -461,7 +462,7 @@ class Quota(MainEntity, Base):
         *_keys(main=True),
         _tenant_fk("workspace_id", "os_workspace"),
         CheckConstraint("unit IN ('days', 'hours', 'working_hours', 'bookings')", name="unit"),
-        CheckConstraint("per IN ('resource', 'user', 'workspace')", name="per"),
+        CheckConstraint("per IN ('resource', 'user', 'group', 'workspace')", name="per"),
         CheckConstraint("period IN ('year', 'quarter', 'month', 'week', 'day', 'none')", name="period"),
         CheckConstraint("year_start_month BETWEEN 1 AND 12", name="year_start_month"),
         CheckConstraint("on_exceed IN ('reject', 'warn')", name="on_exceed"),
@@ -475,6 +476,7 @@ class Quota(MainEntity, Base):
     booking_type_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
     unit: Mapped[str] = mapped_column(String(16))
     per: Mapped[str] = mapped_column(String(16))
+    group_ids: Mapped[list[str]] = mapped_column(JSONType, default=list, server_default="[]")
     period: Mapped[str] = mapped_column(String(16))
     year_start_month: Mapped[int] = mapped_column(Integer, default=1)
     allowance: Mapped[Decimal | None] = mapped_column(DecimalType, nullable=True)
@@ -488,7 +490,7 @@ class Quota(MainEntity, Base):
 
 class QuotaAllowance(Record, Base):
     """A subject's own allowance per period, from the period that contains `valid_from` on (M2 spec §6.3). `subject`
-    is a resource or user id, or `""` for the workspace."""
+    is a resource, user or group id, or `""` for the workspace."""
 
     __tablename__ = "os_quota_allowance"
     __table_args__ = (
