@@ -585,6 +585,13 @@
   padding: 4px 14px;
 }
 
+/* The month, week or day over the days or hours: named where it begins, which may be the only part of it on screen.
+   Bryntum centres the name, and keeps it on screen only from the middle on. */
+.b-sch-header-row-0:not(.b-lowest) .b-sch-header-time-axis-cell {
+  justify-content: flex-start;
+  padding-inline: var(--b-horizontal-time-axis-cell-padding-inline);
+}
+
 /* Behind each row's bookings (M2 spec §10.3): a layer in the row's time-axis cell (docs/bryntum.md). Hosts can
    recolor it through the custom properties, which reach into the shadow root. */
 .os-ranges {

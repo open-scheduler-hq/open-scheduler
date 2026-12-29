@@ -847,3 +847,18 @@ test('a month opens with the week after today on screen, past its end too, and o
   await expect(title(page)).toHaveText('December 2026');
   await opensOn(page, '2026-12-29');
 });
+
+test('the month and the week that begin on screen are named where they begin', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z')); // a Wednesday
+  await open(page, 'locale=en&view=month');
+  const names = page.locator('os-timeline .b-sch-header-row').first().locator('.b-sch-header-text');
+  await expect(names.filter({ hasText: /^December 2026$/ })).toBeInViewport({ ratio: 1 });
+  await expect(names.filter({ hasText: /^January 2027$/ })).toBeInViewport({ ratio: 1 });
+  await control(page, 'view').selectOption('week');
+  await expect(names.filter({ hasText: /^w\.52 Dec 2026$/ })).toBeInViewport({ ratio: 1 });
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft += 200; // the next week begins on Sunday
+  });
+  await expect(names.filter({ hasText: /^w\.01 Jan 2027$/ })).toBeInViewport({ ratio: 1 });
+});
