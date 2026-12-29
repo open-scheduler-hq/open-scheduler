@@ -75,8 +75,10 @@ export function TimeFields(props: { link: LinkShown; times: Times; errors: TimeE
     <Box
       sx={{
         display: 'grid',
-        gridTemplateColumns: days ? '1fr 1fr' : 'minmax(0, 11fr) minmax(0, 9fr)',
+        gridTemplateColumns: days ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 11fr) minmax(0, 9fr)',
         gap: 2,
+        // On the narrowest phones a day or "07:00 PM" would be cut beside another field: each has its own line.
+        [`@media (max-width: ${days ? 379.95 : 359.95}px)`]: { gridTemplateColumns: 'minmax(0, 1fr)' },
       }}
     >
       <DayField

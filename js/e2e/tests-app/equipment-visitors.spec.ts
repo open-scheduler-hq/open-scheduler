@@ -4,7 +4,9 @@
  * then is there a booking; Alice reads on Approvals who it is and approves; the visitor's page says so, cancels the
  * booking and deletes their data. No request of the visitor's carries a code in its address. Until it's confirmed the
  * page the email leads to says nothing of what was entered, and "Have an account? Sign in" leads a member to the item.
+ * On the narrowest phone no day or time is cut. A form still open when the link is switched off says so once it's sent.
  */
+import type { Page } from '@playwright/test';
 import { addDays, every, linkIn, mails, PEOPLE, signedIn } from './api';
 import { expect, test } from './fixtures';
 import { germanOrganization, pageOf, RUNS, tagOf } from './products';
@@ -14,6 +16,20 @@ const EQUIPMENT = 'products.equipment';
 const PLUGIN = '/plugins/products/equipment';
 const ALL_DAY = [{ start: '00:00', end: '24:00' }];
 const WEEK = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => [day, ALL_DAY]));
+
+/** The system's own day and time fields that are narrower than what they show; a phone has these, a desktop none. */
+const cutFields = (page: Page) =>
+  page.locator('input[type="date"], input[type="time"]').evaluateAll((inputs) =>
+    inputs.flatMap((input) => {
+      const copy = input.cloneNode() as HTMLInputElement;
+      copy.value = (input as HTMLInputElement).value;
+      copy.style.cssText = 'position: absolute; width: max-content';
+      input.after(copy);
+      const [has, needs] = [input, copy].map((field) => field.getBoundingClientRect().width) as [number, number];
+      copy.remove();
+      return needs > has + 0.5 ? [`${copy.type}: ${Math.round(needs)} px in ${Math.round(has)}`] : [];
+    }),
+  );
 
 for (const run of RUNS) {
   test.describe(run.title, () => {
@@ -43,7 +59,7 @@ for (const run of RUNS) {
       });
       const from = addDays(new Date().toISOString().slice(0, 10), -2);
       const bookings = () =>
-        every<{ status: string }>(
+        every<{ id: string; status: string }>(
           alice,
           `/bookings?workspace_id=${workspace_id}&resource_id=${made.id}&from=${from}T00:00:00Z&to=${addDays(from, 60)}T00:00:00Z&`,
           organization,
@@ -76,6 +92,10 @@ for (const run of RUNS) {
       await page.goto(address);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.visitor.book.title', { name: item }));
       await expect(page.getByText(t('app.equipment.book.free'), { exact: true })).toBeVisible();
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 320, height: 700 });
+      await expect.poll(() => cutFields(page)).toEqual([]);
+      if (size) await page.setViewportSize(size);
       await page.getByRole('textbox', { name: t('app.visitor.contact.name') }).fill('Vera Example');
       await page.getByRole('textbox', { name: t('app.visitor.contact.email') }).fill(vera);
       await page.getByRole('textbox', { name: t('app.visitor.contact.note') }).fill('For the open day');
@@ -106,6 +126,10 @@ for (const run of RUNS) {
       await expect(request).toContainText('For the open day');
       await request.getByRole('button', { name: t('app.approvals.approve'), exact: true }).click();
       await expect(request).toHaveCount(0);
+      const [booking] = await bookings();
+      await desk.goto(`/o/${organization}/bookings/${booking?.id}`);
+      const asked = { who: t('app.visitor.person.named', { name: 'Vera Example' }), status: t('app.status.requested') };
+      await expect(desk.getByText(t('app.history.entry', asked), { exact: true })).toBeVisible();
 
       // The visitor is told, sees it on their page, cancels, and has their data deleted.
       await expect.poll(async () => (await mails(page.request, vera)).length, { timeout: 20_000 }).toBe(2);
@@ -120,6 +144,17 @@ for (const run of RUNS) {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.visitor.forgotten.title'));
       await page.reload();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.visitor.visit.gone'));
+
+      // The link is switched off while somebody has its form open.
+      await page.goto('about:blank');
+      await page.goto(address);
+      await expect(page.getByText(t('app.equipment.book.free'), { exact: true })).toBeVisible();
+      await page.getByRole('textbox', { name: t('app.visitor.contact.name') }).fill('Vera Example');
+      await page.getByRole('textbox', { name: t('app.visitor.contact.email') }).fill(vera);
+      const { items: links } = await library<{ items: { id: string }[] }>('GET', `${PLUGIN}/links`);
+      await library('PATCH', `${PLUGIN}/links/${links[0]?.id}`, { active: false });
+      await page.getByRole('button', { name: t('app.equipment.book.request'), exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.visitor.book.gone'));
 
       const visitCode = new URL(visit).hash.replace(/^#visit=/, '');
       expect(urls.filter((url) => url.includes(code) || url.includes(visitCode))).toEqual([]);
