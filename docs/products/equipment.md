@@ -210,7 +210,7 @@ you add or edit opens in a dialog over it, and the tree stays as you left it.
 ## Moving over from Snipe-IT
 
 Snipe-IT's own CSV export goes into the catalogue as it is, without editing the file. Only a name of more than 200
-characters has to be shortened first: the check names its line.
+characters has to be shortened first: the check names its row.
 
 1. **Export from Snipe-IT.** "Reports" → "Custom Asset Report" is the better way: it holds every asset. The export
    button over the list of assets works too, but it saves only the columns and the page of the list you see: show all
@@ -219,7 +219,7 @@ characters has to be shortened first: the check names its line.
    among them, so that archived assets stay out. When you include deleted assets in the report, tick its column
    "Deleted" too: without it nothing in the file says which ones they are, and they come in like the others.
 2. **Choose the file.** In the Catalogue, press "Import a CSV file" and choose it.
-3. **Its columns.** Each shows what it becomes, and you can change it:
+3. **The columns.** Each shows what it becomes, and you can change it:
 
    | In Snipe-IT | Here |
    |---|---|
@@ -240,7 +240,7 @@ characters has to be shortened first: the check names its line.
    Snipe-IT's categories goes into yours of the same name; one you don't have is made, for loan items unless you choose
    another kind, or left out. A location is looked for in the tree by its name; the ones that are missing become sites,
    or groups inside a site you choose, or aren't added.
-5. **Check and import.** You see every item with its line in the file before anything is changed. All of them are
+5. **Check and import.** You see every item with its row in the file before anything is changed. All of them are
    imported, or none. With thousands of rows, the check and the import each take a minute or two; see
    [Large files](#large-files).
 

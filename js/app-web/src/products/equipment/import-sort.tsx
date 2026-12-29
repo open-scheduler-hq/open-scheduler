@@ -126,7 +126,7 @@ function Choices(props: SortStepProps & { tree: EquipmentTree }) {
       <>
         <Notice kind="error">{t('app.equipment.import.tooManyValues', { max: MAX_VALUES })}</Notice>
         <Actions>
-          <Button onClick={props.onBack}>{t('app.equipment.import.backToColumns')}</Button>
+          <Button onClick={props.onBack}>{t('app.import.backToColumns')}</Button>
         </Actions>
       </>
     );
@@ -143,7 +143,7 @@ function Choices(props: SortStepProps & { tree: EquipmentTree }) {
       label={label}
       value={goes.get(value.key) ?? ''}
       options={[
-        { value: '', label: t(named ? 'app.equipment.import.leaveOut' : 'app.equipment.import.chooseCategory') },
+        { value: '', label: t(named ? 'app.import.leaveOut' : 'app.equipment.import.chooseCategory') },
         ...categories.map((each) => ({ value: goesTo(each), label: each.name })),
         // The rows without a category name none that could be made.
         ...(value.key === ''
@@ -247,10 +247,10 @@ function Choices(props: SortStepProps & { tree: EquipmentTree }) {
       {props.problem && <Notice kind="error">{props.problem}</Notice>}
       <Actions>
         <Button variant="contained" color="primary" disabled={props.busy} onClick={check}>
-          {t('app.equipment.import.check')}
+          {t('app.import.check')}
         </Button>
         <Button variant="text" onClick={props.onBack}>
-          {t('app.equipment.import.backToColumns')}
+          {t('app.import.backToColumns')}
         </Button>
       </Actions>
     </>

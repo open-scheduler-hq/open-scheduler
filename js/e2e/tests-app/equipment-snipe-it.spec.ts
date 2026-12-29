@@ -89,9 +89,9 @@ for (const run of RUNS) {
       await signIn(page, PEOPLE.alice, t);
       await page.goto(`/o/${organization}/equipment/catalogue`);
       await page.getByRole('link', { name: t('app.equipment.admin.import'), exact: true }).click();
-      await page.getByLabel(t('app.equipment.import.file'), { exact: true }).setInputFiles(file);
+      await page.getByLabel(t('app.import.file'), { exact: true }).setInputFiles(file);
 
-      await expect(step('app.equipment.import.columnsStep')).toBeFocused();
+      await expect(step('app.import.columnsStep')).toBeFocused();
       await expect(said(t('app.equipment.import.snipeIt'))).toBeVisible();
       const [, , , , , category, , , place, checkedOut, username] = HEADER[language].split(',') as string[];
       await expectChosen(page.getByLabel(category ?? '', { exact: true }), t('app.equipment.csv.category'));
@@ -118,9 +118,9 @@ for (const run of RUNS) {
       await choose(page.getByLabel(t('app.equipment.import.makePlaces'), { exact: true }), inSite);
       await expectNoWords(page, ENGINE);
       await fits(page);
-      await press('app.equipment.import.check');
+      await press('app.import.check');
 
-      await expect(step('app.equipment.import.checkStepLast')).toBeFocused();
+      await expect(step('app.import.checkStep')).toBeFocused();
       await expect(
         said(filled(t('app.equipment.import.summary'), { create: 2, update: 0, unchanged: 0 })),
       ).toBeVisible();
@@ -133,8 +133,8 @@ for (const run of RUNS) {
       expect((await nodes()).some((node) => node.label === 'Shelf A')).toBe(false);
       await expectNoWords(page, ENGINE);
       await fits(page);
-      await press('app.equipment.import.apply');
-      await expect(said(filled(t('app.equipment.import.done'), { added: 2, changed: 0 }))).toBeVisible();
+      await press('app.import.apply');
+      await expect(said(filled(t('app.import.done'), { added: 2, changed: 0 }))).toBeVisible();
       await expectNoWords(page, ENGINE);
 
       type Item = { id: string; external_id: string | null; name: string; description: string | null; fields: object };
@@ -165,10 +165,10 @@ for (const run of RUNS) {
       await expect(table.getByRole('link', { name: 'Notebooks', exact: true })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Laptop 7', exact: true })).toBeVisible();
       await page.getByRole('link', { name: t('app.equipment.admin.import'), exact: true }).click();
-      await page.getByLabel(t('app.equipment.import.file'), { exact: true }).setInputFiles(file);
+      await page.getByLabel(t('app.import.file'), { exact: true }).setInputFiles(file);
       await press('app.equipment.import.next');
       await expectChosen(page.getByLabel('Notebooks (2)', { exact: true }), 'Notebooks');
-      await press('app.equipment.import.check');
+      await press('app.import.check');
       await expect(
         said(filled(t('app.equipment.import.summary'), { create: 0, update: 0, unchanged: 2 })),
       ).toBeVisible();

@@ -45,11 +45,11 @@ const STEPS = ['file', 'columns', 'check', 'done'] as const;
 type Step = (typeof STEPS)[number];
 /** Why a cell isn't its field's value, where the reason has a sentence that names the cell. */
 const UNREAD = new Map([
-  ['option', 'app.people.import.issue.option'],
-  ['number', 'app.people.import.issue.number'],
-  ['boolean', 'app.people.import.issue.boolean'],
+  ['option', 'app.import.issue.option'],
+  ['number', 'app.import.issue.number'],
+  ['boolean', 'app.import.issue.boolean'],
   ['resource', 'app.people.import.issue.resource'],
-  ['date', 'app.equipment.import.issue.date'],
+  ['date', 'app.import.issue.date'],
 ]);
 /** The check's rows drawn at a time: a file of 5,000 would hold up the page. */
 const ROWS_SHOWN = 500;
@@ -157,7 +157,7 @@ export function ImportPage() {
   const [columnsProblem, setColumnsProblem] = useState<string | null>(null);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [refusal, setRefusal] = useState<Problem | null>(null);
-  const [imported, setImported] = useState<number | null>(null);
+  const [imported, setImported] = useState<{ added: number; changed: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [legacy, setLegacy] = useState(false);
   const drawn = useRef<string | null>(null);
@@ -202,7 +202,7 @@ export function ImportPage() {
     setLegacy(legacy);
     const parsed = readCsv(text);
     if (!parsed) {
-      setFileProblem(t('app.people.import.unreadable'));
+      setFileProblem(t('app.import.unreadable'));
       return;
     }
     const read = withoutEmptyEnd(parsed);
@@ -216,7 +216,7 @@ export function ImportPage() {
       !blank(row) && row.length !== read.header.length ? [index + 2] : [],
     );
     if (uneven.length > 0) {
-      setFileProblem(t('app.people.import.uneven', { count: uneven.length, rows: uneven.slice(0, 20).join(', ') }));
+      setFileProblem(t('app.import.uneven', { count: uneven.length, rows: uneven.slice(0, 20).join(', ') }));
       return;
     }
     const lines: number[] = [];
@@ -226,11 +226,11 @@ export function ImportPage() {
       return true;
     });
     if (rows.length === 0) {
-      setFileProblem(t('app.people.import.empty'));
+      setFileProblem(t('app.import.empty'));
       return;
     }
     if (rows.length > MAX_ROWS) {
-      setFileProblem(t('app.people.import.tooMany', { max: MAX_ROWS }));
+      setFileProblem(t('app.import.tooMany', { max: MAX_ROWS }));
       return;
     }
     // A file may be headed in the app's other language (`app.people.field.<key>`).
@@ -265,7 +265,7 @@ export function ImportPage() {
     const chosen = table.header.map((column) => columns[column] ?? '');
     const used = chosen.filter((key) => key !== '');
     const twice = used.find((key, index) => used.indexOf(key) !== index);
-    if (twice) return setColumnsProblem(t('app.people.import.chosenTwice', { field: labelOf(twice) }));
+    if (twice) return setColumnsProblem(t('app.import.chosenTwice', { field: labelOf(twice) }));
     if (!used.includes('name')) return setColumnsProblem(t('app.people.import.needsName'));
     if (!used.includes('field.email')) return setColumnsProblem(t('app.people.import.needsEmail'));
     const keep = chosen.flatMap((key, index) => (key ? [index] : []));
@@ -276,7 +276,7 @@ export function ImportPage() {
       answer: null,
     };
     if (writeCsv(next.header, next.rows).length > MAX_CHARS) {
-      return setColumnsProblem(t('app.equipment.import.tooLarge', { megabytes: MEGABYTES }));
+      return setColumnsProblem(t('app.import.tooLarge', { megabytes: MEGABYTES }));
     }
     setColumnsProblem(null);
     setBusy(true);
@@ -300,7 +300,8 @@ export function ImportPage() {
     setBusy(false);
     if (!answer) return;
     if (answer.applied) {
-      setImported(answer.rows.length);
+      const count = (outcome: 'create' | 'update') => answer.rows.filter((row) => row.outcome === outcome).length;
+      setImported({ added: count('create'), changed: count('update') });
       go('done');
     } else {
       setChecked({ ...checked, answer });
@@ -358,7 +359,7 @@ export function ImportPage() {
     // duplicated Email's `key` is the Email itself.
     const names = issue.code.startsWith('field.') ? { field: label, key: label } : {};
     const said = t(issue.code, { ...issue.params, ...names });
-    return `${label}: ${said === t('unknown') ? coded(t('app.people.import.issue.other')) : said}`;
+    return `${label}: ${said === t('unknown') ? coded(t('app.import.issue.other')) : said}`;
   };
   const answer = checked?.answer ?? null;
   const clean = !!answer && answer.rows.length > 0 && answer.rows.every((item) => item.outcome !== 'error');
@@ -370,16 +371,16 @@ export function ImportPage() {
       <Loaded loading={type.loading} problem={type.problem} reload={type.reload}>
         <Steps
           label={t('app.people.import.title')}
-          steps={STEPS.map((step) => t(`app.people.import.${step}Step`))}
+          steps={STEPS.map((step) => t(`app.import.${step}Step`))}
           current={STEPS.indexOf(step)}
         />
         {step === 'file' && (
-          <StepPart key="file" step="file" title={t('app.people.import.fileStep')} drawn={drawn}>
-            <Hint>{t('app.people.import.fileHint', { max: MAX_ROWS })}</Hint>
+          <StepPart key="file" step="file" title={t('app.import.fileStep')} drawn={drawn}>
+            <Hint>{t('app.people.import.fileHint', { rows: MAX_ROWS, megabytes: MEGABYTES })}</Hint>
             <FileField
               name="file"
-              label={t('app.people.import.file')}
-              button={t('app.people.import.choose')}
+              label={t('app.import.file')}
+              button={t('app.import.choose')}
               accept=".csv,text/csv"
               onChoose={(file) => void choose(file)}
             />
@@ -387,12 +388,12 @@ export function ImportPage() {
           </StepPart>
         )}
         {step === 'columns' && table && (
-          <StepPart key="columns" step="columns" title={t('app.people.import.columnsStep')} drawn={drawn}>
-            <Hint>{t('app.people.import.columnsHint')}</Hint>
+          <StepPart key="columns" step="columns" title={t('app.import.columnsStep')} drawn={drawn}>
+            <Hint>{t('app.import.columnsHint')}</Hint>
             <Hint>{t('app.people.import.managersHint')}</Hint>
             {legacy && (
               <Notice kind="warning" role="status">
-                {t('app.people.import.legacy')}
+                {t('app.import.legacy')}
               </Notice>
             )}
             <Box
@@ -412,7 +413,7 @@ export function ImportPage() {
                   value={columns[column] ?? ''}
                   onChange={(value) => setColumns((before) => ({ ...before, [column]: value }))}
                   options={[
-                    { value: '', label: t('app.people.import.leaveOut') },
+                    { value: '', label: t('app.import.leaveOut') },
                     ...targets.map((target) => ({ value: target.key, label: target.label })),
                   ]}
                 />
@@ -421,14 +422,14 @@ export function ImportPage() {
             {columnsProblem && <Notice kind="error">{columnsProblem}</Notice>}
             <Actions>
               <Button variant="contained" color="primary" disabled={busy} onClick={() => void check()}>
-                {t('app.people.import.check')}
+                {t('app.import.check')}
               </Button>
-              <Button onClick={() => go('file')}>{t('app.people.import.otherFile')}</Button>
+              <Button onClick={() => go('file')}>{t('app.import.otherFile')}</Button>
             </Actions>
           </StepPart>
         )}
         {step === 'check' && checked && (
-          <StepPart key="check" step="check" title={t('app.people.import.checkStep')} drawn={drawn}>
+          <StepPart key="check" step="check" title={t('app.import.checkStep')} drawn={drawn}>
             {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
             {missing.size > 0 && (
               <Notice kind="warning">
@@ -447,20 +448,21 @@ export function ImportPage() {
             {/* Over the rows, however many they are. */}
             <Actions>
               <Button variant="contained" color="primary" disabled={busy || !clean} onClick={() => void apply()}>
-                {t('app.people.import.apply')}
+                {t('app.import.apply')}
               </Button>
               <Button disabled={busy} onClick={() => void again(checked)}>
                 {t('app.people.import.checkAgain')}
               </Button>
-              <Button onClick={() => go('columns')}>{t('app.people.import.backToColumns')}</Button>
+              <Button onClick={() => go('columns')}>{t('app.import.backToColumns')}</Button>
+              <Button onClick={() => go('file')}>{t('app.import.otherFile')}</Button>
             </Actions>
             <CheckedRows checked={checked} labelOf={labelOf} issueText={issueText} />
           </StepPart>
         )}
         {step === 'done' && imported !== null && (
-          <StepPart key="done" step="done" title={t('app.people.import.doneStep')} drawn={drawn}>
+          <StepPart key="done" step="done" title={t('app.import.doneStep')} drawn={drawn}>
             <Notice kind="success" role="status">
-              {t('app.people.import.done', { count: imported })}
+              {t('app.import.done', imported)}
             </Notice>
             <Button component={Link} to={`${base}/people`} variant="contained" color="primary">
               {t('app.people.backToList')}
@@ -518,11 +520,11 @@ function CheckedRows(props: {
   const shown = [...numbers.filter(refused), ...numbers.filter((number) => !refused(number))]
     .slice(0, most)
     .sort((a, b) => a - b);
-  const row = t('app.people.import.row');
-  const outcome = t('app.people.import.outcome');
+  const row = t('app.import.row');
+  const outcome = t('app.import.outcome');
   return (
     <Box sx={{ width: '100%', minWidth: 0 }}>
-      <ListTable label={t('app.people.import.rows')} columns={[row, outcome, ...checked.header.map(labelOf)]}>
+      <ListTable label={t('app.import.rows')} columns={[row, outcome, ...checked.header.map(labelOf)]}>
         {shown.map((number) => {
           const result = results.get(number);
           const cells = checked.rows[number - 1] ?? [];
@@ -540,7 +542,7 @@ function CheckedRows(props: {
                       ))}
                     </Lines>
                   ) : (
-                    t(`app.people.import.outcome.${result.outcome}`)
+                    t(`app.import.outcome.${result.outcome}`)
                   ))}
               </ListCell>
               {checked.header.map((key, column) => (

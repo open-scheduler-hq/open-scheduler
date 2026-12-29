@@ -213,7 +213,7 @@ const WORDS = {
     file: 'CSV file',
     check: 'Check',
     apply: 'Import',
-    otherFile: 'Another file',
+    otherFile: 'Choose another file',
     name: 'Name',
     place: 'Place',
     capacity: 'How many',
@@ -231,7 +231,7 @@ const WORDS = {
     file: 'CSV-Datei',
     check: 'Prüfen',
     apply: 'Importieren',
-    otherFile: 'Andere Datei',
+    otherFile: 'Andere Datei auswählen',
     name: 'Name',
     place: 'Ort',
     capacity: 'Anzahl',
@@ -255,7 +255,7 @@ async function choose(text: BlobPart, label = 'CSV file') {
 
 const column = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement;
 
-/** The page's rows: each row's cells, its line first and its outcome last. */
+/** The page's rows: each row's cells, its number and its outcome first. */
 const shownRows = () =>
   screen
     .getAllByRole('row')
@@ -406,11 +406,11 @@ describe('importing a category’s items', () => {
     await choose(`Name\n${'x'.repeat(5_000_001)}\n`);
     expect(await screen.findByText(/larger than 5 MB/)).toBeTruthy();
     await choose('Name,How many\nA\nB,1,2\n');
-    expect(await screen.findByText('Lines 2, 3 have a different number of cells than the first line.')).toBeTruthy();
+    expect(await screen.findByText('Rows 2, 3 have a different number of cells than the first row.')).toBeTruthy();
     await choose('Name\n"Laptop\n');
-    expect(await screen.findByText('This file can’t be read as CSV.')).toBeTruthy();
+    expect(await screen.findByText(/^This file can’t be read as CSV/)).toBeTruthy();
     await choose('Name\n\n');
-    expect(await screen.findByText('This file has no rows after its first line.')).toBeTruthy();
+    expect(await screen.findByText('This file has no rows below the first one, which names the columns.')).toBeTruthy();
     expect(sent(api)).toHaveLength(0);
   });
 
@@ -427,7 +427,7 @@ describe('importing a category’s items', () => {
       },
     });
     fireEvent.change(field, { target: { files: [new File(['Name\n\n'], 'items.csv', { type: 'text/csv' })] } });
-    expect(await screen.findByText('This file has no rows after its first line.')).toBeTruthy();
+    expect(await screen.findByText('This file has no rows below the first one, which names the columns.')).toBeTruthy();
     expect(chosen).toBe('');
   });
 
@@ -437,7 +437,7 @@ describe('importing a category’s items', () => {
     await choose('Serial number,Label\nSN 1,Laptop\n');
     await screen.findByRole('combobox', { name: 'Label' });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('Choose the column that holds the name.')).toBeTruthy();
+    expect(await screen.findByText('Choose the column with the items’ names.')).toBeTruthy();
     fireEvent.change(column('Label'), { target: { value: 'field.serial_number' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('Serial number is chosen for two columns.')).toBeTruthy();
@@ -445,7 +445,7 @@ describe('importing a category’s items', () => {
   });
 
   it.each([
-    ['en', 'How many must be a whole number. Line 4 says “2,5”.'],
+    ['en', 'How many must be a whole number. Row 4 says “2,5”.'],
     ['de', 'Die Anzahl muss eine ganze Zahl sein. Zeile 4 enthält „2,5“.'],
   ] as const)(
     'refuses a How many that isn’t whole before sending anything, by its line (%s)',
@@ -461,17 +461,17 @@ describe('importing a category’s items', () => {
     },
   );
 
-  it('names a row by its line in the chosen file, blank lines and the header counted', async () => {
+  it('numbers a row as a spreadsheet does, blank ones and the header counted, its outcome beside that', async () => {
     renderApp(IMPORT_PAGE, world());
     await choose('Name,How many\nA,1\n\nB,zwei\n');
     await screen.findByRole('combobox', { name: 'Name' });
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('How many: “zwei” isn’t a number.')).toBeTruthy();
-    // The line, the fresh ID the file sent has, the row's cells, its outcome.
+    // Its number, its outcome, the fresh ID the file sent has, then the file's own cells.
     expect(shownRows()).toEqual([
-      ['4', expect.stringMatching(/^eq-/), 'B', 'zwei', 'How many: “zwei” isn’t a number.'],
+      ['4', 'How many: “zwei” isn’t a number.', expect.stringMatching(/^eq-/), 'B', 'zwei'],
     ]);
-    expect(screen.getByRole('columnheader', { name: 'Line' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Row' })).toBeTruthy();
   });
 
   it.each(LANGUAGES)(
@@ -500,7 +500,7 @@ describe('importing a category’s items', () => {
       await screen.findByRole('combobox', { name: 'ID' });
       fireEvent.click(screen.getByRole('button', { name: words.check }));
       await screen.findByText(words.changedTop);
-      expect(shownRows().map((cells) => cells.at(-1))).toEqual([words.changedTop, words.changed, words.changed]);
+      expect(shownRows().map((cells) => cells[1])).toEqual([words.changedTop, words.changed, words.changed]);
       expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
     },
   );
@@ -580,7 +580,7 @@ describe('importing a category’s items', () => {
       .getAllByRole('row')
       .slice(1)
       .flatMap((row) => {
-        const name = within(row).getAllByRole('cell')[2]?.textContent ?? ''; // after the line and the fresh ID
+        const name = within(row).getAllByRole('cell')[3]?.textContent ?? ''; // after the number, the outcome and the fresh ID
         return within(row)
           .queryAllByRole('listitem')
           .map((item) => [name, item.textContent]);
@@ -642,20 +642,31 @@ describe('importing a category’s items', () => {
     const page = renderApp(IMPORT_PAGE, world());
     const focused = (name: string) =>
       waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name })));
-    expect(await screen.findByRole('heading', { level: 2, name: '1. The file' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 2, name: 'The file' })).toBeTruthy();
+    const steps = () =>
+      within(screen.getByRole('list', { name: 'Import a CSV file' }))
+        .getAllByRole('listitem')
+        .map((step) => [step.textContent?.replace(/^\d/, ''), step.getAttribute('aria-current')]);
+    expect(steps()).toEqual([
+      ['The file', 'step'],
+      ['The columns', null],
+      ['Check and import', null],
+      ['Done', null],
+    ]);
     // The page's own heading keeps it when the page opens.
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
     await choose('Name\nLaptop\n');
-    await focused('2. Its columns');
+    await focused('The columns');
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    await focused('3. Check and import');
+    await focused('Check and import');
     fireEvent.click(screen.getByRole('button', { name: 'Back to the columns' }));
-    await focused('2. Its columns');
+    await focused('The columns');
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
     await waitFor(() => expect(document.activeElement?.textContent).toBe('1 added, 0 changed.'));
+    expect(steps().at(-1)).toEqual(['Done', 'step']);
     page.go(`${IMPORT_PAGE}&step=check`); // as the browser’s Back does
-    await focused('3. Check and import');
+    await focused('Check and import');
   });
 
   it('starts again at the file after a reload', async () => {

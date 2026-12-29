@@ -350,7 +350,7 @@ describe('any other file with categories', () => {
     await pick(await screen.findByRole('combobox', { name: 'AV (2)' }), 'Leave out');
     await press('Check');
     expect(await screen.findByText(`1 row has no ID and gets a new one. ${said} it once more.`)).toBeTruthy();
-    await press('Another file');
+    await press('Choose another file');
     await chooseFile('ID,Name,Category\nT-1,Tripod,AV\n');
     await press('Continue');
     await press('Check');

@@ -54,7 +54,7 @@ describe('importing people', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     const table = await screen.findByRole('table', { name: 'The file’s rows' });
     expect(within(table).getByText('New')).toBeTruthy();
-    expect(within(table).getByText('Updated')).toBeTruthy();
+    expect(within(table).getByText('Changed')).toBeTruthy();
     const check = sent(api)[0];
     expect(check?.dry_run).toBe(true);
     expect(check?.columns).toBeUndefined();
@@ -66,7 +66,7 @@ describe('importing people', () => {
       ],
     });
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
-    expect(await screen.findByText('Imported 2 people.')).toBeTruthy();
+    expect(await screen.findByText('1 added, 1 changed.')).toBeTruthy();
     expect(sent(api)[1]?.dry_run).toBeUndefined();
     expect(screen.getByRole('link', { name: 'Back to People' }).getAttribute('href')).toBe('/o/a/people');
   });
@@ -91,7 +91,7 @@ describe('importing people', () => {
     await focused('The columns');
     expect(at()).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
-    await focused('The check');
+    await focused('Check and import');
     expect(at()).toBe(2);
     fireEvent.click(screen.getByRole('button', { name: 'Back to the columns' }));
     await focused('The columns');
@@ -147,9 +147,9 @@ describe('importing people', () => {
     expect(await screen.findByText('The column Name appears twice.')).toBeTruthy();
     await choose('Name,E-Mail\nAna\nBo,bo@x.example,3\n');
     // As a spreadsheet numbers them: the header is row 1, and an empty line counts.
-    expect(await screen.findByText('Rows 2, 3 don’t have as many cells as the header.')).toBeTruthy();
+    expect(await screen.findByText('Rows 2, 3 have a different number of cells than the first row.')).toBeTruthy();
     await choose('Name,E-Mail\nAna,ana@x.example\n\nBo\n');
-    expect(await screen.findByText('Row 4 doesn’t have as many cells as the header.')).toBeTruthy();
+    expect(await screen.findByText('Row 4 has a different number of cells than the first row.')).toBeTruthy();
     await choose('Name,E-Mail\n"Ana,ana@x.example\n');
     expect(await screen.findByText(/can’t be read as CSV/)).toBeTruthy();
     expect(sent(api)).toHaveLength(0);
@@ -355,7 +355,7 @@ describe('importing people', () => {
     await toTheCheck();
     fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
     expect(await screen.findByText('Another row of the file has the same key bo@x.example.')).toBeTruthy();
-    expect(screen.queryByText(/^Imported/)).toBeNull();
+    expect(screen.queryByText(/added, \d+ changed/)).toBeNull();
   });
 
   it('reads a file Excel saved as Windows-1252, and says so', async () => {
@@ -369,7 +369,7 @@ describe('importing people', () => {
     ]);
     const field = (await screen.findByLabelText('CSV file')) as HTMLInputElement;
     fireEvent.change(field, { target: { files: [new File([bytes], 'people.csv', { type: 'text/csv' })] } });
-    expect(await screen.findByText(/wasn’t saved as UTF-8/)).toBeTruthy();
+    expect(await screen.findByText(/isn’t UTF-8, so it was read as Excel’s plain “CSV”/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(sent(api)).toHaveLength(1));
     expect(readCsv(sent(api)[0]?.csv ?? '')?.rows).toEqual([['Jürgen', 'j@x.example']]);

@@ -117,9 +117,9 @@ test('an import that is done', async ({ page }, info) => {
   const { organization } = await shop(await asPerson(page), `Import ${tagOf('en', info)}`);
   await page.goto(`/o/${organization}/people/import`);
   await page
-    .getByLabel(t('app.people.import.file'))
+    .getByLabel(t('app.import.file'))
     .setInputFiles(csvFile(['Name;Email', 'Cy;cy.heard@x.example', 'Di;di.heard@x.example']));
-  await page.getByRole('button', { name: t('app.people.import.check'), exact: true }).click();
-  await page.getByRole('button', { name: t('app.people.import.apply'), exact: true }).click();
-  await expectHeard(page, 'Imported 2 people.');
+  await page.getByRole('button', { name: t('app.import.check'), exact: true }).click();
+  await page.getByRole('button', { name: t('app.import.apply'), exact: true }).click();
+  await expectHeard(page, '2 added, 0 changed.');
 });

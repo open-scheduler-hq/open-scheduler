@@ -15,8 +15,8 @@ import { type Language, textsOf } from './texts';
 
 /** The texts with a plural, which `textsOf` doesn't fill. */
 const PLURALS: Record<Language, { imported: string; inviteOne: string; invitedOne: string }> = {
-  en: { imported: 'Imported 2 people.', inviteOne: 'Invite 1 person', invitedOne: 'Invited 1.' },
-  de: { imported: '2 Personen importiert.', inviteOne: '1 Person einladen', invitedOne: '1 eingeladen.' },
+  en: { imported: '2 added, 0 changed.', inviteOne: 'Invite 1 person', invitedOne: 'Invited 1.' },
+  de: { imported: '2 hinzugefügt, 0 geändert.', inviteOne: '1 Person einladen', invitedOne: '1 eingeladen.' },
 };
 
 test('People: the lists, an import, a week and a location, a new location, an invitation', async ({
@@ -58,25 +58,25 @@ test('People: the lists, an import, a week and a location, a new location, an in
   // A file with a team nobody added: the check says so in that person's row, in sight on a phone too.
   await page.goto(`/o/${org}/people`);
   await page.getByRole('link', { name: t('app.people.importCsv') }).click();
-  const file = page.getByLabel(t('app.people.import.file'));
+  const file = page.getByLabel(t('app.import.file'));
   const nowhere = `Nowhere ${tag}`;
   await file.setInputFiles({
     name: 'people.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from(`Name;E-Mail;Team;Manager\nCy ${tag};cy.${tag}@x.example;${nowhere};\n`),
   });
-  const rows = page.getByRole('table', { name: t('app.people.import.rows') });
-  await page.getByRole('button', { name: t('app.people.import.check') }).click();
+  const rows = page.getByRole('table', { name: t('app.import.rows') });
+  await page.getByRole('button', { name: t('app.import.check') }).click();
   const reason = rows
     .getByRole('row')
     .filter({ hasText: `cy.${tag}@x.example` })
-    .getByText(t('app.people.import.issue.option', { value: nowhere }));
+    .getByText(t('app.import.issue.option', { value: nowhere }));
   await reason.scrollIntoViewIfNeeded();
   await expect(reason).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  await expect(page.getByRole('button', { name: t('app.people.import.apply'), exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: t('app.people.import.backToColumns') }).click();
-  await page.getByRole('button', { name: t('app.people.import.otherFile') }).click();
+  await expect(page.getByRole('button', { name: t('app.import.apply'), exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: t('app.import.backToColumns') }).click();
+  await page.getByRole('button', { name: t('app.import.otherFile') }).click();
 
   // Two people from a file: Bo's manager is Ana, by her Email.
   await file.setInputFiles({
@@ -88,9 +88,9 @@ test('People: the lists, an import, a week and a location, a new location, an in
   });
   await expectChosen(page.getByRole('combobox', { name: 'E-Mail' }), { value: 'field.email' });
   await expectChosen(page.getByRole('combobox', { name: 'Manager' }), { value: 'field.manager' });
-  await page.getByRole('button', { name: t('app.people.import.check') }).click();
-  await expect(rows.getByText(t('app.people.import.outcome.create'), { exact: true })).toHaveCount(2);
-  await page.getByRole('button', { name: t('app.people.import.apply') }).click();
+  await page.getByRole('button', { name: t('app.import.check') }).click();
+  await expect(rows.getByText(t('app.import.outcome.create'), { exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: t('app.import.apply') }).click();
   await expect(status(plural.imported)).toBeVisible();
   await page.getByRole('link', { name: t('app.people.backToList') }).click();
   await choose(page.getByRole('combobox', { name: teamLabel }), team);

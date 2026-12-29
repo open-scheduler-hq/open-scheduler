@@ -25,14 +25,14 @@ const WORDS = {
     homes: { leave: 'My leave', equipment: 'Find & book', planning: 'Schedule' },
     plugin: 'Desks',
     teamsLabel: 'Teams',
-    imported: (count: number) => `Imported ${count} people.`,
+    imported: (count: number) => `${count} added, 0 changed.`,
   },
   de: {
     names: { leave: 'Urlaub', equipment: 'Geräte & Räume', planning: 'Ressourcenplanung' },
     homes: { leave: 'Mein Urlaub', equipment: 'Suchen & buchen', planning: 'Einsatzplan' },
     plugin: 'Tische',
     teamsLabel: 'Teams',
-    imported: (count: number) => `${count} Personen importiert.`,
+    imported: (count: number) => `${count} hinzugefügt, 0 geändert.`,
   },
 } as const;
 
@@ -91,13 +91,13 @@ async function fitsNarrowest(page: Page): Promise<void> {
 async function importPeople(page: Page, t: T, kind: Kind, language: Language, tag: string): Promise<void> {
   const lines = peopleFile(kind, language, tag);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.people.import.title'));
-  await page.getByLabel(t('app.people.import.file')).setInputFiles(csvFile(lines));
+  await page.getByLabel(t('app.import.file')).setInputFiles(csvFile(lines));
   await expectChosen(page.getByRole('combobox', { name: 'E-Mail' }), { value: 'field.email' });
   await expectChosen(page.getByRole('combobox', { name: 'Manager' }), { value: 'field.manager' });
-  await page.getByRole('button', { name: t('app.people.import.check'), exact: true }).click();
+  await page.getByRole('button', { name: t('app.import.check'), exact: true }).click();
   const addTeams = page.getByRole('button', { name: t('app.people.import.addOptions'), exact: true });
-  const rows = page.getByRole('table', { name: t('app.people.import.rows') });
-  const created = rows.getByText(t('app.people.import.outcome.create'), { exact: true });
+  const rows = page.getByRole('table', { name: t('app.import.rows') });
+  const created = rows.getByText(t('app.import.outcome.create'), { exact: true });
   // Leave's and Equipment's teams aren't in the lists yet; Planning's wizard made its own.
   await expect(addTeams.or(created.first())).toBeVisible();
   if (kind !== 'planning') {
@@ -105,7 +105,7 @@ async function importPeople(page: Page, t: T, kind: Kind, language: Language, ta
     await addTeams.click();
   }
   await expect(created).toHaveCount(lines.length - 1);
-  await page.getByRole('button', { name: t('app.people.import.apply'), exact: true }).click();
+  await page.getByRole('button', { name: t('app.import.apply'), exact: true }).click();
   await expect(said(page, WORDS[language].imported(lines.length - 1))).toBeVisible();
 }
 

@@ -43,6 +43,7 @@ import { Folded } from '../../ui/folded';
 import { Hint } from '../../ui/hint';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
+import { Steps } from '../../ui/steps';
 import { ListCell, ListRow, ListTable } from '../../ui/table';
 import type { CatalogueViewProps } from './catalogue';
 import type { EquipmentCategory } from './data';
@@ -249,14 +250,14 @@ function ImportSteps(
     if (!file) return;
     // In bytes: before a file far too large is read at all.
     if (file.size > MAX_CHARS) {
-      setFileProblem(t('app.equipment.import.tooLarge', { megabytes: MEGABYTES }));
+      setFileProblem(t('app.import.tooLarge', { megabytes: MEGABYTES }));
       return;
     }
     const read = decoded(await file.arrayBuffer());
     setLegacy(read.legacy);
     const parsed = tableOf(read.text);
     if (!parsed) {
-      setFileProblem(t('app.equipment.import.unreadable'));
+      setFileProblem(t('app.import.unreadable'));
       return;
     }
     const found = withoutEmptyEnd(parsed);
@@ -267,7 +268,7 @@ function ImportSteps(
     );
     if (uneven.length > 0) {
       const rows = uneven.slice(0, LINES_SAID).join(', ');
-      setFileProblem(t('app.equipment.import.uneven', { count: uneven.length, rows }));
+      setFileProblem(t('app.import.uneven', { count: uneven.length, rows }));
       return;
     }
     const lines: number[] = [];
@@ -277,11 +278,11 @@ function ImportSteps(
       return true;
     });
     if (rows.length === 0) {
-      setFileProblem(t('app.equipment.import.empty'));
+      setFileProblem(t('app.import.empty'));
       return;
     }
     if (rows.length > MAX_ROWS) {
-      setFileProblem(t('app.equipment.import.tooMany', { max: MAX_ROWS }));
+      setFileProblem(t('app.import.tooMany', { max: MAX_ROWS }));
       return;
     }
     const inEvery = await inEveryLanguage();
@@ -368,7 +369,7 @@ function ImportSteps(
     const used = chosen.filter((key) => key !== '');
     // Several columns may describe an item: each gets a line of its description.
     const twice = used.find((key, index) => key !== 'description' && used.indexOf(key) !== index);
-    if (twice) return t('app.equipment.import.chosenTwice', { field: labelOf(twice) });
+    if (twice) return t('app.import.chosenTwice', { field: labelOf(twice) });
     const named = used.includes('name') || (file.snipeIt !== null && used.includes('external_id'));
     if (!named) return t('app.equipment.import.needsName');
     // The import takes 2,5 pieces, which every later save of the item would refuse: the page refuses it first.
@@ -390,7 +391,7 @@ function ImportSteps(
   ) => {
     const { sent } = what;
     const size = 'csv' in sent ? sent.csv.length : sent.parts.reduce((sum, part) => sum + part.csv.length, 0);
-    if (size > MAX_CHARS) return setColumnsProblem(t('app.equipment.import.tooLarge', { megabytes: MEGABYTES }));
+    if (size > MAX_CHARS) return setColumnsProblem(t('app.import.tooLarge', { megabytes: MEGABYTES }));
     setColumnsProblem(null);
     setBusy(true);
     const [answer, placed] = await Promise.all([send(sent, true), readPlaced()]);
@@ -453,7 +454,7 @@ function ImportSteps(
   /** A value the import doesn't take, as a sentence of Equipment's; `column` the column it names. */
   const invalidText = (issue: Issue, column: string | null, value: string | undefined) => {
     const reason = typeof issue.params.reason === 'string' ? issue.params.reason : '';
-    if (UNREAD.has(reason) && value !== undefined) return t(`app.equipment.import.issue.${reason}`, { value });
+    if (UNREAD.has(reason) && value !== undefined) return t(`app.import.issue.${reason}`, { value });
     // Any other refusal of How many is one below 1 or too large: the item's own form asks for a whole number from 1.
     if (column === 'capacity' && value !== undefined) return t('app.equipment.import.issue.capacity', { value });
     // Only a Place's names are refused without a column: a group's name too long, or empty (`A /  / B`).
@@ -465,7 +466,7 @@ function ImportSteps(
       return t('app.equipment.import.issue.tooLong');
     }
     const said = t(issue.code, issue.params);
-    return said === t(issue.code) || said === t('unknown') ? t('app.equipment.import.issue.other') : said;
+    return said === t(issue.code) || said === t('unknown') ? t('app.import.issue.other') : said;
   };
 
   const issueText = (issue: Issue, cells: readonly string[], header: readonly string[]) => {
@@ -484,7 +485,7 @@ function ImportSteps(
       // The sentences about a field name it by `field` or `key`: here by its label, as the table's heading does.
       const names = column && issue.code.startsWith('field.') ? { field: labelOf(column), key: labelOf(column) } : {};
       const said = t(issue.code, { ...issue.params, ...names });
-      text = said === t('unknown') ? t('app.equipment.import.issue.other') : said;
+      text = said === t('unknown') ? t('app.import.issue.other') : said;
     }
     return column ? `${labelOf(column)}: ${text}` : text;
   };
@@ -507,7 +508,7 @@ function ImportSteps(
       label={table?.header[index]?.trim() || t('app.equipment.import.unnamed', { number: index + 1 })}
       value={chosen[index] ?? ''}
       options={[
-        { value: '', label: t('app.equipment.import.leaveOut') },
+        { value: '', label: t('app.import.leaveOut') },
         ...targets.map((target) => ({ value: target.key, label: target.label })),
       ]}
       onChange={(value) => setChosen((before) => before.map((key, at) => (at === index ? value : key)))}
@@ -518,17 +519,23 @@ function ImportSteps(
     <Hint role="status">{busy && rows > ROWS_SLOW && t('app.equipment.import.slow')}</Hint>
   );
   const { sorted } = checked ?? {};
+  const steps: Step[] = ['file', 'columns', ...(asks ? (['sort'] as const) : []), 'check', 'done'];
 
   return (
     <>
+      <Steps
+        label={t('app.equipment.admin.import')}
+        steps={steps.map((name) => t(name === 'sort' ? 'app.equipment.import.sortStep' : `app.import.${name}Step`))}
+        current={steps.indexOf(step)}
+      />
       {step === 'file' && (
-        <StepPart key="file" step="file" title={t('app.equipment.import.fileStep')} drawn={drawn}>
+        <StepPart key="file" step="file" title={t('app.import.fileStep')} drawn={drawn}>
           <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.fileHint', { rows: MAX_ROWS, megabytes: MEGABYTES })}</Hint>
           {!category && <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.fromSnipeIt')}</Hint>}
           <FileField
             name="file"
-            label={t('app.equipment.import.file')}
-            button={t('app.equipment.import.choose')}
+            label={t('app.import.file')}
+            button={t('app.import.choose')}
             accept=".csv,text/csv"
             onChoose={(file) => void choose(file)}
           />
@@ -536,16 +543,16 @@ function ImportSteps(
         </StepPart>
       )}
       {step === 'columns' && table && (
-        <StepPart key="columns" step="columns" title={t('app.equipment.import.columnsStep')} drawn={drawn}>
+        <StepPart key="columns" step="columns" title={t('app.import.columnsStep')} drawn={drawn}>
           {table.snipeIt && (
             <Notice kind="info" role="status">
               {t('app.equipment.import.snipeIt')}
             </Notice>
           )}
-          <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.columnsHint')}</Hint>
+          <Hint sx={{ mb: 1.5 }}>{t('app.import.columnsHint')}</Hint>
           {legacy && (
             <Notice kind="warning" role="status">
-              {t('app.equipment.import.legacy')}
+              {t('app.import.legacy')}
             </Notice>
           )}
           <FieldGrid>
@@ -571,10 +578,10 @@ function ImportSteps(
           {columnsProblem && <Notice kind="error">{columnsProblem}</Notice>}
           <Actions>
             <Button variant="contained" color="primary" disabled={busy} onClick={() => void leaveColumns()}>
-              {t(asks ? 'app.equipment.import.next' : 'app.equipment.import.check')}
+              {t(asks ? 'app.equipment.import.next' : 'app.import.check')}
             </Button>
             <Button variant="text" onClick={() => go('file')}>
-              {t('app.equipment.import.otherFile')}
+              {t('app.import.otherFile')}
             </Button>
           </Actions>
           {slow(table.rows.length)}
@@ -603,12 +610,7 @@ function ImportSteps(
         </>
       )}
       {step === 'check' && checked && (
-        <StepPart
-          key="check"
-          step="check"
-          title={t(sorted ? 'app.equipment.import.checkStepLast' : 'app.equipment.import.checkStep')}
-          drawn={drawn}
-        >
+        <StepPart key="check" step="check" title={t('app.import.checkStep')} drawn={drawn}>
           {refusal && <Notice kind="error">{translator.formatProblem(refusal)}</Notice>}
           {answer && (
             <Notice kind={problems > 0 ? 'error' : 'info'} role="status">
@@ -625,13 +627,13 @@ function ImportSteps(
           {/* Over the rows, however many they are. */}
           <Actions>
             <Button variant="contained" color="primary" disabled={busy || !clean} onClick={() => void apply()}>
-              {t('app.equipment.import.apply')}
+              {t('app.import.apply')}
             </Button>
             <Button variant="text" onClick={() => go(sorted ? 'sort' : 'columns')}>
-              {t(sorted ? 'app.equipment.import.backToSort' : 'app.equipment.import.backToColumns')}
+              {t(sorted ? 'app.equipment.import.backToSort' : 'app.import.backToColumns')}
             </Button>
             <Button variant="text" onClick={() => go('file')}>
-              {t('app.equipment.import.otherFile')}
+              {t('app.import.otherFile')}
             </Button>
           </Actions>
           {slow(checked.rows.length)}
@@ -640,7 +642,7 @@ function ImportSteps(
       )}
       {step === 'done' && done && (
         <Notice kind="success" role="status" ref={result} tabIndex={-1}>
-          <p>{t('app.equipment.import.done', { added: done.added, changed: done.changed })}</p>
+          <p>{t('app.import.done', { added: done.added, changed: done.changed })}</p>
           {done.categories.length > 0 && (
             <p>
               {t('app.equipment.import.madeCategories', {
@@ -689,7 +691,10 @@ function sortedSaid(sorted: Sorted, t: ReturnType<typeof useI18n>['t']): (string
   ];
 }
 
-/** The dry run's rows with their outcomes: only those with a problem when there is any. */
+/**
+ * The dry run's rows, each with its outcome right after its number, as in People's import: only those with a problem
+ * when there is any.
+ */
 function CheckedRows(props: {
   checked: Checked;
   answer: ImportOut;
@@ -703,34 +708,25 @@ function CheckedRows(props: {
   const outcomeOf = (result: ImportRow, cells: readonly string[]) => {
     const place = pathAt < 0 ? '' : cellText(cells[pathAt]);
     if (result.outcome === 'create') {
-      return t(place ? 'app.equipment.import.outcome.create' : 'app.equipment.import.outcome.createTop');
+      return t(place ? 'app.import.outcome.create' : 'app.equipment.import.outcome.createTop');
     }
     // An item in no place that the row places nowhere goes to the top level: a change of its own.
     const unplaced = result.resource_id !== null && checked.placed?.has(result.resource_id) === false;
     if (result.outcome === 'update' && !place && unplaced) return t('app.equipment.import.outcome.updateTop');
-    return t(`app.equipment.import.outcome.${result.outcome}`);
+    return t(`app.import.outcome.${result.outcome}`);
   };
   const anyProblem = answer.rows.some((row) => row.outcome === 'error');
   const shown = answer.rows.filter((row) => !anyProblem || row.outcome === 'error');
-  const line = t('app.equipment.import.row');
-  const outcome = t('app.equipment.import.outcome');
+  const row = t('app.import.row');
+  const outcome = t('app.import.outcome');
   return (
     <Box sx={{ width: '100%', minWidth: 0 }}>
-      <ListTable label={t('app.equipment.import.rows')} columns={[line, ...checked.header.map(labelOf), outcome]}>
+      <ListTable label={t('app.import.rows')} columns={[row, outcome, ...checked.header.map(labelOf)]}>
         {shown.slice(0, most).map((result) => {
           const cells = checked.rows[result.row - 1] ?? [];
           return (
             <ListRow key={result.row}>
-              <ListCell label={line}>{checked.lines[result.row - 1] ?? result.row}</ListCell>
-              {checked.header.map((key, column) => (
-                <ListCell key={key} label={labelOf(key)}>
-                  {cells[column] && (
-                    <Box component="span" sx={{ whiteSpace: 'pre-line' }}>
-                      {cells[column]}
-                    </Box>
-                  )}
-                </ListCell>
-              ))}
+              <ListCell label={row}>{checked.lines[result.row - 1] ?? result.row}</ListCell>
               <ListCell label={outcome}>
                 {result.outcome === 'error' ? (
                   <Box component="ul" sx={{ m: 0, pl: 2, color: 'error.main' }}>
@@ -742,6 +738,15 @@ function CheckedRows(props: {
                   outcomeOf(result, cells)
                 )}
               </ListCell>
+              {checked.header.map((key, column) => (
+                <ListCell key={key} label={labelOf(key)}>
+                  {cells[column] && (
+                    <Box component="span" sx={{ whiteSpace: 'pre-line' }}>
+                      {cells[column]}
+                    </Box>
+                  )}
+                </ListCell>
+              ))}
             </ListRow>
           );
         })}

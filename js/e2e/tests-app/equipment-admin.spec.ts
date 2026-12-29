@@ -382,29 +382,25 @@ for (const run of RUNS) {
       await (await rowMenuEntry(categoryRow, t('app.equipment.catalogue.importCsv'))).click();
       await expect(viewHeading(page)).toHaveText(t('app.equipment.admin.import'));
       await page
-        .getByLabel(t('app.equipment.import.file'), { exact: true })
+        .getByLabel(t('app.import.file'), { exact: true })
         .setInputFiles({ name: 'items.csv', mimeType: 'text/csv', buffer: Buffer.from(upload) });
-      await expect(
-        page.getByRole('heading', { name: t('app.equipment.import.columnsStep'), exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: t('app.import.columnsStep'), exact: true })).toBeVisible();
       await speaksEquipment(page);
-      await page.getByRole('button', { name: t('app.equipment.import.check'), exact: true }).click();
-      await expect(page.getByRole('heading', { name: t('app.equipment.import.checkStep'), exact: true })).toBeVisible();
+      await page.getByRole('button', { name: t('app.import.check'), exact: true }).click();
+      await expect(page.getByRole('heading', { name: t('app.import.checkStep'), exact: true })).toBeVisible();
       await expect(
         said(page, filled(t('app.equipment.import.summary'), { create: 3, update: 0, unchanged: 1 })),
       ).toBeVisible();
-      const checked = page.getByRole('table', { name: t('app.equipment.import.rows'), exact: true });
+      const checked = page.getByRole('table', { name: t('app.import.rows'), exact: true });
       await expect(checked.getByRole('row').filter({ hasText: words.item })).toContainText(
-        t('app.equipment.import.outcome.unchanged'),
+        t('app.import.outcome.unchanged'),
       );
       for (const name of words.imported) {
-        await expect(checked.getByRole('row').filter({ hasText: name })).toContainText(
-          t('app.equipment.import.outcome.create'),
-        );
+        await expect(checked.getByRole('row').filter({ hasText: name })).toContainText(t('app.import.outcome.create'));
       }
       await speaksEquipment(page);
-      await page.getByRole('button', { name: t('app.equipment.import.apply'), exact: true }).click();
-      await expect(said(page, filled(t('app.equipment.import.done'), { added: 3, changed: 0 }))).toBeVisible();
+      await page.getByRole('button', { name: t('app.import.apply'), exact: true }).click();
+      await expect(said(page, filled(t('app.import.done'), { added: 3, changed: 0 }))).toBeVisible();
 
       // The new group holds them, in the file's order; its QR codes print one per item.
       await page.getByRole('link', { name: t('app.equipment.import.back'), exact: true }).click();
