@@ -318,7 +318,7 @@ Its routes, under `/v1/plugins/products/equipment`:
 | Route | Who | What |
 |---|---|---|
 | `GET /` | members | the workspace, the categories, the items that need a qualification, and `can` |
-| `POST /categories`, `DELETE /categories/{id}` | equipment admins | add one from a preset (`instrument`, `loan`, `room`); delete an empty one, with the quotas that count only it |
+| `POST /categories`, `DELETE /categories/{id}` | equipment admins | add one from a preset (`instrument`, `loan`, `room`); delete an empty one, with the quotas that count only it (Settings' limits per person and per group are such quotas) |
 | `PATCH /categories/{id}` | equipment admins | `name` (its resource type, booking type and own hours, in one write; 409 `products.category_name_taken` when another resource type, or a booking type of Equipment's workspace, has it), `qualification_required` |
 | `PATCH /items/{id}` | equipment admins | `qualification_required` |
 | `POST /items` | equipment admins | an item and its place in the tree (a group, 422 `not_a_group` otherwise) in one write; it gets an `external_id` (`eq-…`) when none is sent |

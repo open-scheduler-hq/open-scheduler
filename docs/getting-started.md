@@ -701,6 +701,25 @@ counted by share (`weight: "share"`, below), whose usage is the booking's amount
 Creating a quota, or adding a type to one, while people are booking needs no recompute: bookings saved meanwhile wait
 for it and are counted.
 
+A quota may also be shared by the members of a group: `per="group"` with `group_ids`, 1 to 50 ids of your host's
+groups. A booking counts whole in the balance of every one of these groups that the person it's for (`booked_for`) is
+in, and is refused as soon as one of them is full: `quota.exceeded` with the group's `group_id` and `group_name`.
+Someone in none of the groups isn't limited by it. The caller's groups are those of the request; anyone else's come
+from your `get_user` hook (section 14), asked once per person and write, and only when such a quota counts the
+booking's type:
+
+- **It must answer with the groups the person is in now**, as `User(id=…, groups=(…))`. An answer without them counts
+  the booking in no group, so it gets past the limit. `None` means nobody you know, who is in no group.
+- **It should raise when it can't tell**, rather than answer without groups: the booking is then refused with 503
+  `quota.groups_unavailable`, to be tried again. Other bookings don't ask, and are saved as always.
+- **Hooks without `get_user`** can't have such quotas: making one is 501 `quota.groups_unsupported`.
+- **When someone joins or leaves a group**, nothing is counted again by itself. New and changed bookings use the groups
+  of that moment, and a recompute counts the bookings again with today's members.
+- **`get_groups`** (section 5) names the groups in refusals and balances (`subject_name`); without it they show ids.
+
+`balances: "own"` shows a group's balance to its members and the admins. When the quota counts a private type, only
+those who may see private details see it, not even the members, and a refusal names the full group to its members only.
+
 ### Approval in stages
 
 A type that needs approval may list `approval_stages`, in order, at most five. Each has a `key`, a `label` that UIs
@@ -3692,8 +3711,10 @@ binds the map to its plugins, and a name in it that doesn't exist stops it from 
 **Users seen.** The engine has no user directory of its own. `KnownUsers` remembers each user's name and groups from
 their newest token, so reads name people and calendar feeds (section 14) read as their owner. Their groups count for 24
 hours after they were last seen, as long as a token of the day could still be in use, and the user for 90 days
-(`groups_max_age`, `max_age`). Without `users`, the hooks have no `get_user`: reads show ids and the `ics` plugin leaves
-itself out.
+(`groups_max_age`, `max_age`). Without `users`, the hooks have no `get_user`: reads show ids, the `ics` plugin leaves
+itself out, and there are no quotas per group (section 6). With them, a booking made for someone else counts in that
+person's groups only while the engine knows them: for 24 hours after their last token. Bookings people make for
+themselves always count, since their groups come with the request.
 
 **Substitutes** (section 6) stand in through a permission stage only with `get_user`, which asks whether the user they
 stand in for holds the permission. Without it, they act on field stages only, and a row's substitute isn't checked for
@@ -4401,9 +4422,10 @@ purge back, and the error reaches the caller.
 
 When your app deletes a group, `Scheduler.purge_group(tenant_id, group_id)` takes it out of every resource's
 `principals` fields, as the library, and answers how many resources changed. A field it alone filled keeps the entry
-that matches no one, as a purged user's does. Without it, a field stage would wait for a group nobody is in instead of
-falling back to the holders of `booking.approve`. It's for embedded hosts only for now: the REST API has no route for
-it, so in service mode a group your directory deletes stays in those fields until someone edits the resources.
+that matches no one, as a purged user's does. It takes the group out of the quotas per group too, with what they kept of
+it; one left without groups stays, and limits nobody. Without it, a field stage would wait for a group nobody is in
+instead of falling back to the holders of `booking.approve`. It's for embedded hosts only for now: the REST API has no
+route for it, so in service mode a group your directory deletes stays in those fields until someone edits the resources.
 
 **Deleting a tenant.** `Scheduler.delete_tenant(tenant_id)` deletes every row of the tenant: each running plugin's
 first (the hook `purge_tenant(context, tenant_id)`), then every library table's, in one write, and after it commits

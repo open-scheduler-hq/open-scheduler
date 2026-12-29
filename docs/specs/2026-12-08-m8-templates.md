@@ -60,7 +60,7 @@ The earlier milestones sent these here:
 | Not in M8 | Comes in |
 |---|---|
 | Booking links that don't need a login; Snipe-IT and CSV import | later (differentiators after v1) |
-| Quotas per group (one allowance shared by a group's members) | later: a member of two groups makes "whose quota" a policy question with no generic answer yet (§14.9) |
+| Quotas per group (one allowance shared by a group's members) | later: a member of two groups makes "whose quota" a policy question with no generic answer yet (§14.9). *Added 2026-12-29: §14.9 has the answer, and they are built* |
 | Booking types only some people may book ("maintenance: admins only") | later, with assignments limited to booking types (M3 §1.2, a premium candidate) |
 | Making a suggested bridge-day booking in one click | later; M8 suggests, and the person books as usual |
 | Automatic substitutes (whoever is in when the approver is away) | later; M8's substitutes are named (§3.3) |
@@ -1204,6 +1204,30 @@ of these:
    carry-over and overdue are library features, and plugins get periodic jobs too.
 9. **No quotas per group in M8** (§1.2). A member of two groups makes "whose quota" ambiguous, and no template needs it:
    the equipment template uses per-user quotas.
+
+   *Added 2026-12-29:* **quotas per group** (`per: "group"`, with `group_ids`, 1 to 50 of the host's groups). **The
+   rule:** a booking counts whole in the balance of every group its person is in that the quota covers, and is refused
+   as soon as one of those balances is full; the refusal names the group. Whoever is in none of the groups isn't
+   limited by the quota. That is how several quotas add up already: it doesn't depend on an order of the groups, and
+   joining a group never gives anyone more. Its awkward sides, taken knowingly:
+
+   - **The groups' balances add up to more than was booked**, since a booking of someone in two groups is in both.
+   - **A small full group refuses its member** though their other group has room.
+   - **Whoever leaves every covered group has no limit.** One for everyone else is a second quota, per user; both then
+     hold, and a refusal lists both when both are full.
+   - **Booking for someone else can show a group they are in:** the refusal names it. Where the caller may not see the
+     group's numbers, as with a private type, it gives none, and names the group only to its own members; to anyone
+     else it says once that the quota is exceeded, however many groups are full. A quota that covers a single group
+     still gives that one away.
+   - **Members don't see their group's balance on a private type**, only holders of `booking.view_private` do: in a
+     small group the total, less one's own, tells a colleague's. So one can be refused without seeing why.
+   - **Membership is the host's, and is read when a booking is written.** A change of members recounts nothing by
+     itself; "Compute usage again" counts with today's members. In service mode the engine knows a user's groups for 24
+     hours after their last token, so a booking made *for* someone it hasn't seen since counts in no group; groups that
+     come with a sign-in (OIDC) change with the next one.
+
+   Only a booking that such a quota counts asks the host for its person's groups. When the host can't answer, that
+   booking is refused, to be tried again (503 `quota.groups_unavailable`), rather than let past the limit.
 10. **Pro-rating's default is BUrlG §5**: full months, and fractions of half a day or more rounded up. Months from the
     15th and days are the alternatives, for other rules.
 11. **The setup offers the samples**, rather than an environment variable, so `docker compose up` stays the one

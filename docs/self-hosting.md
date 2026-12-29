@@ -724,10 +724,12 @@ linked to and the browser's Back closes it:
     days", half days, a step of minutes or any time), whether it needs approval, its privacy (a private type shows
     others only its label), its custom fields and its rules, from the rule kinds the server's plugins offer. "Budget" in
     its row sets how many hours its bookings may use in all ([Projects](#projects)).
-  - **Quotas**: a quota's booking types, unit, whose balance it keeps (the workspace's, each member's or each
-    resource's), period, allowance and what happens when it's exceeded. A quota has a page of its own: what it is set
-    to, with "Edit" for its form, its Balances on a day (today in the workspace's zone at first), its grants and
-    allowances, each added and changed in a dialog, and "Compute usage again" from a date on.
+  - **Quotas**: a quota's booking types, unit, whose balance it keeps (the workspace's, each member's, each resource's
+    or each of the groups it names), period, allowance and what happens when it's exceeded. A quota has a page of its
+    own: what it is set to, with "Edit" for its form, its Balances on a day (today in the workspace's zone at first),
+    its grants and allowances, each added and changed in a dialog, and "Compute usage again" from a date on. A booking
+    counts in each of a quota's groups its person is in when it is saved; after a group's members change, "Compute
+    usage again" counts with today's members.
   - **Blocked periods**: the current and coming ones by start, the past ones folded below. A period is all day (its
     first and last day) or from a start to an end, in the workspace's zone, for every booking type or the chosen
     types, every entry or the chosen entries, and refuses or warns about a booking that falls in it.

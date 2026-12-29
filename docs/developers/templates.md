@@ -163,7 +163,7 @@ resource later in `resources`, or the resource itself, but a required field must
 item is made before what it names otherwise, and it can't be made without its required value. Exporting writes them
 as refs when the export holds what they name, and lists a resource before those that name it. A booking type's
 `resource_types` keeps the listed types the export holds; an export without resources drops the rules limited to
-some of them.
+some of them. A quota per group is left out: the groups it names are your organization's own.
 
 The two screens fill in only the parameters named exactly `time_zone` and `country` from the browser; name yours so if
 they should follow it. Any other parameter keeps its default.
