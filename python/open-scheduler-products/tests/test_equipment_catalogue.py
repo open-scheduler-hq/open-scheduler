@@ -5,7 +5,7 @@ import json
 import struct
 import uuid
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +14,7 @@ from sqlalchemy import update
 
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import BookingType
-from open_scheduler_products.equipment.categories import PER_PERSON
+from open_scheduler_products.equipment.categories import PER_GROUP, PER_PERSON
 
 from .equipment_helpers import API, EQUIPMENT, Shop, activate_equipment, codes
 from .people_helpers import Place, place_at
@@ -572,14 +572,52 @@ def test_a_limit_named_after_its_category_follows_a_rename(shop: Shop) -> None:
     assert shop.call("GET", f"/quotas/{made['Loan items per person']}", status=200)["name"] == long
 
 
-def test_the_limits_name_is_the_one_settings_gives_it() -> None:
-    """The server's pattern for a category's limit per person is the web's (`app.equipment.settings.perPersonName`)."""
+def test_a_limit_per_group_goes_with_its_category(shop: Shop) -> None:
+    """Settings' limit per group is named after its category as the one per person is: it follows a rename in either
+    language, keeping its groups, and is deleted with the category."""
+    category = _add(shop, "Cameras")
+    cameras, room = category["booking_type_id"], shop.booking_types["room"]
+    quota = {
+        "workspace_id": shop.workspace,
+        "unit": "hours",
+        "per": "group",
+        "group_ids": ["lab-a", "lab-b"],
+        "period": "week",
+        "allowance": 40,
+    }
+    own, german, shared = (
+        shop.call("POST", "/quotas", {**quota, "name": name, "booking_type_ids": ids}, status=201)["id"]
+        for name, ids in (
+            ("Cameras per group", [cameras]),
+            ("Cameras pro Gruppe", [cameras]),
+            ("cameras per group", [cameras, room]),
+        )
+    )
+    path = f"{API}/categories/{category['resource_type_id']}"
+    shop.call("PATCH", path, {"name": "Lenses"}, status=200, user="ada")
+    found = [shop.call("GET", f"/quotas/{id}", status=200) for id in (own, german, shared)]
+    assert [q["name"] for q in found] == ["Lenses per group", "Lenses pro Gruppe", "Lenses per group"]
+    assert [q["group_ids"] for q in found] == [["lab-a", "lab-b"]] * 3
+    shop.call("DELETE", path, status=204, user="ada")
+    for id in (own, german):
+        shop.call("GET", f"/quotas/{id}", status=404)
+    left = shop.call("GET", f"/quotas/{shared}", status=200)
+    assert (left["name"], left["booking_type_ids"], left["group_ids"]) == (
+        "Meeting rooms per group",
+        [room],
+        ["lab-a", "lab-b"],
+    )
+
+
+@pytest.mark.parametrize(("patterns", "key"), [(PER_PERSON, "perPersonName"), (PER_GROUP, "perGroupName")])
+def test_the_limits_name_is_the_one_settings_gives_it(patterns: Mapping[str, str], key: str) -> None:
+    """The server's patterns for a category's limits are the web's (`app.equipment.settings.perPersonName`, …)."""
     root = Path(__file__).resolve().parents[3] / "js" / "app-web" / "src" / "i18n"
     if not root.is_dir():
         pytest.skip("the web app's texts aren't beside this package")
-    for language, pattern in PER_PERSON.items():
+    for language, pattern in patterns.items():
         texts = json.loads((root / f"{language}.json").read_text(encoding="utf-8"))
-        assert texts["app.equipment.settings.perPersonName"] == pattern, language
+        assert texts[f"app.equipment.settings.{key}"] == pattern, language
 
 
 # --- D3: an item in one write -----------------------------------------------------------------------------------------

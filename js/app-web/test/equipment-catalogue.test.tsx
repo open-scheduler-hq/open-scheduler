@@ -525,7 +525,9 @@ describe('the categories', () => {
     await openRowMenu(row);
     await pressInMenu('Delete');
     expect(
-      screen.getByText('Deletes the category with its rules, opening hours, qualifications and its limit per person.'),
+      screen.getByText(
+        'Deletes the category with its rules, opening hours, qualifications and its limits per person and per group.',
+      ),
     ).toBeTruthy();
     await pressInMenu('Yes, delete it');
     expect(await screen.findByText('Deleted the category Meeting rooms.')).toBeTruthy();

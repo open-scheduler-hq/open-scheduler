@@ -2,7 +2,8 @@
  * A category's and an item's settings in Equipment's Settings (M10 spec §6.2, §3.7): the notice and length limits
  * through the plugin's routes, which keep every other rule (the page never sends a booking type's rules through the
  * core); the step, approval and hand-over through the core's booking type; the qualification check and its mark; the
- * limit per person, a quota; own opening hours; an item's own limits, which leave another item's alone.
+ * limits per person and per group, a quota each; own opening hours; an item's own limits, which leave another item's
+ * alone.
  */
 import type { Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -22,6 +23,7 @@ import {
 } from './equipment';
 import { adminWorld, OUTSIDE, pageText, RETIRED, resourcesAnswer } from './equipment-admin';
 import { type FakeRequest, type Handler, json, refused } from './fake-api';
+import { chips, groupsAnswer, pickGroup } from './groups';
 import { renderApp } from './render';
 
 vi.mock('@open-scheduler/react', () => {
@@ -760,6 +762,87 @@ describe('a category’s limit per person', () => {
     save(part);
     expect(await part.findByText('Enter a number of hours greater than 0.')).toBeTruthy();
     expect(writes(api)).toEqual([]);
+  });
+});
+
+describe('a category’s limit per group', () => {
+  const limit = async () => section('Limit per group');
+  const part = () => screen.getByRole('region', { name: 'Limit per group' });
+  const groups = { 'GET /api/v1/principals': groupsAnswer };
+  const STORED = quotaOut({
+    id: 'q-group',
+    name: 'Instruments per group',
+    booking_type_ids: ['bt-instrument'],
+    workspace_id: EQUIPMENT_WORKSPACE,
+    unit: 'hours',
+    per: 'group',
+    group_ids: ['g-chem'],
+    period: 'week',
+    allowance: 40,
+  });
+  const HOURS = 'Hours one group may book together';
+
+  it('is made, changed and removed beside the one per person, which stays', async () => {
+    const person = quotaOut({ ...STORED, id: 'q-person', per: 'user', group_ids: [], allowance: 8 });
+    const { api } = await open('?category=rt-instrument', world({ quotas: [person], more: groups }));
+    let form = await limit();
+    expect((form.getByLabelText(HOURS) as HTMLInputElement).value).toBe('');
+    await pickGroup(part(), 'chem', 'Chemistry');
+    fireEvent.change(form.getByLabelText(HOURS), { target: { value: '40' } });
+    save(form);
+    expect(await form.findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'POST', '/api/v1/quotas').map((r) => r.body)).toEqual([
+      {
+        workspace_id: EQUIPMENT_WORKSPACE,
+        name: 'Instruments per group',
+        booking_type_ids: ['bt-instrument'],
+        unit: 'hours',
+        per: 'group',
+        group_ids: ['g-chem'],
+        period: 'week',
+        allowance: 40,
+        on_exceed: 'reject',
+      },
+    ]);
+    form = await limit();
+    await waitFor(() => expect(chips(part())).toEqual(['Chemistry']));
+    await pickGroup(part(), 'phy', 'Physics');
+    save(form);
+    await waitFor(() => expect(sent(api.requests, 'PATCH', '/api/v1/quotas/q-new')).toHaveLength(1));
+    expect(sent(api.requests, 'PATCH', '/api/v1/quotas/q-new')[0]?.body).toEqual({ group_ids: ['g-chem', 'g-phys'] });
+    form = await limit();
+    await waitFor(() => expect(chips(part())).toEqual(['Chemistry', 'Physics']));
+    fireEvent.change(form.getByLabelText(HOURS), { target: { value: '' } });
+    save(form);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Remove the limit?' }));
+    expect(dialog.getByText(/Then these groups can book Instruments/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove the limit' }));
+    await waitFor(() => expect(sent(api.requests, 'DELETE', '/api/v1/quotas/q-new')).toHaveLength(1));
+    const persons = await section('Limit per person');
+    expect((persons.getByLabelText('Hours one person may book') as HTMLInputElement).value).toBe('8');
+    expect(writes(api).filter(([, path]) => path?.endsWith('q-person'))).toEqual([]);
+  });
+
+  it('wants a group, and hours above 0, before anything is sent', async () => {
+    const { api } = await open('?category=rt-instrument', world({ more: groups }));
+    const form = await limit();
+    fireEvent.change(form.getByLabelText(HOURS), { target: { value: '40' } });
+    save(form);
+    expect(await form.findByText('Choose at least one group.')).toBeTruthy();
+    await pickGroup(part(), 'chem', 'Chemistry');
+    fireEvent.change(form.getByLabelText(HOURS), { target: { value: '' } });
+    save(form);
+    expect(await form.findByText('Enter a number of hours greater than 0.')).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+  });
+
+  it('says that there are more of them in Advanced, and that one without groups limits nobody', async () => {
+    const quotas = [quotaOut({ ...STORED, group_ids: [] }), quotaOut({ ...STORED, id: 'q-second', name: 'Physics' })];
+    await open('?category=rt-instrument', world({ quotas, more: groups }));
+    const form = await limit();
+    expect(await form.findByText('Another limit per group is set in Advanced, under Quotas.')).toBeTruthy();
+    expect(form.getByText('No groups: limits nobody')).toBeTruthy();
+    expect(chips(part())).toEqual([]);
   });
 });
 

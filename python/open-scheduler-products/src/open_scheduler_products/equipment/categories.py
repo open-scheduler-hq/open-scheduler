@@ -35,6 +35,7 @@ from .presets import PRESETS, QUALIFIED, Preset, booking_type, localized, resour
 __all__ = [
     "EQUIPMENT",
     "MAINTENANCE_ID",
+    "PER_GROUP",
     "PER_PERSON",
     "CategoryIn",
     "CategoryInUse",
@@ -67,6 +68,8 @@ named as such, with a suffix of its own (`products.category.loan.<10 hex digits>
 PER_PERSON: Final = {"en": "{category} per person", "de": "{category} pro Person"}
 """The name Settings gives a category's limit per person, in each language (the web app's
 `app.equipment.settings.perPersonName`): a limit of that name follows the category's renames."""
+PER_GROUP: Final = {"en": "{category} per group", "de": "{category} pro Gruppe"}
+"""The same of its limit per group (`app.equipment.settings.perGroupName`)."""
 NAME_LENGTH: Final = 200  # the library's, of a quota's name
 _TYPES: Final = "products.equipment_categories"  # where a session keeps `category_types`
 
@@ -188,12 +191,12 @@ def rename_category(session: SchedulerSession, row: EquipmentCategoryRow, name: 
 
 def _limit_renamed(limit: str, before: str, after: str) -> str | None:
     """A limit's name once its category `before` is called `after`: the category's name itself (as a copy of a
-    prototype is named), or Settings' name for its limit per person in either language, ignoring case and spaces; None
-    for a name of the admin's own."""
+    prototype is named), or Settings' name for its limit per person or per group in either language, ignoring case and
+    spaces; None for a name of the admin's own."""
     said = fold(limit)
     if said == fold(before):
         return after
-    for pattern in PER_PERSON.values():
+    for pattern in (*PER_PERSON.values(), *PER_GROUP.values()):
         if said == fold(pattern.replace("{category}", before)):
             return pattern.replace("{category}", after)[:NAME_LENGTH].rstrip()
     return None
