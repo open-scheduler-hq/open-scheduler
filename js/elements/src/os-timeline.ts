@@ -186,6 +186,8 @@ const CLOCK_MS = 60_000;
 const RELOAD_EVERY_MS = 1000;
 /** The name column’s width in a text of the usual size: a name two groups deep fits. */
 const NAME_COLUMN_WIDTH = 260;
+/** That usual size: a page's 16 px, or less. */
+const USUAL_TEXT = 16;
 /** The name column's width while the element is narrow (M5 spec §16.1). */
 const NARROW_NAME_COLUMN_WIDTH = 120;
 /** The id of our filter on the stores (M5 spec §8.1). */
@@ -367,6 +369,8 @@ export class OsTimeline extends HTMLElement {
   /** The width the name column has for the page's text, and the one it got last: the user may drag it to another. */
   #nameRoom: NameWidth | undefined;
   #nameGiven: number | undefined;
+  /** Whether a name takes two lines before it is cut. */
+  #shortNames = false;
   /** The page's properties read here rather than in the stylesheet, while the rows are drawn (`#pageValue`). */
   readonly #pageValues = new Map<string, string>();
   /** For each row drawn just now, what ground is beside its bars (`#groundOf`). */
@@ -691,7 +695,10 @@ export class OsTimeline extends HTMLElement {
       if (this.#scheduler) this.#scheduler.rowHeight = pixels ?? TIMELINE_ROW;
     });
     this.#nameRoom ??= new NameWidth(this.#frame, () => {
-      if (this.#nameColumn?.width === this.#nameGiven) this.#fitNames();
+      if (this.#nameColumn?.width !== this.#nameGiven) return; // the user dragged it
+      const short = this.#shortNames;
+      this.#fitNames();
+      if (short !== this.#shortNames) this.#repaintBars(); // the names break at other places
     });
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#plugins.connect(); // the registry may have changed while the element was off the page
@@ -1743,12 +1750,12 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * A name in its cell, with what a plugin says under it. Narrow, a long word may break at its syllables, at marks
+   * A name in its cell, with what a plugin says under it. On two lines, a long word may break at its syllables, at marks
    * without a text of their own: what is read, searched and copied is the name. Bryntum takes a string as text, and a
    * list as what stands in the cell.
    */
   #nameCell(name: string, record: Model): string | NamePart[] {
-    const pieces = this.#narrow?.narrow ? syllables(name) : [name];
+    const pieces = this.#shortNames ? syllables(name) : [name];
     const parts = pieces.flatMap((piece, index): NamePart[] =>
       index === 0 ? [piece] : [{ tag: 'span', class: 'os-break' }, piece],
     );
@@ -1775,9 +1782,16 @@ export class OsTimeline extends HTMLElement {
     if (resource) emit(this, 'os-open-resource', { resource });
   };
 
-  /** As wide as the page's text needs it (`NameWidth`); while the element is hidden, as for a text of the usual size. */
+  /**
+   * As wide as the page's text needs it (`NameWidth`); while the element is hidden, as for a text of the usual size. With
+   * less room than a wide element's column has in such a text, a name takes two lines (`os-short-names`).
+   */
   #nameWidth(): number {
-    this.#nameGiven = this.#nameRoom?.read() ?? (this.#narrow?.narrow ? NARROW_NAME_COLUMN_WIDTH : NAME_COLUMN_WIDTH);
+    const narrow = this.#narrow?.narrow ?? false;
+    this.#nameGiven = this.#nameRoom?.read() ?? (narrow ? NARROW_NAME_COLUMN_WIDTH : NAME_COLUMN_WIDTH);
+    const text = Number.parseFloat(getComputedStyle(this.#frame).fontSize) || USUAL_TEXT;
+    this.#shortNames = narrow || this.#nameGiven < Math.floor((NAME_COLUMN_WIDTH / USUAL_TEXT) * text);
+    this.#frame.classList.toggle('os-short-names', this.#shortNames);
     return this.#nameGiven;
   }
 

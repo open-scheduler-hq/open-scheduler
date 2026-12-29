@@ -193,18 +193,19 @@
   line-height: min(1lh, max(33px, 2.06em));
 }
 
-/* Narrow, a name takes two lines before its ellipsis: on one line the 120 px cut it after a few letters. It breaks
+/* Narrow, a name takes two lines before its ellipsis: on one line the 120 px cut it after a few letters. So it does in
+   a wider element whose column can't grow as far as a larger text (`os-short-names`, os-timeline.ts). It breaks
    between words; a word longer than the line is hyphenated by the browser in the page's language, or, where it can't,
    at the element's own marks ("Entwick-lung"). Only a word without either is broken anywhere rather than run out of
    the column. Two lines fit the row, which keeps its height. A name with marks isn't a text to Bryntum
    (`b-text-value`), so what it gives those cells stands here for both. */
-.os-toolbar-narrow ~ .os-root .b-tree-cell-inner {
+.os-short-names .os-root .b-tree-cell-inner {
   flex-shrink: 1;
   min-width: 0;
   overflow: hidden;
 }
 
-.os-toolbar-narrow ~ .os-root .b-tree-cell-inner .b-tree-cell-value {
+.os-short-names .os-root .b-tree-cell-inner .b-tree-cell-value {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -222,7 +223,7 @@
   content: "\00ad" / "";
 }
 
-/* What a plugin says under a name (`resourceNote`), on a line of its own; narrow, below the name's two lines. */
+/* What a plugin says under a name (`resourceNote`), on a line of its own, also below a name's two lines. */
 .os-resource-note {
   display: block;
   line-height: min(0.8lh, max(27px, 2.1em));
@@ -233,7 +234,7 @@
   opacity: 0.75;
 }
 
-.os-toolbar-narrow ~ .os-root .b-tree-cell-inner .b-tree-cell-value:has(> .os-resource-note) {
+.os-short-names .os-root .b-tree-cell-inner .b-tree-cell-value:has(> .os-resource-note) {
   -webkit-line-clamp: 3;
   line-clamp: 3;
 }

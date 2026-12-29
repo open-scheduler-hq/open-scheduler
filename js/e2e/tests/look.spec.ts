@@ -745,26 +745,42 @@ test('the arrow of a list of choices stands in its own room, right to left too',
 test('a text twice as large gets rows and a name column that hold it; at its usual size nothing moves', async ({
   page,
 }) => {
+  const long = 'Alexander von Hohenberg-Lichtenfels';
+  await page.route(/\/timeline\?/, async (route) => {
+    const response = await route.fetch();
+    const answer = (await response.json()) as { resources: { name: string }[] };
+    if (answer.resources[0]) answer.resources[0].name = long;
+    await route.fulfill({ response, json: answer });
+  });
   await open(page, THIS_WEEK);
   const column = async () => (await box(timeline(page, '.b-grid-sub-grid-locked'))).width;
+  const lines = () =>
+    timeline(page, '.b-tree-cell-value')
+      .filter({ hasText: long })
+      .first()
+      .evaluate((name) => Math.round(name.clientHeight / (Number.parseFloat(getComputedStyle(name).fontSize) * 1.2)));
   const sizes = async () => [await rowHeight(page), Math.round(await column())];
   expect(await sizes()).toEqual([60, 260]);
   await dress(page, 'os-timeline', { 'font-size': '16px' });
   await page.waitForTimeout(300);
   expect(await sizes()).toEqual([60, 260]);
+  expect(await lines()).toBe(1);
   await dress(page, 'os-timeline', { 'font-size': '28px' });
   await expect.poll(sizes).toEqual([105, 455]);
-  // No name is cut, on one line as ever.
+  // No name but the long one is cut, on one line as ever.
   const cut = await timeline(page, '.b-tree-cell-value').evaluateAll((all) =>
     all.filter((name) => name.scrollWidth > name.clientWidth + 1).map((name) => name.textContent),
   );
-  expect(cut).toEqual([]);
-  // In a smaller element the column leaves the plan its room, a phone's too.
+  expect(cut).toEqual([long]);
+  expect(await lines()).toBe(1);
+  // In a smaller element the column leaves the plan its room, a phone's too, and a name takes two lines there.
   await page.setViewportSize({ width: 800, height: 800 });
   const share = async () => (await column()) / (await box(page.locator('os-timeline'))).width;
   await expect.poll(share).toBeCloseTo(0.4, 2);
+  await expect.poll(lines).toBe(2);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(share).toBeCloseTo(0.4, 2);
+  await expect.poll(lines).toBe(2);
   expect(await rowHeight(page)).toBe(105);
   await dress(page, 'os-timeline', { 'font-size': '16px' });
   await expect.poll(sizes).toEqual([60, 120]);

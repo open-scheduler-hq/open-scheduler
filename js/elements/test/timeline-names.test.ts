@@ -1,8 +1,9 @@
 /**
  * A timeline's names on a phone (M5 spec §16.1): the name column is 120 px there, where one line cut a name after a
  * few letters, so a name takes two lines before its ellipsis, broken between words and a word longer than the line
- * hyphenated, by the browser or at the element's own marks (syllables.test.ts). On a wide element nothing changes, and the row
- * keeps Bryntum's height (two lines fit it). The stylesheet's rules, read as text: the layout is checked end to end.
+ * hyphenated, by the browser or at the element's own marks (syllables.test.ts). So it does in a wider element whose
+ * column can't grow as far as a larger text. Else nothing changes on a wide one, and two lines fit the row. The
+ * stylesheet's rules, read as text: the layout is checked end to end.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -32,7 +33,7 @@ function rules(css: string): Rule[] {
   }));
 }
 
-const NARROW = '.os-toolbar-narrow ~ .os-root';
+const NARROW = '.os-short-names .os-root';
 const ALL = rules(CSS);
 const CELLS = ALL.filter((rule) => rule.selectors.some((selector) => /\.b-tree-cell-value\b/.test(selector)));
 /** A name with a plugin's note under it (`resourceNote`): on a wide element, then narrow. */
