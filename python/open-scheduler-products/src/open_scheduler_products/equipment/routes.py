@@ -78,6 +78,7 @@ from .qualifications import (
 __all__ = ["add_equipment_routes"]
 
 CATALOGUE: Final = "products.equipment_catalogue"
+HANDOVER: Final = "products.equipment_handover"
 OUTAGE: Final = "products.equipment_outage"
 QUALIFICATIONS: Final = "products.equipment_qualifications"
 
@@ -177,6 +178,7 @@ def add_equipment_routes(found: APIRouter) -> None:
                 required_items=list(s.scalars(select(EquipmentItemRow.resource_id).order_by(EquipmentItemRow.id))),
                 can=[
                     *([CATALOGUE] if _allowed(session, CATALOGUE) else []),
+                    *([HANDOVER] if _allowed(session, HANDOVER, workspace.id) else []),
                     *([OUTAGE] if _allowed(session, OUTAGE, workspace.id) else []),
                     *([QUALIFICATIONS] if _allowed(session, QUALIFICATIONS, workspace.id) else []),
                 ],

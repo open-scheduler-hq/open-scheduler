@@ -18,6 +18,7 @@ type BookingTypeOut = Schemas['BookingTypeOut'];
 export const CATALOGUE = 'products.equipment_catalogue';
 export const OUTAGE = 'products.equipment_outage';
 export const QUALIFICATIONS = 'products.equipment_qualifications';
+export const HANDOVER = 'products.equipment_handover';
 
 export const BORROWER = ['workspace.view', 'booking.book_own'];
 export const DESK = [...BORROWER, 'booking.book_any', 'booking.handover', 'products.equipment_out_of_service'];
@@ -168,7 +169,7 @@ export const EQUIPMENT_SPACE = {
 export interface EquipmentWorld {
   held?: string[];
   language?: 'en' | 'de';
-  /** What the plugin says the caller may do; from `held` by default (desk: the outage, admin: the catalogue). */
+  /** What the plugin says the caller may do; from `held` by default (`canOf`). */
   can?: string[];
   more?: Record<string, Handler>;
 }
@@ -176,7 +177,8 @@ export interface EquipmentWorld {
 function canOf(held: readonly string[]): string[] {
   return [
     ...(held.includes('workspace.admin') ? [CATALOGUE, QUALIFICATIONS] : []),
-    ...(held.includes('booking.handover') ? [OUTAGE] : []),
+    ...(held.includes('products.equipment_out_of_service') ? [OUTAGE] : []),
+    ...(held.includes('booking.handover') ? [HANDOVER] : []),
   ];
 }
 

@@ -76,6 +76,13 @@ def _desk(check: AuthCheck) -> bool:
     return check.workspace_id is not None and bool(held & check.permissions)
 
 
+def _handover(check: AuthCheck) -> bool:
+    """Handing Equipment's items over, any of them, and booking them for others (M10 spec §6.1): desk staff and its
+    admins. The core's own `booking.handover` answers about one booking."""
+    held = {"tenant.admin", "workspace.admin", "booking.handover"}
+    return check.workspace_id is not None and bool(held & check.permissions)
+
+
 def _own_allowances(check: AuthCheck) -> bool:
     """A person's Leave allowances: HR (the Leave workspace's admins), and the person linked to the caller."""
     target = check.target
@@ -101,6 +108,7 @@ ACTIONS: Final = [
     Action("products.location_write", _any_of(LOCATIONS)),
     Action("products.people_invite", _any_of(INVITE)),
     Action("products.equipment_catalogue", _any_of(CATALOGUE)),
+    Action("products.equipment_handover", _handover),
     Action("products.equipment_outage", _desk),
     Action("products.equipment_qualifications", _workspace_admin),
     Action("products.leave_settings", _workspace_admin),

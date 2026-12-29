@@ -218,14 +218,12 @@ export function ItemPage(props: {
       {read && (
         <InEquipmentZone zone={read.data.zone}>
           {props.agenda(read.data.maintenanceType)}
-          {read.data.can.desk && (
-            <AtTheDesk
-              workspace={props.workspace}
-              data={read.data}
-              item={{ id: resource.id, name: resource.name, capacity: Number(resource.capacity) }}
-              onChanged={props.onChanged}
-            />
-          )}
+          <AtTheDesk
+            workspace={props.workspace}
+            data={read.data}
+            item={{ id: resource.id, name: resource.name, capacity: Number(resource.capacity) }}
+            onChanged={props.onChanged}
+          />
         </InEquipmentZone>
       )}
     </>
@@ -592,17 +590,38 @@ async function readDeskLoans(
   };
 }
 
-function AtTheDesk(props: {
+interface DeskProps {
   workspace: string;
   data: EquipmentData;
   item: { id: string; name: string; capacity: number };
   onChanged(): void;
-}) {
+}
+
+/** What desk staff do with the item here: hand it over and take it back, and take it out of service, each who may. */
+function AtTheDesk(props: DeskProps) {
+  const { t } = useI18n();
+  const { data, item } = props;
+  const section = useSectionHeading();
+  const heading = useId();
+  const takesOut = data.can.outage && data.maintenanceType !== null;
+  if (!data.can.desk && !takesOut) return null;
+  return (
+    <Box component="section" aria-labelledby={heading} sx={{ mt: 4 }}>
+      <Typography variant={section} id={heading} sx={{ mb: 2 }}>
+        {t('app.equipment.item.desk')}
+      </Typography>
+      {data.can.desk && <ToHandOver {...props} />}
+      {takesOut && <TakeOutOfService data={data} item={item} onTaken={props.onChanged} />}
+    </Box>
+  );
+}
+
+/** The item's loans that are out, and those to hand over today. */
+function ToHandOver(props: DeskProps) {
   const { t } = useI18n();
   const { library, products } = useClients();
   const { data, item } = props;
   const section = useSectionHeading();
-  const heading = useId();
   const read = useApi(
     (signal) => readDeskLoans(library, props.workspace, item.id, data, signal),
     [library, props.workspace, item.id, data],
@@ -630,10 +649,7 @@ function AtTheDesk(props: {
       ]
     : [];
   return (
-    <Box component="section" aria-labelledby={heading} sx={{ mt: 4 }}>
-      <Typography variant={section} id={heading} sx={{ mb: 2 }}>
-        {t('app.equipment.item.desk')}
-      </Typography>
+    <>
       {read.problem && !found && <Notice kind="error">{t('app.equipment.item.deskFailed')}</Notice>}
       {read.loading && !found && (
         <Typography aria-busy="true" sx={{ color: 'text.secondary' }}>
@@ -682,8 +698,7 @@ function AtTheDesk(props: {
           </DeskList>
         </>
       )}
-      {data.maintenanceType !== null && <TakeOutOfService data={data} item={item} onTaken={props.onChanged} />}
-    </Box>
+    </>
   );
 }
 

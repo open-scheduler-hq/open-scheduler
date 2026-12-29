@@ -277,6 +277,14 @@ describe('for whom', () => {
     expect(sent()[0]?.body).toMatchObject({ booked_for: 'u-bob' });
   });
 
+  it('asks whoever hands items over, whether or not they take any out of service', async () => {
+    const { unmount } = await open({ held: [...BORROWER, 'booking.book_any', 'booking.handover'] });
+    expect(forWhom().placeholder).toBe('For you');
+    unmount();
+    await open({ held: [...BORROWER, 'products.equipment_out_of_service'] });
+    expect(screen.queryByRole('combobox', { name: 'For' })).toBeNull();
+  });
+
   it('needs a person when the desk isn’t qualified itself, and books for a qualified one', async () => {
     const { form, posts, sent } = await open({
       held: DESK,

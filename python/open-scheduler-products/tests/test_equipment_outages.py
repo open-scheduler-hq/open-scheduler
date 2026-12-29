@@ -115,6 +115,19 @@ def test_a_borrower_cant_take_an_item_out(shop: Shop) -> None:
     assert "products.equipment_outage" not in shop.call("GET", API, status=200, user="mia")["can"]
 
 
+def test_the_desks_rights_are_said_one_by_one(shop: Shop) -> None:
+    """A role of the organization's own can hold one without the other."""
+    outage, handover = "products.equipment_outage", "products.equipment_handover"
+
+    def desk_rights(user: str) -> set[str]:
+        return {outage, handover} & set(shop.call("GET", API, status=200, user=user)["can"])
+
+    assert [desk_rights(user) for user in ("desk", "ada", "mia")] == [{outage, handover}, {outage, handover}, set()]
+    shop.place.grant("mia", "booking.handover", workspace_id=shop.workspace)
+    shop.place.grant("max", "products.equipment_out_of_service", workspace_id=shop.workspace)
+    assert (desk_rights("mia"), desk_rights("max")) == ({handover}, {outage})
+
+
 def test_one_of_five_laptops_out_leaves_four(shop: Shop) -> None:
     laptops = shop.item("Laptop", "loan", capacity=5)
     day = ("2027-03-16T09:00:00Z", "2027-03-16T10:00:00Z")

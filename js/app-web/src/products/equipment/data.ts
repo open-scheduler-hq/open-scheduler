@@ -62,10 +62,14 @@ export interface EquipmentData {
   maintenanceType: string | null;
   /** The items marked "qualification required" themselves, beside their categories' mark. */
   requiredItems: string[];
-  /** A hint for what a page offers; the server decides. `desk`: out of service; `admin`: the catalogue. */
-  can: { desk: boolean; admin: boolean };
+  /**
+   * A hint for what a page offers; the server decides. `desk`: hands items over, and books for others; `outage`: takes
+   * them out of service; `admin`: the catalogue.
+   */
+  can: { desk: boolean; outage: boolean; admin: boolean };
 }
 
+const HANDOVER = 'products.equipment_handover';
 const OUTAGE = 'products.equipment_outage';
 const CATALOGUE = 'products.equipment_catalogue';
 
@@ -135,7 +139,11 @@ export async function readEquipment(
     places,
     maintenanceType: equipment.maintenance_type_id,
     requiredItems: equipment.required_items,
-    can: { desk: equipment.can.includes(OUTAGE), admin: equipment.can.includes(CATALOGUE) },
+    can: {
+      desk: equipment.can.includes(HANDOVER),
+      outage: equipment.can.includes(OUTAGE),
+      admin: equipment.can.includes(CATALOGUE),
+    },
   };
 }
 

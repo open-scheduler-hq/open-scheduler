@@ -830,6 +830,17 @@ describe("Equipment's section on an item's page", () => {
     expect(screen.queryByRole('button', { name: 'Take out of service' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'At the desk' })).toBeNull();
   });
+
+  it.each([
+    ['products.equipment_out_of_service', true, false],
+    ['booking.handover', false, true],
+  ])('gives someone with only %s that part of the desk', async (right, takes, handsOver) => {
+    renderApp('/o/a/r/r-tripods', world({ held: [...BORROWER, right], bookings: [loan('b-bob', 'u-bob')] }));
+    const desk = within(await screen.findByRole('region', { name: 'At the desk' }));
+    if (handsOver) await desk.findByRole('heading', { name: 'On loan' });
+    expect(desk.queryByRole('button', { name: 'Take out of service' }) !== null).toBe(takes);
+    expect(desk.queryByRole('heading', { name: 'On loan' }) !== null).toBe(handsOver);
+  });
 });
 
 describe('every time of the page in Equipment’s zone', () => {
