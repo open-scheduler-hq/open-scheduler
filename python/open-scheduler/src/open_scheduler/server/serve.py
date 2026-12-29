@@ -8,9 +8,11 @@ database not yet migrated, or jobs still running, which the log names."""
 
 import contextlib
 import logging
+import signal
 import socket
 import sys
 from collections.abc import Sequence
+from types import FrameType
 from typing import TYPE_CHECKING, Final
 
 from .. import __version__
@@ -29,7 +31,7 @@ if TYPE_CHECKING:
     from ..service import Scheduler
     from ..service.stream import Hub
 
-__all__ = ["GRACE_S", "KEEP_ALIVE_S", "STOPPED_EARLY", "STOPPED_READY", "clean_up", "serve"]
+__all__ = ["GRACE_S", "KEEP_ALIVE_S", "STOPPED_EARLY", "STOPPED_READY", "clean_up", "serve", "uvicorn_server"]
 
 _log = logging.getLogger("open_scheduler.server")
 
@@ -103,14 +105,16 @@ def serve(
     server: uvicorn.Server | None = None
     ready = False
     try:
-        with stops_raise(once=True):  # uvicorn takes the stops while it runs, and raises them again at its end
+        with stops_raise(once=True):  # uvicorn takes the stops while it runs, and they are raised again at its end
             app, problems = checked_server(settings, hooks=hooks, keys=keys, plugins=plugins)
             if app is None:
                 for problem in problems:
                     _error(problem)
                 return 1
             state = server_state(app)
-            server = _server(settings, app, state.scheduler.hub)
+            # With a public URL, that URL's middleware sets the root path.
+            root_path = "" if settings.public_url else settings.root_path
+            server = uvicorn_server(settings, app, state.scheduler.hub, root_path=root_path)
             prepare_database(state.database, state.migrations, migrate=settings.migrate)
             if state.scheduler.secrets is not None:
                 warning = check_fingerprint(state.database, state.scheduler.secrets)
@@ -139,10 +143,29 @@ def serve(
     return 1 if state.scheduler.worker_left_jobs else 0  # its log names them
 
 
-def _server(settings: EngineSettings, app: "Starlette", hub: "Hub") -> "uvicorn.Server":
+def uvicorn_server(settings: EngineSettings, app: "Starlette", hub: "Hub", *, root_path: str = "") -> "uvicorn.Server":
+    """uvicorn serving `app` as the settings say. Its `run` is for the main thread, inside `stops_raise`."""
     import uvicorn
 
     class Server(uvicorn.Server):
+        def run(self, sockets: list[socket.socket] | None = None) -> None:
+            """uvicorn takes the stops only once its loop runs. One that comes while it makes that loop would leave it
+            half made, with a warning of Python's: it counts as one that comes right after."""
+            stops: list[int] = []
+
+            def stop(signum: int, frame: FrameType | None) -> None:
+                stops.append(signum)
+                self.handle_exit(signum, frame)
+
+            before = {signum: signal.signal(signum, stop) for signum in (signal.SIGTERM, signal.SIGINT)}
+            try:
+                super().run(sockets)
+            finally:
+                for signum, handler in before.items():
+                    signal.signal(signum, handler)
+            if stops:
+                signal.raise_signal(stops[0])  # as uvicorn does with those it took: it gives them to `stop` here
+
         async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
             hub.close()  # the streams end now, before uvicorn waits for connections to close
             await super().shutdown(sockets)
@@ -156,7 +179,7 @@ def _server(settings: EngineSettings, app: "Starlette", hub: "Hub") -> "uvicorn.
             access_log=settings.access_log,
             proxy_headers=True,
             forwarded_allow_ips=list(settings.forwarded_allow_ips),
-            root_path="" if settings.public_url else settings.root_path,  # the public URL's middleware sets it
+            root_path=root_path,
             lifespan="on",
             timeout_keep_alive=KEEP_ALIVE_S,
             timeout_graceful_shutdown=GRACE_S,

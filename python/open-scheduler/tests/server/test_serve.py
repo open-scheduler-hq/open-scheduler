@@ -415,6 +415,28 @@ cli.run()
     assert done.stderr.splitlines()[-1] == f"error: {says}" and "Traceback" not in done.stderr
 
 
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+def test_a_stop_while_uvicorn_makes_its_loop_is_one_that_comes_right_after(
+    stop: signal.Signals, minimal: dict[str, str]
+) -> None:
+    """The loop was left half made: exit code 1, and a warning of Python's about a coroutine nobody awaited."""
+    script = f"""
+import signal, sys, uvicorn
+from open_scheduler import cli
+real = uvicorn.Config.get_loop_factory
+def stopped(self):
+    signal.raise_signal(signal.{stop.name})
+    return real(self)
+uvicorn.Config.get_loop_factory = stopped
+sys.argv = ["open-scheduler", "serve"]
+cli.run()
+"""
+    env = environment(minimal, free_port())
+    done = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert not [word for word in ("error:", "Traceback", "RuntimeWarning") if word in done.stderr], done.stderr
+
+
 def test_without_migrate_an_empty_database_stops_the_start(minimal: dict[str, str]) -> None:
     done = run_serve(environment(minimal, free_port(), MIGRATE="false"))
     assert done.returncode == 1

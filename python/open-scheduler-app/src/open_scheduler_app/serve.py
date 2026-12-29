@@ -8,16 +8,14 @@ whose web processes run with `RUN_JOBS=false`."""
 
 import contextlib
 import logging
-import socket
 import sys
 from typing import TYPE_CHECKING, Final
 
-import uvicorn
 from starlette.applications import Starlette
 
 from open_scheduler.plugins import PluginError
 from open_scheduler.server import DatabaseNotReady
-from open_scheduler.server.serve import GRACE_S, KEEP_ALIVE_S, STOPPED_EARLY, STOPPED_READY, clean_up
+from open_scheduler.server.serve import GRACE_S, STOPPED_EARLY, STOPPED_READY, clean_up, uvicorn_server
 from open_scheduler.stopping import stops_ignored, stops_raise
 
 from . import __version__
@@ -29,7 +27,7 @@ from .start import finish_start, missing_database, start
 from .state import AppState, app_state
 
 if TYPE_CHECKING:
-    from open_scheduler.service.stream import Hub
+    import uvicorn
 
 __all__ = ["serve", "worker"]
 
@@ -82,12 +80,12 @@ def serve(settings: AppSettings) -> int:
     server: uvicorn.Server | None = None
     ready = False
     try:
-        with stops_raise(once=True):  # uvicorn takes the stops while it runs, and raises them again at its end
+        with stops_raise(once=True):  # uvicorn takes the stops while it runs, and they are raised again at its end
             built = _built(settings)
             if built is None:
                 return 1
             state = built.state
-            server = _server(settings, built.app, state.scheduler.hub)
+            server = uvicorn_server(settings.engine, built.app, state.scheduler.hub)
             for warning in start(state, migrate=settings.engine.migrate):
                 _log.warning("%s", warning)
             ready = True
@@ -111,31 +109,6 @@ def serve(settings: AppSettings) -> int:
     if state is None or not server.started:
         return 1
     return 1 if state.scheduler.worker_left_jobs else 0  # its log names them
-
-
-def _server(settings: AppSettings, app: Starlette, hub: "Hub") -> uvicorn.Server:
-    engine = settings.engine
-
-    class Server(uvicorn.Server):
-        async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
-            hub.close()  # the streams end now, before uvicorn waits for connections to close
-            await super().shutdown(sockets)
-
-    return Server(
-        uvicorn.Config(
-            app,
-            host=engine.host,
-            port=engine.port,
-            log_level=engine.log_level,
-            access_log=engine.access_log,
-            proxy_headers=True,
-            forwarded_allow_ips=list(engine.forwarded_allow_ips),
-            lifespan="on",
-            timeout_keep_alive=KEEP_ALIVE_S,
-            timeout_graceful_shutdown=GRACE_S,
-            server_header=False,
-        )
-    )
 
 
 def worker(settings: AppSettings) -> int:
