@@ -445,6 +445,17 @@ function QuotaList() {
   );
 }
 
+/** Why some numbers don't show: a private type counts, or did so on some days; null for a quota that tells of none. */
+function privateNoteOf(quota: QuotaOut, types: readonly BookingTypeOut[]): string | null {
+  const dated = new Set((quota.counted_days ?? []).map((days) => days.booking_type_id));
+  const counted = types.filter(
+    (type) => type.privacy === 'private' && (quota.booking_type_ids.includes(type.id) || dated.has(type.id)),
+  );
+  if (counted.length === 0) return null;
+  const note = counted.every((type) => dated.has(type.id)) ? 'app.quotas.privateSomeNote' : 'app.quotas.privateNote';
+  return quota.per === 'group' ? `${note}Groups` : note;
+}
+
 function QuotaPage(props: { id: string }) {
   const { t } = useI18n();
   const clients = useClients();
@@ -492,9 +503,7 @@ function QuotaPage(props: { id: string }) {
     changed(); // its allowance or its groups may be others now
   };
 
-  const privateType = (types.data?.items ?? []).some(
-    (type) => type.privacy === 'private' && (quota?.booking_type_ids.includes(type.id) ?? false),
-  );
+  const privateNote = quota ? privateNoteOf(quota, types.data?.items ?? []) : null;
   const section = quota?.name ?? t('app.workspaceAdmin.quotas');
   return (
     <Page
@@ -517,15 +526,11 @@ function QuotaPage(props: { id: string }) {
     >
       {all}
       <StatusLine>{note}</StatusLine>
-      {(!admin || privateType || (quota && limitsNobody(quota))) && (
+      {(!admin || privateNote || (quota && limitsNobody(quota))) && (
         <Lead>
           {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
           {quota && limitsNobody(quota) && <Notice kind="warning">{t('app.quotas.limitsNobody')}</Notice>}
-          {privateType && (
-            <Notice kind="info">
-              {t(quota?.per === 'group' ? 'app.quotas.privateNoteGroups' : 'app.quotas.privateNote')}
-            </Notice>
-          )}
+          {privateNote && <Notice kind="info">{t(privateNote)}</Notice>}
         </Lead>
       )}
       <Loaded
@@ -558,14 +563,14 @@ function QuotaPage(props: { id: string }) {
                 <Grants
                   quota={quota}
                   subjects={subjects.data}
-                  privateType={privateType}
+                  privateType={privateNote !== null}
                   disabled={!admin}
                   onChanged={changed}
                 />
                 <Allowances
                   quota={quota}
                   subjects={subjects.data}
-                  privateType={privateType}
+                  privateType={privateNote !== null}
                   disabled={!admin}
                   onChanged={changed}
                 />

@@ -342,6 +342,37 @@ describe('a quota’s page', () => {
     expect(screen.queryByText(note)).toBeNull();
   });
 
+  it('says since when and until when it counts a type, and whose numbers of those days show', async () => {
+    const days = (booking_type_id: string, counts_from: string | null, counts_until: string | null) => ({
+      booking_type_id,
+      counts_from,
+      counts_until,
+    });
+    const quota = (counted_days: ReturnType<typeof days>[], more = {}) =>
+      api({}, { 'GET /api/v1/quotas/{quota_id}': () => json({ ...DAYS, ...more, counted_days }) });
+    const note = /^This quota counts a private booking type on some days only\./;
+    const since = quota([days('bt-lab', '2027-01-01', null)], { booking_type_ids: ['bt-vac', 'bt-lab'] });
+    const first = renderApp(`${BASE}/q-days`, since);
+    expect(await screen.findByText('Lab booking, from Jan 1, 2027')).toBeTruthy();
+    expect(settings()).toContainEqual(['Booking types', 'Vacation', 'Lab booking, from Jan 1, 2027']);
+    expect(screen.queryByText(note)).toBeNull();
+    first.unmount();
+
+    // It left the quota, which still says whose numbers of those days it hides.
+    const left = quota([days('bt-sick', null, '2025-12-31'), days('bt-sick', '2026-06-01', '2026-12-31')]);
+    const second = renderApp(`${BASE}/q-days`, left);
+    expect(await screen.findByText(note)).toBeTruthy();
+    expect(settings()).toContainEqual([
+      'Booking types',
+      'Vacation',
+      'Sick leave, until Dec 31, 2025',
+      'Sick leave, Jun 1, 2026 – Dec 31, 2026',
+    ]);
+    second.unmount();
+    renderApp(`${BASE}/q-days`, quota([days('bt-sick', null, '2025-12-31')], { per: 'group', group_ids: ['g-1'] }));
+    expect(await screen.findByText(/on some days only\..* only someone who may see private details sees/)).toBeTruthy();
+  });
+
   it('offers no editing to someone who may only look', async () => {
     renderApp(`${BASE}/q-hours`, api({ admin: false }));
     expect(await screen.findByText('Lab booking')).toBeTruthy();

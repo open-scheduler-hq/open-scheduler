@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { BookingTypeOut, QuotaOut, ResourceTypeOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { Facts } from '../reads/describe';
-import { formatAmount } from './numbers';
+import { formatAmount, formatDay } from './numbers';
 import { balancesText, carryOverOf, countsTime, dateFields, proRateOf, simpleExpiry, yearly } from './quota-settings';
 import type { Subjects } from './quota-subjects';
 
@@ -31,7 +31,28 @@ export function QuotaFacts(props: {
 }) {
   const { t, tag } = useI18n();
   const { quota } = props;
-  const counted = props.types.filter((type) => quota.booking_type_ids.includes(type.id)).map((type) => type.name);
+  const dated = quota.counted_days ?? [];
+  const always = props.types
+    .filter(
+      (type) => quota.booking_type_ids.includes(type.id) && !dated.some((days) => days.booking_type_id === type.id),
+    )
+    .map((type) => type.name);
+  // A type that counts on some days only is a line of its own, also after it left: its usage of those days stays.
+  const counted = [
+    ...(always.length > 0 ? [always.join(', ')] : []),
+    ...props.types.flatMap((type) =>
+      dated
+        .filter((days) => days.booking_type_id === type.id)
+        .map(({ counts_from: from, counts_until: until }) => {
+          const which = from && until ? 'between' : from ? 'from' : 'until';
+          return t(`app.quotas.bookingTypes.${which}`, {
+            name: type.name,
+            from: from ? formatDay(from, tag) : '',
+            until: until ? formatDay(until, tag) : '',
+          });
+        }),
+    ),
+  ];
   const part = (label: string, value: string) => t('app.quotas.part', { name: t(label), value });
   const { seen } = dateFields(props.resourceTypes, []);
   const field = (key: string) => seen.get(key) ?? t('app.quotas.asSavedField', { value: key });
@@ -69,7 +90,7 @@ export function QuotaFacts(props: {
   const month = new Date(Date.UTC(2026, quota.year_start_month - 1, 1));
   return (
     <Facts>
-      <Fact name={t('app.quotas.bookingTypes')}>{counted.join(', ') || t('app.quotas.noValue')}</Fact>
+      <Fact name={t('app.quotas.bookingTypes')}>{counted.length > 0 ? counted : t('app.quotas.noValue')}</Fact>
       <Fact name={t('app.quotas.unit')}>{t(`app.quotas.unit.${quota.unit}`)}</Fact>
       {countsTime(quota.unit) && (
         <Fact name={t('app.quotas.weight')}>{t(`app.quotas.weight.${quota.weight ?? 'time'}`)}</Fact>
