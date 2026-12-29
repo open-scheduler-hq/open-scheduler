@@ -138,7 +138,7 @@ describe('a project’s page', () => {
     const title = screen.getByRole('heading', { level: 1 });
     expect(title.textContent).toBe('Apollo');
     expect(title.querySelector<HTMLElement>('[aria-hidden="true"]')?.style.backgroundColor).toBe(APOLLO.color);
-    expect(document.title).toBe('Apollo · Open Scheduler');
+    await waitFor(() => expect(document.title).toBe('Apollo · Open Scheduler'));
     const details = document.querySelector('main dl')?.textContent ?? '';
     expect(details).toContain('Acme');
     expect(details).toContain('Active');

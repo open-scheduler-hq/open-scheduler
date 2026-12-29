@@ -1053,7 +1053,7 @@ describe('an item’s own limits', () => {
     const { view } = await open('?item=r-old');
     const heading = () => screen.getByRole('heading', { level: 1 });
     await waitFor(() => expect(heading().textContent).toBe('Rules and opening hours of Old microscope'));
-    expect(document.title).toBe('Rules and opening hours of Old microscope · Open Scheduler');
+    await waitFor(() => expect(document.title).toBe('Rules and opening hours of Old microscope · Open Scheduler'));
     fireEvent.click(screen.getByRole('link', { name: 'Back to Instruments' }));
     await waitFor(() => expect(heading().textContent).toBe('Rules and opening hours of Instruments'));
     // Another view of the page: the focus is at its start, not lost with the link.
