@@ -5,7 +5,7 @@ edit Equipment's booking types, can't reach another product's types or people.""
 import uuid
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from open_scheduler.errors import SchedulerError
@@ -161,8 +161,8 @@ def keep_people_out(action: str, write: Write, read: Session) -> None:
 
 
 def _equipments(read: Session, workspace_id: uuid.UUID) -> bool:
-    found = read.scalars(select(Workspace.product).where(Workspace.id == workspace_id)).first()
-    return found == EQUIPMENT
+    workspace = read.get(Workspace, workspace_id)  # the write has it at hand: no query for each node of many
+    return workspace is not None and workspace.product == EQUIPMENT
 
 
 def _people_types(read: Session, type_ids: list[uuid.UUID]) -> bool:
@@ -174,8 +174,9 @@ def _people_types(read: Session, type_ids: list[uuid.UUID]) -> bool:
 
 
 def _is_person(read: Session, resource_id: uuid.UUID) -> bool:
-    row = read.execute(select(Resource.resource_type_id, Resource.user_id).where(Resource.id == resource_id)).first()
-    if row is None:
-        return False  # the core's own check refuses it
-    kind, user_id = row
-    return user_id is not None or _people_types(read, [kind])
+    """One query: an import asks for each item it places."""
+    kind = ResourceType.id == Resource.resource_type_id
+    peoples = select(DirectoryRow.id).where(DirectoryRow.person_type_id == Resource.resource_type_id).exists()
+    person = or_(Resource.user_id.is_not(None), ResourceType.people.is_(True), peoples)
+    found = select(Resource.id).join(ResourceType, kind).where(Resource.id == resource_id, person)
+    return read.scalars(found).first() is not None  # one that isn't there: the core's own check refuses it

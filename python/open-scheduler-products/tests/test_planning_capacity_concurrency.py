@@ -112,13 +112,13 @@ def meanwhile(
     real = getattr(module, at)
     outcomes: dict[str, Any] = {"waited": False}
 
-    def gated(session: Any, *given: Any) -> Any:
+    def gated(session: Any, *given: Any, **named: Any) -> Any:
         if after:
-            done = real(session, *given)
+            done = real(session, *given, **named)
             hold(session)
             return done
         hold(session)
-        return real(session, *given)
+        return real(session, *given, **named)
 
     def hold(session: Any) -> None:
         if written.is_set():
@@ -181,11 +181,29 @@ def test_an_import_and_a_booking_on_the_person_at_once_both_go_through(place: Pl
     def imported(session: Any) -> Any:
         return import_people(session, PeopleImportIn(csv=csv))
 
-    outcomes = booking_meanwhile(place, monkeypatch, importing, imported, allocation(apollo, anna))
+    body = allocation(apollo, anna)
+    outcomes = booking_meanwhile(place, monkeypatch, importing, imported, body, at="sync_people")
     assert outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
     assert outcomes["people"].applied
     assert place.call("GET", f"{PEOPLE}/{anna}", status=200)["hours_per_day"] == 7
     assert len(bookings(place, anna)) == 2
+
+
+def test_an_open_role_doesnt_wait_for_an_import_that_still_makes_its_people(place: Place, monkeypatch: Any) -> None:
+    """Nobody can wait for a person who is only being made: the plan's tree is held once they all are."""
+    plan = activate_planning(place)
+    csv = "name,field.email,field.team\nBen,ben@x.example,\nCleo,cleo@x.example,\n"
+
+    def imported(session: Any) -> Any:
+        return import_people(session, PeopleImportIn(csv=csv))
+
+    def role(_: SchedulerSession) -> Any:
+        return place.call("POST", f"{API}/roles", {"name": "Designer"}, status=201)
+
+    outcomes = meanwhile(place, monkeypatch, importing, imported, role, after=True, at="import_resources")
+    assert not outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
+    assert outcomes["people"].applied
+    assert tree(place, plan.workspace) == {None: ["Ben", "Cleo"], "Open roles": ["Designer"]}
 
 
 def test_an_open_role_and_a_new_person_at_once_both_go_through(place: Place, monkeypatch: Any) -> None:

@@ -6,10 +6,16 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from sqlalchemy import event
 
+from open_scheduler.hooks import User
 from open_scheduler.storage import Database
+from open_scheduler_products.importing import PeopleImportIn, import_people
 
+from .helpers import OWNER
 from .people_helpers import LOCATIONS, PEOPLE, Place, place_at
+from .planning_helpers import activate_planning
+from .test_leave_allowances import World
 
 IMPORT = f"{PEOPLE}/import"
 
@@ -117,3 +123,42 @@ def test_a_planner_or_member_cannot_import(place: Place) -> None:
 def test_a_file_without_an_email_column_is_refused(place: Place) -> None:
     refused = place.call("POST", IMPORT, {"csv": "name\nAnna\n"}, status=422)
     assert refused["errors"][0]["code"] == "csv.missing_column"
+
+
+def test_the_queries_dont_grow_with_the_people(db: Database) -> None:
+    """Everyone's calendar, places and allowances are written together, for new people and for those who change."""
+    with place_at(db) as place:
+        world = World(place)
+        world.default(world.munich, 20)
+        activate_planning(place, time_zone="Europe/Berlin")
+        statements = 0
+
+        def count(*_: Any) -> None:
+            nonlocal statements
+            statements += 1
+
+        def imported(name: str, people: int, *, location: str, team: str) -> int:
+            nonlocal statements
+            rows = [f"{name} {n},{name}{n}@x.example,{location},{team}" for n in range(people)]
+            statements = 0
+            with place.scheduler.session("acme", User(id=OWNER), plugin="products") as session:
+                csv = "\n".join(["name,field.email,field.location,field.team", *rows])
+                assert import_people(session, PeopleImportIn(csv=csv)).applied
+            return statements
+
+        def queries(name: str, people: int) -> tuple[int, int]:
+            """For new people, and for the same when they move to another location and another team."""
+            return (
+                imported(name, people, location="Munich", team="Engineering"),
+                imported(name, people, location="Hamburg", team="Sales"),
+            )
+
+        event.listen(db.engine, "before_cursor_execute", count)
+        try:
+            queries("first", 1)  # makes the teams' groups
+            (few_new, few_changed), (new, changed) = queries("few", 3), queries("many", 63)
+        finally:
+            event.remove(db.engine, "before_cursor_execute", count)
+        # what is left for each: whether their location is one, and their own row's change
+        assert new - few_new <= 60 + 10, (few_new, new)
+        assert changed - few_changed <= 2 * 60 + 10, (few_changed, changed)

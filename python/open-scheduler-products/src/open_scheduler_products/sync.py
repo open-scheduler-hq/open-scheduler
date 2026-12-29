@@ -16,7 +16,8 @@ directory row first, so changes to People take turns, and changes nothing when e
 
 import logging
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Final
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -47,6 +48,7 @@ __all__ = [
     "own_calendar_external_id",
     "people",
     "queue_check",
+    "sync_people",
     "sync_person",
     "sync_trees",
     "today_at",
@@ -114,62 +116,95 @@ def _as_date(value: object) -> date | None:
 
 
 def sync_person(session: SchedulerSession, person_id: uuid.UUID) -> list[Repair]:
-    """Bring one person's calendar, location and `active_until` in step; what it changed (none for someone who isn't
-    a person, is former staff, or is in step)."""
+    """`sync_people` for one."""
+    return sync_people(session, [person_id])
+
+
+def sync_people(session: SchedulerSession, person_ids: Collection[uuid.UUID]) -> list[Repair]:
+    """Bring these people's calendars, locations and `active_until` in step, with a few queries however many they are;
+    what it changed (none for someone who isn't a person, is former staff, or is in step)."""
     with session.write() as s:
         row = lock_directory(s)
-        if row is None or person_id in _formers(s):
+        if row is None:
             return []
-        try:
-            person = session.resources.get(person_id)
-        except NotFound:
-            return []
-        if person.resource_type_id != row.person_type_id:
-            return []
-        repairs: list[Repair] = []
+        formers = _formers(s)
+        there = session.resources.get_many(id for id in person_ids if id not in formers)
+        found = [there[id] for id in dict.fromkeys(person_ids) if id in there]
         locations = set(s.scalars(select(LocationRow.calendar_id)))
-        fields = dict(person.fields)
-        changes: dict[str, object] = {}
-        location = as_uuid(fields.get("location"))
-        if location is None or location not in locations:
-            location = row.first_location_id
+        steps: list[_Step] = []
+        for person in found:
+            if person.resource_type_id != row.person_type_id:
+                continue
+            given = as_uuid(person.fields.get("location"))
+            location = given if given in locations else row.first_location_id
             if location is None or location not in locations:
-                return []  # the first location is gone: the nightly check names another
-            fields["location"] = str(location)
-            changes["fields"] = fields
-            repairs.append(_repair("products.location_default", person.id))
-        calendar_id = _own_calendar(session, person, location, repairs)
-        if person.calendar_id != calendar_id:
-            changes["calendar_id"] = calendar_id
-            repairs.append(_repair("products.calendar_linked", person.id))
-        left = _as_date(fields.get("left"))
-        if person.active_until != left:
-            changes["active_until"] = left
-            repairs.append(_repair("products.active_until", person.id))
+                continue  # the first location is gone: the nightly check names another
+            step = _Step(person, location)
+            if location != given:
+                step.changes["fields"] = {**person.fields, "location": str(location)}
+                step.repairs.append(_repair("products.location_default", person.id))
+            steps.append(step)
+        _own_calendars(session, steps)
+        for step in steps:
+            person = step.person
+            if person.calendar_id != step.calendar_id:
+                step.changes["calendar_id"] = step.calendar_id
+                step.repairs.append(_repair("products.calendar_linked", person.id))
+            left = _as_date(person.fields.get("left"))
+            if person.active_until != left:
+                step.changes["active_until"] = left
+                step.repairs.append(_repair("products.active_until", person.id))
+        session.resources.update_many(
+            {step.person.id: ResourcePatch.model_validate(step.changes) for step in steps if step.changes}
+        )
+        return [repair for step in steps for repair in step.repairs]
+
+
+@dataclass
+class _Step:
+    """What brings one person in step: their location, their own calendar's id, and the changes of their row."""
+
+    person: ResourceOut
+    location: uuid.UUID
+    calendar_id: uuid.UUID | None = None
+    changes: dict[str, object] = field(default_factory=dict[str, object])
+    repairs: list[Repair] = field(default_factory=list[Repair])
+
+
+def _own_calendars(session: SchedulerSession, steps: Sequence[_Step]) -> None:
+    """Each one's own calendar, named after them and under their location's: made where it's missing."""
+    there = session.calendars.of_external_ids(own_calendar_external_id(step.person.id) for step in steps)
+    missing: list[_Step] = []
+    patches: dict[uuid.UUID, CalendarPatch] = {}
+    for step in steps:
+        person = step.person
+        calendar = there.get(own_calendar_external_id(person.id))
+        if calendar is None:
+            missing.append(step)
+            continue
+        step.calendar_id = calendar.id
+        changes: dict[str, object] = {}
+        if calendar.parent_id != step.location:
+            changes["parent_id"] = step.location
+            step.repairs.append(_repair("products.calendar_parent", person.id))
+        if calendar.name != person.name:
+            changes["name"] = person.name
         if changes:
-            session.resources.update(person.id, ResourcePatch.model_validate(changes))
-        return repairs
-
-
-def _own_calendar(
-    session: SchedulerSession, person: ResourceOut, parent: uuid.UUID, repairs: list[Repair]
-) -> uuid.UUID:
-    external_id = own_calendar_external_id(person.id)
-    found = session.calendars.list(external_id=external_id, limit=1).items
-    if not found:
-        made = session.calendars.create(CalendarIn(name=person.name, parent_id=parent, external_id=external_id))
-        repairs.append(_repair("products.calendar_made", person.id))
-        return made.id
-    calendar = found[0]
-    changes: dict[str, object] = {}
-    if calendar.parent_id != parent:
-        changes["parent_id"] = parent
-        repairs.append(_repair("products.calendar_parent", person.id))
-    if calendar.name != person.name:
-        changes["name"] = person.name
-    if changes:
-        session.calendars.update(calendar.id, CalendarPatch.model_validate(changes))
-    return calendar.id
+            patches[calendar.id] = CalendarPatch.model_validate(changes)
+    session.calendars.update_many(patches)
+    made = session.calendars.create_many(
+        [
+            CalendarIn(
+                name=step.person.name,
+                parent_id=step.location,
+                external_id=own_calendar_external_id(step.person.id),
+            )
+            for step in missing
+        ]
+    )
+    for step, calendar in zip(missing, made, strict=True):
+        step.calendar_id = calendar.id
+        step.repairs.append(_repair("products.calendar_made", step.person.id))
 
 
 def today_at(session: SchedulerSession, location: object) -> date:
@@ -255,6 +290,12 @@ class _Tree:
     def __init__(self, session: SchedulerSession, s: Session, workspace_id: uuid.UUID, labels: dict[str, str]) -> None:
         self.session, self.s, self.workspace_id, self.labels = session, s, workspace_id, labels
         self.nodes: dict[uuid.UUID, NodeOut] = {n.id: n for n in session.nodes.list(workspace_id)}
+        self.of: dict[uuid.UUID, list[NodeOut]] = {}  # the people's nodes, by whose they are
+        for node in self.nodes.values():
+            if node.resource_id is not None:
+                self.of.setdefault(node.resource_id, []).append(node)
+        self.new: list[NodeIn] = []  # nodes to append, made together (`_make`)
+        self.moves: dict[uuid.UUID, uuid.UUID | None] = {}  # nodes to move, and under which: moved together
         self.records: dict[str, TeamNodeRow] = {}
         self.repairs: list[Repair] = []
         kept = select(PlanningPlanRow.open_roles_node_id).where(PlanningPlanRow.workspace_id == workspace_id)
@@ -287,6 +328,7 @@ class _Tree:
             None,
         )
         if adopted is None:
+            self._make()  # those before it: the group comes after them
             adopted = self.session.nodes.create(self.workspace_id, NodeIn(label=label))
             self.nodes[adopted.id] = adopted
             self._note("products.group_made")
@@ -295,13 +337,16 @@ class _Tree:
         self.records[team] = record
         return adopted.id
 
-    def _move(self, node: NodeOut, parent: uuid.UUID | None, person_id: uuid.UUID) -> None:
-        moved = self.session.nodes.update(node.id, NodePatch.model_validate({"parent_id": parent}))
-        self.nodes[moved.id] = moved
-        self._note("products.node_moved", person_id)
+    def _make(self) -> None:
+        """The moves and the new nodes so far."""
+        if self.moves:
+            self.nodes |= self.session.nodes.move_many(self.workspace_id, self.moves)
+        if self.new:
+            self.nodes |= {made.id: made for made in self.session.nodes.create_many(self.workspace_id, self.new)}
+        self.moves, self.new = {}, []
 
     def _place(self, person: ResourceOut) -> None:
-        mine = sorted((n for n in self.nodes.values() if n.resource_id == person.id), key=lambda n: n.id)
+        mine = sorted(self.of.get(person.id, []), key=lambda n: n.id)
         for extra in mine[1:]:
             self.session.nodes.delete(extra.id)
             del self.nodes[extra.id]
@@ -310,20 +355,20 @@ class _Tree:
         team = person.fields.get("team")
         parent = self._group(team) if isinstance(team, str) and team else None
         if node is None:
-            made = self.session.nodes.create(self.workspace_id, NodeIn(parent_id=parent, resource_id=person.id))
-            self.nodes[made.id] = made
+            self.new.append(NodeIn(parent_id=parent, resource_id=person.id))
             self._note("products.node_made", person.id)
-        elif parent is not None and node.parent_id != parent:
-            self._move(node, parent, person.id)
-        elif parent is None and node.parent_id in self._groups():
-            self._move(node, None, person.id)
+        elif (parent is not None and node.parent_id != parent) or (parent is None and node.parent_id in self._groups()):
+            self.moves[node.id] = parent
+            self._note("products.node_moved", person.id)
 
     def sync(self, chosen: list[ResourceOut]) -> list[Repair]:
         for person in chosen:
             self._place(person)
+        self._make()
+        filled = {node.parent_id for node in self.nodes.values()}
         for team, record in list(self.records.items()):
             group = self.nodes[record.node_id]
-            if not any(n.parent_id == group.id for n in self.nodes.values()):
+            if group.id not in filled:
                 self.session.nodes.delete(group.id)
                 del self.nodes[group.id]
                 self.s.delete(record)
@@ -367,8 +412,7 @@ def check_people(session: SchedulerSession) -> PeopleCheckOut | None:
         if row.first_location_id not in {r.calendar_id for r in rest}:
             row.first_location_id = rest[0].calendar_id if rest else None
         if kind is not None:
-            for person in people(session, kind.id):
-                repairs.extend(sync_person(session, person.id))
+            repairs.extend(sync_people(session, [person.id for person in people(session, kind.id)]))
             repairs.extend(sync_trees(session, None))
         now = session.now()
         stored = s.scalars(select(PeopleCheckRow)).first()

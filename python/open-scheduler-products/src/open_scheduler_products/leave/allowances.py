@@ -25,7 +25,6 @@ from open_scheduler.errors import SchedulerError
 from open_scheduler.schemas import (
     Number,
     QuotaAllowanceIn,
-    QuotaAllowanceOut,
     QuotaAllowancePatch,
     QuotaOut,
     ResourceOut,
@@ -207,14 +206,17 @@ def _joined(person: ResourceOut) -> date | None:
 
 
 def _create(
-    session: SchedulerSession, s: Session, quota_id: uuid.UUID, person_id: uuid.UUID, at: date, amount: Decimal,
-    source: Source,
-) -> QuotaAllowanceOut:  # fmt: skip
-    made = session.quota_allowances.create(
-        quota_id, QuotaAllowanceIn(subject=str(person_id), amount=amount, valid_from=at)
+    session: SchedulerSession, s: Session, quota_id: uuid.UUID, rows: Sequence[tuple[uuid.UUID, Create]], source: Source
+) -> None:
+    """The rows, each a person's, and the plugin's notes of them."""
+    made = session.quota_allowances.create_many(
+        quota_id,
+        [QuotaAllowanceIn(subject=str(person), amount=row.amount, valid_from=row.valid_from) for person, row in rows],
     )
-    s.add(LeaveAllowanceRow(quota_id=quota_id, resource_id=person_id, allowance_id=made.id, source=source))
-    return made
+    s.add_all(
+        LeaveAllowanceRow(quota_id=quota_id, resource_id=person, allowance_id=allowance.id, source=source)
+        for (person, _), allowance in zip(rows, made, strict=True)
+    )
 
 
 def _mark(s: Session, quota_id: uuid.UUID, person_id: uuid.UUID, allowance_id: uuid.UUID, source: Source) -> None:
@@ -258,6 +260,7 @@ def sync_allowances(
         chosen = [p for p in found if p.resource_type_id == directory.person_type_id and p.id not in formers]
         rows_of = _all_rows(s, [q.id for q in quotas], None if person_ids is None else [p.id for p in chosen])
         todays: dict[uuid.UUID | None, date] = {}
+        made: dict[uuid.UUID, list[tuple[uuid.UUID, Create]]] = {}  # by quota: written together
         written = 0
         for person in chosen:
             location = as_uuid(person.fields.get("location"))
@@ -273,12 +276,14 @@ def sync_allowances(
                 rows = rows_of.get((quota.id, str(person.id)), [])
                 for change in plan_rows(rows, target, first, next_period_start(today, month)):
                     if isinstance(change, Create):
-                        _create(session, s, quota.id, person.id, change.valid_from, change.amount, "location")
+                        made.setdefault(quota.id, []).append((person.id, change))
                     elif isinstance(change, Update):
                         session.quota_allowances.update(change.id, QuotaAllowancePatch(amount=change.amount))
                     else:
                         _delete(session, s, change.id)
                     written += 1
+        for quota_id, some in made.items():
+            _create(session, s, quota_id, some, "location")
         return written
 
 
@@ -396,7 +401,7 @@ def set_personal(
         rows = _rows(s, quota_id, person.id)
         in_year = [r for r in rows if at <= r.valid_from < after]  # the core applies the latest in a leave year
         if not in_year:
-            _create(session, s, quota_id, person.id, at, amount, "personal")
+            _create(session, s, quota_id, [(person.id, Create(at, amount))], "personal")
         else:
             session.quota_allowances.update(in_year[-1].id, QuotaAllowancePatch(amount=amount))
             _mark(s, quota_id, person.id, in_year[-1].id, "personal")
@@ -421,7 +426,7 @@ def clear_personal(session: SchedulerSession, person: ResourceOut, quota_id: uui
         location = as_uuid(person.fields.get("location"))
         target = _defaults(s).get((quota_id, location)) if location is not None else None
         if target is not None and kept and kept[-1].source == "personal":  # this year's stays the person's own
-            _create(session, s, quota_id, person.id, following, target, "location")
+            _create(session, s, quota_id, [(person.id, Create(following, target))], "location")
         s.flush()
         sync_allowances(session, person_ids=[person.id], quota_ids=[quota_id])
 

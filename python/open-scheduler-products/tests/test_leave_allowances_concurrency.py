@@ -30,7 +30,7 @@ from open_scheduler_products.sync import check_people
 
 from .helpers import OWNER
 from .leave_helpers import types_of
-from .people_helpers import Place, place_at
+from .people_helpers import PEOPLE, Place, place_at
 from .test_leave_allowances import LEAVE_API, NEXT_YEAR, THIS_YEAR, World
 from .test_planning_capacity_concurrency import booking_meanwhile, bookings, holds_up, meanwhile
 from .test_sync import kind, set_options, tree
@@ -84,11 +84,31 @@ def test_an_import_and_a_leave_request_on_the_person_at_once_both_go_through(wor
     def imported(session: Any) -> Any:
         return import_people(session, PeopleImportIn(csv=csv))
 
-    outcomes = booking_meanwhile(world.place, monkeypatch, importing, imported, vacation(world, anna))
+    body = vacation(world, anna)
+    outcomes = booking_meanwhile(world.place, monkeypatch, importing, imported, body, at="sync_people")
     went_through(outcomes)
     assert outcomes["people"].applied
     world.place.run_jobs()
     assert world.rows(anna) == [(THIS_YEAR, 30), (NEXT_YEAR, 20)]
+    assert len(bookings(world.place, anna["id"])) == 1
+
+
+@pytest.mark.parametrize("at", ["sync_people", "sync_trees", "sync_allowances"])
+def test_a_leave_request_doesnt_wait_for_an_import_that_adds_people_until_it_writes_their_allowances(
+    world: World, monkeypatch: Any, at: str
+) -> None:
+    """The quota is everyone's, so the import takes it last."""
+    anna = world.person("Anna")
+    csv = "name,field.email,field.location\nBen,ben@x.example,Munich\nCleo,cleo@x.example,Munich\n"
+
+    def imported(session: Any) -> Any:
+        return import_people(session, PeopleImportIn(csv=csv))
+
+    outcomes = booking_meanwhile(world.place, monkeypatch, importing, imported, vacation(world, anna), at=at)
+    assert not outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
+    assert outcomes["people"].applied
+    found = {p["name"]: p for p in world.place.call("GET", PEOPLE, status=200)["items"]}
+    assert world.rows(found["Ben"]) == world.rows(found["Cleo"]) != []
     assert len(bookings(world.place, anna["id"])) == 1
 
 
@@ -124,18 +144,18 @@ def limited(world: World) -> World:
     return world
 
 
-Beside = tuple[Any, Callable[[Any], Any], bool]
-"""`booking_meanwhile`'s `module`, `write` and `after`."""
+Beside = tuple[Any, Callable[[Any], Any], bool, str]
+"""`booking_meanwhile`'s `module`, `write`, `after` and `at`."""
 
 
 def _import(world: World, _: Any) -> Beside:
     csv = "name,field.email,field.location\nAnna,anna@x.example,Munich\nBen,ben@x.example,Munich\n"
-    return importing, lambda session: import_people(session, PeopleImportIn(csv=csv)), False
+    return importing, lambda session: import_people(session, PeopleImportIn(csv=csv)), False, "sync_people"
 
 
 def _edit(world: World, anna: Any) -> Beside:
     patch = PersonPatch(fields={"team": "design"})
-    return people, lambda session: update_person(session, uuid.UUID(anna["id"]), patch), False
+    return people, lambda session: update_person(session, uuid.UUID(anna["id"]), patch), False, "sync_person"
 
 
 def _under_advanced(world: World, anna: Any) -> None:
@@ -146,12 +166,12 @@ def _under_advanced(world: World, anna: Any) -> None:
 
 def _handler(world: World, anna: Any) -> Beside:
     _under_advanced(world, anna)
-    return background, lambda _: world.place.run_jobs(), True
+    return background, lambda _: world.place.run_jobs(), True, "sync_person"
 
 
 def _nightly_check(world: World, anna: Any) -> Beside:
     _under_advanced(world, anna)
-    return sync, check_people, True
+    return sync, check_people, True, "sync_people"
 
 
 @pytest.mark.parametrize("write", [_import, _edit, _handler, _nightly_check])
@@ -161,8 +181,9 @@ def test_people_placed_in_their_trees_and_a_leave_request_at_once_both_go_throug
     """Whoever writes people's rows and then places them holds the trees first, as such a request does: a new person
     in a file, a change of team, its event, and the nightly check that finds it."""
     anna = limited.person("Anna", email="anna@x.example")
-    module, work, after = write(limited, anna)
-    went_through(booking_meanwhile(limited.place, monkeypatch, module, work, vacation(limited, anna), after=after))
+    module, work, after, at = write(limited, anna)
+    body = vacation(limited, anna)
+    went_through(booking_meanwhile(limited.place, monkeypatch, module, work, body, after=after, at=at))
     limited.place.run_jobs()
     assert len(bookings(limited.place, anna["id"])) == 1
     placed = tree(limited.place, limited.workspace)
@@ -214,7 +235,7 @@ def test_peoples_import_and_one_under_advanced_at_once_both_go_through(limited: 
     def people_import(session: SchedulerSession) -> Any:
         return import_people(session, ours)
 
-    went_through(meanwhile(limited.place, monkeypatch, importing, people_import, imported, at="hold_quotas"))
+    went_through(meanwhile(limited.place, monkeypatch, importing, people_import, imported, at="hold_trees"))
     limited.place.run_jobs()
     assert tree(limited.place, limited.workspace) == {None: ["Ben"], "Interns": ["Cleo"]}
 

@@ -77,8 +77,7 @@ def follow_working_day(
         # Booking writes lock quotas, then resources: the capacities below come after the quotas, and a caller that
         # wrote a person's row before this held these quotas before it (`hold_quotas`).
         _lock(s, quotas)
-        for id in sorted(changed):
-            session.resources.update(id, ResourcePatch(capacity=new[id]))
+        session.resources.update_many({id: ResourcePatch(capacity=new[id]) for id in sorted(changed)})
         for id, hours in new.items():
             record = kept.get(id)
             if record is None:

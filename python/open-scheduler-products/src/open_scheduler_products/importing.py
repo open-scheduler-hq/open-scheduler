@@ -6,7 +6,7 @@ their events (the plugin's handler)."""
 import csv
 import io
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -21,7 +21,7 @@ from .directory import locked_directory
 from .leave.allowances import hold_allowances, sync_allowances
 from .models import LocationRow
 from .planning.capacity import follow_working_day, hold_quotas
-from .sync import hold_trees, sync_person, sync_trees
+from .sync import hold_trees, sync_people, sync_trees
 
 __all__ = ["BODY_LIMIT", "PeopleImportIn", "import_people"]
 
@@ -84,19 +84,26 @@ def _location_names(session: SchedulerSession, ids: Sequence[uuid.UUID]) -> dict
 
 
 def import_people(session: SchedulerSession, data: PeopleImportIn) -> ResourceImportOut:
-    """Import people (`products.people_manage`) in one write; when it's kept, bring them in step as the plugin."""
+    """Import people (`products.people_manage`) in one write; when it's kept, bring them in step as the plugin.
+
+    What others wait for is held as late as it can be: Leave's allowances every leave request takes, the trees every
+    new open role. Nobody can wait for a person who is only being made, so a file of new people holds them once they
+    are all made. One that changes people holds them before the first of those rows, as booking writes do."""
     columns = data.columns or {}
+
+    def before(changed: Collection[uuid.UUID]) -> None:
+        if changed:
+            with session.as_plugin():
+                hold_trees(session)
+                hold_quotas(session, changed)
+                hold_allowances(session)
+
     with session.write() as s:
         row = locked_directory(s)
         session.authorize("products.people_write")
         with session.as_plugin():
             rows = s.scalars(select(LocationRow).order_by(LocationRow.position, LocationRow.created_at))
             names = _location_names(session, [r.calendar_id for r in rows])
-            if not data.dry_run:  # the rows it changes aren't known yet: everyone's, before any of them is written
-                session.resources.take_import_turn([row.person_type_id])  # as every import: before the trees
-                hold_trees(session)
-                hold_quotas(session)
-                hold_allowances(session)
         answer = import_resources(
             session,
             csv=_prepared(data.csv, columns, names),
@@ -104,13 +111,14 @@ def import_people(session: SchedulerSession, data: PeopleImportIn) -> ResourceIm
             match="email",
             columns=columns or None,
             dry_run=data.dry_run,
+            before=None if data.dry_run else before,
         )
         if answer.applied:
             changed = [r.resource_id for r in answer.rows if r.resource_id is not None and r.outcome != "unchanged"]
             with session.as_plugin():
-                for person_id in changed:
-                    sync_person(session, person_id)
+                hold_trees(session)  # before the lock on every calendar
+                sync_people(session, changed)
                 sync_trees(session, changed)
-                sync_allowances(session, changed)
                 follow_working_day(session, changed)  # where Planning is added (spec §7.2)
+                sync_allowances(session, changed)  # last: every leave request waits for it
         return answer
