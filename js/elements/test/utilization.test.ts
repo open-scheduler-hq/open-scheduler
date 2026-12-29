@@ -226,3 +226,39 @@ describe('utilizationHtml’s tentative band', () => {
     expect(third?.querySelector('.os-u-tentative')).toBeNull();
   });
 });
+
+describe('utilizationHtml’s text in a larger page', () => {
+  const sizes = (texts: readonly string[], page: number, wide = 48) => {
+    const layer = document.createElement('div');
+    const cells = texts.map((_, index) => cell(index, working(0.5)));
+    layer.innerHTML = utilizationHtml(cells, AXIS, (date) => (x(date) * wide) / 48, {
+      group: false,
+      minText: 36,
+      alt: () => '',
+      text: (_, index) => texts[index] ?? '',
+      page,
+      widest: '100%',
+    });
+    return [...layer.querySelectorAll<HTMLElement>('.os-u')].map(({ style }) => style.fontSize);
+  };
+
+  it('stays as it is up to the usual 16 px', () => {
+    for (const page of [12, 14, 16]) expect(sizes(['60%', '100%'], page)).toEqual(['', '']);
+  });
+
+  it('grows with the page, as far as the cell’s width allows, one size for every percentage', () => {
+    expect(sizes(['60%', '100%'], 20, 200)).toEqual(['12.5px', '12.5px']);
+    expect(sizes(['60%', '100%'], 28, 200)).toEqual(['17.5px', '17.5px']);
+    const [some, all] = sizes(['60%', '100%'], 28);
+    expect(some).toBe(all);
+    // "100%" is about three times as wide as its letters are high.
+    expect(Number.parseFloat(all ?? '')).toBeGreaterThan(13);
+    expect(Number.parseFloat(all ?? '') * 3).toBeLessThanOrEqual(48 - 2);
+  });
+
+  it('stays smaller where the text is longer, and never gets smaller than usual', () => {
+    const [long = '', short = ''] = sizes(['12 of 15', '100%'], 28, 60);
+    expect(Number.parseFloat(long)).toBeLessThan(Number.parseFloat(short));
+    expect(sizes(['12,345%'], 28, 37)).toEqual(['']);
+  });
+});

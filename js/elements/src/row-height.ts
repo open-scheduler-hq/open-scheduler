@@ -60,6 +60,13 @@ export class NameWidth extends Measured {
   }
 }
 
+/** The timeline's own text: how high it is. */
+export class TextSize extends Measured {
+  constructor(frame: HTMLElement, changed: (pixels?: number) => void) {
+    super(frame, 'os-text-size', 'width', changed);
+  }
+}
+
 /** Whole pixels, as Bryntum measures its own rows. */
 function whole(length: number): number | undefined {
   return length >= 1 ? Math.floor(length) : undefined;

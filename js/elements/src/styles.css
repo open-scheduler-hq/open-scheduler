@@ -104,7 +104,8 @@
    what a text larger than the usual 16 px needs. The column grows with the text as well, up to a share of the element:
    the rest is the plan's. */
 .os-row-height,
-.os-name-width {
+.os-name-width,
+.os-text-size {
   position: absolute;
   width: 1px;
   height: var(--os-row-height, 0);
@@ -123,6 +124,11 @@
 
 .os-narrow .os-name-width {
   width: max(120px, min(7.5em, 40%));
+}
+
+.os-text-size {
+  width: 1em;
+  height: 1px;
 }
 
 /* The timeline's bars and names get the room there is: "Training" fits two days of a month, and a thing two groups
@@ -688,16 +694,17 @@
   background: var(--os-now-color, light-dark(#d32f2f, #ef5350));
 }
 
-/* The utilization strip (M5 spec §14): 14 px at the bottom of a resource's row, in the band the bars leave free
-   (`resourceMargin`), or across a group row, which holds no bars. In the ranges' layer, so it takes no pointer events:
-   the schedule tooltip names the cell. Hosts recolor it through the custom properties. Full and over carry lines
-   in the page's text color as well, so they read without color: one at the top is full, one at the top and one at the
-   bottom over. Not dashes: the year view's day lines cut a solid line into those. */
+/* The utilization strip (M5 spec §14): 14 px at the bottom of a resource's row, more in a text larger than the usual
+   16 px (`--strip-height`, os-timeline.ts), in the band the bars leave free (`resourceMargin`), or across a group row,
+   which holds no bars. In the ranges' layer, so it takes no pointer events: the schedule tooltip names the cell. Hosts
+   recolor it through the custom properties. Full and over carry lines in the page's text color as well, so they read
+   without color: one at the top is full, one at the top and one at the bottom over. Not dashes: the year view's day lines
+   cut a solid line into those. */
 .os-utilization {
   position: absolute;
   inset-inline: 0;
   inset-block-end: 2px;
-  height: 14px;
+  height: var(--strip-height, 14px);
 }
 
 .os-utilization-group {
@@ -716,7 +723,7 @@
   border-inline-end: 1px solid light-dark(rgb(255 255 255 / 60%), rgb(0 0 0 / 45%));
   color: var(--os-utilization-text-color, var(--os-text));
   --line: var(--os-utilization-text-color, var(--os-text));
-  font-size: 10px;
+  font-size: 10px; /* larger with the page's text, as far as the cell's width allows (utilization.ts) */
   line-height: 1;
   white-space: nowrap;
   /* Its own stack, so the tentative band can go under the text yet above the cell's colour. */

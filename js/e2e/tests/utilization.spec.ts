@@ -18,6 +18,7 @@ import {
   PROJECTS_ROWS,
   requestsTo,
   row,
+  rowBars,
   showWorkspace,
   stripCell,
   THIS_WEEK,
@@ -229,6 +230,49 @@ test('with the strip, bars give it 8 px of their height and end above it; the to
   await toggle.click();
   await expect.poll(height).toBe(withStrip);
   await expect(page).toHaveURL(/[?&]utilization=on/);
+});
+
+test('in a text twice as large the strip is higher, and its percentages as large as a day allows', async ({ page }) => {
+  await showProjects(page, `${THIS_WEEK}&view=month`);
+  const chris = await row(page, 'Chris');
+  const strip = chris.locator('.os-utilization');
+  /** The strip's height, the size its texts have, whether each is whole, and what is free between a bar and it. */
+  const look = async () => {
+    const texts = await strip.locator('.os-u').evaluateAll((cells) =>
+      cells
+        .filter((cell) => cell.textContent)
+        .map((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const [text, own] = [range.getBoundingClientRect(), cell.getBoundingClientRect()];
+          const whole = text.left >= own.left && text.right <= own.right && text.height <= own.height + 1;
+          return { size: Number.parseFloat(getComputedStyle(cell).fontSize), whole };
+        }),
+    );
+    expect(texts.length).toBeGreaterThan(3);
+    const bars = await Promise.all((await (await rowBars(page, 'Chris')).all()).map((one) => box(one)));
+    const free = (await box(strip)).y - Math.max(...bars.map((one) => one.y + one.height));
+    return {
+      height: Math.round((await box(strip)).height),
+      sizes: [...new Set(texts.map(({ size }) => size))],
+      whole: texts.every(({ whole }) => whole),
+      free: free >= 0,
+    };
+  };
+  await expect(strip).toBeVisible();
+  const usual = { height: 14, sizes: [10], whole: true, free: true };
+  await expect.poll(look).toEqual(usual);
+  await page.addStyleTag({ content: 'os-timeline { font-size: 28px; }' });
+  await expect.poll(async () => (await look()).height).toBe(25);
+  const larger = await look();
+  expect(larger).toMatchObject({ whole: true, free: true });
+  expect(larger.sizes).toHaveLength(1);
+  expect(larger.sizes[0]).toBeGreaterThan(11.5);
+  // A week's days are wide enough for all of it.
+  await page.locator('os-timeline [name="view"]').selectOption('week');
+  await expect.poll(async () => (await look()).sizes).toEqual([17.5]);
+  await page.addStyleTag({ content: 'os-timeline { font-size: 16px; }' });
+  await expect.poll(look).toEqual(usual);
 });
 
 test('a change made elsewhere shows within 2 s, and a burst of three is read once', async ({ page, browser }) => {

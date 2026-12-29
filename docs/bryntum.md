@@ -660,9 +660,9 @@ tree row would change the tree that drops and filters work on). It uses only wha
   next `refreshRows()`, since the layer's HTML is written again: the strip is part of that HTML.
 - **`resourceMargin` as `{ start, end }`** (Community, `TimelineEventRendering`) can be set while the scheduler runs,
   and lays the bars out again: with `{ start: 10, end: 18 }` a bar keeps its top and loses 8 px of height, so a 14 px
-  strip 2 px above the row's bottom stays clear of it. **Setting it to `null` keeps the old value**
-  (`changeResourceMargin` falls back to it): to turn the strip off, set `{ start: 10, end: 10 }`, which gives the bars
-  back their height.
+  strip 2 px above the row's bottom stays clear of it; in a larger text both are higher. **Setting it to `null` keeps
+  the old value** (`changeResourceMargin` falls back to it): to turn the strip off, set `{ start: 10, end: 10 }`, which
+  gives the bars back their height.
 - **Screen readers.** A cell is `role="img"` with an `aria-label`, inside Bryntum's `gridcell`. Chromium's
   accessibility tree (`Accessibility.getFullAXTree`) has every drawn cell as an image, not ignored, and the grid cell's
   own name is those names in a row. A name is made for each cell at each repaint, so it uses a cached percent format

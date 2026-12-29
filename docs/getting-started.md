@@ -3291,9 +3291,9 @@ lists the loans still out past their end at any date, as the inbox lists request
 
 ### Utilization
 
-With the `utilization` attribute, `<os-timeline>` draws a strip 14 px high at the bottom of each resource's row: how
-much of the resource's capacity its bookings use, one cell a day in the day, week and month views and a week (from the
-locale's first day) in the year view. It's off by default, since only some workspaces want it.
+With the `utilization` attribute, `<os-timeline>` draws a strip, usually 14 px high, at the bottom of each resource's
+row: how much of the resource's capacity its bookings use, one cell a day in the day, week and month views and a week
+(from the locale's first day) in the year view. It's off by default, since only some workspaces want it.
 
 - **Turning it on:** the attribute, unless its value is `false` or `off`. "Utilization" in the toolbar
   (`aria-pressed`) and the `utilization` property turn it on or off until the attribute changes again, and
@@ -3315,7 +3315,8 @@ locale's first day) in the year view. It's off by default, since only some works
   image to a screen reader, named by its row, its day or week and its percentage, in the element's language: "Alice,
   Wed, Dec 16: 120% booked, over capacity", "Bob, Thu, Dec 24: Away", and with the units left where the cell shows
   them.
-- **The text:** a cell shows its percentage, in the locale's format, when it's at least 36 px wide. Hovering anywhere
+- **The text:** a cell shows its percentage, in the locale's format, when it's at least 36 px wide. In a text larger than
+  16 px the strip is higher and the percentages are larger, as far as the cell is wide enough for them. Hovering anywhere
   over the row's free space names the cell under the pointer: "Alice, Wed, Dec 16: 120 of 100 % booked (120%)", the
   average load while she's there against what she has, in the resource's unit; "Bob, Thu, Dec 24: Away"; in the year
   view "Bob, week 51: …". A cell names the workspace's day or week, also when the timeline shows another zone. Each

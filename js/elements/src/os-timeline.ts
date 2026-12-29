@@ -157,7 +157,7 @@ import {
 } from './range';
 import { inDays, inWholeDays, opensOn, type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
 import { type Ground, nearer, pixels, type Span } from './reach';
-import { NameWidth, RowHeight, TIMELINE_ROW } from './row-height';
+import { NameWidth, RowHeight, TextSize, TIMELINE_ROW } from './row-height';
 import { skipScrollMeasure } from './scroll-measure';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { SteadyScheduler } from './steady-scheduler';
@@ -259,10 +259,13 @@ interface Opened {
 
 /**
  * The bars' margins in a row (Bryntum's `resourceMargin`): with the utilization strip on, bars end 18 px above the row's
- * bottom and the 14 px strip sits in that band (M5 spec §14). `null` would keep the old value (docs/bryntum.md).
+ * bottom and the 14 px strip sits in that band (M5 spec §14), both higher in a larger text (`#stripMargin`). `null` would
+ * keep the old value (docs/bryntum.md).
  */
 const PLAIN_MARGIN = { start: 10, end: 10 };
-const STRIP_MARGIN = { start: 10, end: 18 };
+const STRIP_HEIGHT = 14;
+/** What is free over and under the strip, together. */
+const STRIP_AIR = 4;
 /** What a row needs besides the lines of a name: its own line, at its end. */
 const ROW_LINE = 1;
 /**
@@ -369,6 +372,11 @@ export class OsTimeline extends HTMLElement {
   /** The height the page sets for a row, watched while the element is on a page (M11 spec §4). */
   #pageRow: RowHeight | undefined;
   /** The width the name column has for the page's text, and the one it got last: the user may drag it to another. */
+  /** The timeline's text: its rows' parts grow with one that is larger than usual. */
+  #text: TextSize | undefined;
+  /** How high the strip is, and for a text of which size (`#stripMargin`). */
+  #stripFits = STRIP_HEIGHT;
+  #stripPage = USUAL_TEXT;
   #nameRoom: NameWidth | undefined;
   #nameGiven: number | undefined;
   /** Whether a name takes two lines before it is cut. */
@@ -700,9 +708,10 @@ export class OsTimeline extends HTMLElement {
     );
     this.#pageRow ??= new RowHeight(this.#frame, (pixels) => {
       if (this.#scheduler) this.#scheduler.rowHeight = pixels ?? TIMELINE_ROW;
-      this.#wrapNames();
+      this.#fitRows();
       this.#repaintBars(); // the names with words under them ask again whether both fit
     });
+    this.#text ??= new TextSize(this.#frame, () => this.#fitRows());
     this.#notes ??= new ResizeObserver((entries) => this.#wrapNoted(entries));
     this.#nameRoom ??= new NameWidth(this.#frame, () => {
       if (this.#nameColumn?.width !== this.#nameGiven) return; // the user dragged it
@@ -728,6 +737,8 @@ export class OsTimeline extends HTMLElement {
     this.#pageRow = undefined;
     this.#nameRoom?.disconnect();
     this.#nameRoom = undefined;
+    this.#text?.disconnect();
+    this.#text = undefined;
     this.#notes?.disconnect();
     this.#notes = undefined;
     this.#plugins.disconnect();
@@ -1018,7 +1029,7 @@ export class OsTimeline extends HTMLElement {
       suppressFit: view !== 'year',
       // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
       snap: true,
-      ...(this.#utilization !== 'off' ? { resourceMargin: STRIP_MARGIN } : {}),
+      ...(this.#utilization !== 'off' ? { resourceMargin: this.#stripMargin() } : {}),
       // The tag's first day (M5 spec §15.2), whatever Bryntum's locale says: its week rows and the week view follow.
       weekStartDay: this.#weekStart(),
       viewPreset: this.#preset(view),
@@ -1812,6 +1823,16 @@ export class OsTimeline extends HTMLElement {
   /** The timeline's text, in px. */
   #textPixels(): number {
     return Number.parseFloat(getComputedStyle(this.#frame).fontSize) || USUAL_TEXT;
+  }
+
+  /** After another row height or text size: how many lines a name has, and how high the strip is. */
+  #fitRows(): void {
+    this.#wrapNames();
+    const was = this.#stripFits;
+    const margin = this.#stripMargin();
+    if (this.#utilization === 'off') return;
+    if (this.#scheduler && was !== this.#stripFits) this.#scheduler.resourceMargin = margin;
+    this.#repaintRanges(); // the percentages are drawn for the text's size
   }
 
   /** Whether a row holds a name's two lines, as the stylesheet has them; if not, each name keeps one. */
@@ -2699,13 +2720,26 @@ export class OsTimeline extends HTMLElement {
     if (mode !== 'off') this.#utilizationOn = mode;
     const scheduler = this.#scheduler;
     // Bars lose or get back the strip's band; `null` would keep the old margin (docs/bryntum.md).
-    if (scheduler && on !== was) scheduler.resourceMargin = on ? STRIP_MARGIN : PLAIN_MARGIN;
+    if (scheduler && on !== was) scheduler.resourceMargin = on ? this.#stripMargin() : PLAIN_MARGIN;
     if (on && !was) this.#syncUtilization();
     else if (!on) this.#stopUtilization();
     else this.#repaintRanges(); // another text in the same cells
     if (moved) this.#viewMoved = true;
     this.#renderControls();
     this.#viewSoon();
+  }
+
+  /**
+   * The bars' margins over the strip, which is made as high as they leave it: higher in a text larger than usual, but
+   * never a larger part of the row than it has at 60 px.
+   */
+  #stripMargin(): { start: number; end: number } {
+    const row = this.#pageRow?.read() ?? TIMELINE_ROW;
+    this.#stripPage = this.#textPixels();
+    const most = Math.min(this.#stripPage / USUAL_TEXT, row / TIMELINE_ROW);
+    this.#stripFits = Math.round(STRIP_HEIGHT * Math.max(1, most));
+    this.#frame.style.setProperty('--strip-height', `${this.#stripFits}px`);
+    return { start: PLAIN_MARGIN.start, end: this.#stripFits + STRIP_AIR };
   }
 
   /** The strip's kind: its step and the day weeks start on. */
@@ -2877,6 +2911,8 @@ export class OsTimeline extends HTMLElement {
     return utilizationHtml(cells, axis, x, {
       group: !found.entry,
       minText: MIN_TEXT_WIDTH,
+      page: this.#stripPage,
+      widest: left ? '' : utilizationPercent(locale, 1),
       text: (value, index) =>
         left?.[index]?.text ?? (value.ratio === null ? '' : utilizationPercent(locale, value.ratio)),
       level: (_, index) => left?.[index]?.level,
