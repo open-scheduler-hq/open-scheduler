@@ -2602,6 +2602,11 @@ there, so the import tells nothing a create wouldn't. A file that can't be read,
 don't fit is 422 before any row. In a plugin, `open_scheduler.data_out.csv_import.import_resources(session, …)` does
 the same inside your own write.
 
+On PostgreSQL, imports of one type take turns, their dry runs too, and whoever books or edits a resource that an import
+changes waits until it ends; the resources it leaves as they are stay free. A plugin that imports several types' files
+in one write first calls `hold_for_import(session, [(type_id, csv), …])` of the same module, so that a booking of
+resources from two of the files waits for the import, and never the two for each other.
+
 **Calendar feeds.** A feed is a user's bookings as a calendar at a secret address, which Google Calendar, Outlook or
 Apple Calendar subscribe to. Nobody signs in when they fetch it, so the address is the key. Its secret is shown once,
 when the feed is made or rotated, and stored hashed; it reads that one feed and nothing else, and isn't a token for the

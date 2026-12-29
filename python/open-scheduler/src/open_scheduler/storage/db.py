@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, Final, cast
@@ -470,12 +470,15 @@ class Database:
         with self._turn(wait) as left:
             _begin_immediate(cast(sqlite3.Connection, s.connection().connection.dbapi_connection), left)
 
-    def lock_resources(self, s: OSSession, ids: Sequence[uuid.UUID]) -> None:
-        """Lock the resources' rows in id order (no deadlocks). On SQLite, BEGIN IMMEDIATE already serializes."""
+    def lock_resources(self, s: OSSession, ids: Collection[uuid.UUID], *, key_share: bool = False) -> None:
+        """Lock the resources' rows in id order (no deadlocks). On SQLite, BEGIN IMMEDIATE already serializes.
+
+        `key_share`: `FOR NO KEY UPDATE`, for a write that changes them and may take long: bookings wait for it all the
+        same, but not the foreign-key checks of rows that only point at them."""
         if not ids:
             return
         statement = select(Resource.id).where(Resource.id.in_(sorted(set(ids)))).order_by(Resource.id)
-        s.execute(statement.with_for_update()).all()
+        s.execute(statement.with_for_update(key_share=key_share)).all()
 
     def lock_calendars(self, s: OSSession) -> None:
         """Lock all of the tenant's calendars in id order, so changes to calendar parents take turns (M2 spec §3.2).
@@ -524,6 +527,16 @@ class Database:
         writes hold the row `FOR KEY SHARE` while they check their values against it."""
         statement = select(ResourceType).where(ResourceType.id == resource_type_id)
         s.execute(statement.with_for_update().execution_options(populate_existing=True)).all()
+
+    def lock_imports(self, s: OSSession, resource_type_ids: Collection[uuid.UUID]) -> None:
+        """Make the imports of these resource types take turns until the transaction ends (M10 spec §3.13): two that
+        name the same resources in two orders would each wait for a row the other has made or changed. Before any
+        other lock of the write. PostgreSQL transaction locks of their own, so only imports wait for them; on SQLite,
+        BEGIN IMMEDIATE already serializes writers."""
+        if self.dialect_name != "postgresql":
+            return
+        for id in sorted(set(resource_type_ids)):
+            s.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"open_scheduler.import:{id}"})
 
     def lock_unique(self, s: OSSession, resource_type_id: uuid.UUID) -> None:
         """Make the writes of a resource type's unique values take turns until the transaction ends (M10 spec §3.4):

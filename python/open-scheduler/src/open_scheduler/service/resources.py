@@ -229,6 +229,34 @@ class Resources:
             events.created(s, "resource", out, workspace_id=None, facts=facts)
             return visibility.redacted_resource(out, defs)
 
+    def take_import_turn(self, type_ids: Collection[uuid.UUID]) -> None:
+        """Inside a write, before anything it depends on is read: imports of these resource types take turns until the
+        write ends (`Database.lock_imports`)."""
+        with self._ctx.write() as s:
+            self._ctx.db.lock_imports(s, type_ids)
+
+    def hold_for_import(
+        self,
+        ids: Collection[uuid.UUID],
+        *,
+        type_ids: Collection[uuid.UUID],
+        unique_type_ids: Collection[uuid.UUID] = (),
+        workspace_id: uuid.UUID | None = None,
+    ) -> None:
+        """Inside a write that changes many resources one after another: hold them all from here to its end, so that it
+        never holds one that another write waits for while it waits for one of that write's. `ids`: those it changes;
+        `type_ids`: the types whose values it writes; `unique_type_ids`: those of them it writes unique values of;
+        `workspace_id`: the workspace it places resources in. In the order every write takes these locks: the
+        workspace, the types, their unique values, the resources by id."""
+        with self._ctx.write() as s:
+            db = self._ctx.db
+            db.lock_workspaces(s, [] if workspace_id is None else [workspace_id])
+            for id in sorted(set(type_ids)):
+                type_for_values(s, id, (), [])  # one deleted meanwhile is each row's error
+            for id in sorted(set(unique_type_ids)):
+                db.lock_unique(s, id)
+            db.lock_resources(s, ids, key_share=True)
+
     def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
         with self._ctx.write() as s:
             resource = get_or_404(s, Resource, id)

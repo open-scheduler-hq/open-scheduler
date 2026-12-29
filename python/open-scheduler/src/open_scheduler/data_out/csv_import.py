@@ -21,6 +21,10 @@ field, its description or (with a unique-field match) nothing of the external id
 what's stored. A cell starting with `'` and then a character a spreadsheet would run as a formula loses the `'` (the
 export's guard).
 
+On PostgreSQL an import holds everything it is about to change before it writes its first row, in the order every write
+takes its locks, and imports of one type take turns: a booking of two of its resources, or another import of them,
+waits for it, and never the two for each other. What the file leaves as it is isn't held.
+
 The tree's work is bounded, since the import holds the write while it does it: a path names at most 10 levels
 (`csv.path_too_deep`), and an import makes at most 500 groups (`csv.too_many_groups` on the row that would make
 more); either is its row's error, so nothing is kept."""
@@ -56,7 +60,7 @@ from ..schemas import (
 )
 from .csv_format import FORMULA_STARTS, parse_csv
 
-__all__ = ["MAX_CHARS", "MAX_NEW_GROUPS", "MAX_PATH", "MAX_ROWS", "ImportTree", "import_resources"]
+__all__ = ["MAX_CHARS", "MAX_NEW_GROUPS", "MAX_PATH", "MAX_ROWS", "ImportTree", "hold_for_import", "import_resources"]
 
 MAX_ROWS = 5_000
 MAX_PATH: Final = 10  # names in a path
@@ -95,7 +99,58 @@ def import_resources(
 
     `tree`: `workspace_id`'s tree, for a caller that imports several types' files in one write: it is read once, and
     they share the groups one import may make. An import that kept nothing leaves groups in it that aren't there, so
-    the next one needs a new `ImportTree`."""
+    the next one needs a new `ImportTree`. Such a caller first calls `hold_for_import` with all its files."""
+    importer, rows = _opened(session, csv, resource_type_id, match, workspace_id, columns or {}, tree)
+    try:
+        with session.write(dry_run=dry_run):
+            session.resources.take_import_turn([resource_type_id])
+            answer = importer.run(rows)
+            if dry_run or not answer.applied:
+                raise _RollBack(answer)
+    except _RollBack as back:
+        return back.answer.model_copy(update={"applied": False})
+    return answer
+
+
+def hold_for_import(
+    session: Session,
+    files: Sequence[tuple[uuid.UUID | None, str]],
+    *,
+    workspace_id: uuid.UUID | None = None,
+    match: str = "external_id",
+) -> None:
+    """For a caller that imports several types' files in one write, inside it and before the first: hold what all of
+    them are about to change, as one import does for its own file. `files`: each file's resource type (None: one the
+    write makes itself, whose resources are all new) and its text. A file that can't be read is passed over: its own
+    import says what's wrong with it."""
+    with session.write() as s:
+        if s.get_bind().dialect.name != "postgresql":
+            return  # SQLite's writes take turns as a whole
+        session.resources.take_import_turn([kind for kind, _ in files if kind is not None])
+        needs = _Needs(places=workspace_id is not None and any(kind is None for kind, _ in files))
+        tree: ImportTree | None = None  # read once: planning leaves it as it is
+        for kind, csv in files:
+            if kind is None:
+                continue
+            try:
+                importer, rows = _opened(session, csv, kind, match, workspace_id, {}, tree)
+            except SchedulerError:
+                continue
+            importer.add_needs(importer.planned(rows), needs)
+            tree = importer.tree
+        needs.hold(session, workspace_id)
+
+
+def _opened(
+    session: Session,
+    csv: str,
+    resource_type_id: uuid.UUID,
+    match: str,
+    workspace_id: uuid.UUID | None,
+    columns: Mapping[str, str],
+    tree: "ImportTree | None",
+) -> "tuple[_Import, list[list[str]]]":
+    """The file read as far as its header, and its rows; `ValidationFailed` or `NotFound` as `import_resources` says."""
     if len(csv) > MAX_CHARS:
         raise ValidationFailed([Issue("csv.too_large", ("csv",), {"limit": MAX_CHARS})])
     try:
@@ -108,16 +163,9 @@ def import_resources(
     if workspace_id is not None:
         session.workspaces.get(workspace_id)
     defs = {d.key: d for d in kind.field_defs}
-    names = _columns(header, columns or {}, defs)
+    names = _columns(header, columns, defs)
     _check_match(match, defs, names)
-    try:
-        with session.write(dry_run=dry_run):
-            answer = _Import(session, kind, defs, match, names, workspace_id, tree).run(rows)
-            if dry_run or not answer.applied:
-                raise _RollBack(answer)
-    except _RollBack as back:
-        return back.answer.model_copy(update={"applied": False})
-    return answer
+    return _Import(session, kind, defs, match, names, workspace_id, tree), rows
 
 
 # --- columns ---------------------------------------------------------------------------------------------------------
@@ -264,6 +312,25 @@ def _value(definition: FieldDef, text: str) -> object:
 # --- the import ------------------------------------------------------------------------------------------------------
 
 
+@dataclass
+class _Needs:
+    """What an import is about to change: the resources, the types it writes values of and those it writes unique
+    values of, and whether it places any resource in the workspace's tree."""
+
+    resources: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
+    types: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
+    unique: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
+    places: bool = False
+
+    def hold(self, session: Session, workspace_id: uuid.UUID | None) -> None:
+        session.resources.hold_for_import(
+            self.resources,
+            type_ids=self.types,
+            unique_type_ids=self.unique,
+            workspace_id=workspace_id if self.places else None,
+        )
+
+
 class _Import:
     def __init__(
         self,
@@ -295,22 +362,10 @@ class _Import:
         return unique_key(self.match_def, value)
 
     def run(self, raw_rows: Sequence[Sequence[str]]) -> ResourceImportOut:
-        rows = [self.read(number, cells) for number, cells in enumerate(raw_rows, start=1)]
-        self.index(rows)
-        named = {row.folded for row in rows if row.folded}
-        named |= {
-            self.fold(value)
-            for row in rows
-            for key, value in row.values.items()
-            if self.defs[key].type == FieldType.RESOURCE and isinstance(value, str)
-        }
-        self.known = self.existing(sorted(named))
-        self.find(rows)
-        if self.workspace_id is not None and self.tree is None:
-            self.tree = ImportTree(self.session, self.workspace_id)
-        for row in rows:
-            if not row.errors:
-                self.plan(row)
+        rows = self.planned(raw_rows)
+        needs = _Needs()
+        self.add_needs(rows, needs)
+        needs.hold(self.session, self.workspace_id)
         for row in self.ordered(rows):
             if not row.errors:
                 self.write(row)
@@ -327,6 +382,49 @@ class _Import:
             for row in rows
         ]
         return ResourceImportOut(applied=not any(row.errors for row in rows), rows=answer)
+
+    def planned(self, raw_rows: Sequence[Sequence[str]]) -> list[_Row]:
+        """The rows read, matched, and each one's outcome decided; nothing is written yet."""
+        rows = [self.read(number, cells) for number, cells in enumerate(raw_rows, start=1)]
+        self.index(rows)
+        named = {row.folded for row in rows if row.folded}
+        named |= {
+            self.fold(value)
+            for row in rows
+            for key, value in row.values.items()
+            if self.defs[key].type == FieldType.RESOURCE and isinstance(value, str)
+        }
+        self.known = self.existing(sorted(named))
+        self.find(rows)
+        if self.workspace_id is not None and self.tree is None:
+            self.tree = ImportTree(self.session, self.workspace_id)
+        for row in rows:
+            if not row.errors:
+                self.plan(row)
+        return rows
+
+    def add_needs(self, rows: Sequence[_Row], needs: _Needs) -> None:
+        """Add what writing the planned rows changes to `needs`."""
+        for row in rows:
+            if row.errors or row.outcome == "unchanged":
+                continue
+            needs.types.add(self.kind.id)
+            if row.resource_id is not None:
+                needs.resources.add(row.resource_id)
+            if self.sets_unique(row):
+                needs.unique.add(self.kind.id)
+            if self.tree is not None and not needs.places:
+                segments = _segments(row.cells.get("path", ""))
+                needs.places = row.resource_id is None or self.tree.moves(row.resource_id, segments)
+
+    def sets_unique(self, row: _Row) -> bool:
+        """Whether writing the row checks a unique field's value against the type's other resources: a new value."""
+        stored = row.seen.fields if row.seen is not None else {}
+        return any(
+            definition.unique
+            and (key in row.refs or (key in row.values and row.values[key] not in ("", stored.get(key))))
+            for key, definition in self.defs.items()
+        )
 
     # reading and matching
 

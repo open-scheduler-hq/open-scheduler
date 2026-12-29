@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+import open_scheduler.data_out.csv_import as csv_import
 from open_scheduler.data_out.csv_import import import_resources
 from open_scheduler.errors import ValidationFailed
 from open_scheduler.hooks import User
@@ -294,3 +295,106 @@ def test_a_category_deleted_and_a_booking_of_its_type_at_once(
         assert [issue.code for issue in outcomes[second].issues] == ["reference.not_found"]
     else:
         assert isinstance(outcomes[second], CategoryInUse)
+
+
+# --- beside writes that take no turn of the catalogue's ---------------------------------------------------------------
+
+
+@pytest.fixture
+def paused(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[threading.Event, threading.Event]]:
+    """The first import from now on stops after its first row, holding all it holds: an event for that, and one that
+    lets it go on."""
+    began, go = threading.Event(), threading.Event()
+    write = csv_import._Import.write  # pyright: ignore[reportPrivateUsage]
+
+    def slowly(self: Any, row: Any) -> None:
+        write(self, row)
+        if not began.is_set():
+            began.set()
+            go.wait(10)
+
+    monkeypatch.setattr(csv_import._Import, "write", slowly)  # pyright: ignore[reportPrivateUsage]
+    yield began, go
+    go.set()
+
+
+def _beside(
+    paused: tuple[threading.Event, threading.Event], first: Callable[[], Any], second: Callable[[], Any]
+) -> list[Any]:
+    """What `first`, an import that is `paused`, and `second`, which waits for it, answered."""
+    began, go = paused
+    outcomes: list[Any] = [None, None]
+
+    def run(index: int, work: Callable[[], Any]) -> None:
+        outcomes[index] = work()
+
+    threads = [threading.Thread(target=run, args=each) for each in enumerate((first, second))]
+    threads[0].start()
+    assert began.wait(10)
+    threads[1].start()
+    threads[1].join(0.5)
+    waited = threads[1].is_alive()
+    go.set()
+    for thread in threads:
+        thread.join(20)
+    assert waited, outcomes
+    return outcomes
+
+
+@pytest.mark.parametrize("there", [True, False], ids=["changed", "new"])
+@pytest.mark.parametrize("several", [True, False], ids=["parts", "items"])
+def test_advanceds_import_of_the_same_items_in_another_order_takes_turns_with_equipments(
+    shop: Shop, paused: tuple[threading.Event, threading.Event], there: bool, several: bool
+) -> None:
+    """The one under Advanced knows nothing of the catalogue: the library makes imports of one type take turns."""
+    loan = shop.types["loan"]
+    if there:
+        for tag in ("A-1", "A-2"):
+            shop.item(tag, "loan", external_id=tag)
+    one, two = "A-1,Laptop 1,Berlin\n", "A-2,Laptop 2,Berlin\n"
+    header = "external_id,name,path\n"
+    advanced = {"resource_type_id": loan, "match": "external_id", "workspace_id": shop.workspace}
+    part = {"category_id": loan, "csv": header + one + two}
+    outcomes = _beside(
+        paused,
+        _post(shop, IMPORT, {"parts": [part]}) if several else _post(shop, ITEMS, part),
+        _post(shop, "/plugins/csv/resources/import", {**advanced, "csv": header + two + one}),
+    )
+    assert [status for status, _ in outcomes] == [200, 200], outcomes
+    ours = outcomes[0][1]["parts"][0]["rows"] if several else outcomes[0][1]["rows"]
+    assert [row["outcome"] for row in ours] == ["update" if there else "create"] * 2
+    assert [row["outcome"] for row in outcomes[1][1]["rows"]] == ["unchanged"] * 2
+
+
+@pytest.mark.parametrize("new", [None, 0, 2], ids=["two there", "a new one first", "a new one last"])
+@pytest.mark.parametrize("counted", [False, True], ids=["plain", "counted"])
+def test_an_import_holds_the_items_of_all_its_categories_from_its_start(
+    shop: Shop, paused: tuple[threading.Event, threading.Event], new: int | None, counted: bool
+) -> None:
+    """A booking of an item of each category, under a type made in Advanced, waits for the import, and the
+    import never for the booking; `counted`: the type has a rule for which its bookings hold the workspace first."""
+    items = {preset: shop.item(preset, preset, external_id=preset) for preset in ("loan", "instrument")}
+    rule = {"kind": "concurrent", "max": 9, "scope": "workspace", "booking_type_ids": [], "on_violation": "reject"}
+    both = shop.call(
+        "POST",
+        "/booking-types",
+        {"workspace_id": shop.workspace, "name": "Both", "granularity": "minute", "rules": [rule] * counted},
+        status=201,
+    )
+    # the category whose item has the higher id comes first: the booking takes them the other way round
+    order = sorted(items, key=lambda preset: items[preset], reverse=True)
+    parts: list[dict[str, Any]] = [
+        {"category_id": shop.types[preset], "csv": f"external_id,name\n{preset},New name {preset}\n"}
+        for preset in order
+    ]
+    if new is not None:
+        parts.insert(new, {"new_category": {"name": "Cameras"}, "csv": _rows("C", 2)})
+    booking = {
+        "booking_type_id": both["id"],
+        "resources": [{"resource_id": item} for item in items.values()],
+        "start": "2026-12-14T08:00:00Z",
+        "end": "2026-12-14T09:00:00Z",
+    }
+    outcomes = _beside(paused, _post(shop, IMPORT, {"parts": parts}), _post(shop, "/bookings", booking))
+    assert [status for status, _ in outcomes] == [200, 201], outcomes
+    assert outcomes[0][1]["applied"]

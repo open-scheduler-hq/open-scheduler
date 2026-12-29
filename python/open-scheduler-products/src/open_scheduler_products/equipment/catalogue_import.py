@@ -2,7 +2,8 @@
 external id, into Equipment's tree (a row's `path` names its groups); all rows or none. A file with several categories
 comes in parts, each one category's rows, in one write that also makes the categories it lacks. Imports, and
 their checks, take turns with each other (`lock_imports`); one that may make categories also does with the writes that
-add or rename one (`lock_catalogue`)."""
+add or rename one (`lock_catalogue`). What all the parts change is held before the first of them is written, so that a
+booking never holds what a later part waits for."""
 
 import uuid
 from typing import Annotated
@@ -12,7 +13,7 @@ from pydantic_core import PydanticCustomError
 
 import open_scheduler.data_out.csv_import as csv_import
 from open_scheduler.data_out.csv_format import parse_csv
-from open_scheduler.data_out.csv_import import ImportTree, import_resources
+from open_scheduler.data_out.csv_import import ImportTree, hold_for_import, import_resources
 from open_scheduler.engine.fields import Issue
 from open_scheduler.errors import ValidationFailed
 from open_scheduler.schemas import IMPORT_MAX_CHARS, ResourceImportOut, ResourceImportRowOut
@@ -142,6 +143,8 @@ def import_catalogue(session: SchedulerSession, data: CatalogueImportIn, *, perm
             lock_imports(s, workspace)
             if not data.dry_run:  # a check keeps no category: whoever adds one needn't wait for it
                 lock_catalogue(s, workspace)
+            if len(data.parts) > 1:  # one part's import holds what it changes itself, before its first row
+                hold_for_import(session, [(p.category_id, p.csv) for p in data.parts], workspace_id=workspace)
             answer = _import_parts(session, workspace, data.parts, dry_run=data.dry_run)
             if data.dry_run or not answer.applied:
                 raise _KeepNothing(answer)
