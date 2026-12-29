@@ -230,6 +230,22 @@ describe.each([
     await says('none');
   });
 
+  it('closes at once also when its link was pressed twice before it was drawn, as a double click does', async () => {
+    at(list);
+    await says('none');
+    const link = screen.getByRole('link', { name: 'One' });
+    act(() => {
+      link.click();
+      link.click();
+    });
+    await says('a/1');
+    press('Close');
+    await says('none');
+    expect(where()).toBe(list);
+    await back();
+    await screen.findByText('before');
+  });
+
   it('takes along what it needs, and leaves none of it behind', async () => {
     at(list);
     follow('Add');
@@ -304,6 +320,21 @@ describe('a page that writes its own query', () => {
     await says('none');
     await waitFor(() => expect(where()).toBe('/views?week=2'));
     expect(weeks.mock.calls.flat()).not.toContain('1');
+  });
+
+  it('asks for one step back, no more, when the page writes while they close', async () => {
+    at('/views?week=1');
+    press('Two');
+    await says('two');
+    const go = vi.spyOn(window.history, 'go');
+    // The step back comes later than what is written now. (Here it is dropped then; a browser takes it.)
+    act(() => {
+      screen.getByRole('button', { name: 'Close' }).click();
+      screen.getByRole('button', { name: 'Next week' }).click();
+    });
+    await screen.findByText('week: 2');
+    expect(go.mock.calls).toEqual([[-1]]);
+    go.mockRestore();
   });
 
   it('is as a link in them has it, where they lead to the page anew', async () => {

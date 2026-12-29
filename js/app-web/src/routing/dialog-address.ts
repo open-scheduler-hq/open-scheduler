@@ -37,19 +37,32 @@ function useAddress(
 ): DialogAddress {
   const location = useLocation();
   const navigate = useNavigate();
-  /** The step of the history that was closed: a second call finds it gone already. */
-  const closed = useRef<string | null>(null);
-  useEffect(() => {
-    // It has closed. The browser's Forward leads to the same step, which can then be closed again.
-    if (closed.current !== location.key) closed.current = null;
-  }, [location.key]);
-
+  /** The step of the history that was closed, and what it opened: a second call finds it gone already. */
+  const closed = useRef<{ key: string; value: string } | null>(null);
   const link: DialogAddress['link'] = (next, more = {}) => {
     const [path, query] = withValue(location, next);
     for (const [name, given] of Object.entries(more)) query.set(name, given);
     // What is before it is the page: `close` goes back there.
     return { to: address(path, query), state: { over: true } };
   };
+  const close = () => {
+    if (value === null || closed.current?.key === location.key) return;
+    closed.current = { key: location.key, value };
+    if ((location.state as { over?: unknown } | null)?.over === true) navigate(-1);
+    else navigate(address(...without(location)), { replace: true });
+  };
+  const wentBack = useNavigationType() === 'POP';
+  const again = useRef(close);
+  again.current = close;
+  useEffect(() => {
+    const last = closed.current;
+    if (!last || last.key === location.key) return;
+    // It has closed. The browser's Forward leads to the same step, which can then be closed again.
+    closed.current = null;
+    // A link pressed twice before it was drawn (a double click) made two steps: the one before opens the same.
+    // (Where the page wrote its own query meanwhile, the step back is still to come.)
+    if (wentBack && last.value === value) again.current();
+  }, [location.key, value, wentBack]);
   return {
     value,
     link,
@@ -57,12 +70,7 @@ function useAddress(
       const { to, state } = link(next, more);
       navigate(to, { state });
     },
-    close() {
-      if (value === null || closed.current === location.key) return;
-      closed.current = location.key;
-      if ((location.state as { over?: unknown } | null)?.over === true) navigate(-1);
-      else navigate(address(...without(location)), { replace: true });
-    },
+    close,
   };
 }
 
