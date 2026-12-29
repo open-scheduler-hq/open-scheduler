@@ -55,7 +55,7 @@ server = ["uvicorn>=0.34"]
 secrets = ["cryptography>=44"]
 
 [project.scripts]
-open-scheduler = "open_scheduler.cli:main"
+open-scheduler = "open_scheduler.cli:run"
 
 [build-system]
 requires = ["hatchling>=1.27"]

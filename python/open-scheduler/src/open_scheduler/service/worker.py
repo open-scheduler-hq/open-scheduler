@@ -64,6 +64,8 @@ class Worker:
         self._thread: threading.Thread | None = None
         self._maintain_at = 0.0  # `time.monotonic()` of the next pruning: at once
         self._failing: set[str] = set()
+        self.left = False
+        """Whether a stop didn't wait for all of its jobs."""
 
     @property
     def ended(self) -> bool:
@@ -114,11 +116,7 @@ class Worker:
             _log.info("the worker was interrupted: it waits for the jobs it runs")
             if thread.ident is None:  # it hasn't begun, and may never: there is no loop to wait for
                 self._ended.set()
-            try:
-                return self.stop(drain)
-            except BaseException:  # another stop, which waits for nothing more
-                self._say_left()
-                raise
+            return self.stop(drain)
         if ends and not isinstance(ends[0], KeyboardInterrupt):
             raise ends[0]
         return self._finish(drain)
@@ -129,8 +127,12 @@ class Worker:
         deadline = None if timeout is None else time.monotonic() + timeout
         self._stopping.set()
         self._wake.set()
-        self._ended.wait(timeout)  # a claim under way hands its jobs to the pool first
-        return self._finish(None if deadline is None else max(0.0, deadline - time.monotonic()))
+        try:
+            self._ended.wait(timeout)  # a claim under way hands its jobs to the pool first
+            return self._finish(None if deadline is None else max(0.0, deadline - time.monotonic()))
+        except BaseException:  # another stop, which waits for nothing more
+            self._say_left()
+            raise
 
     def _finish(self, timeout: float | None) -> bool:
         finished = self._drain(timeout)
@@ -143,6 +145,7 @@ class Worker:
         came may have broken off a wait for it."""
         left = [f"{job.kind} {job.id}" for job in list(self._running.values())]
         if left:
+            self.left = True
             _log.warning(
                 "the worker stopped while %d of its jobs still ran: %s; one the process's end cuts short runs again "
                 "within %g minutes",

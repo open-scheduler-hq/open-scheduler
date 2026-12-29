@@ -3,8 +3,10 @@
 At the start it builds the app (`checked_server`), migrates the database or checks it, and says what it serves. At a
 stop the hub closes first, so open streams end at once with `restart` (`closing`) and their clients reconnect to another
 engine; then uvicorn waits up to 30 seconds for the other requests, and the lifespan stops the worker, up to 30
-seconds for its jobs (decision 7). Both signals end with exit code 0."""
+seconds for its jobs (decision 7). Both signals end with exit code 0, or with 1 when the work wasn't finished: the
+database not yet migrated, or jobs still running, which the log names."""
 
+import contextlib
 import logging
 import socket
 import sys
@@ -14,15 +16,16 @@ from typing import TYPE_CHECKING, Final
 from .. import __version__
 from ..hooks import Hooks
 from ..secrets import SecretError, check_fingerprint
-from ..stopping import stops_raise
+from ..stopping import stops_ignored, stops_raise
 from .app import HooksFactory, ServerState, checked_server, server_state
 from .database import DatabaseNotReady, prepare_database
 from .settings import EngineSettings, masked_url
 
 if TYPE_CHECKING:
     from ..identity import JwtSettings, KeyRing
+    from ..service import Scheduler
 
-__all__ = ["GRACE_S", "KEEP_ALIVE_S", "serve"]
+__all__ = ["GRACE_S", "KEEP_ALIVE_S", "STOPPED_EARLY", "clean_up", "serve"]
 
 _log = logging.getLogger("open_scheduler.server")
 
@@ -31,6 +34,7 @@ GRACE_S: Final = 30  # for the requests still running at a stop, then for the wo
 # proxy that sends a request just as the server hangs up answers it with 502; some load balancers wait longer still.
 KEEP_ALIVE_S: Final = 130
 _FORMAT: Final = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+STOPPED_EARLY: Final = "stopped before the database was ready: no migration is half applied, and the next start goes on"
 _KEYS: Final = {
     "pem": "public keys",
     "secret": "a shared secret",
@@ -41,6 +45,16 @@ _KEYS: Final = {
 
 def _error(message: str) -> None:
     print(f"error: {message}", file=sys.stderr, flush=True)
+
+
+def clean_up(scheduler: "Scheduler") -> None:
+    """The lifespan's work, when uvicorn stopped before running it, and the database's connections. Another stop ends
+    the wait for the worker's jobs, which its log then names."""
+    scheduler.hub.close()
+    with contextlib.suppress(KeyboardInterrupt), stops_raise():
+        scheduler.stop_worker(GRACE_S)
+    with stops_ignored():
+        scheduler.db.engine.dispose()
 
 
 def _tokens(jwt: "JwtSettings") -> str:
@@ -72,7 +86,7 @@ def serve(
     plugins: Sequence[object] = (),
 ) -> int:
     """Run the engine for `settings` until stopped; the exit code: 0 after a stop, 1 when it can't start (each problem
-    printed to stderr). `hooks`, `keys` and `plugins` as for `create_server`."""
+    printed to stderr) or a stop left work unfinished. `hooks`, `keys` and `plugins` as for `create_server`."""
     try:
         import uvicorn
     except ImportError:
@@ -85,26 +99,15 @@ def serve(
             _error(problem)
         return 1
     state = server_state(app)
-    try:
-        try:
-            with stops_raise():
-                prepare_database(state.database, state.migrations, migrate=settings.migrate)
-        except DatabaseNotReady as error:
-            _error(error.reason)
-            return 1
-        except KeyboardInterrupt:
-            _error("stopped before the database was ready")
-            return 1
-        if state.scheduler.secrets is not None:
-            try:
-                warning = check_fingerprint(state.database, state.scheduler.secrets)
-            except SecretError as error:
-                _error(str(error))
-                return 1
-            if warning is not None:
-                _log.warning("%s", warning)
-        _announce(settings, state, own_hooks=hooks is not None)
-        config = uvicorn.Config(
+    hub = state.scheduler.hub
+
+    class Server(uvicorn.Server):
+        async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+            hub.close()  # the streams end now, before uvicorn waits for connections to close
+            await super().shutdown(sockets)
+
+    server = Server(
+        uvicorn.Config(
             app,
             host=settings.host,
             port=settings.port,
@@ -118,14 +121,25 @@ def serve(
             timeout_graceful_shutdown=GRACE_S,
             server_header=False,
         )
-        hub = state.scheduler.hub
-
-        class Server(uvicorn.Server):
-            async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
-                hub.close()  # the streams end now, before uvicorn waits for connections to close
-                await super().shutdown(sockets)
-
-        server = Server(config)
+    )
+    try:
+        try:
+            with stops_raise():
+                prepare_database(state.database, state.migrations, migrate=settings.migrate)
+                if state.scheduler.secrets is not None:
+                    warning = check_fingerprint(state.database, state.scheduler.secrets)
+                    if warning is not None:
+                        _log.warning("%s", warning)
+                _announce(settings, state, own_hooks=hooks is not None)
+        except DatabaseNotReady as error:
+            _error(error.reason)
+            return 1
+        except SecretError as error:
+            _error(str(error))
+            return 1
+        except KeyboardInterrupt:
+            _error(STOPPED_EARLY)
+            return 1
         try:
             with stops_raise():  # uvicorn raises a signal it caught again once it has stopped
                 server.run()
@@ -133,8 +147,6 @@ def serve(
             pass
         except SystemExit as stopped:  # uvicorn exits when it can't listen, having logged why
             return stopped.code if isinstance(stopped.code, int) else 1
-        return 0 if server.started else 1
     finally:
-        state.scheduler.hub.close()  # the lifespan's work, when uvicorn stopped before running it
-        state.scheduler.stop_worker(GRACE_S)
-        state.database.engine.dispose()
+        clean_up(state.scheduler)
+    return 0 if server.started and not state.scheduler.worker_left_jobs else 1

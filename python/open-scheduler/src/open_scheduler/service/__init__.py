@@ -483,6 +483,7 @@ class Scheduler:
         """Whether this scheduler makes and delivers notices: its hooks have `get_user` (M7 spec §2.6)."""
         self._notice_kinds = notices.kinds_for(self)
         self._worker: Worker | None = None
+        self._stopped: Worker | None = None  # the last one stopped
         self._worker_lock = threading.Lock()
         self.schedules_on = schedules
         self.locale = locale
@@ -626,6 +627,12 @@ class Scheduler:
         worker = self._worker
         return worker is not None and not worker.ended
 
+    @property
+    def worker_left_jobs(self) -> bool:
+        """Whether this scheduler's worker, once stopped, didn't wait for all of its jobs: the time for them was up, or
+        another stop came. Its log names them; a command that ran it says so in its exit code."""
+        return self._stopped is not None and self._stopped.left
+
     def start_worker(self, *, threads: int = THREADS, poll_every: timedelta = POLL_EVERY) -> None:
         """Start a worker in this process, in threads of its own (M3 spec §7.2): `threads` (4) run the jobs of every
         tenant, as soon as a write through this scheduler queues them, and those of other processes when it checks,
@@ -649,6 +656,8 @@ class Scheduler:
         end in their threads, or, if the process ends first, run again once their lease runs out."""
         with self._worker_lock:
             worker, self._worker = self._worker, None
+            if worker is not None:
+                self._stopped = worker
         return worker.stop(timeout) if worker is not None else True
 
     def run_worker(
@@ -669,6 +678,7 @@ class Scheduler:
             return worker.run(drain=drain)
         finally:
             with self._worker_lock:
+                self._stopped = worker
                 if self._worker is worker:
                     self._worker = None
 

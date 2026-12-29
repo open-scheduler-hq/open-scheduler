@@ -59,6 +59,27 @@ def test_a_migration_stopped_halfway_leaves_the_database_as_it_was(empty_engine:
     assert schema_diff(empty_engine) == []
 
 
+def test_a_stop_as_a_table_is_rebuilt_comes_out_as_itself(empty_engine: Engine) -> None:
+    """SQLite rebuilds a table to change it, and Alembic drops the new one when that fails. A stop there has closed the
+    connection, so that failed too, with an error that hid the stop: a traceback instead of a line."""
+    if empty_engine.dialect.name != "sqlite":
+        pytest.skip("only SQLite rebuilds tables")
+
+    def stop_as_the_old_table_goes(*args: object) -> None:
+        if str(args[2]).strip() == "DROP TABLE os_booking_type":
+            raise KeyboardInterrupt
+
+    event.listen(empty_engine, "after_cursor_execute", stop_as_the_old_table_goes)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            migrate(empty_engine)
+    finally:
+        event.remove(empty_engine, "after_cursor_execute", stop_as_the_old_table_goes)
+    assert inspect(empty_engine).get_table_names() == []
+    migrate(empty_engine)
+    assert schema_diff(empty_engine) == []
+
+
 def test_host_tables_and_host_alembic_history_are_left_alone(empty_engine: Engine) -> None:
     host_metadata.create_all(empty_engine)
     with empty_engine.begin() as connection:

@@ -19,7 +19,7 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, PendingRollbackError
 
 if TYPE_CHECKING:
     from ..plugins import Plugins
@@ -139,7 +139,24 @@ def migration_connection(engine: Engine) -> Generator[Connection]:
     Python's sqlite3 opens transactions only for DML, so each CREATE TABLE would commit at once and a failure or a stop
     halfway would leave tables without their version row; an explicit BEGIN IMMEDIATE holds the DDL too, and takes
     the write lock, so the whole history commits or none of it.
+
+    A stop comes out as itself: SQLAlchemy closes the connection at a KeyboardInterrupt, and Alembic, halfway through
+    rebuilding a table, then fails to drop its new one there, with an error that would hide the stop.
     """
+    try:
+        with _in_a_transaction(engine) as connection:
+            yield connection
+    except PendingRollbackError as error:
+        behind = error.__context__
+        while behind is not None and not isinstance(behind, KeyboardInterrupt):
+            behind = behind.__context__
+        if behind is None:
+            raise
+        raise behind from None
+
+
+@contextmanager
+def _in_a_transaction(engine: Engine) -> Generator[Connection]:
     with engine.connect() as connection:
         if engine.dialect.name != "sqlite":
             with connection.begin():

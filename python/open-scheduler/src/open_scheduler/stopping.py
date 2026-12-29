@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from sys import UnraisableHookArgs
 
-__all__ = ["Stopped", "interrupted", "stops_raise"]
+__all__ = ["Stopped", "interrupted", "stops_end", "stops_ignored", "stops_raise"]
 
 _AGAIN_S: Final = 0.01
 _LOCK_NOT_HELD: Final = {"release unlocked lock", "cannot release un-acquired lock"}  # a Lock's words, and an RLock's
@@ -118,4 +118,29 @@ def stops_raise() -> Generator[None]:
             with contextlib.suppress(Stopped):  # a second stop is one with the first
                 time.sleep(0.002)
         for signum, before in reversed(previous.items()):
+            signal.signal(signum, before if before is not None else signal.SIG_DFL)
+
+
+def stops_end() -> None:
+    """SIGTERM and SIGINT do nothing from here on, for a command whose exit code is settled: one that comes while
+    Python itself ends (a second Ctrl+C, or a wrapper's stop beside the terminal's) would replace that code with 143,
+    or with 130 and a traceback."""
+    if threading.current_thread() is threading.main_thread():
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(signum, signal.SIG_IGN)
+
+
+@contextlib.contextmanager
+def stops_ignored() -> Generator[None]:
+    """SIGTERM and SIGINT do nothing meanwhile: for the short cleaning up of a command that ends anyway, which a second
+    stop would only cut off. Outside the main thread it changes nothing."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = {signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGINT)}
+    stops_end()
+    try:
+        yield
+    finally:
+        for signum, before in previous.items():
             signal.signal(signum, before if before is not None else signal.SIG_DFL)

@@ -12,7 +12,9 @@ import threading
 import time
 import traceback
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -46,8 +48,8 @@ from open_scheduler.schemas import RoleIn, RolePatch, WebhookIn, WebhookSecretOu
 from open_scheduler.secrets import SecretBox, check_fingerprint, key_from_text
 from open_scheduler.service import JobsRun, Scheduler
 from open_scheduler.storage import Database
-from open_scheduler.storage.migrate import alembic_config
-from open_scheduler.storage.models import Event
+from open_scheduler.storage.migrate import alembic_config, revisions
+from open_scheduler.storage.models import Event, Job
 
 from .conftest import POSTGRES_URL, REAL_ENTRY_POINTS, library_entry_points
 from .plugins.notes import NOTES, Note
@@ -93,6 +95,96 @@ def test_db_upgrade_creates_the_tables_and_can_run_again(tmp_path: Path, capsys:
     finally:
         engine.dispose()
     assert {"os_workspace", "os_booking", "os_alembic_version"} <= tables
+
+
+@pytest.fixture
+def stops_fail_one_test() -> Iterator[None]:
+    """A SIGTERM the command doesn't take ends it with 143, as it would its process: one test fails, not the run."""
+
+    def end(*args: object) -> None:
+        sys.exit(143)
+
+    before = signal.signal(signal.SIGTERM, end)
+    yield
+    signal.signal(signal.SIGTERM, before)
+
+
+def stopped_at(statement: str, stop: signal.Signals, *argv: str) -> int:
+    """The command's exit code when `stop` comes as it runs `statement`, and again while it cleans up."""
+    dispose = Engine.dispose
+
+    def stop_there(*args: object) -> None:  # (connection, cursor, statement, ...)
+        if str(args[2]).strip().startswith(statement):
+            signal.raise_signal(stop)
+
+    def stop_again(self: Engine, close: bool = True) -> None:
+        signal.raise_signal(stop)
+        dispose(self, close)
+
+    event.listen(Engine, "after_cursor_execute", stop_there)
+    try:
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setattr(Engine, "dispose", stop_again)
+            return main(argv)
+    except KeyboardInterrupt:  # it would end pytest itself
+        pytest.fail("the stop escaped the command")
+    finally:
+        event.remove(Engine, "after_cursor_execute", stop_there)
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("statement", ["CREATE TABLE os_booking_type", "DROP TABLE os_booking_type"])
+def test_a_stop_as_db_upgrade_migrates_is_a_line_and_exit_code_1(
+    statement: str, stop: signal.Signals, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It ended with 143 without a word, or with a traceback and 130. Nothing is half migrated, and the next run goes
+    on. The second statement is one of a table rebuilt, where Alembic's own cleaning up hid the stop."""
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    assert stopped_at(statement, stop, "db", "upgrade", "--url", url) == 1
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert printed.err == (
+        "error: stopped before the database was up to date: no migration is half applied; run "
+        "`open-scheduler db upgrade` again to finish\n"
+    )
+    assert tables(url) == set()
+    assert main(["db", "upgrade", "--url", url]) == 0
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+def test_a_stop_after_db_upgrade_is_done_leaves_its_answer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = upgraded(tmp_path, capsys)
+
+    def stopped(*args: Any) -> object:
+        signal.raise_signal(signal.SIGTERM)
+        return revisions(*args)
+
+    module = import_module("open_scheduler.storage.migrate")  # the package has a function of that name
+    monkeypatch.setattr(module, "revisions", stopped)
+    assert stopped_at("nothing runs this", signal.SIGTERM, "db", "upgrade", "--url", url) == 0
+    assert capsys.readouterr().out.startswith("database is up to date (")
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+def test_a_stop_as_db_downgrade_runs_leaves_the_plugins_tables(
+    stop: signal.Signals, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    plugin = ("--url", url, "--plugin", NOTES_PLUGIN)
+    assert main(["db", "upgrade", *plugin]) == 0
+    capsys.readouterr()
+    assert stopped_at("DROP TABLE", stop, "db", "downgrade", *plugin, "--plugin", "notes", "base") == 1
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err) == (
+        "",
+        "error: stopped before notes was downgraded: its tables are as they were\n",
+    )
+    assert tables(url) >= NOTES_TABLES
+    assert main(["db", "downgrade", *plugin, "--plugin", "notes", "base"]) == 0
 
 
 def test_every_command_hides_a_failed_statements_values(tmp_path: Path) -> None:
@@ -751,6 +843,47 @@ def test_a_stop_while_the_signals_handlers_change_is_graceful_too(
     finally:
         real(signal.SIGTERM, before)
     assert code == 0 and changes >= change
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+@pytest.mark.skipif(sys.platform == "win32", reason="no signal can be sent to one thread there")
+def test_a_worker_stopped_twice_says_in_its_exit_code_that_a_job_still_ran(
+    worker_env: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    url = upgraded(tmp_path, capsys)
+    db = Database(url)
+    with db.session("acme") as s:
+        s.add(Job(tenant_id="acme", kind="files.cleanup", payload={}, run_at=datetime(2026, 1, 1, tzinfo=UTC)))
+        s.commit()
+    db.engine.dispose()
+    runs, release, main_thread = threading.Event(), threading.Event(), threading.get_ident()
+
+    def held(*_: object) -> None:
+        runs.set()
+        release.wait(30)
+
+    def stop_twice() -> None:
+        assert runs.wait(20)
+        signal.pthread_kill(main_thread, signal.SIGTERM)
+        deadline = time.monotonic() + 20
+        while "waits for the jobs it runs" not in caplog.text and time.monotonic() < deadline:
+            time.sleep(0.01)
+        signal.pthread_kill(main_thread, signal.SIGTERM)
+
+    worker_env.setattr("open_scheduler.service.jobs.run", held)
+    threading.Thread(target=stop_twice, daemon=True).start()
+    try:
+        assert main(["worker", "--url", url]) == 1
+    except KeyboardInterrupt:  # it would end pytest itself
+        pytest.fail("the stop escaped the worker command")
+    finally:
+        release.set()
+    assert capsys.readouterr().out.endswith("worker stopped\n")
+    assert "1 of its jobs still ran: files.cleanup" in caplog.text
 
 
 # --- plugins (M4 spec §2.3, §6) -----------------------------------------------------------------------------------

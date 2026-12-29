@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from importlib.metadata import entry_points
 
 import pytest
 
@@ -162,3 +163,37 @@ def test_a_failed_reset_is_still_logged() -> None:
     code, out, err = ended("SIGTERM", *(line.format(during="raise OSError('gone')") for line in POOL))
     assert (code, out) == (0, "went on\nnext step\ncleaned up\n")
     assert "Exception during reset or similar" in err and "OSError: gone" in err
+
+
+@both
+def test_a_second_stop_as_a_command_ends_changes_nothing(stop: str) -> None:
+    """The terminal's and a wrapper's come milliseconds apart, so the second one may find the command cleaning up, or
+    Python itself ending. It ended with 143, or with 130 and a traceback."""
+    script = f"""
+import atexit, signal, sys
+from open_scheduler import cli
+from open_scheduler.stopping import stops_ignored, stops_raise
+stop = signal.{stop}
+before = signal.getsignal(stop)
+try:
+    with stops_raise():
+        signal.raise_signal(stop)
+except KeyboardInterrupt:
+    with stops_ignored():
+        signal.raise_signal(stop)
+    assert signal.getsignal(stop) == before
+    print("cleaned up", flush=True)
+class Late:
+    def __del__(self): signal.raise_signal(stop)
+late = Late()  # goes as Python ends, after what atexit runs
+atexit.register(signal.raise_signal, stop)
+cli.main = lambda: 3
+cli.run()
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+    assert (done.returncode, done.stdout, done.stderr) == (3, "cleaned up\n", "")
+
+
+def test_the_installed_command_is_the_one_whose_exit_code_no_late_stop_changes() -> None:
+    [command] = entry_points(group="console_scripts", name="open-scheduler")
+    assert command.value == "open_scheduler.cli:run"

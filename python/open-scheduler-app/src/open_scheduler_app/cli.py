@@ -223,6 +223,7 @@ def _serve(args: argparse.Namespace, context: "CommandContext") -> int:
 
 def _migrate(args: argparse.Namespace, context: "CommandContext") -> int:
     from open_scheduler.server import DatabaseNotReady
+    from open_scheduler.stopping import stops_raise
 
     from .secrets import SecretError
     from .start import migrate_app
@@ -231,7 +232,14 @@ def _migrate(args: argparse.Namespace, context: "CommandContext") -> int:
     if settings is None or not _usable(settings, make=True):
         return 1
     try:
-        warnings = migrate_app(settings)
+        with stops_raise():
+            warnings = migrate_app(settings)
+    except KeyboardInterrupt:
+        _error(
+            "stopped before the database was ready: no migration is half applied; run `open-scheduler app migrate` "
+            "again to finish"
+        )
+        return 1
     except DatabaseNotReady as error:
         _error(error.reason)
         return 1

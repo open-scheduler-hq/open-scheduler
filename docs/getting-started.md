@@ -1864,10 +1864,11 @@ at startup and `stop_worker()` at shutdown, as the demo host does. To run jobs i
 `OPEN_SCHEDULER_NOTICE_RETENTION`, `OPEN_SCHEDULER_WEBHOOK_TIMEOUT` and
 `OPEN_SCHEDULER_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`, and your app's key in `OPEN_SCHEDULER_SECRET_KEY` (or `_FILE`), which
 opens the secrets it sealed; without it, a database with sealed secrets stops the worker at its start. It stops at
-Ctrl+C or SIGTERM, after the jobs it runs (up to 30 seconds). It has no hooks, so it leaves notices' jobs to a worker that has them (section 20). Workers on several
-processes and machines can run side by side: each job runs on one of them at a time, and again after 5 minutes if
-that one died. Every day, the worker prunes the events older than `event_retention`, the notices older than
-`notice_retention` (section 20), done jobs after 7 days, failed ones and webhook attempts after 30.
+Ctrl+C or SIGTERM, after the jobs it runs (up to 30 seconds), and exits 1 when some still ran. It has no hooks, so it
+leaves notices' jobs to a worker that has them (section 20). Workers on several processes and machines can run side by
+side: each job runs on one of them at a time, and again after 5 minutes if that one died. Every day, the worker prunes
+the events older than `event_retention`, the notices older than `notice_retention` (section 20), done jobs after 7 days,
+failed ones and webhook attempts after 30.
 `Scheduler.run_due_jobs()` runs what's due in the calling thread, as above, for tests and scripts. It, and the
 worker, first queue the schedules' jobs (section 6), unless the `Scheduler` says `schedules=False`.
 
@@ -3943,8 +3944,10 @@ engines, workers and `db upgrade` alike (section 13).
 **Stopping.** `SIGTERM` and `SIGINT` end the live streams at once with `restart`, so their clients reconnect to another
 engine; then the engine waits up to 30 seconds for the other requests and up to 30 seconds for the running jobs, and
 exits 0. Give it that long: `stop_grace_period: 75s` in compose, `terminationGracePeriodSeconds: 75` in Kubernetes
-(`docker stop` waits 10 seconds unless told `-t 75`). A worker stops the same way; a second signal ends its wait. The
-log names the jobs that still ran, and each runs again within 5 minutes.
+(`docker stop` waits 10 seconds unless told `-t 75`). A worker stops the same way; a second signal ends its wait. Where
+jobs still ran, the exit code is 1; the log names them, and each runs again within 5 minutes. A stop during a
+migration, at the start or in `db upgrade`, says so in one line and exits 1 too: no migration is half applied, and the
+next start or `db upgrade` goes on from there.
 
 **The image,** `deploy/engine/Dockerfile` (its README covers running it): `ENTRYPOINT ["tini", "-s", "--",
 "open-scheduler"]` and `CMD ["serve"]`, so `worker`, `db upgrade` and `roles bootstrap` run from it too; uid 10001;

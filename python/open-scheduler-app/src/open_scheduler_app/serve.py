@@ -6,6 +6,7 @@ headers from `FORWARDED_ALLOW_IPS`, no `Server` header, streams closed first at 
 requests and the worker's jobs. `worker` runs the jobs with the app's hooks, and the housekeeping, for deployments
 whose web processes run with `RUN_JOBS=false`."""
 
+import contextlib
 import logging
 import socket
 import sys
@@ -15,8 +16,8 @@ from starlette.applications import Starlette
 
 from open_scheduler.plugins import PluginError
 from open_scheduler.server import DatabaseNotReady
-from open_scheduler.server.serve import GRACE_S, KEEP_ALIVE_S
-from open_scheduler.stopping import stops_raise
+from open_scheduler.server.serve import GRACE_S, KEEP_ALIVE_S, STOPPED_EARLY, clean_up
+from open_scheduler.stopping import stops_ignored, stops_raise
 
 from . import __version__
 from .app import create_app
@@ -79,22 +80,15 @@ def serve(settings: AppSettings) -> int:
         return 1
     app, state = built.app, built.state
     engine = settings.engine
-    try:
-        try:
-            with stops_raise():
-                for warning in start(state, migrate=engine.migrate):
-                    _log.warning("%s", warning)
-        except DatabaseNotReady as error:
-            _error(error.reason)
-            return 1
-        except StartError as error:
-            _error(str(error))
-            return 1
-        except KeyboardInterrupt:
-            _error("stopped before the database was ready")
-            return 1
-        _announce(state)
-        config = uvicorn.Config(
+    hub = state.scheduler.hub
+
+    class Server(uvicorn.Server):
+        async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+            hub.close()  # the streams end now, before uvicorn waits for connections to close
+            await super().shutdown(sockets)
+
+    server = Server(
+        uvicorn.Config(
             app,
             host=engine.host,
             port=engine.port,
@@ -107,14 +101,22 @@ def serve(settings: AppSettings) -> int:
             timeout_graceful_shutdown=GRACE_S,
             server_header=False,
         )
-        hub = state.scheduler.hub
-
-        class Server(uvicorn.Server):
-            async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
-                hub.close()  # the streams end now, before uvicorn waits for connections to close
-                await super().shutdown(sockets)
-
-        server = Server(config)
+    )
+    try:
+        try:
+            with stops_raise():
+                for warning in start(state, migrate=engine.migrate):
+                    _log.warning("%s", warning)
+                _announce(state)
+        except DatabaseNotReady as error:
+            _error(error.reason)
+            return 1
+        except StartError as error:
+            _error(str(error))
+            return 1
+        except KeyboardInterrupt:
+            _error(STOPPED_EARLY)
+            return 1
         try:
             with stops_raise():  # uvicorn raises a signal it caught again once it has stopped
                 server.run()
@@ -122,11 +124,9 @@ def serve(settings: AppSettings) -> int:
             pass
         except SystemExit as stopped:  # uvicorn exits when it can't listen, having logged why
             return stopped.code if isinstance(stopped.code, int) else 1
-        return 0 if server.started else 1
     finally:
-        state.scheduler.hub.close()  # the lifespan's work, when uvicorn stopped before running it
-        state.scheduler.stop_worker(GRACE_S)
-        state.database.engine.dispose()
+        clean_up(state.scheduler)
+    return 0 if server.started and not state.scheduler.worker_left_jobs else 1
 
 
 def worker(settings: AppSettings) -> int:
@@ -161,9 +161,11 @@ def worker(settings: AppSettings) -> int:
         except KeyboardInterrupt:
             pass  # it came before the worker's loop, which catches it, or again while that waited for its jobs
         print("worker stopped", flush=True)
-        return 0
+        return 1 if state.scheduler.worker_left_jobs else 0  # its log names them
     finally:
         if keeper is not None:
-            keeper.stop()
-        state.scheduler.hub.close()
-        state.database.engine.dispose()
+            with contextlib.suppress(KeyboardInterrupt), stops_raise():  # another stop ends the wait for its round
+                keeper.stop()
+        with stops_ignored():
+            state.scheduler.hub.close()
+            state.database.engine.dispose()

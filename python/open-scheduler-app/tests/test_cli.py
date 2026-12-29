@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import Engine, event, select
 from starlette.testclient import TestClient
 
 from open_scheduler import cli
@@ -546,6 +546,41 @@ def test_a_stop_right_after_the_worker_started_is_graceful_too(
         signal.signal(signal.SIGTERM, before)
     assert code == 0
     assert out.getvalue().endswith("worker stopped\n")
+
+
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+def test_a_stop_as_app_migrate_runs_is_a_line_and_exit_code_1(
+    stop: signal.Signals, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It ended with 143 without a word, or with a traceback and 130. Nothing is half migrated: the next run goes on."""
+    environ(fresh(tmp_path))
+
+    def end(*args: object) -> None:
+        sys.exit(143)  # as a SIGTERM nobody takes ends a process
+
+    before = signal.signal(signal.SIGTERM, end)
+
+    def stop_there(*args: object) -> None:  # (connection, cursor, statement, ...)
+        if str(args[2]).strip().startswith("CREATE TABLE osa_"):
+            signal.raise_signal(stop)
+
+    event.listen(Engine, "after_cursor_execute", stop_there)
+    try:
+        code = run("app", "migrate")
+    except KeyboardInterrupt:  # it would end pytest itself
+        pytest.fail("the stop escaped the command")
+    finally:
+        event.remove(Engine, "after_cursor_execute", stop_there)
+        signal.signal(signal.SIGTERM, before)
+    assert code == 1
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert printed.err.endswith(
+        "error: stopped before the database was ready: no migration is half applied; run `open-scheduler app migrate` "
+        "again to finish\n"
+    )
+    assert "Traceback" not in printed.err
+    assert run("app", "migrate") == 0
 
 
 def free_port() -> int:

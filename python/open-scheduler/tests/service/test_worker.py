@@ -315,6 +315,7 @@ def test_a_second_stop_names_the_jobs_it_no_longer_waits_for(
     finally:
         kind.release.set()
     assert f"1 of its jobs still ran: {job_names(scheduler.db)[0]};" in caplog.text
+    assert scheduler.worker_left_jobs
 
 
 def test_stop_returns_once_the_running_jobs_finish(

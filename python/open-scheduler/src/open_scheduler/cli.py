@@ -45,7 +45,7 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from . import __version__, env
 from .env import Retention as _Retention
 from .env import Timeout as _Timeout
-from .stopping import stops_raise
+from .stopping import stops_end, stops_ignored, stops_raise
 
 if TYPE_CHECKING:
     from .file_settings import FileSettings
@@ -654,10 +654,20 @@ def _upgrade(url: str, plugins: _Plugins) -> int:
     registry = Plugins(plugins.given, disabled=plugins.disabled)
     engine = _migration_engine(url)
     try:
-        migrate_histories(engine, registry)
-        found = revisions(engine, registry)
+        with stops_raise():
+            migrate_histories(engine, registry)
+        with stops_ignored():  # the work is done: a stop from here on comes too late
+            found = revisions(engine, registry)
+    except KeyboardInterrupt:
+        print(
+            "error: stopped before the database was up to date: no migration is half applied; run "
+            "`open-scheduler db upgrade` again to finish",
+            file=sys.stderr,
+        )
+        return 1
     finally:
-        engine.dispose()
+        with stops_ignored():
+            engine.dispose()
     histories = ", ".join(f"{name} {current or 'none'}" for name, (current, _) in found.items())
     print(f"database is up to date ({histories})")
     return 0
@@ -675,14 +685,19 @@ def _downgrade(parser: argparse.ArgumentParser, url: str, plugins: _Plugins, nam
         parser.error(f"--plugin {name}: no plugin of that name runs with migrations (those that do: {having})")
     engine = _migration_engine(url)
     try:
-        try:
+        with stops_raise():
             downgrade_plugin(engine, registry, name, revision)
-        except CommandError as error:
-            print(f"error: {error}", file=sys.stderr)
-            return 1
-        now = revisions(engine, registry)[name][0]
+        with stops_ignored():  # the work is done: a stop from here on comes too late
+            now = revisions(engine, registry)[name][0]
+    except CommandError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print(f"error: stopped before {name} was downgraded: its tables are as they were", file=sys.stderr)
+        return 1
     finally:
-        engine.dispose()
+        with stops_ignored():
+            engine.dispose()
     print(f"downgraded {name} to base: its tables are dropped" if now is None else f"downgraded {name} to {now}")
     return 0
 
@@ -799,9 +814,10 @@ def _worker(url: str, plugins: _Plugins, settings: _WorkerSettings) -> int:
             print(f"worker started ({'; '.join(notes)})", flush=True)  # from here on a stop is graceful
             scheduler.run_worker()
         print("worker stopped", flush=True)
+        return 1 if scheduler.worker_left_jobs else 0  # its log names them
     finally:
-        database.engine.dispose()
-    return 0
+        with stops_ignored():
+            database.engine.dispose()
 
 
 def _keyed(scheduler: "Scheduler", settings: _WorkerSettings) -> str | None:
@@ -1028,5 +1044,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
 
+def run() -> None:
+    """The `open-scheduler` command: `main`, whose exit code no late stop changes."""
+    code = main()
+    stops_end()
+    sys.exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    run()
