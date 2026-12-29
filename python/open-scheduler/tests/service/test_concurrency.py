@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import text
 from starlette.requests import Request
 
-from open_scheduler.errors import Conflict, SchedulerError, Stale, ValidationFailed
+from open_scheduler.errors import Conflict, InUse, SchedulerError, Stale, ValidationFailed
 from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.plugins import BookingCheck, Finding, hookimpl
 from open_scheduler.schemas import (
@@ -31,7 +31,7 @@ from open_scheduler.schemas import (
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
 
-from .build import at, book, booking_type, place, resource, workspace
+from .build import at, book, booking_type, place, resource, resource_type, workspace
 from .conftest import ALICE
 
 
@@ -188,6 +188,44 @@ def test_an_edit_locks_the_resource_its_booking_was_just_moved_to(db: Database) 
     with scheduler.session("acme", ALICE) as s:
         window = s.bookings.list(ws.id, start=at(10), end=at(11)).items
     assert [[r.resource_id for r in item.resources] for item in window] == [[b.id]]
+
+
+# --- a type deleted while something is made of it ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("what", ["a resource", "a booking"])
+def test_a_type_isnt_deleted_while_something_is_made_of_it(scheduler: Scheduler, db: Database, what: str) -> None:
+    """The deletion waits until what is being made is there, and is refused as it is when it was there before."""
+    if db.dialect_name != "postgresql":
+        pytest.skip("SQLite runs one write at a time")
+    with scheduler.session("acme", ALICE) as s:
+        ws = workspace(s)
+        kind = resource_type(s)
+        scope = resource(s, "Microscope")
+        place(s, ws, scope)
+        type_ = booking_type(s, ws)
+    outcome: list[object] = []
+
+    def deleting() -> None:
+        with scheduler.session("acme", ALICE) as s:
+            try:
+                s.resource_types.delete(kind.id) if what == "a resource" else s.booking_types.delete(type_.id)
+                outcome.append(None)
+            except Exception as error:
+                outcome.append(error)
+
+    thread = threading.Thread(target=deleting)
+    with scheduler.session("acme", ALICE) as s, s.write():
+        if what == "a resource":
+            resource(s, "Camera", type_=kind)
+        else:
+            book(s, type_, at(1), at(2), scope)
+        thread.start()
+        assert wait_until(lambda: waiting_for_a_lock(db))
+    thread.join(10)
+    [error] = outcome
+    assert isinstance(error, InUse), error
+    assert error.code == ("resource_type.in_use" if what == "a resource" else "booking_type.in_use")
 
 
 # --- tree writes ------------------------------------------------------------------------------------------------------

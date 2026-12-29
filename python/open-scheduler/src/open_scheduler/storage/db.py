@@ -517,14 +517,14 @@ class Database:
 
     def lock_booking_type(self, s: OSSession, booking_type_id: uuid.UUID) -> None:
         """Lock a booking type's row until the write ends (`FOR UPDATE`; SQLite's write lock already holds it), and
-        read it again: its prototype checks (M10 spec §3.6) must see no booking slip in."""
+        read it again: its deletion and its prototype checks (M10 spec §3.6) must see no booking slip in."""
         statement = select(BookingType).where(BookingType.id == booking_type_id)
         s.execute(statement.with_for_update().execution_options(populate_existing=True)).all()
 
     def lock_resource_type(self, s: OSSession, resource_type_id: uuid.UUID) -> None:
         """Lock a resource type's row until the write ends (`FOR UPDATE`; SQLite's write lock already holds it), and
-        read it again: a field made unique (M10 spec §3.4) must see every resource written meanwhile, and resource
-        writes hold the row `FOR KEY SHARE` while they check their values against it."""
+        read it again: its deletion and a field made unique (M10 spec §3.4) must see every resource written meanwhile,
+        and resource writes hold the row `FOR KEY SHARE` while they check their values against it."""
         statement = select(ResourceType).where(ResourceType.id == resource_type_id)
         s.execute(statement.with_for_update().execution_options(populate_existing=True)).all()
 

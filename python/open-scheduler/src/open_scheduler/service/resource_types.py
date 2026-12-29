@@ -142,6 +142,7 @@ class ResourceTypes:
             resource_type = get_or_404(s, ResourceType, id)
             target = Write(op="delete", record=resource_type_out(resource_type))
             self._ctx.authorize("resource_type.write", target)  # M10 spec §3.1
+            self._ctx.db.lock_resource_type(s, id)  # resources being made of it end first, and are found then
             if s.scalar(select(Resource.id).where(Resource.resource_type_id == id).limit(1)) is not None:
                 raise InUse("resources still use this resource type", code="resource_type.in_use")
             events.deleted(s, "resource_type", resource_type_out(resource_type), workspace_id=None)
