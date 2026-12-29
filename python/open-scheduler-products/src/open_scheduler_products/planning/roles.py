@@ -252,6 +252,8 @@ def add_role(session: SchedulerSession, context: PlanningContext, data: RoleIn) 
     location's week, as the plugin after `roles_check`."""
     kind = role_type(session)
     with session.write() as s, session.as_plugin():
+        # before the location's calendar: a new person's write holds the tree and then locks every calendar
+        session.nodes.hold([context.workspace_id])
         given: dict[str, object] = {}  # its capacity: the type's default, the plan's day
         if (location := _first_location(s)) is not None:
             given["calendar_id"] = location

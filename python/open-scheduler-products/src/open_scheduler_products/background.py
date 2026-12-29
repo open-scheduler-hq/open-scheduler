@@ -85,6 +85,7 @@ def _handle(handling: Handling) -> None:
             sync_trees(session, [])
     elif event.type == "resource.deleted":
         with session.write() as s:
+            hold_trees(session)  # the directory and the trees, before the lock on every calendar
             for calendar in session.calendars.list(external_id=own_calendar_external_id(subject), limit=1).items:
                 session.calendars.delete(calendar.id)
             s.execute(delete(PersonCapacityRow).where(PersonCapacityRow.person_id == subject))

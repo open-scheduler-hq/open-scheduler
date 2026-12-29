@@ -215,8 +215,9 @@ def _team_labels(session: SchedulerSession, kind: uuid.UUID) -> dict[str, str]:
 def hold_trees(session: SchedulerSession) -> None:
     """Lock now, in id order, every tree `sync_trees` may write later in this write, as the plugin: the workspaces of
     the products that hold People. A write that changes people's rows and then places them calls it right after the
-    directory row, before it holds a quota or a person: whoever else locks a tree (an import, the deletion of a group,
-    a booking under a rejecting limit on how many at once) locks it before those. Without People it does nothing."""
+    directory row (an import: after its turn), before it holds a calendar, a quota or a person: whoever else locks a
+    tree (an import, a new open role, the deletion of a group, a booking under a rejecting limit on how many at once)
+    locks it before those. Without People it does nothing."""
     with session.write() as s:
         if lock_directory(s) is not None:
             session.nodes.hold([workspace.id for workspace in session.products.workspaces(uses_people=True)])

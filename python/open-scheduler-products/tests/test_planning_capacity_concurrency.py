@@ -18,14 +18,18 @@ from open_scheduler.hooks import User
 from open_scheduler.schemas import BookingIn
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
-from open_scheduler_products import importing, people
+from open_scheduler_products import background, importing, people
 from open_scheduler_products.importing import PeopleImportIn, import_people
 from open_scheduler_products.people import PersonPatch, update_person
+from open_scheduler_products.planning import roles
+from open_scheduler_products.planning.access import roles_check
+from open_scheduler_products.sync import own_calendar_external_id
 
 from .helpers import OWNER
-from .people_helpers import PEOPLE, Place, place_at
-from .planning_helpers import activate_planning
+from .people_helpers import LOCATIONS, PEOPLE, Place, place_at
+from .planning_helpers import API, activate_planning
 from .test_planning_capacity import NOW, allocate, capacity, day, location
+from .test_sync import tree
 
 
 @pytest.fixture
@@ -108,13 +112,13 @@ def meanwhile(
     real = getattr(module, at)
     outcomes: dict[str, Any] = {"waited": False}
 
-    def gated(session: Any, id: uuid.UUID) -> Any:
+    def gated(session: Any, *given: Any) -> Any:
         if after:
-            done = real(session, id)
+            done = real(session, *given)
             hold(session)
             return done
         hold(session)
-        return real(session, id)
+        return real(session, *given)
 
     def hold(session: Any) -> None:
         if written.is_set():
@@ -182,3 +186,50 @@ def test_an_import_and_a_booking_on_the_person_at_once_both_go_through(place: Pl
     assert outcomes["people"].applied
     assert place.call("GET", f"{PEOPLE}/{anna}", status=200)["hours_per_day"] == 7
     assert len(bookings(place, anna)) == 2
+
+
+def test_an_open_role_and_a_new_person_at_once_both_go_through(place: Place, monkeypatch: Any) -> None:
+    """The role is made on the first location's calendar and placed in the plan. The person's write holds the plan's
+    tree and then every calendar, for one of their own: so the role's holds the tree first too."""
+    plan = activate_planning(place)
+
+    def add(session: SchedulerSession) -> Any:
+        with session.write():
+            return roles.add_role(session, roles_check(session), roles.RoleIn(name="Designer"))
+
+    def person(_: SchedulerSession) -> Any:
+        return place.call("POST", PEOPLE, {"name": "Ben", "fields": {}}, status=201)
+
+    outcomes = meanwhile(place, monkeypatch, roles, add, person, at="ensure_group")
+    assert outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
+    assert tree(place, plan.workspace) == {None: ["Ben"], "Open roles": ["Designer"]}
+
+
+def _location_deleted(place: Place, hamburg: str) -> Any:
+    return place.call("DELETE", f"{LOCATIONS}/{hamburg}", status=204)
+
+
+def _role_added(place: Place, _: str) -> Any:
+    return place.call("POST", f"{API}/roles", {"name": "Designer"}, status=201)
+
+
+@pytest.mark.parametrize("other", [_location_deleted, _role_added])
+def test_a_person_deleted_under_advanced_is_cleaned_up_beside_another_write(
+    place: Place, monkeypatch: Any, other: Any
+) -> None:
+    """The plugin's handler deletes their calendar, for which it holds every calendar, and their team's empty group:
+    the directory and the trees come first, as in every write of People's."""
+    plan = activate_planning(place)
+    hamburg = location(place, "Hamburg", "08:00", "15:00")
+    anna = plan.person("Anna", location=hamburg, team="Engineering")
+    assert "Engineering" in tree(place, plan.workspace)
+    place.call("DELETE", f"/resources/{anna}", status=204)
+
+    def cleaned_up(_: SchedulerSession) -> Any:
+        place.run_jobs()
+
+    outcomes = meanwhile(place, monkeypatch, background, cleaned_up, lambda _: other(place, hamburg), at="sync_trees")
+    assert outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
+    params = {"external_id": own_calendar_external_id(uuid.UUID(anna))}
+    assert place.call("GET", "/calendars", status=200, params=params)["items"] == []
+    assert "Engineering" not in tree(place, plan.workspace)
