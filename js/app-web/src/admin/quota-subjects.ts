@@ -3,8 +3,8 @@
  * organization's resources (named from every page of them, the tree's read one by one past a cut read), marked when
  * it isn't in this workspace's tree, and offered for new grants from the tree; `per: user`, a person, named from the
  * members for the organization's admins (disabled ones too) or else from the people list (active members), and
- * chosen by name; `per: group`, one of the groups it covers, named through the library as in a field for people, and
- * marked once the quota doesn't cover it any more; `per: workspace`, the one subject `""`, the whole workspace. A
+ * chosen by name; `per: group`, one of the groups it covers, named through the library as in a field for people, by its
+ * id where the host has no name for it, and marked once the quota doesn't cover it any more; `per: workspace`, the one subject `""`, the whole workspace. A
  * subject not found says so.
  */
 import { ProblemError, principalSource } from '@open-scheduler/core';
@@ -90,9 +90,22 @@ export async function readSubjects(
   };
 }
 
+/** What `read` gives; null where the server refuses it with this status. */
+async function unless<T>(status: number, signal: AbortSignal, read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (signal.aborted) throw error;
+    const refusal = error instanceof ProblemError ? new ApiProblem(error.problem) : problemOf(error);
+    if (refusal.problem.status !== status) throw refusal;
+    return null;
+  }
+}
+
 /**
  * The groups a quota covers, and those taken out of it whose grants and allowances it keeps. Whoever may not look
- * groups up (no admin) gets no names here: their balances bring them.
+ * groups up (no admin) gets no names here: their balances bring them. Where the host can't look groups up at all, the
+ * balances' names stand for all to choose from, or else the ids.
  */
 async function groupsOf(clients: Clients, signal: AbortSignal, quota: QuotaOut, t: Translate): Promise<Subjects> {
   const { library } = clients;
@@ -101,23 +114,32 @@ async function groupsOf(clients: Clients, signal: AbortSignal, quota: QuotaOut, 
     params: { path: { quota_id: quota.id }, query: { limit: PAGE, ...(cursor ? { cursor } : {}) } },
     signal,
   });
-  let names: ReadonlyMap<string, string>;
-  try {
+  /** Whose grants and allowances there are; a private type's only for whoever may see private details. */
+  const kept = async () => {
     const [grants, allowances] = await Promise.all([
       everyPage((cursor) => unwrap(library.GET('/v1/quotas/{quota_id}/grants', page(cursor)))),
       everyPage((cursor) => unwrap(library.GET('/v1/quotas/{quota_id}/allowances', page(cursor)))),
     ]);
-    const kept = [...grants.items, ...allowances.items].map((entry) => entry.subject);
-    const ids = [...new Set([...covered, ...kept])];
-    const found = await principalSource(library).name(ids.map((id) => `group:${id}`));
-    names = new Map(found.filter((group) => group.known).map((group) => [group.id, group.name]));
-  } catch (error) {
-    if (signal.aborted) throw error;
-    const refusal = error instanceof ProblemError ? new ApiProblem(error.problem) : problemOf(error);
-    if (refusal.problem.status !== 403 && refusal.problem.status !== 501) throw refusal;
-    return { per: quota.per, options: [], name: (subject) => subject, found: () => false };
-  }
-  const nameOf = (id: string) => names.get(id) ?? t('app.quotas.goneGroup');
+    return [...grants.items, ...allowances.items].map((entry) => entry.subject);
+  };
+  const found = async (): Promise<[string, string][]> => {
+    const ids = [...new Set([...covered, ...((await unless(403, signal, kept)) ?? [])])];
+    const groups = await principalSource(library).name(ids.map((id) => `group:${id}`));
+    return groups.filter((group) => group.known).map((group) => [group.id, group.name]);
+  };
+  const brought = async (): Promise<[string, string][]> => {
+    const balances = await everyPage((cursor) => unwrap(library.GET('/v1/quotas/{quota_id}/balances', page(cursor))));
+    return balances.items.flatMap(({ subject, subject_name: name }) =>
+      name && name !== subject ? [[subject, name] as [string, string]] : [],
+    );
+  };
+  const looked = await unless(403, signal, async () => {
+    const named = await unless(501, signal, found);
+    return named ?? (await unless(403, signal, brought)) ?? [];
+  });
+  if (!looked) return { per: quota.per, options: [], name: (subject) => subject, found: () => false };
+  const names = new Map(looked);
+  const nameOf = (id: string) => names.get(id) ?? t('app.quotas.unknownGroup', { id });
   return {
     per: quota.per,
     options: covered.map((id) => ({ value: id, label: nameOf(id) })).sort((a, b) => a.label.localeCompare(b.label)),

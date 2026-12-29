@@ -41,8 +41,13 @@ export function Balances(props: {
   const [date, setDate] = useState(() => todayIn(props.zone));
   const [only, setOnly] = useState('');
   const quotaId = props.quota.id;
-  // One the quota has stopped covering isn't asked for: the server would refuse it.
-  const left = only !== '' && props.subjects && !props.subjects.options.some((option) => option.value === only);
+  // One the quota has stopped covering isn't asked for: the server would refuse it. The quota knows it first, right
+  // after an edit; its subjects are read again after that.
+  const left =
+    only !== '' &&
+    (props.quota.per === 'group'
+      ? !(props.quota.group_ids ?? []).includes(only)
+      : props.subjects && !props.subjects.options.some((option) => option.value === only));
   const asked = left ? '' : only;
   const paged = usePaged<BalanceOut>(
     (cursor, signal) =>

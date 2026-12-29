@@ -28,6 +28,8 @@ const HOURS = quotaOut({
   group_ids: ['g-phys', 'g-chem'],
 });
 const NOBODY = quotaOut({ ...HOURS, id: 'q-none', name: 'Left over', group_ids: [] });
+/** Two of its groups the host can't name: the balances bring their ids. */
+const UNNAMED = quotaOut({ ...HOURS, id: 'q-unnamed', name: 'Unnamed', group_ids: ['g-x1', 'g-x2', 'g-chem'] });
 const PRIVATE = quotaOut({ ...HOURS, id: 'q-private', name: 'Sick hours', booking_type_ids: ['bt-sick'] });
 
 function grant(id: string, subject: string): Schemas['QuotaGrantOut'] {
@@ -47,7 +49,7 @@ function grant(id: string, subject: string): Schemas['QuotaGrantOut'] {
 }
 
 function api(options: { admin?: boolean } = {}, routes: Record<string, Handler> = {}) {
-  let quotas: Schemas['QuotaOut'][] = [HOURS, NOBODY, PRIVATE];
+  let quotas: Schemas['QuotaOut'][] = [HOURS, NOBODY, UNNAMED, PRIVATE];
   return adminApi({
     'GET /api/v1/me': () => json({ user: { id: 'u-alice', groups: [] }, tenant_admin: true }),
     'GET /api/v1/workspaces': () =>
@@ -81,6 +83,11 @@ function api(options: { admin?: boolean } = {}, routes: Record<string, Handler> 
     'GET /api/v1/quotas/{quota_id}/balances': (request) => {
       const groups = quotas.find((item) => item.id === request.params.quota_id)?.group_ids ?? [];
       const wanted = request.query.getAll('subject');
+      if (wanted.some((id) => !groups.includes(id))) {
+        return refused(422, 'validation_failed', {
+          errors: [{ code: 'value.invalid', path: ['subject', 0], params: { reason: 'group_not_covered' } }],
+        });
+      }
       const names: Record<string, string> = { 'g-chem': 'Chemistry', 'g-phys': 'Physics' };
       return json({
         items: groups
@@ -203,10 +210,19 @@ describe('the page of a quota per group', () => {
     expect(facts()).toContain('Each group');
     expect(await firstCells('Balances')).toEqual(['Physics', 'Chemistry']);
     expect(await firstCells('Grants')).toEqual([
-      'A group that’s gone (not in this quota)',
       'Alumni (not in this quota)',
       'Chemistry',
+      'Unknown group g-lost (not in this quota)',
     ]);
+  });
+
+  it('tells two groups the host can’t name apart by their ids', async () => {
+    renderApp(`${BASE}/q-unnamed`, api());
+    await waitFor(() => expect(facts()).toContain('Chemistry, Unknown group g-x1, Unknown group g-x2'));
+    const only = (await screen.findByLabelText('Only')) as HTMLSelectElement;
+    const offered = ['Everyone', 'Chemistry', 'Unknown group g-x1', 'Unknown group g-x2'];
+    expect([...only.options].map((option) => option.textContent)).toEqual(offered);
+    expect(await firstCells('Balances')).toEqual(['Unknown group g-x1', 'Unknown group g-x2', 'Chemistry']);
   });
 
   it('shows one group alone', async () => {
@@ -216,6 +232,23 @@ describe('the page of a quota per group', () => {
     await waitFor(async () => expect(await firstCells('Balances')).toEqual(['Physics']));
     const read = sent(fake.requests, 'GET', '/api/v1/quotas/q-lab/balances').at(-1);
     expect(read?.query.getAll('subject')).toEqual(['g-phys']);
+  });
+
+  it('asks for no balance of the one group shown once an edit has taken it out', async () => {
+    const fake = api();
+    renderApp(`${BASE}/q-lab`, fake);
+    await choose(await screen.findByLabelText('Only'), 'Chemistry');
+    await waitFor(async () => expect(await firstCells('Balances')).toEqual(['Chemistry']));
+    const before = sent(fake.requests, 'GET', '/api/v1/quotas/q-lab/balances').length;
+    const dialog = await editing('Lab hours');
+    await waitFor(() => expect(chips(dialog)).toEqual(['Physics', 'Chemistry']));
+    dropLast(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await closedSaying('Saved.', 'Edit');
+    await waitFor(async () => expect(await firstCells('Balances')).toEqual(['Physics']));
+    const after = sent(fake.requests, 'GET', '/api/v1/quotas/q-lab/balances').slice(before);
+    expect(after.map((request) => request.query.getAll('subject'))).not.toContainEqual(['g-chem']);
+    expect(chosen(screen.getByLabelText('Only'))).toBe('Everyone');
   });
 
   it('adds a grant for a group picked from its list', async () => {
@@ -269,5 +302,29 @@ describe('the page of a quota per group', () => {
     expect(await firstCells('Balances')).toEqual(['Physics', 'Chemistry']);
     expect(facts()).not.toContain('Groups');
     expect(screen.queryByLabelText('Only')).toBeNull();
+  });
+
+  it('offers the groups by the balances’ names where the host can’t look groups up', async () => {
+    const fake = api({}, { 'GET /api/v1/principals': () => refused(501, 'principals.unsupported') });
+    renderApp(`${BASE}/q-lab`, fake);
+    await waitFor(() => expect(facts()).toContain('Chemistry, Physics'));
+    expect(await firstCells('Grants')).toContain('Unknown group g-old (not in this quota)');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a grant' }));
+    const dialog = within(await opened('Add a grant'));
+    const group = dialog.getByLabelText('Group') as HTMLSelectElement;
+    expect([...group.options].map((option) => option.textContent)).toEqual(['', 'Chemistry', 'Physics']);
+  });
+
+  it('offers them by their ids where nothing names them', async () => {
+    const more: Record<string, Handler> = {
+      'GET /api/v1/principals': () => refused(501, 'principals.unsupported'),
+      'GET /api/v1/quotas/{quota_id}/balances': () => refused(403, 'forbidden'),
+    };
+    renderApp(`${BASE}/q-lab`, api({}, more));
+    const form = within(await screen.findByRole('form', { name: 'Compute usage again' }));
+    await choose(form.getByLabelText('Whose'), 'One group');
+    const group = form.getByLabelText('Group') as HTMLSelectElement;
+    const offered = ['', 'Unknown group g-chem', 'Unknown group g-phys'];
+    expect([...group.options].map((option) => option.textContent)).toEqual(offered);
   });
 });
