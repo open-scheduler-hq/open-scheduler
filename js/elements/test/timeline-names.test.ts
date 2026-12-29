@@ -86,7 +86,7 @@ describe("a timeline's names", () => {
 
   it('keep their two lines where a plugin says something under them, which has the third', () => {
     expect(NOTED.map((rule) => [rule.selectors.length, Object.fromEntries(rule.declarations)])).toEqual([
-      [1, { 'line-height': 'min(1lh, 33px)' }],
+      [1, { 'line-height': 'min(1lh, max(33px, 2.06em))' }],
       [1, { '-webkit-line-clamp': '3', 'line-clamp': '3' }],
     ]);
     expect(NOTED.map((rule) => rule.selectors[0]?.startsWith(NARROW))).toEqual([false, true]);
@@ -100,12 +100,36 @@ describe("a timeline's names", () => {
     const wide = ALL.filter((rule) => rule.selectors.includes('.b-tree-cell-value:has(> .os-resource-note)'));
     const note = ALL.filter((rule) => rule.selectors.includes('.os-resource-note'));
     const most = [...wide, ...note].map((rule) => {
-      const [, part, pixels] = rule.declarations.get('line-height')?.match(/^min\(([\d.]+)lh, (\d+)px\)$/) ?? [];
-      return [Number(part), Number(pixels)];
+      const length = /^min\(([\d.]+)lh, max\((\d+)px, ([\d.]+)em\)\)$/.exec(rule.declarations.get('line-height') ?? '');
+      return length?.slice(1).map(Number) ?? [];
     });
-    // As they'd be else, the note's smaller by its text; together never higher than Bryntum's row.
+    // As they'd be else, the note's smaller by its text; together never higher than the row, in either text.
     expect(most.map(([part]) => part)).toEqual([1, 0.8]);
-    expect(most.reduce((sum, [, pixels = Number.NaN]) => sum + pixels, 0)).toBeLessThanOrEqual(60);
+    const [name = [], said = []] = most;
+    const row = /^var\(--os-row-height, max\((\d+)px, ([\d.]+)em\)\)$/.exec(
+      ALL.find((rule) => rule.selectors.includes('.os-timeline .os-row-height'))?.declarations.get('height') ?? '',
+    );
+    expect((name[1] ?? 0) + (said[1] ?? 0)).toBeLessThanOrEqual(Number(row?.[1]));
+    expect(
+      (name[2] ?? 0) + (said[2] ?? 0) * Number.parseFloat(note[0]?.declarations.get('font-size') ?? ''),
+    ).toBeLessThanOrEqual(Number(row?.[2]));
+  });
+
+  it('get rows and a column that grow with a text larger than a page’s usual 16 px, and never with one of 16', () => {
+    const lengths = ['.os-timeline .os-row-height', '.os-name-width', '.os-narrow .os-name-width'].map((selector) => {
+      const own = ALL.findLast((rule) => rule.selectors.includes(selector))?.declarations;
+      return own?.get('height')?.startsWith('var(') ? own.get('height') : own?.get('width');
+    });
+    const sizes = lengths.map((length) =>
+      /max\((\d+)px, (?:min\()?([\d.]+)em/
+        .exec(length ?? '')
+        ?.slice(1)
+        .map(Number),
+    );
+    expect(sizes.map((size) => size?.[0])).toEqual([60, 260, 120]);
+    for (const [pixels = 0, em = 0] of sizes.map((size) => size ?? [])) expect(em * 16).toBe(pixels);
+    // Most of a small element is the plan's, whatever the text.
+    for (const length of lengths.slice(1)) expect(length).toMatch(/, 40%\)\)$/);
   });
 
   it('stay on one line on a wide element, as before', () => {

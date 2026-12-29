@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-/** `--os-row-height` (M11 spec §4): Bryntum lays its rows out in pixels, so the property's length is measured. */
+/**
+ * `--os-row-height` (M11 spec §4) and the name column: Bryntum lays both out in pixels, so a length of CSS is measured.
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RowHeight } from '../src/row-height';
+import { NameWidth, RowHeight } from '../src/row-height';
 
 /** A ResizeObserver the test drives: `resize(height, width)` reports the measuring element's new box. */
 class FakeObserver {
@@ -22,28 +24,29 @@ class FakeObserver {
   }
 }
 
+let frame: HTMLElement;
+let computed: string;
+const observer = () => {
+  if (!FakeObserver.last) throw new Error('no observer');
+  return FakeObserver.last;
+};
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', FakeObserver);
+  computed = '0px';
+  const style = () => ({ height: computed, width: computed }) as CSSStyleDeclaration;
+  vi.spyOn(window, 'getComputedStyle').mockImplementation(style);
+  frame = document.createElement('div');
+  document.body.append(frame);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+  FakeObserver.last = undefined;
+});
+
 describe('RowHeight', () => {
-  let frame: HTMLElement;
-  let computed: string;
-  const observer = () => {
-    if (!FakeObserver.last) throw new Error('no observer');
-    return FakeObserver.last;
-  };
-
-  beforeEach(() => {
-    vi.stubGlobal('ResizeObserver', FakeObserver);
-    computed = '0px';
-    vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({ height: computed }) as CSSStyleDeclaration);
-    frame = document.createElement('div');
-    document.body.append(frame);
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-    document.body.replaceChildren();
-    FakeObserver.last = undefined;
-  });
-
   it('measures an element of its own in the frame, which assistive technology passes over', () => {
     new RowHeight(frame, () => undefined);
     const measured = frame.querySelector('.os-row-height');
@@ -94,5 +97,28 @@ describe('RowHeight', () => {
     height.disconnect();
     expect(observer().disconnected).toBe(true);
     expect(frame.childElementCount).toBe(0);
+  });
+});
+
+describe('NameWidth', () => {
+  it('is what the stylesheet gives the column in pixels, and says when a text or a window changes it', () => {
+    computed = '260px';
+    const changed = vi.fn();
+    const width = new NameWidth(frame, changed);
+    expect(observer().observed).toEqual([frame.querySelector('.os-name-width')]);
+    expect(width.read()).toBe(260);
+    observer().resize(1, 260);
+    expect(changed).not.toHaveBeenCalled();
+    observer().resize(1, 455.4);
+    observer().resize(1, 455.4);
+    expect(changed.mock.calls).toEqual([[455]]);
+    observer().resize(0, 0); // hidden
+    observer().resize(1, 455.4);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('is unknown while a share of the element’s width is no length yet', () => {
+    computed = 'max(260px, min(16.25em, 40%))';
+    expect(new NameWidth(frame, () => undefined).read()).toBeUndefined();
   });
 });

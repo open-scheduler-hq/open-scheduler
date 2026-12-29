@@ -3531,7 +3531,7 @@ leaves its parts as they are.
 | `--os-accent-text` | `#fff` | The text on the primary buttons, which `--os-form-accent` paints |
 | `--os-label-size` | the form's own size | The size of the names over the booking form's fields |
 | `--os-label-weight` | 600 | Their weight |
-| `--os-row-height` | 60 px on the timeline, 45 px in the list | The height of a row, and of the bars with it. A length with its unit. Names on a narrow screen take two lines, which need 40 px; so does a bar with a project under its name, which needs 52 px, or 60 px with the utilization strip |
+| `--os-row-height` | 60 px on the timeline, 45 px in the list | The height of a row, and of the bars with it. A length with its unit. Without it, a timeline whose text is larger than 16 px has higher rows (3.75 times the text). Names on a narrow screen take two lines, which need 40 px; so does a bar with a project under its name, which needs 52 px, or 60 px with the utilization strip |
 | `--os-bar-radius` | 0.5em on the timeline, 5 px in the calendar | The corners of a booking's bar |
 | `--os-bar-tint` | 14 % (dark: 20 %) on the timeline; the calendar's own shades | How much of its type's color a bar carries, as a percentage with its sign (`16%`); under the pointer it carries 16 points more. Up to 38 %, names read at 4.5:1 or more, in both themes: from 22 % on, set the next one too. Selected bars keep their own, and so do those of other workspaces (`--os-other-tint`, section 10) |
 | `--os-bar-tint-hover` | 16 points more than `--os-bar-tint` | How much of its type's color a bar carries under the pointer; with `--os-bar-tint` |
@@ -3575,9 +3575,10 @@ or two on a phone 360 px wide or more, and on a small one a third while somethin
 
 What a narrow element does:
 
-- **Timeline:** the name column is 120 px wide. The toolbar is one row: Today, Back and Forward, the period shown, and a
+- **Timeline:** the name column is 120 px wide, instead of 260 px. The toolbar is one row: Today, Back and Forward, the period shown, and a
   "⋯" button whose panel holds every other control and the plugins' buttons; Escape, a click outside or any action in it
   closes it. The view picker leaves out the year view, unless it's the view shown. Bars stay at least 32 px high.
+  In any width, a text larger than 16 px makes the name column wider, up to 40% of the element.
 - **Booking form:** one column. Opened from a narrow view, its sheet covers the element (on a phone, about the whole
   screen) instead of floating in the middle.
 - **Calendar:** starts in the agenda when it's under 600 px wide at its first render (see "The calendar" above).

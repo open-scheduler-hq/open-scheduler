@@ -99,14 +99,30 @@
   min-height: 0;
 }
 
-/* Measures `--os-row-height` for Bryntum, which lays its rows out in pixels (row-height.ts): as high as the page says,
-   0 without it, and never seen. */
-.os-row-height {
+/* Measure `--os-row-height` and a timeline's name column for Bryntum, which lays both out in pixels (row-height.ts): as
+   high as the page says, and never seen. Without it a list has Bryntum's rows, and a timeline 60 px, Bryntum's too, or
+   what a text larger than the usual 16 px needs. The column grows with the text as well, up to a share of the element:
+   the rest is the plan's. */
+.os-row-height,
+.os-name-width {
   position: absolute;
   width: 1px;
   height: var(--os-row-height, 0);
   visibility: hidden;
   pointer-events: none;
+}
+
+.os-timeline .os-row-height {
+  height: var(--os-row-height, max(60px, 3.75em));
+}
+
+.os-name-width {
+  width: max(260px, min(16.25em, 40%));
+  height: 1px;
+}
+
+.os-narrow .os-name-width {
+  width: max(120px, min(7.5em, 40%));
 }
 
 /* The timeline's bars and names get the room there is: "Training" fits two days of a month, and a thing two groups
@@ -171,16 +187,16 @@
   text-overflow: ellipsis;
 }
 
-/* A name and what a plugin says under it are as high as they'd be else, but together never higher than Bryntum's row
-   (60 px), which cut both lines in half at a text of 200%. The tooltip says all of it. */
+/* A name and what a plugin says under it are as high as they'd be else, but together never higher than the row, which
+   cut both lines in half at a text of 200%. The tooltip says all of it. */
 .b-tree-cell-value:has(> .os-resource-note) {
-  line-height: min(1lh, 33px);
+  line-height: min(1lh, max(33px, 2.06em));
 }
 
 /* Narrow, a name takes two lines before its ellipsis: on one line the 120 px cut it after a few letters. It breaks
    between words; a word longer than the line is hyphenated by the browser in the page's language, or, where it can't,
    at the element's own marks ("Entwick-lung"). Only a word without either is broken anywhere rather than run out of
-   the column. Two lines fit Bryntum's row (60 px), which keeps its height. A name with marks isn't a text to Bryntum
+   the column. Two lines fit the row, which keeps its height. A name with marks isn't a text to Bryntum
    (`b-text-value`), so what it gives those cells stands here for both. */
 .os-toolbar-narrow ~ .os-root .b-tree-cell-inner {
   flex-shrink: 1;
@@ -209,7 +225,7 @@
 /* What a plugin says under a name (`resourceNote`), on a line of its own; narrow, below the name's two lines. */
 .os-resource-note {
   display: block;
-  line-height: min(0.8lh, 27px);
+  line-height: min(0.8lh, max(27px, 2.1em));
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 0.8em;

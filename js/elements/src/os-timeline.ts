@@ -157,7 +157,7 @@ import {
 } from './range';
 import { inDays, inWholeDays, opensOn, type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
 import { type Ground, nearer, pixels, type Span } from './reach';
-import { RowHeight, TIMELINE_ROW } from './row-height';
+import { NameWidth, RowHeight, TIMELINE_ROW } from './row-height';
 import { skipScrollMeasure } from './scroll-measure';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { SteadyScheduler } from './steady-scheduler';
@@ -184,7 +184,7 @@ const RANGE_DEBOUNCE_MS = 200;
 const CLOCK_MS = 60_000;
 /** Live changes that ask for it load the timeline again, at most once a second (M3 spec §6.6). */
 const RELOAD_EVERY_MS = 1000;
-/** The name column's width: a name two groups deep fits. */
+/** The name column’s width in a text of the usual size: a name two groups deep fits. */
 const NAME_COLUMN_WIDTH = 260;
 /** The name column's width while the element is narrow (M5 spec §16.1). */
 const NARROW_NAME_COLUMN_WIDTH = 120;
@@ -364,6 +364,9 @@ export class OsTimeline extends HTMLElement {
   #narrow: Narrow | undefined;
   /** The height the page sets for a row, watched while the element is on a page (M11 spec §4). */
   #pageRow: RowHeight | undefined;
+  /** The width the name column has for the page's text, and the one it got last: the user may drag it to another. */
+  #nameRoom: NameWidth | undefined;
+  #nameGiven: number | undefined;
   /** The page's properties read here rather than in the stylesheet, while the rows are drawn (`#pageValue`). */
   readonly #pageValues = new Map<string, string>();
   /** For each row drawn just now, what ground is beside its bars (`#groundOf`). */
@@ -496,7 +499,7 @@ export class OsTimeline extends HTMLElement {
     this.#container.className = 'os-root';
     // The toolbar and the timeline share a column of their own, whatever `display` the page gives the element.
     const frame = this.ownerDocument.createElement('div');
-    frame.className = 'os-frame';
+    frame.className = 'os-frame os-timeline';
     frame.append(this.#container);
     this.#root.append(frame);
     this.#frame = frame;
@@ -687,6 +690,9 @@ export class OsTimeline extends HTMLElement {
     this.#pageRow ??= new RowHeight(this.#frame, (pixels) => {
       if (this.#scheduler) this.#scheduler.rowHeight = pixels ?? TIMELINE_ROW;
     });
+    this.#nameRoom ??= new NameWidth(this.#frame, () => {
+      if (this.#nameColumn?.width === this.#nameGiven) this.#fitNames();
+    });
     this.ownerDocument.addEventListener('visibilitychange', this.#onVisibility);
     this.#plugins.connect(); // the registry may have changed while the element was off the page
     this.#upgrade('registry');
@@ -703,6 +709,8 @@ export class OsTimeline extends HTMLElement {
     this.#narrow = undefined;
     this.#pageRow?.disconnect();
     this.#pageRow = undefined;
+    this.#nameRoom?.disconnect();
+    this.#nameRoom = undefined;
     this.#plugins.disconnect();
     // A dialog off the page would never answer: it closes, answering null, and what waited for it goes on.
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
@@ -1724,10 +1732,7 @@ export class OsTimeline extends HTMLElement {
     this.#frame.classList.toggle('os-narrow', narrow);
     this.#toolbar.narrow = narrow;
     this.#setParts(narrow);
-    const column = this.#scheduler
-      ? ((this.#scheduler.columns as ColumnStore).first as unknown as { width: number } | undefined)
-      : undefined;
-    if (column) column.width = this.#nameWidth();
+    this.#fitNames();
     this.#repaintBars(); // the names too: they break at other places
     this.#renderControls();
   }
@@ -1770,8 +1775,19 @@ export class OsTimeline extends HTMLElement {
     if (resource) emit(this, 'os-open-resource', { resource });
   };
 
+  /** As wide as the page's text needs it (`NameWidth`); while the element is hidden, as for a text of the usual size. */
   #nameWidth(): number {
-    return this.#narrow?.narrow ? NARROW_NAME_COLUMN_WIDTH : NAME_COLUMN_WIDTH;
+    this.#nameGiven = this.#nameRoom?.read() ?? (this.#narrow?.narrow ? NARROW_NAME_COLUMN_WIDTH : NAME_COLUMN_WIDTH);
+    return this.#nameGiven;
+  }
+
+  get #nameColumn(): { width: number } | undefined {
+    return (this.#scheduler?.columns as ColumnStore | undefined)?.first as unknown as { width: number } | undefined;
+  }
+
+  #fitNames(): void {
+    const column = this.#nameColumn;
+    if (column) column.width = this.#nameWidth();
   }
 
   #renderControls(): void {
