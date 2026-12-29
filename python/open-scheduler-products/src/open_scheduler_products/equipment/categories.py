@@ -370,8 +370,13 @@ def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> Non
     """Delete the category's row, then both its types, its own hours, its qualifications and the quotas that count its
     booking type alone, in the write that is running; refused while it has items, or bookings of items since moved to
     another category. A limit it shares counts the others from then on, and one named after it (`_limit_renamed`)
-    takes the name of the first remaining category it counts."""
+    takes the name of the first remaining category it counts.
+
+    Its booking type is locked before anything else, as a booking locks it before it looks at the quotas: a booking of
+    the category that is being written then ends first, and one that comes later finds no type."""
     kind, booked, workspace_id = row.resource_type_id, row.booking_type_id, row.workspace_id
+    with session.write() as s:
+        s.execute(select(BookingType.id).where(BookingType.id == booked).with_for_update()).all()
     maintenance = maintenance_type(session, workspace_id)
     with session.write() as s:
         s.delete(row)  # first: the plugin's own guard keeps the types of a category

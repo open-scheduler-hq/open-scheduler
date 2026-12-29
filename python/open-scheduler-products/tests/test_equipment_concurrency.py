@@ -2,20 +2,26 @@
 form take turns, so no category and no place is ever made twice (M10 spec §6.3), and nobody else waits for them."""
 
 import threading
+import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
 
 from open_scheduler.data_out.csv_import import import_resources
+from open_scheduler.errors import ValidationFailed
 from open_scheduler.hooks import User
+from open_scheduler.schemas import BookingIn
+from open_scheduler.service.quotas import Quotas
 from open_scheduler.storage import Database
 from open_scheduler_products.equipment import catalogue_import
 from open_scheduler_products.equipment.catalogue_import import CatalogueImportIn, import_catalogue
+from open_scheduler_products.equipment.categories import CategoryInUse, category_row, delete_category
 from open_scheduler_products.equipment.routes import CATALOGUE
 
 from .equipment_helpers import API, Shop, activate_equipment
 from .people_helpers import place_at
+from .test_planning_capacity_concurrency import holds_up
 
 IMPORT = f"{API}/import"
 ITEMS = f"{API}/items/import"
@@ -209,3 +215,82 @@ def test_a_check_never_costs_an_import_of_the_same_items(shop: Shop) -> None:
         check = {**body, "csv": other_way.replace("A-", f"{kind}-"), "dry_run": True}
         outcomes = _at_once(_post(shop, ITEMS, body), _post(shop, ITEMS, check))
         assert [(status, answer.get("applied")) for status, answer in outcomes] == [(200, True), (200, False)]
+
+
+@pytest.mark.parametrize("deleted_first", [True, False])
+def test_a_category_deleted_and_a_booking_of_its_type_at_once(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, deleted_first: bool
+) -> None:
+    """Neither waits for the other in a circle: a booking holds its type, then what the limits count, so the deletion
+    takes them in that order too. Whoever comes second is told."""
+    made = shop.call("POST", f"{API}/categories", {"name": "Cameras"}, status=201)
+    limit = {"workspace_id": shop.workspace, "unit": "hours", "per": "user", "period": "week", "allowance": 10}
+    own = [made["booking_type_id"]]
+    for name, counted in (("Own", own), ("Shared", [*own, shop.booking_types["loan"]])):
+        shop.call("POST", "/quotas", {**limit, "name": name, "booking_type_ids": counted}, status=201)
+    shop.types["cameras"] = made["resource_type_id"]
+    item = shop.item("Camera 1", "loan" if deleted_first else "cameras")  # one that is in the way of no deletion
+    body = BookingIn.model_validate(
+        {
+            "booking_type_id": made["booking_type_id"],
+            "resources": [{"resource_id": item}],
+            "start": "2027-05-03T08:00:00Z",
+            "end": "2027-05-03T10:00:00Z",
+        }
+    )
+    there, done = threading.Event(), threading.Event()
+    waited: list[bool] = []
+    outcomes: dict[str, Any] = {}
+
+    def stay(s: Any) -> None:
+        """The first one stays where it is until the other waits for it."""
+        if not there.is_set():
+            waited.append(holds_up(shop.place.scheduler.db, s, there, done))
+
+    def deleting() -> None:
+        with shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session:  # as its route
+            real = session.quotas.delete
+
+            def gated(_: Quotas, id: uuid.UUID) -> None:
+                real(id)
+                with session.write() as s:
+                    stay(s)
+
+            monkeypatch.setattr(Quotas, "delete", gated)
+            with session.write() as s:
+                session.authorize(CATALOGUE)
+                row = category_row(s, uuid.UUID(made["resource_type_id"]))
+                with session.as_plugin():
+                    delete_category(session, row)
+
+    def booking() -> None:
+        with shop.place.scheduler.session("acme", User(id="ada")) as session, session.write() as s:
+            session.bookings.create(body)
+            stay(s)
+
+    def run(work: Callable[[], None], first: bool) -> None:
+        if not first:
+            there.wait(10)
+        try:
+            work()
+            outcomes[work.__name__] = None
+        except Exception as error:
+            outcomes[work.__name__] = error
+        finally:
+            done.set()
+
+    threads = [
+        threading.Thread(target=run, args=(deleting, deleted_first)),
+        threading.Thread(target=run, args=(booking, not deleted_first)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    first, second = ("deleting", "booking") if deleted_first else ("booking", "deleting")
+    assert waited == [True] and outcomes[first] is None, outcomes
+    if deleted_first:
+        assert isinstance(outcomes[second], ValidationFailed)
+        assert [issue.code for issue in outcomes[second].issues] == ["reference.not_found"]
+    else:
+        assert isinstance(outcomes[second], CategoryInUse)
