@@ -13,6 +13,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 
 from open_scheduler.errors import TooManyRequests
 from open_scheduler.service import Scheduler
+from open_scheduler.storage import database_busy
 
 from .models import AiThrottle, AiUsage
 
@@ -69,11 +70,19 @@ def check_limits(
 
 
 def check_throttle(
-    scheduler: Scheduler, tenant_id: str, user_id: str, feature: str, limit: int, size: timedelta
+    scheduler: Scheduler,
+    tenant_id: str,
+    user_id: str,
+    feature: str,
+    limit: int,
+    size: timedelta,
+    *,
+    wait: float | None = None,
 ) -> None:
     """Count this request against the person's `limit` for `feature` in the current window of `size`, and raise 429
     `ai.throttled`, with `Retry-After`, when it passes the limit; it's counted either way, in a transaction of its
-    own."""
+    own. With `wait`, a request that may only read isn't held up by another write that holds SQLite's one write lock:
+    after so many seconds it goes on uncounted, unless the requests counted so far are the limit already."""
     now = scheduler.clock()
     window = _window(now, size)
     db = scheduler.db
@@ -85,16 +94,17 @@ def check_throttle(
         index_elements=[_THROTTLE.c.tenant_id, _THROTTLE.c.user_id, _THROTTLE.c.feature, _THROTTLE.c.window_start],
         set_={"count": _THROTTLE.c.count + 1},
     ).returning(_THROTTLE.c.count)
-    with db.system_write() as connection:
-        count = int(connection.execute(upsert).scalar_one())
-        connection.execute(
-            delete(_THROTTLE).where(
-                _THROTTLE.c.tenant_id == tenant_id,
-                _THROTTLE.c.user_id == user_id,
-                _THROTTLE.c.feature == feature,
-                _THROTTLE.c.window_start < window,
-            )
-        )
+    mine = (_THROTTLE.c.tenant_id == tenant_id, _THROTTLE.c.user_id == user_id, _THROTTLE.c.feature == feature)
+    try:
+        with db.system_write(wait=wait) as connection:
+            count = int(connection.execute(upsert).scalar_one())
+            connection.execute(delete(_THROTTLE).where(*mine, _THROTTLE.c.window_start < window))
+    except Exception as error:
+        if wait is None or not database_busy(error):
+            raise
+        with db.engine.connect() as connection:
+            counted = select(_THROTTLE.c.count).where(*mine, _THROTTLE.c.window_start == window)
+            count = int(connection.scalar(counted) or 0) + 1
     if count > limit:
         wait = max(1, int((window + size - now).total_seconds()))
         raise TooManyRequests(

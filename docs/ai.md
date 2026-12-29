@@ -183,6 +183,8 @@ comes without its fields. **Who receives it:** the person's assistant and the as
 the switch on is the organization admin's decision to allow that.
 
 **Limits:** 60 tool calls a minute per person, then a tool error `ai.throttled`; a request body of at most 1 MiB.
+While a large import holds a SQLite database, the tools that read go on, and a proposal that waited half a minute is
+refused with a tool error `database.busy`. Both errors say in `retry_after` how many seconds to wait.
 
 ## Providers
 
