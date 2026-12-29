@@ -501,6 +501,7 @@ class Quotas(_QuotaAccess):
                 if joined := after - before:
                     recount(self._ctx, s, quota, _bookings_of(quota, joined), since=counts_from)
                 s.flush()
+                access.forget_held_private(s)
             if "group_ids" in changes:
                 groups_after = set(quota.group_ids)
                 if left := groups_before - groups_after:
