@@ -1,7 +1,7 @@
 /**
  * The Catalogue (M10 spec §6.3), for Equipment's admins: the tree of items and the categories, with a dialog over them
  * for each item (`?item=<id>|new`) and category (`?category=<id>|new`). Importing a CSV file and QR sheets are views of
- * their own: a product page has no sub-path, so they are in its query too, `?import=<category id>` and
+ * their own: a product page has no sub-path, so they are in its query too, `?import=<category id>|all` and
  * `?qr=<node id>|all`. Each view reads the rest of its query itself. Back is the browser's back.
  */
 import { useSearchParams } from 'react-router';

@@ -151,20 +151,51 @@ export function freshId(): string {
   return `eq-${[...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** A cell as the core's import reads it: trimmed, without the formula guard `'`. */
+export function cellText(cell: string | undefined): string {
+  const text = (cell ?? '').trim();
+  return /^'[=+\-@\t\r]/.test(text) ? text.slice(1) : text;
+}
+
+/** A column of the file chosen, with what it is imported as (`key`, '' left out). */
+export interface FileColumn {
+  /** Its place in the file. */
+  index: number;
+  header: string;
+  key: string;
+  /** Its cells say themselves what they are about: a description, notes. */
+  prose: boolean;
+}
+
+/** One description of several columns: a line each, named by its header unless it's prose; alone, a cell as it is. */
+export function descriptionOf(said: readonly { header: string; prose: boolean; value: string }[]): string {
+  if (said.length === 1) return said[0]?.value ?? '';
+  return said
+    .filter(({ value }) => value !== '')
+    .map(({ header, prose, value }) => (prose ? value : `${header.trim()}: ${value}`))
+    .join('\n');
+}
+
 /**
- * The file to send: only the columns matched (`chosen[i]` the target of column i, '' left out), headed by their keys,
- * and an ID in every row: a fresh one where a row has none (an ID column added first when the file has none).
+ * The file to send: only the columns matched, headed by their keys, the descriptions as one, and an ID in every row: a
+ * fresh one where a row has none (an ID column added first when the file has none).
  */
 export function fileToSend(
   rows: readonly (readonly string[])[],
-  chosen: readonly string[],
+  columns: readonly FileColumn[],
   fresh: () => string = freshId,
 ): { header: string[]; rows: string[][] } {
-  const kept = chosen.flatMap((key, index) => (key ? [index] : []));
-  const header = kept.map((index) => chosen[index] ?? '');
+  const used = columns.filter((column) => column.key !== '');
+  const described = used.filter((column) => column.key === 'description');
+  const kept = used.filter((column) => column.key !== 'description' || column === described[0]);
+  const header = kept.map((column) => column.key);
   const idAt = header.indexOf('external_id');
   const sent = rows.map((row) => {
-    const cells = kept.map((index) => row[index] ?? '');
+    const cells = kept.map((column) =>
+      column === described[0] && described.length > 1
+        ? descriptionOf(described.map((each) => ({ ...each, value: cellText(row[each.index]) })))
+        : (row[column.index] ?? ''),
+    );
     if (idAt < 0) return [fresh(), ...cells];
     if ((cells[idAt] ?? '').trim() === '') cells[idAt] = fresh();
     return cells;

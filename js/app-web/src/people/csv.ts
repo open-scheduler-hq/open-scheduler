@@ -141,7 +141,8 @@ export interface ImportTarget {
   labels: string[];
 }
 
-const plainHeader = (text: string) => text.toLowerCase().replace(/[\s_-]/g, '');
+/** A header as two are compared: without case, spaces, `-` and `_`. */
+export const plainHeader = (text: string) => text.toLowerCase().replace(/[\s_-]/g, '');
 
 /** Each file column a target's key or label names (ignoring case, spaces, `-` and `_`), each target once at most. */
 export function guessColumns(header: readonly string[], targets: readonly ImportTarget[]): Record<string, string> {

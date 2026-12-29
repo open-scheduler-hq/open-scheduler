@@ -386,6 +386,11 @@ export function CatalogueTree(props: {
       {t('app.equipment.catalogue.addItem')}
     </Button>
   );
+  const importing = (
+    <Button component={Link} to={catalogueHref(organization, '?import=all')}>
+      {t('app.equipment.admin.import')}
+    </Button>
+  );
   const edited = editing && tree.nodes.find((node) => node.id === editing.node);
   const nothing = tree.nodes.length === 0;
   const blank = nothing && outside.length === 0;
@@ -400,6 +405,7 @@ export function CatalogueTree(props: {
             <Button component={Link} to={catalogueHref(organization, '?qr=all')}>
               {t('app.equipment.catalogue.printQr')}
             </Button>
+            {importing}
           </Actions>
         </Box>
       )}
@@ -410,6 +416,7 @@ export function CatalogueTree(props: {
             <Actions>
               {site}
               {blank && item}
+              {blank && importing}
             </Actions>
           }
         />
