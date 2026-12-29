@@ -680,13 +680,13 @@ its roles stay, and it can be added again. **People**:
   shown, but can't be chosen.
 - **Members**: searched and paged, with their groups, second factor and last sign-in (when and how). "Groups" changes
   someone's groups (a group a provider syncs stays as the provider set it); "Remove" asks first. Whoever administers
-  the organization is marked "Administrator", with the group they have it from if it isn't their own. "Make an
-  administrator" gives someone the preset role with the permission "Administer the organization" (**Owner**; without
-  it, another role that has it) for the whole organization; "Take administration away" takes every such role of their
-  own back. Both ask first. The preset role **Admin** administers workspaces, not the organization. Below them are the
-  invitations, pending and ended: "Invite someone" sends one with groups and roles (in the whole organization or one
-  workspace); without email the link shows at once, to pass on yourself. It's shown once: "New link" makes another,
-  and the old one stops.
+  the organization is marked "Organization admin", with the group they have it from if it isn't their own. "Make an
+  organization admin" gives someone the preset role with the permission "Administer the organization" (**Owner**;
+  without it, another role that has it) for the whole organization; "Take administration away" takes every such role of
+  their own back. Both ask first. The preset role **Admin** administers workspaces, not the organization. Below them are
+  the invitations, pending and ended: "Invite someone" sends one with groups and roles (in the whole organization or one
+  workspace); without email the link shows at once, to pass on yourself. It's shown once: "New link" makes another, and
+  the old one stops.
 - **Groups**: each group's members and where they come from ("Set here" or a provider's name). A group's page adds
   members, several at once, and removes them, gives it roles and deletes it; "Edit" changes its name and description.
   A group a provider syncs shows its members and name, but only its description and roles change here.

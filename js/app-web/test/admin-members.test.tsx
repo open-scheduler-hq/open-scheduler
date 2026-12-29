@@ -241,7 +241,7 @@ describe('the administrators', () => {
     });
   const table = () => screen.getByRole('table', { name: 'Members' });
   const marked = () =>
-    ['Alice', 'Bob', 'Carol', 'Dave'].filter((name) => within(rowOf(table(), name)).queryByText('Administrator'));
+    ['Alice', 'Bob', 'Carol', 'Dave'].filter((name) => within(rowOf(table(), name)).queryByText('Organization admin'));
   const asked = () => within(screen.getByRole('menu')).getByRole('presentation').textContent;
 
   it('are marked, also those who are through a group, and it says so', async () => {
@@ -257,7 +257,7 @@ describe('the administrators', () => {
     // Nothing of Bob's own to take away: he is one through his group.
     await openRowMenu(rowOf(table(), 'Bob'));
     expect(menuEntry('Groups')).toBeTruthy();
-    expect(menuEntry('Make an administrator')).toBeNull();
+    expect(menuEntry('Make an organization admin')).toBeNull();
     expect(menuEntry('Take administration away')).toBeNull();
   });
 
@@ -276,14 +276,14 @@ describe('the administrators', () => {
     await membersTable();
     await waitFor(() => expect(marked()).toEqual(['Alice', 'Bob']));
     await openRowMenu(rowOf(table(), 'Dave'));
-    await waitFor(() => expect(menuEntry('Make an administrator')).toBeTruthy());
-    await pressInMenu('Make an administrator');
+    await waitFor(() => expect(menuEntry('Make an organization admin')).toBeTruthy());
+    await pressInMenu('Make an organization admin');
     expect(asked()).toMatch(/^Dave gets the role “Owner” for the whole organization/);
     expect(asked()).toMatch(/members, products, locations, roles and settings/);
     expect(asked()).toMatch(/also see private details/);
     expect(menuEntry('No')).toBeTruthy();
     expect(sent(app.requests, 'POST', '/api/v1/role-assignments')).toHaveLength(0);
-    await pressInMenu('Yes, make them an administrator');
+    await pressInMenu('Yes, make them an organization admin');
     expect(await screen.findByText('Dave administers the organization now.')).toBeTruthy();
     expect(sent(app.requests, 'POST', '/api/v1/role-assignments').map((request) => request.body)).toEqual([
       { role_id: 'r-owner', principal: { kind: 'user', id: 'u-dave' }, workspace_id: null },
@@ -334,7 +334,14 @@ describe('the administrators', () => {
   });
 
   it.each([
-    ['Dave', 'Make an administrator', 'Yes, make them an administrator', 'forbidden', 403, /only give or take away/],
+    [
+      'Dave',
+      'Make an organization admin',
+      'Yes, make them an organization admin',
+      'forbidden',
+      403,
+      /only give or take away/,
+    ],
     ['Alice', 'Take administration away', 'Yes, take it away', 'role_assignment.last_admin', 409, /leave no one/],
   ])('%s: a refusal shows in the row, which stays as it is', async (name, action, yes, code, status, text) => {
     renderApp(
@@ -386,7 +393,7 @@ describe('the administrators', () => {
     expect(marked()).toEqual([]);
     await openRowMenu(rowOf(table(), 'Dave'));
     expect(menuEntry('Remove')).toBeTruthy();
-    expect(menuEntry('Make an administrator')).toBeNull();
+    expect(menuEntry('Make an organization admin')).toBeNull();
   });
 });
 
