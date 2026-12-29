@@ -375,6 +375,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; tod
             {...common}
             utilization="none"
             resources={all.map((item) => item.id)}
+            resourcesIfBooked={[...notes.keys()]}
             openResources
             onOpenResource={(event) => resourceDetails.open(event.detail.resource)}
           />

@@ -538,6 +538,16 @@ describe('the timeline', () => {
     expect([...raum.options].map((option) => option.textContent)).toEqual(offered);
   });
 
+  it('has a row for such a room only while something is booked in it, retired or of an archived category', async () => {
+    const view = renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    expect(seen.props.resourcesIfBooked).toEqual(['r-gone']); // one with a last day to come has its row until then
+    view.unmount();
+    renderApp('/o/a/equipment/calendar?show=timeline', world(HALLS_ARCHIVED));
+    await timeline();
+    expect(seen.props.resourcesIfBooked).toEqual(['r-gone', 'r-hall']);
+  });
+
   it('has no row for such a room that was taken out of the tree', async () => {
     const lost = room('r-lost', 'Lost room', '2026-06-30');
     renderApp(

@@ -128,17 +128,22 @@ already. Click or tap it to open the booking, where you check it out, take it ba
 for someone, draw a time on its row. In the month, double-click a day or draw over several, and set the times in the
 form: they start with the first hour the item is free that day, or run from the first day's opening to the last day's
 closing. In a row full of bars, press
-the item's name, then "Book". "Category" and "Search" narrow the rows. On a phone, book on Find & book instead. An item
-you retired stays in the days that hold a booking of it, with "No longer offered" under its name; one whose category you
-archived stays too. Neither takes new bookings, nor one dragged there from another row. To sort out what is still booked
-there, drag it to another item's row or to another time, or open it.
+the item's name, then "Book". "Category" and "Search" narrow the rows. On a phone, book on Find & book instead.
+
+An item you retired, or whose category you archived, takes no new bookings, nor one dragged there from another row. It
+has a row only while something is booked in it, and says "No longer offered" or "Category archived" there. What counts
+is the period shown and the days read around it: two on each side of a day, a week on each side of a week, a month on
+each side of a month. An item with a last day to come has its row as any other until then. To sort out what is still
+booked in such an item, drag it to another item's row, make it shorter, or open it. You can drag it to another time too,
+but nothing that is booked ends later than it did once that is past the item's last day.
 
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give the
 times. "Book" starts with the first hour the room is free, as an item's details do for their item. "Timeline" beside
 "Calendar" shows all rooms under each other, so you see which is free: draw a time on a room's row to book it, or press
-a room's name to see what it is and its next days. A room you retired keeps its row there while something is booked in
-it, as on All bookings, and takes no new bookings. The timeline opens in a day. In a week, a short booking's bar has no
-room for a name: point at it to see what it is. The browser remembers which of the two you used last.
+a room's name to see what it is and its next days. A room you retired, or whose category you archived, has a row there
+only while something is booked in it, as on All bookings, and takes no new bookings; "Book" refuses a day after a room's
+last one too. The timeline opens in a day. In a week, a short booking's bar has no room for a name: point at it to see
+what it is. The browser remembers which of the two you used last.
 
 **Booking every week.** In the booking form, choose under "Repeat" how often: every day, every weekday, every week,
 every two weeks or every month, and under "Until" the last day. The form says how many times that is and which of them

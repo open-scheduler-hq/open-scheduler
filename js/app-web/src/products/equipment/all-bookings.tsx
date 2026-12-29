@@ -274,6 +274,7 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Pla
             {...plan.common}
             utilization="none"
             resources={ids}
+            resourcesIfBooked={ids.filter((id) => notes.has(id))}
             openResources
             onOpenResource={(event) => itemDetails.open(event.detail.resource)}
             onNewBooking={drawn}

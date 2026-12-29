@@ -215,6 +215,8 @@ describe('the rows', () => {
     const view = renderApp(PAGE, world());
     await timeline();
     expect(notes()).toEqual({ ...none, 'r-old': 'No longer offered' });
+    // It has a row only while something is booked in it.
+    expect([seen.props.resources, seen.props.resourcesIfBooked]).toEqual([EVERYTHING, ['r-old']]);
     view.unmount();
     const german = renderApp(PAGE, world({ language: 'de', more: LOANS_ARCHIVED }));
     await timeline();
@@ -222,7 +224,7 @@ describe('the rows', () => {
     german.unmount();
     renderApp(`${PAGE}?category=rt-loan`, world({ more: LOANS_ARCHIVED }));
     await timeline();
-    expect(seen.props.resources).toEqual(['r-laptop']);
+    expect([seen.props.resources, seen.props.resourcesIfBooked]).toEqual([['r-laptop'], ['r-laptop']]);
     expect([category().value, category().selectedOptions[0]?.textContent]).toEqual([
       'rt-loan',
       'Loan items (archived)',
