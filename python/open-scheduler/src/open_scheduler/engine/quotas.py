@@ -57,10 +57,12 @@ class QuotaUnit(StrEnum):
 
 
 class QuotaPer(StrEnum):
-    """Whose balance a booking uses: each of its resources, the user it's for, or the workspace's one."""
+    """Whose balance a booking uses: each of its resources, the user it's for, every group of that user the quota
+    covers, or the workspace's one."""
 
     RESOURCE = "resource"
     USER = "user"
+    GROUP = "group"
     WORKSPACE = "workspace"
 
 
@@ -87,7 +89,7 @@ class QuotaSpec:
     """A quota as the engine sees it (spec §6.1; M8 spec §4.2–§4.5). `allowance` None: each subject has only what
     grants give. `pro_rate`: how a resource's allowance shrinks with its employment; `weight`: whether hours count a
     booking's share of each resource's capacity; `carry_over`: what's left of a period that moves into the next;
-    `balances`: who may read a subject's balance."""
+    `balances`: who may read a subject's balance; `group_ids`: the groups a quota `per: group` covers."""
 
     id: str
     name: str
@@ -102,6 +104,7 @@ class QuotaSpec:
     weight: Literal["time", "share"] = "time"
     carry_over: CarryOver | None = None
     balances: Literal["everyone", "own"] = "everyone"
+    group_ids: frozenset[str] = frozenset()
 
 
 def period_of(day: date, period: QuotaPeriod, year_start_month: int = 1) -> Period | None:

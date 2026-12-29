@@ -2,6 +2,7 @@
 up to three days on one to three resources, for every unit and subject."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
@@ -133,10 +134,12 @@ def test_usage_equals_a_minute_by_minute_count(
 ) -> None:
     unit, per, start, end, resources, tz = case
     item = booking(start, end, *resources, booked_for="bob")
-    found = booking_usage(quota(unit, per), item, resources, tz, NO_HOLIDAYS)
+    spec = replace(quota(unit, per), group_ids=frozenset({"lab", "staff"}))
+    found = booking_usage(spec, item, resources, tz, NO_HOLIDAYS, groups=["students", "staff"])
     if per is QuotaPer.RESOURCE:
         wanted = {r: _expected(unit, start, end, [c], tz) for r, c in resources.items()}
     else:
-        wanted = {("bob" if per is QuotaPer.USER else ""): _expected(unit, start, end, list(resources.values()), tz)}
+        subject = {QuotaPer.USER: "bob", QuotaPer.GROUP: "staff", QuotaPer.WORKSPACE: ""}[per]
+        wanted = {subject: _expected(unit, start, end, list(resources.values()), tz)}
     assert found == {subject: dates for subject, dates in wanted.items() if dates}
     assert all(amount > 0 for dates in found.values() for amount in dates.values())
