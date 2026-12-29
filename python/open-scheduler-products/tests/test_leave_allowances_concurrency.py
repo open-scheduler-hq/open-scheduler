@@ -202,6 +202,23 @@ def test_a_person_added_by_hand_and_an_import_under_advanced_at_once_both_go_thr
     assert tree(limited.place, limited.workspace) == {None: ["Anna"], "Design": ["Ben"], "Interns": ["Cleo"]}
 
 
+def test_peoples_import_and_one_under_advanced_at_once_both_go_through(limited: World, monkeypatch: Any) -> None:
+    """Imports of one type take turns, and each takes its turn before the tree it places people in."""
+    person_type = uuid.UUID(kind(limited.place)["id"])
+    ours = PeopleImportIn(csv="name,field.email\nBen,ben@x.example\n")
+
+    def imported(session: SchedulerSession) -> Any:
+        csv, leave = "external_id,name,path\nC-1,Cleo,Interns\n", uuid.UUID(limited.workspace)
+        return import_resources(session, csv=csv, resource_type_id=person_type, match="external_id", workspace_id=leave)
+
+    def people_import(session: SchedulerSession) -> Any:
+        return import_people(session, ours)
+
+    went_through(meanwhile(limited.place, monkeypatch, importing, people_import, imported, at="hold_quotas"))
+    limited.place.run_jobs()
+    assert tree(limited.place, limited.workspace) == {None: ["Ben"], "Interns": ["Cleo"]}
+
+
 # --- what a leave type counts against ---------------------------------------------------------------------------------
 
 

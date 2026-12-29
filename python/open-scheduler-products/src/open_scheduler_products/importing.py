@@ -93,6 +93,7 @@ def import_people(session: SchedulerSession, data: PeopleImportIn) -> ResourceIm
             rows = s.scalars(select(LocationRow).order_by(LocationRow.position, LocationRow.created_at))
             names = _location_names(session, [r.calendar_id for r in rows])
             if not data.dry_run:  # the rows it changes aren't known yet: everyone's, before any of them is written
+                session.resources.take_import_turn([row.person_type_id])  # as every import: before the trees
                 hold_trees(session)
                 hold_quotas(session)
                 hold_allowances(session)
