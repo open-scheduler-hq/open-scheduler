@@ -38,6 +38,7 @@ from ..models import FormerRow, LeaveAllowanceRow, LeaveDefaultRow, LocationRow
 from ..sync import as_uuid, people, today_at
 
 __all__ = [
+    "NEW_ALLOWANCE",
     "AllowanceRow",
     "Create",
     "Delete",
@@ -63,6 +64,8 @@ __all__ = [
 ]
 
 LEAVE: Final = "products.leave"
+NEW_ALLOWANCE: Final = "products.leave_new_allowance"
+"""The job that gives everybody their row of a new allowance (`background.py`)."""
 Source = Literal["location", "personal"]
 
 
@@ -441,22 +444,28 @@ class PersonAllowanceOut(BaseModel):
 
 
 def person_allowances(session: SchedulerSession, person: ResourceOut) -> list[PersonAllowanceOut]:
+    """Someone without any row of an allowance yet gets their first in a job, moments after it is made or they are
+    added; until then it's shown as that job will write it."""
     with session.read() as s:
         defaults = _defaults(s)
         location = as_uuid(person.fields.get("location"))
         today = _today(session, person)
+        former = s.scalar(select(FormerRow.resource_id).where(FormerRow.resource_id == person.id)) is not None
         found: list[PersonAllowanceOut] = []
         for quota in leave_quotas(session):
             month = quota.year_start_month
             following = next_period_start(today, month)
+            default = defaults.get((quota.id, location)) if location is not None else None
             rows = _rows(s, quota.id, person.id)
+            if not rows and default is not None and not former:
+                first = period_start(max(today, _joined(person) or today), month)
+                rows = [AllowanceRow(quota.id, first, default, "location")]
             now = [r for r in rows if r.valid_from < following]  # the core applies the latest up to a year's end
             current = now[-1] if now else None
             then = [r for r in rows if r.valid_from < next_period_start(following, month)]
             upcoming = then[-1] if then and then[-1].valid_from >= following else None
             if upcoming and current and (upcoming.amount, upcoming.source) == (current.amount, current.source):
                 upcoming = None
-            default = defaults.get((quota.id, location)) if location is not None else None
             difference = (
                 default - current.amount
                 if default is not None

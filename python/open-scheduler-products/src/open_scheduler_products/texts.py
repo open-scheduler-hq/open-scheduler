@@ -26,6 +26,16 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.leave_not_active": "Leave management isn’t added to this organization.",
         "products.leave_last_counted_type": "At least one leave type has to count against the vacation allowance.",
         "products.leave_allowance_unused": "No leave type would count against “{name}” any more: it would be deleted.",
+        "products.leave_allowance_name_taken": "An allowance named “{name}” exists already. Choose another name.",
+        "products.leave_counts_changed": (
+            "Something changed in the meantime, and this change does something else now. Look at it again before "
+            "saving."
+        ),
+        "products.leave_year_carried": (
+            "The leave year can’t be moved: days have already been carried over for “{name}”, and they belong to the "
+            "leave year as it is. To move it anyway, turn the carry-over of “{name}” off, ask an admin to delete the "
+            "days carried over (under Advanced), then change the first month."
+        ),
         "products.not_a_leave_type": "There’s no such leave type.",
         "products.not_a_leave_quota": "There’s no such allowance.",
         "products.not_a_location": "There’s no such location.",
@@ -285,6 +295,19 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.leave_last_counted_type": "Mindestens eine Abwesenheitsart muss auf den Urlaubsanspruch zählen.",
         "products.leave_allowance_unused": (
             "Auf „{name}“ würde keine Abwesenheitsart mehr zählen: Der Anspruch würde gelöscht."
+        ),
+        "products.leave_allowance_name_taken": (
+            "Einen Anspruch „{name}“ gibt es bereits. Wählen Sie einen anderen Namen."
+        ),
+        "products.leave_counts_changed": (
+            "Inzwischen hat sich etwas geändert, und die Änderung bewirkt nun etwas anderes. Sehen Sie sie sich vor "
+            "dem Speichern noch einmal an."
+        ),
+        "products.leave_year_carried": (
+            "Das Urlaubsjahr lässt sich nicht verschieben: Für „{name}“ wurden bereits Tage übertragen, und die "
+            "gehören zum Urlaubsjahr, wie es jetzt ist. Soll es trotzdem verschoben werden: den Übertrag für „{name}“ "
+            "ausschalten, die übertragenen Tage von einem Admin unter „Erweitert“ löschen lassen und dann den ersten "
+            "Monat ändern."
         ),
         "products.not_a_leave_type": "Diese Abwesenheitsart gibt es nicht.",
         "products.not_a_leave_quota": "Diesen Anspruch gibt es nicht.",

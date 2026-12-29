@@ -1881,7 +1881,7 @@
           "plugin:products"
         ],
         "summary": "Put Type Allowance",
-        "description": "What a leave type counts against, from this leave year on; the answer says what that does to the leave\nbooked. With `dry_run` nothing is stored, so it can be said first.",
+        "description": "What a leave type counts against, from this leave year on; the answer says what that does to the leave\nbooked. With `dry_run` nothing is stored, so it can be said first; its answer's `expect`, sent with the change,\nholds it to that. What it does to private leave is for those who may see that (`workspace.view_private`).",
         "operationId": "products_put_type_allowance",
         "parameters": [
           {
@@ -7127,6 +7127,10 @@
             },
             "type": "array",
             "title": "Deletes"
+          },
+          "expect": {
+            "type": "string",
+            "title": "Expect"
           }
         },
         "type": "object",
@@ -7134,16 +7138,21 @@
           "joins",
           "leaves",
           "over",
-          "deletes"
+          "deletes",
+          "expect"
         ],
         "title": "CountsAgainstOut",
-        "description": "What the change does to leave that is booked, and to the allowances."
+        "description": "What the change does to leave that is booked, and to the allowances. `expect` stands for all of it: sent with the\nsame change, that is only made while it still does the same."
       },
       "DeletedOut": {
         "properties": {
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
           },
           "personal": {
             "type": "integer",
@@ -7152,16 +7161,29 @@
           "adjustments": {
             "type": "integer",
             "title": "Adjustments"
+          },
+          "carried": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Carried"
           }
         },
         "type": "object",
         "required": [
           "name",
+          "unit",
           "personal",
-          "adjustments"
+          "adjustments",
+          "carried"
         ],
         "title": "DeletedOut",
-        "description": "An allowance that is deleted, as no type counts against it any more: how many people have one of their own set\nby hand (`personal`), and how many adjustments by hand go with it."
+        "description": "An allowance that is deleted, as no type counts against it any more: how many people have one of their own set\nby hand (`personal`), how many adjustments by hand go with it, and how much (in its `unit`) people carried over\ninto the current leave year."
       },
       "DirectoryOut": {
         "properties": {
@@ -8868,6 +8890,19 @@
       },
       "OwnAllowanceIn": {
         "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "amount": {
             "anyOf": [
               {
@@ -8898,7 +8933,7 @@
           "amount"
         ],
         "title": "OwnAllowanceIn",
-        "description": "A new allowance: `amount` days a year for full-time work, which every location starts with, and what carries\nover (null: nothing). The rest is as for the vacation allowance: the leave year, and how it's pro-rated."
+        "description": "A new allowance: `amount` days a year for full-time work, which every location starts with, and what carries\nover (null: nothing). The rest is as for the vacation allowance: the leave year, and how it's pro-rated. `name`:\nnull for the leave type's, which it then follows."
       },
       "OwnHoursOut": {
         "properties": {
@@ -11166,12 +11201,24 @@
             "type": "boolean",
             "title": "Delete Unused",
             "default": false
+          },
+          "expect": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expect"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "TypeAllowanceIn",
-        "description": "`delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it."
+        "description": "`delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it.\n`expect`: a dry run's, whose answer, deletions included, this change must still give (409 otherwise)."
       },
       "WarningOut": {
         "properties": {

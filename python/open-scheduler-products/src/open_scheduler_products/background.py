@@ -18,7 +18,15 @@ from . import linking
 from .equipment.categories import delete_item_rows
 from .equipment.hours import delete_own_calendar
 from .equipment.limits import prune_item
-from .leave.allowances import LEAVE, drop_quota, hold_allowances, leave_quotas, seed_defaults, sync_allowances
+from .leave.allowances import (
+    LEAVE,
+    NEW_ALLOWANCE,
+    drop_quota,
+    hold_allowances,
+    leave_quotas,
+    seed_defaults,
+    sync_allowances,
+)
 from .leave.counting import follow_type_name
 from .linking import link_people
 from .models import DirectoryRow, PersonCapacityRow
@@ -150,6 +158,11 @@ def _run_check(running: Running) -> None:
         link_people(running.session)  # emails verified without the app saying so
 
 
+def _run_new_allowance(running: Running) -> None:
+    """Everybody's own row of an allowance Leave made: the plugin doesn't hear its own `quota.created`."""
+    sync_allowances(running.session, quota_ids=[uuid.UUID(str(running.job.payload["quota_id"]))])
+
+
 def _tenants(engine: Engine) -> list[str]:
     """The tenants with People: those with a directory row."""
     with engine.connect() as connection:
@@ -157,7 +170,11 @@ def _tenants(engine: Engine) -> list[str]:
 
 
 def job_kinds() -> list[JobKind]:
-    return [JobKind(CHECK, _run_check, lane=lambda payload: linking.LANE), *linking.job_kinds()]
+    return [
+        JobKind(CHECK, _run_check, lane=lambda payload: linking.LANE),
+        JobKind(NEW_ALLOWANCE, _run_new_allowance, lane=lambda payload: linking.LANE),
+        *linking.job_kinds(),
+    ]
 
 
 def schedules() -> list[Schedule]:

@@ -20,6 +20,7 @@ from open_scheduler.schemas import ResourceIn, ResourceOut, ResourcePatch, Resou
 
 from .directory import PERSON_FIELDS, PLANNING_FIELDS, builtin_defs
 from .equipment.access import keep_categories, keep_people_out, widens_catalogue
+from .leave.counting import keep_allowance_names
 from .models import DirectoryRow
 
 __all__ = [
@@ -213,9 +214,10 @@ class FieldKept(SchedulerError):
 def protect(action: str, write: Write, read: Session) -> None:
     """The guard (the `protect` hook): keep the Person type and its built-in fields. A built-in key that has another
     type may be set to its own (the repair the nightly check asks for); own fields and options come and go. And keep
-    Equipment's categories whole, and people out of Equipment."""
+    Equipment's categories whole, people out of Equipment, and Leave's allowances with names of their own."""
     keep_categories(action, write, read)
     keep_people_out(action, write, read)
+    keep_allowance_names(action, write, read)
     if action != "resource_type.write" or write.op not in ("update", "delete"):
         return
     record = write.record

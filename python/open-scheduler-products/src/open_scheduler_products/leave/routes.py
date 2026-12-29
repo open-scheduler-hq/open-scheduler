@@ -14,7 +14,7 @@ from open_scheduler.plugins import Session
 from open_scheduler.schemas import BookingTypeOut, Number, QuotaDate, QuotaOut, ResourceOut, YearStartMonth
 from open_scheduler.service import SchedulerSession
 
-from ..directory import directory, locked_directory
+from ..directory import directory, lock_directory, locked_directory
 from ..models import LeaveDefaultRow
 from ..people import person_of
 from .allowances import (
@@ -25,7 +25,7 @@ from .allowances import (
     set_default,
     set_personal,
 )
-from .counting import Amount, CountsAgainst, CountsAgainstOut, count_against, set_leave_year
+from .counting import Amount, CountsAgainst, CountsAgainstOut, count_against, set_leave_year, tells_private
 from .types import NotALeaveType, add_leave_type, leave_types
 
 __all__ = ["SETTINGS", "add_leave_routes"]
@@ -74,9 +74,11 @@ class LeaveTypeIn(_In):
 
 
 class TypeAllowanceIn(CountsAgainst):
-    """`delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it."""
+    """`delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it.
+    `expect`: a dry run's, whose answer, deletions included, this change must still give (409 otherwise)."""
 
     delete_unused: bool = False
+    expect: Annotated[str, Field(max_length=100)] | None = None
 
 
 class LeaveYearIn(_In):
@@ -168,8 +170,9 @@ def add_leave_routes(found: APIRouter) -> None:
     @found.post("/leave/types", status_code=201)
     def post_type(session: Session, body: LeaveTypeIn) -> BookingTypeOut:
         """A new leave type, in the overlap and max-away rules, and what it counts against."""
-        with session.write():
+        with session.write() as s:
             workspace = _settings(session)
+            lock_directory(s)  # first, as everything that writes Leave's allowances does
             with session.as_plugin():
                 made = add_leave_type(
                     session, workspace, body.name, approval=body.approval, half_days=body.half_days,
@@ -184,13 +187,19 @@ def add_leave_routes(found: APIRouter) -> None:
         session: Session, booking_type_id: uuid.UUID, body: TypeAllowanceIn, dry_run: bool = False
     ) -> CountsAgainstOut:
         """What a leave type counts against, from this leave year on; the answer says what that does to the leave
-        booked. With `dry_run` nothing is stored, so it can be said first."""
+        booked. With `dry_run` nothing is stored, so it can be said first; its answer's `expect`, sent with the change,
+        holds it to that. What it does to private leave is for those who may see that (`workspace.view_private`)."""
         with session.write():
             workspace = _settings(session)
             with session.as_plugin():
                 chosen = _leave_type(session, workspace, booking_type_id)
+                private = tells_private(session, workspace, chosen, body)
+            if private:
+                session.authorize("workspace.view_private", session.workspaces.get(workspace))
+            with session.as_plugin():
                 return count_against(
-                    session, workspace, chosen, body, delete_unused=body.delete_unused, dry_run=dry_run
+                    session, workspace, chosen, body, delete_unused=body.delete_unused, expect=body.expect,
+                    dry_run=dry_run,
                 )  # fmt: skip
 
     @found.put("/leave/year")

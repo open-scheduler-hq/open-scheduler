@@ -7,10 +7,12 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from typing import Any
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from open_scheduler.hooks import User
 from open_scheduler.schemas import BookingIn
@@ -40,6 +42,19 @@ def _waiting_for(db: Database, backend: int) -> bool:
         return bool(connection.scalar(text(blocked), {"backend": backend}))
 
 
+def holds_up(db: Database, s: Session, reached: threading.Event, until: threading.Event | None = None) -> bool:
+    """Says that the write of `s` `reached` its place, and stays there until another transaction waits for a lock it
+    holds (True), or for ten seconds, or `until`."""
+    backend = int(s.scalar(text("SELECT pg_backend_pid()")) or 0)
+    reached.set()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not (until and until.is_set()):
+        if _waiting_for(db, backend):
+            return True
+        time.sleep(0.02)
+    return False
+
+
 def bookings(place: Place, person: str) -> list[Any]:
     window = {"resource_id": person, "from": day("2027-04-01"), "to": day("2027-06-01")}
     return list(place.call("GET", "/bookings", status=200, params=window)["items"])
@@ -63,36 +78,32 @@ def booking_meanwhile(
     body: dict[str, Any],
     *,
     after: bool = False,
+    at: str = "sync_person",
 ) -> dict[str, Any]:
     """Run `write` in a session as the plugin's route has it and, once it has written the person's row, book `body` as
     the owner; the write goes on once the booking waits for a lock it holds. The row is written before the write's
-    first `sync_person` in `module`, which comes right after, or, with `after`, by that `sync_person` itself. Each
-    one's answer, or the error it raised, and `waited`: whether the booking waited for the write."""
+    first `sync_person` in `module` (or what `at` names there), which comes right after, or, with `after`, by that
+    `sync_person` itself. Each one's answer, or the error it raised, and `waited`: whether the booking waited for the
+    write."""
     written, booked = threading.Event(), threading.Event()
-    real = module.sync_person
+    real = getattr(module, at)
     outcomes: dict[str, Any] = {"waited": False}
 
-    def gated(session: Any, person_id: uuid.UUID) -> Any:
+    def gated(session: Any, id: uuid.UUID) -> Any:
         if after:
-            done = real(session, person_id)
+            done = real(session, id)
             hold(session)
             return done
         hold(session)
-        return real(session, person_id)
+        return real(session, id)
 
     def hold(session: Any) -> None:
-        if not written.is_set():
-            with session.write() as s:
-                backend = int(s.scalar(text("SELECT pg_backend_pid()")))
-            written.set()
-            deadline = time.monotonic() + 10
-            while not booked.is_set() and time.monotonic() < deadline:
-                if _waiting_for(place.scheduler.db, backend):
-                    outcomes["waited"] = True
-                    break
-                time.sleep(0.02)
+        if written.is_set():
+            return
+        with nullcontext(session) if isinstance(session, Session) else session.write() as s:
+            outcomes["waited"] = holds_up(place.scheduler.db, s, written, booked)
 
-    monkeypatch.setattr(module, "sync_person", gated)
+    monkeypatch.setattr(module, at, gated)
 
     def changing() -> None:
         try:

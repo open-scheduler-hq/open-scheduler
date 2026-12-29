@@ -5,13 +5,16 @@ A change counts from this leave year on: the leave booked for the type since its
 allowance at once and no longer against the old one, also what has been taken. The years before stay as they were, with
 what they carried over. An allowance needs a type, so one that loses its last is deleted, with its defaults, people's
 own allowances and adjustments, and only when the caller says so (`delete_unused`); the vacation allowance always keeps
-one. `count_against` answers what a change did, so a dry run of the same write says it beforehand."""
+one. `count_against` answers what a change did, so a dry run of the same write says it beforehand, and a caller who
+sends that answer's `expect` with the change gets it only while it still does the same."""
 
+import hashlib
+import json
 import uuid
 from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
@@ -22,24 +25,49 @@ from open_scheduler.engine import ACTIVE_STATUSES
 from open_scheduler.engine.localtime import local_date, zone
 from open_scheduler.engine.quotas import QuotaPeriod, period_of
 from open_scheduler.errors import SchedulerError
-from open_scheduler.schemas import BookingTypeOut, CarryOverIn, Number, ProRateIn, QuotaIn, QuotaOut, QuotaPatch
+from open_scheduler.hooks import Write
+from open_scheduler.plugins import queue
+from open_scheduler.schemas import (
+    BookingTypeOut,
+    BookingTypePatch,
+    CarryOverIn,
+    Number,
+    ProRateIn,
+    QuotaIn,
+    QuotaOut,
+    QuotaPatch,
+)
 from open_scheduler.service import SchedulerSession
-from open_scheduler.storage.models import Booking, QuotaAllowance, QuotaGrant, QuotaUsage
+from open_scheduler.storage.models import Booking, Quota, QuotaAllowance, QuotaGrant, QuotaUsage, Workspace
 
 from ..directory import lock_directory
 from ..models import LeaveAllowanceRow
-from .allowances import NotALeaveQuota, drop_quota, leave_quotas, lock_quotas, seed_defaults, sync_allowances
+from .allowances import (
+    LEAVE,
+    NEW_ALLOWANCE,
+    NotALeaveQuota,
+    drop_quota,
+    leave_quotas,
+    lock_quotas,
+    seed_defaults,
+)
+from .presets import fold
 
 __all__ = [
     "QUOTA_ID",
+    "AllowanceNameTaken",
     "AllowanceUnused",
     "Amount",
+    "ChangedMeanwhile",
     "CountsAgainst",
     "CountsAgainstOut",
     "LastCountedType",
+    "LeaveYearCarried",
     "count_against",
     "follow_type_name",
+    "keep_allowance_names",
     "set_leave_year",
+    "tells_private",
 ]
 
 QUOTA_ID: Final = "products.leave.vacation_days"
@@ -63,15 +91,38 @@ class AllowanceUnused(SchedulerError):
     default_code = "products.leave_allowance_unused"
 
 
+class AllowanceNameTaken(SchedulerError):
+    """Two allowances with one name couldn't be told apart anywhere."""
+
+    status = 409
+    default_code = "products.leave_allowance_name_taken"
+
+
+class ChangedMeanwhile(SchedulerError):
+    """The change does something else by now than the caller was told and confirmed."""
+
+    status = 409
+    default_code = "products.leave_counts_changed"
+
+
+class LeaveYearCarried(SchedulerError):
+    """Days were carried over into the leave year as it is, so its first month can't change."""
+
+    status = 409
+    default_code = "products.leave_year_carried"
+
+
 # --- what is asked and answered ---------------------------------------------------------------------------------------
 
 
 class OwnAllowanceIn(BaseModel):
     """A new allowance: `amount` days a year for full-time work, which every location starts with, and what carries
-    over (null: nothing). The rest is as for the vacation allowance: the leave year, and how it's pro-rated."""
+    over (null: nothing). The rest is as for the vacation allowance: the leave year, and how it's pro-rated. `name`:
+    null for the leave type's, which it then follows."""
 
     model_config = ConfigDict(extra="forbid")
 
+    name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     amount: Amount
     carry_over: CarryOverIn | None = None
 
@@ -114,20 +165,41 @@ class OverOut(BaseModel):
 
 class DeletedOut(BaseModel):
     """An allowance that is deleted, as no type counts against it any more: how many people have one of their own set
-    by hand (`personal`), and how many adjustments by hand go with it."""
+    by hand (`personal`), how many adjustments by hand go with it, and how much (in its `unit`) people carried over
+    into the current leave year."""
 
     name: str
+    unit: str
     personal: int
     adjustments: int
+    carried: Number
 
 
 class CountsAgainstOut(BaseModel):
-    """What the change does to leave that is booked, and to the allowances."""
+    """What the change does to leave that is booked, and to the allowances. `expect` stands for all of it: sent with the
+    same change, that is only made while it still does the same."""
 
     joins: CountedOut | None
     leaves: list[CountedOut]
     over: list[OverOut]
     deletes: list[DeletedOut]
+    expect: str
+
+
+def _expected(found: CountsAgainstOut, left: Iterable[uuid.UUID]) -> str:
+    """What `expect` compares: the allowances that the type `left`, the numbers, the dates and the people. Not the
+    names, since one may change between the question and the answer, the type's own in the same save."""
+    told = {**found.model_dump(mode="json", exclude={"expect"}), "left": [str(id) for id in left]}
+    return hashlib.sha256(json.dumps(_nameless(told), sort_keys=True).encode()).hexdigest()
+
+
+def _nameless(value: Any) -> Any:
+    """Without the names, and each list in an order that says nothing."""
+    if isinstance(value, dict):
+        return {key: _nameless(item) for key, item in cast(dict[str, Any], value).items() if key != "name"}
+    if isinstance(value, list):
+        return sorted((_nameless(item) for item in cast(list[Any], value)), key=lambda item: json.dumps(item))
+    return value
 
 
 # --- the change -------------------------------------------------------------------------------------------------------
@@ -140,33 +212,66 @@ def count_against(
     target: CountsAgainst,
     *,
     delete_unused: bool = False,
+    expect: str | None = None,
     dry_run: bool = False,
 ) -> CountsAgainstOut:
     """Make the type count against `target` alone. With `dry_run` everything is rolled back, and an allowance that
-    would be deleted is only named."""
+    would be deleted is only named. `expect`: a dry run's, whose answer was confirmed, deletions included; a change
+    that does anything else by now is refused."""
+    confirmed = delete_unused or dry_run or expect is not None
     with session.write(dry_run=dry_run) as s:
-        lock_directory(s)
-        quotas = _allowances(session, workspace_id)
-        chosen = next((q for q in quotas if q.id == target.quota_id), None)
-        if target.quota_id is not None and chosen is None:
-            raise NotALeaveQuota("no leave quota has this id")
-        today = local_date(session.now(), zone(session.workspaces.get(workspace_id).time_zone))
-        found = CountsAgainstOut(joins=None, leaves=[], over=[], deletes=[])
-        for quota in quotas:
-            if quota is not chosen and leave_type.id in quota.booking_type_ids:
-                _take_out(session, s, quota, leave_type, today, found, delete_unused=delete_unused or dry_run)
-        if target.own is not None:
-            chosen = _own(session, workspace_id, leave_type, target.own, quotas, today, rows=not dry_run)
-        elif chosen is None or leave_type.id in chosen.booking_type_ids:
-            return found
-        else:
-            ids = [*chosen.booking_type_ids, leave_type.id]
-            since = _since(chosen, today)
-            session.quotas.update(chosen.id, QuotaPatch(booking_type_ids=ids), counts_from=since)
+        found = _count_against(session, s, workspace_id, leave_type, target, delete_unused=confirmed, dry_run=dry_run)
+        if expect is not None and not dry_run and found.expect != expect:
+            raise ChangedMeanwhile("the change does something else by now than expected")
+        return found
+
+
+def _count_against(
+    session: SchedulerSession,
+    s: Session,
+    workspace_id: uuid.UUID,
+    leave_type: BookingTypeOut,
+    target: CountsAgainst,
+    *,
+    delete_unused: bool,
+    dry_run: bool,
+) -> CountsAgainstOut:
+    lock_directory(s)
+    session.quotas.hold_counting(workspace_id)  # what is read from here on stays true until the write ends
+    quotas = _allowances(session, workspace_id)
+    chosen = next((q for q in quotas if q.id == target.quota_id), None)
+    if target.quota_id is not None and chosen is None:
+        raise NotALeaveQuota("no leave quota has this id")
+    today = local_date(session.now(), zone(session.workspaces.get(workspace_id).time_zone))
+    found = CountsAgainstOut(joins=None, leaves=[], over=[], deletes=[], expect="")
+    left = [quota for quota in quotas if quota is not chosen and leave_type.id in quota.booking_type_ids]
+    for quota in left:
+        _take_out(session, s, quota, leave_type, today, found, delete_unused=delete_unused)
+    joins = chosen is not None and leave_type.id not in chosen.booking_type_ids
+    if target.own is not None:
+        chosen = _own(session, s, workspace_id, leave_type, target.own, quotas, today, keep=not dry_run)
+    elif chosen is not None and joins:
+        ids = [*chosen.booking_type_ids, leave_type.id]
+        since = _since(chosen, today)
+        session.quotas.update(chosen.id, QuotaPatch(booking_type_ids=ids), counts_from=since)
+    if chosen is not None and (joins or target.own is not None):
         booked = _booked(s, chosen, leave_type.id, _since(chosen, today))
         found.joins = _counted(chosen, today, booked)
         found.over = _over(session, chosen, today, booked)
-        return found
+    found.expect = _expected(found, (quota.id for quota in left))
+    return found
+
+
+def tells_private(
+    session: SchedulerSession, workspace_id: uuid.UUID, leave_type: BookingTypeOut, target: CountsAgainst
+) -> bool:
+    """Whether what a change does says something about private leave: the type is private, or an allowance it joins or
+    leaves has numbers that do."""
+    if leave_type.privacy == "private":
+        return True
+    quotas = _allowances(session, workspace_id)
+    concerned = [q.id for q in quotas if q.id == target.quota_id or leave_type.id in q.booking_type_ids]
+    return any(session.quotas.tells_private(id) for id in concerned)
 
 
 def _allowances(session: SchedulerSession, workspace_id: uuid.UUID) -> list[QuotaOut]:
@@ -200,29 +305,34 @@ def _take_out(
         raise LastCountedType("the vacation allowance needs at least one type that counts against it")
     if not delete_unused:
         raise AllowanceUnused("no type would count against the allowance any more", params={"name": quota.name})
-    found.deletes.append(_deleted(s, quota))
+    found.deletes.append(_deleted(s, quota, _since(quota, today)))
     session.quotas.delete(quota.id)
     drop_quota(s, quota.id)
 
 
 def _own(
     session: SchedulerSession,
+    s: Session,
     workspace_id: uuid.UUID,
     leave_type: BookingTypeOut,
     own: OwnAllowanceIn,
     quotas: list[QuotaOut],
     today: date,
     *,
-    rows: bool,
+    keep: bool,
 ) -> QuotaOut:
-    """A new allowance named after the type, in the leave year and with the pro-rating of the vacation's. Without
-    `rows` nobody's own row is written: the quota's allowance gives the same balances, and a dry run needs no more."""
+    """A new allowance named after the type, in the leave year and with the pro-rating of the vacation's. Everybody's
+    own row follows in a job, when it's to `keep`: until then the quota's allowance gives the same balances, and nobody
+    who asks for leave waits for a large organization's rows."""
+    name = own.name or leave_type.name
+    if _taken(s, workspace_id, name):
+        raise AllowanceNameTaken("another allowance has this name", params={"name": name})
     like = next((q for q in quotas if q.external_id == QUOTA_ID), quotas[0] if quotas else None)
     month = like.year_start_month if like else 1
     made = session.quotas.create(
         QuotaIn(
             workspace_id=workspace_id,
-            name=leave_type.name,
+            name=name,
             booking_type_ids=[leave_type.id],
             unit="days",
             per="resource",
@@ -236,10 +346,16 @@ def _own(
         ),
         counts_from=_year(today, month)[0],
     )
-    if rows:
+    if keep:
         seed_defaults(session, made.id, own.amount)
-        sync_allowances(session, quota_ids=[made.id])
+        queue(s, NEW_ALLOWANCE, {"quota_id": str(made.id)})
     return made
+
+
+def _taken(s: Session, workspace_id: uuid.UUID, name: str, own: uuid.UUID | None = None) -> bool:
+    """Whether an allowance other than `own` has the name, ignoring case and spaces."""
+    names = s.execute(select(Quota.id, Quota.name).where(Quota.workspace_id == workspace_id))
+    return any(fold(other) == fold(name) and id != own for id, other in names)
 
 
 # --- what a change does -----------------------------------------------------------------------------------------------
@@ -325,7 +441,7 @@ def _batches(names: list[str]) -> Iterable[list[str]]:
     return (names[start : start + BATCH] for start in range(0, len(names), BATCH))
 
 
-def _deleted(s: Session, quota: QuotaOut) -> DeletedOut:
+def _deleted(s: Session, quota: QuotaOut, since: date | None) -> DeletedOut:
     by_plugin = select(LeaveAllowanceRow.allowance_id).where(
         LeaveAllowanceRow.quota_id == quota.id, LeaveAllowanceRow.source == "location"
     )
@@ -335,7 +451,16 @@ def _deleted(s: Session, quota: QuotaOut) -> DeletedOut:
     adjustments = select(func.count(QuotaGrant.id)).where(
         QuotaGrant.quota_id == quota.id, QuotaGrant.carried_from.is_(None)
     )
-    return DeletedOut(name=quota.name, personal=s.scalar(personal) or 0, adjustments=s.scalar(adjustments) or 0)
+    carried = select(QuotaGrant.amount).where(QuotaGrant.quota_id == quota.id, QuotaGrant.carried_from.is_not(None))
+    if since is not None:
+        carried = carried.where(QuotaGrant.valid_from >= since)
+    return DeletedOut(
+        name=quota.name,
+        unit=quota.unit,
+        personal=s.scalar(personal) or 0,
+        adjustments=s.scalar(adjustments) or 0,
+        carried=sum(s.scalars(carried), Decimal(0)),
+    )
 
 
 # --- one leave year, and a type's name --------------------------------------------------------------------------------
@@ -345,11 +470,20 @@ def set_leave_year(
     session: SchedulerSession, workspace_id: uuid.UUID, month: int, part_time_days: int | None
 ) -> list[QuotaOut]:
     """Every allowance's first month of the leave year and, where given and it's pro-rated, the days a week full-time
-    work is; the allowances that changed. All of them or none: days carried over keep a leave year where it is."""
+    work is; the allowances that changed. All of them or none: days carried over keep a leave year where it is, which is
+    looked at before anything is written."""
     with session.write() as s:
         lock_directory(s)
         yearly = [q for q in _allowances(session, workspace_id) if q.period == "year"]
         lock_quotas(s, [q.id for q in yearly])
+        moved = {q.id: q for q in yearly if q.year_start_month != month}
+        carried = select(QuotaGrant.quota_id).where(
+            QuotaGrant.quota_id.in_(moved), QuotaGrant.carried_from.is_not(None)
+        )
+        kept = set(s.scalars(carried.distinct()))
+        if kept:
+            name = next(q.name for id, q in moved.items() if id in kept)
+            raise LeaveYearCarried("days were carried over into the leave year as it is", params={"name": name})
         changed: list[QuotaOut] = []
         for quota in yearly:
             patch: dict[str, Any] = {}
@@ -363,9 +497,33 @@ def set_leave_year(
 
 
 def follow_type_name(session: SchedulerSession, type_id: uuid.UUID, before: object, name: object) -> None:
-    """An allowance of the type's own that has its name keeps it when the type is renamed."""
+    """An allowance of the type's own that has its name keeps it when the type is renamed; not when another allowance
+    was given that name since (`keep_allowance_names` refuses the rename else)."""
     if not isinstance(name, str):
         return
     for quota in leave_quotas(session):
         if quota.booking_type_ids == [type_id] and quota.name == before and quota.external_id != QUOTA_ID:
-            session.quotas.update(quota.id, QuotaPatch(name=name))
+            with session.write() as s:
+                if not _taken(s, quota.workspace_id, name, quota.id):
+                    session.quotas.update(quota.id, QuotaPatch(name=name))
+
+
+def keep_allowance_names(action: str, write: Write, read: Session) -> None:
+    """The guard: a leave type isn't given a name that its own allowance, which is renamed with it, couldn't have,
+    because another allowance has it."""
+    record, body = write.record, write.body
+    if action != "booking_type.write" or write.op != "update" or not isinstance(record, BookingTypeOut):
+        return
+    if not isinstance(body, BookingTypePatch) or body.name is None or body.name == record.name:
+        return
+    if record.kind != "leave" or not _is_leave(read, record.workspace_id):
+        return
+    quotas = read.scalars(select(Quota).where(Quota.workspace_id == record.workspace_id, Quota.name == record.name))
+    for quota in list(quotas):
+        its_own = quota.booking_type_ids == [str(record.id)] and quota.external_id != QUOTA_ID
+        if its_own and _taken(read, record.workspace_id, body.name, quota.id):
+            raise AllowanceNameTaken("another allowance has this name", params={"name": body.name})
+
+
+def _is_leave(read: Session, workspace_id: uuid.UUID) -> bool:
+    return read.scalars(select(Workspace.product).where(Workspace.id == workspace_id)).first() == LEAVE

@@ -358,7 +358,8 @@ export interface paths {
     /**
      * Put Type Allowance
      * @description What a leave type counts against, from this leave year on; the answer says what that does to the leave
-     *     booked. With `dry_run` nothing is stored, so it can be said first.
+     *     booked. With `dry_run` nothing is stored, so it can be said first; its answer's `expect`, sent with the change,
+     *     holds it to that. What it does to private leave is for those who may see that (`workspace.view_private`).
      */
     put: operations['products_put_type_allowance'];
     post?: never;
@@ -1642,7 +1643,8 @@ export interface components {
     };
     /**
      * CountsAgainstOut
-     * @description What the change does to leave that is booked, and to the allowances.
+     * @description What the change does to leave that is booked, and to the allowances. `expect` stands for all of it: sent with the
+     *     same change, that is only made while it still does the same.
      */
     CountsAgainstOut: {
       joins: components['schemas']['CountedOut'] | null;
@@ -1652,19 +1654,26 @@ export interface components {
       over: components['schemas']['OverOut'][];
       /** Deletes */
       deletes: components['schemas']['DeletedOut'][];
+      /** Expect */
+      expect: string;
     };
     /**
      * DeletedOut
      * @description An allowance that is deleted, as no type counts against it any more: how many people have one of their own set
-     *     by hand (`personal`), and how many adjustments by hand go with it.
+     *     by hand (`personal`), how many adjustments by hand go with it, and how much (in its `unit`) people carried over
+     *     into the current leave year.
      */
     DeletedOut: {
       /** Name */
       name: string;
+      /** Unit */
+      unit: string;
       /** Personal */
       personal: number;
       /** Adjustments */
       adjustments: number;
+      /** Carried */
+      carried: number;
     };
     /**
      * DirectoryOut
@@ -2330,9 +2339,12 @@ export interface components {
     /**
      * OwnAllowanceIn
      * @description A new allowance: `amount` days a year for full-time work, which every location starts with, and what carries
-     *     over (null: nothing). The rest is as for the vacation allowance: the leave year, and how it's pro-rated.
+     *     over (null: nothing). The rest is as for the vacation allowance: the leave year, and how it's pro-rated. `name`:
+     *     null for the leave type's, which it then follows.
      */
     OwnAllowanceIn: {
+      /** Name */
+      name?: string | null;
       /** Amount */
       amount: number | string;
       carry_over?: components['schemas']['CarryOverIn'] | null;
@@ -3197,6 +3209,7 @@ export interface components {
     /**
      * TypeAllowanceIn
      * @description `delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it.
+     *     `expect`: a dry run's, whose answer, deletions included, this change must still give (409 otherwise).
      */
     TypeAllowanceIn: {
       /** Quota Id */
@@ -3207,6 +3220,8 @@ export interface components {
        * @default false
        */
       delete_unused?: boolean;
+      /** Expect */
+      expect?: string | null;
     };
     /**
      * WarningOut

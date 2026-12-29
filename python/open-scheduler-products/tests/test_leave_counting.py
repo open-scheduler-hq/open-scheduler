@@ -45,8 +45,11 @@ class Counting(World):
         return {name for name, type_ in types_of(self.place, self.workspace).items() if type_["id"] in ids}
 
     def against(self, type_name: str, body: dict[str, Any], *, status: int = 200, dry: bool = False) -> Any:
+        """What the change does, without its `expect`, which is kept in `expect`."""
         path = f"{LEAVE_API}/types/{self.types[type_name]['id']}/allowance"
-        return self.place.call("PUT", path, body, status=status, params={"dry_run": "true"} if dry else {})
+        answer = self.place.call("PUT", path, body, status=status, params={"dry_run": "true"} if dry else {})
+        self.expect = answer.pop("expect", None)
+        return answer
 
     def vacation(self) -> dict[str, Any]:
         return {"quota_id": self.quota["id"]}
@@ -83,7 +86,7 @@ def leave(place: Place) -> Counting:
 
 
 def test_a_type_gets_an_allowance_of_its_own_like_the_vacations(leave: Counting) -> None:
-    anna = leave.person("Anna")
+    leave.person("Anna")
     assert leave.against("Training", FIVE) == NOTHING  # nothing is booked for it
     own, vacation = leave.quotas()["Training"], leave.quotas()["Vacation days"]
     alike = ("unit", "per", "period", "year_start_month", "pro_rate", "on_exceed", "balances", "weight")
@@ -93,10 +96,37 @@ def test_a_type_gets_an_allowance_of_its_own_like_the_vacations(leave: Counting)
     defaults = leave.place.call("GET", f"{LEAVE_API}/defaults", status=200)["items"]
     mine = {d["location_id"]: d["amount"] for d in defaults if d["quota_id"] == own["id"]}
     assert mine == {leave.berlin: 5, leave.munich: 5, leave.hamburg: 5}
-    mine_now = [(a["quota_name"], a["current"], a["source"]) for a in leave.allowances(anna)["items"]]
-    assert mine_now == [("Vacation days", 30, "location"), ("Training", 5, "location")]
-    leave.place.run_jobs()  # the plugin's own handler finds everything there
+    leave.place.run_jobs()
     assert leave.place.call("GET", f"{LEAVE_API}/defaults", status=200)["items"] == defaults
+
+
+def test_everybodys_own_row_follows_in_a_job_and_nobody_sees_the_difference(leave: Counting, db: Database) -> None:
+    """A large organization's rows would hold up everybody who asks for leave meanwhile."""
+    anna = leave.person("Anna")
+    joiner = leave.person("Joiner", joined="2027-07-01")
+    later = leave.person("Later", joined="2028-07-01")
+
+    def shown() -> Any:
+        people = (anna, joiner, later)
+        balances = [leave.balance("Training", person, day) for person in people for day in ("2027-03-10", "2028-07-01")]
+        return [leave.allowances(person)["items"] for person in people], balances
+
+    def rows() -> int:
+        with db.session("acme") as s:
+            of_it = LeaveAllowanceRow.quota_id == uuid.UUID(leave.quotas()["Training"]["id"])
+            return s.scalar(select(func.count()).select_from(LeaveAllowanceRow).where(of_it)) or 0
+
+    leave.against("Training", {"own": {"amount": 10}})
+    assert rows() == 0
+    allowances, balances = before = shown()
+    assert [(a["quota_name"], a["current"], a["source"]) for a in allowances[0]] == [
+        ("Vacation days", 30, "location"),
+        ("Training", 10, "location"),
+    ]
+    assert [b["allowance"] for b in balances[:4]] == [10, 10, 5, 10]
+    leave.place.run_jobs()
+    assert rows() == 3
+    assert shown() == before
 
 
 def test_it_is_pro_rated_for_joiners_leavers_and_part_timers(leave: Counting) -> None:
@@ -165,6 +195,42 @@ def test_an_allowance_of_its_own_is_renamed_with_its_type(leave: Counting) -> No
     leave.place.call("PATCH", f"/quotas/{leave.quotas()['Courses']['id']}", {"name": "Course days"}, status=200)
     rename("Conferences")  # it has a name of its own now
     assert set(leave.quotas()) == {"Vacation days", "Course days"}
+
+
+def test_two_allowances_never_have_one_name(leave: Counting) -> None:
+    def taken(refused: Any, name: str) -> None:
+        assert (refused["code"], refused["params"]) == ("products.leave_allowance_name_taken", {"name": name})
+
+    def rename(name: str, status: int) -> Any:
+        path = f"/booking-types/{leave.types['Training']['id']}"
+        return leave.place.call("PATCH", path, {"name": name}, status=status)
+
+    body = {"name": "vacation  Days", "allowance": FIVE, "approval": True, "half_days": True, "private": False}
+    taken(leave.place.call("POST", f"{LEAVE_API}/types", body, status=409), "vacation  Days")
+    for dry in (True, False):
+        taken(
+            leave.against("Training", {"own": {"amount": 5, "name": "VACATION DAYS"}}, status=409, dry=dry),
+            "VACATION DAYS",
+        )
+    assert "vacation  Days" not in types_of(leave.place, leave.workspace)
+    leave.against("Training", FIVE)
+    taken(rename("Vacation days", 409), "Vacation days")
+    rename("training", 200)  # its own name, written otherwise
+    leave.place.run_jobs()
+    assert set(leave.quotas()) == {"Vacation days", "training"}
+    leave.against("Training", {"delete_unused": True})
+    rename("Vacation days", 200)  # it has no allowance of its own to rename any more
+    leave.place.run_jobs()
+    assert set(leave.quotas()) == {"Vacation days"}
+
+
+def test_an_allowance_made_with_a_new_name_follows_the_type_that_gets_it(leave: Counting) -> None:
+    """The dialog renames a type and gives it an allowance in one save: what the change does is asked first."""
+    leave.against("Training", {"own": {"amount": 5, "name": "Courses"}}, dry=True)
+    leave.place.call("PATCH", f"/booking-types/{leave.types['Training']['id']}", {"name": "Courses"}, status=200)
+    leave.against("Training", {"own": {"amount": 5, "name": "Courses"}})
+    leave.place.run_jobs()
+    assert set(leave.quotas()) == {"Vacation days", "Courses"}
 
 
 # --- with leave already booked ----------------------------------------------------------------------------------------
@@ -236,6 +302,40 @@ def test_leave_that_stops_counting_gives_the_days_back(leave: Counting) -> None:
     assert leave.balance("Vacation days", anna)["remaining"] == 30
 
 
+def test_a_change_that_does_something_else_by_now_is_refused(leave: Counting) -> None:
+    anna = leave.person("Anna")
+    leave.book("Training", anna, "2027-02-01", "2027-02-05")
+    leave.against("Training", leave.vacation(), dry=True)
+    told = leave.expect
+    leave.book("Training", anna, "2027-04-05", "2027-04-05")
+    refused = leave.against("Training", {**leave.vacation(), "expect": told}, status=409)
+    assert refused["code"] == "products.leave_counts_changed"
+    assert leave.counted("Vacation days") == {"Vacation"}
+    said = leave.against("Training", {**leave.vacation(), "expect": told}, dry=True)  # a dry run only answers
+    assert said["joins"]["amount"] == 6
+    told = leave.expect
+    assert leave.against("Training", {**leave.vacation(), "expect": told}) == said
+    assert leave.expect == told
+
+
+def test_what_was_confirmed_to_go_is_all_that_goes(leave: Counting) -> None:
+    anna = leave.person("Anna")
+    leave.against("Training", {"own": {"amount": 2.5}})
+    leave.against("Training", leave.vacation(), dry=True)
+    body = {**leave.vacation(), "expect": leave.expect}
+    grant = {"subject": anna["id"], "amount": 0.25, "valid_from": "2027-01-01"}
+    leave.place.call("POST", f"/quotas/{leave.quotas()['Training']['id']}/grants", grant, status=201)
+    refused = leave.against("Training", {**body, "delete_unused": True}, status=409)
+    assert refused["code"] == "products.leave_counts_changed"
+    assert leave.counted("Training") == {"Training"}
+    leave.against("Training", leave.vacation(), dry=True)
+    body = {**leave.vacation(), "expect": leave.expect}
+    leave.place.call("PATCH", f"/booking-types/{leave.types['Training']['id']}", {"name": "Courses"}, status=200)
+    leave.place.run_jobs()  # its allowance has another name than the question said, and is the same
+    leave.against("Training", body)
+    assert set(leave.quotas()) == {"Vacation days"}
+
+
 # --- an allowance nothing counts against ------------------------------------------------------------------------------
 
 
@@ -257,7 +357,8 @@ def test_an_allowance_nothing_counts_against_goes_once_that_is_confirmed(leave: 
     leave.place.call("POST", f"/quotas/{quota['id']}/grants", grant, status=201)
     leave.book("Training", anna, "2027-02-01", "2027-02-05")
     said = leave.against("Training", leave.vacation(), dry=True)
-    assert said["deletes"] == [{"name": "Training", "personal": 1, "adjustments": 1}]
+    goes = {"name": "Training", "unit": "days", "personal": 1, "adjustments": 1, "carried": 0}
+    assert said["deletes"] == [goes]
     assert (said["joins"]["amount"], said["leaves"]) == (5, [])
     refused = leave.against("Training", leave.vacation(), status=409)
     assert (refused["code"], refused["params"]) == ("products.leave_allowance_unused", {"name": "Training"})
@@ -271,11 +372,75 @@ def test_an_allowance_nothing_counts_against_goes_once_that_is_confirmed(leave: 
             assert s.scalar(gone) == 0
 
 
+def test_days_carried_over_into_an_allowance_that_goes_are_counted(leave: Counting) -> None:
+    anna, ben = leave.person("Anna"), leave.person("Ben")
+    leave.against("Training", {"own": {"amount": 5, "carry_over": {"max": 2}}})
+    leave.place.run_jobs()
+    path = f"/quotas/{leave.quotas()['Training']['id']}/carry-over"
+    leave.place.call("POST", path, {"force": True, "period": "2025-07-01"}, status=200)  # into the year before
+    leave.place.call("POST", path, {"force": True}, status=200)
+    assert [leave.balance("Training", person)["carried_over"] for person in (anna, ben)] == [2, 2]
+    (goes,) = leave.against("Training", {}, dry=True)["deletes"]
+    assert (goes["carried"], goes["unit"], goes["adjustments"]) == (4, "days", 0)
+
+
 def test_an_allowance_another_type_still_counts_against_stays(leave: Counting) -> None:
     leave.against("Training", FIVE)
     leave.against("Unpaid leave", {"quota_id": leave.quotas()["Training"]["id"]})
     assert leave.against("Training", {}) == NOTHING
     assert leave.counted("Training") == {"Unpaid leave"}
+
+
+# --- private leave ----------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def boss(leave: Counting) -> str:
+    """An admin of Leave's workspace who may not see private leave, as HR and the organization's admins may."""
+    leave.place.grant("planner", "workspace.view", "workspace.admin", workspace_id=leave.workspace)
+    return "planner"
+
+
+def _numbers(leave: Counting, person: Any, day: str, user: str, *, status: int) -> Any:
+    path = f"/quotas/{leave.quota['id']}/balances"
+    return leave.place.call("GET", path, status=status, user=user, params={"subject": person["id"], "date": day})
+
+
+def test_earlier_private_leave_stays_hidden_when_its_type_no_longer_counts(leave: Counting, boss: str) -> None:
+    anna = leave.person("Anna")
+    _numbers(leave, anna, "2026-07-01", boss, status=200)  # vacation is no secret
+    both = [leave.types[name]["id"] for name in ("Vacation", "Sick leave")]
+    leave.place.call("PATCH", f"/quotas/{leave.quota['id']}", {"booking_type_ids": both}, status=200)
+    leave.book("Sick leave", anna, "2026-11-02", "2026-11-06")
+    leave.book("Sick leave", anna, "2027-02-01", "2027-02-02")
+    _numbers(leave, anna, "2026-07-01", boss, status=403)
+    said = leave.against("Sick leave", {})
+    assert said["leaves"][0]["amount"] == 2
+    assert leave.balance("Vacation days", anna, "2026-07-01")["used"] == 5  # last year stays, for who may see it
+    for day in ("2026-07-01", "2027-03-10"):  # what carried over tells of last year too
+        _numbers(leave, anna, day, boss, status=403)
+    grant = {"subject": anna["id"], "amount": 1, "valid_from": "2027-01-01"}
+    leave.place.call("POST", f"/quotas/{leave.quota['id']}/grants", grant, status=201)
+    leave.place.call("GET", f"/quotas/{leave.quota['id']}/grants", status=403, user=boss, params=_of(anna))
+
+
+def _of(person: Any) -> dict[str, Any]:
+    return {"subject": person["id"]}
+
+
+def test_what_a_change_does_to_private_leave_is_said_to_who_may_see_it(leave: Counting, boss: str) -> None:
+    anna = leave.person("Anna")
+    leave.book("Sick leave", anna, "2027-02-01", "2027-02-02")
+
+    def ask(type_name: str, body: dict[str, Any], status: int) -> Any:
+        path = f"{LEAVE_API}/types/{leave.types[type_name]['id']}/allowance"
+        return leave.place.call("PUT", path, body, status=status, user=boss, params={"dry_run": "true"})
+
+    ask("Sick leave", {"own": {"amount": 0}}, 403)  # it would name Anna, and her days
+    ask("Training", leave.vacation(), 200)
+    leave.against("Sick leave", leave.vacation())
+    ask("Training", leave.vacation(), 403)  # the vacation allowance's numbers tell of sick leave now
+    ask("Training", FIVE, 200)
 
 
 # --- the leave year, one for all --------------------------------------------------------------------------------------
@@ -306,9 +471,12 @@ def test_the_leave_year_moves_for_all_allowances_or_none(leave: Counting) -> Non
     own = leave.quotas()["Training"]["id"]
     leave.place.call("POST", f"/quotas/{own}/carry-over", {"force": True}, status=200)
     assert leave.balance("Training", anna)["carried_over"] == 5
-    refused = leave.place.call("PUT", f"{LEAVE_API}/year", {"year_start_month": 4}, status=422)
-    assert [(e["path"], e["params"]) for e in refused["errors"]] == [(["year_start_month"], {"reason": "carried"})]
-    assert {quota["year_start_month"] for quota in leave.quotas().values()} == {1}
+    before = leave.quotas()
+    refused = leave.place.call("PUT", f"{LEAVE_API}/year", {"year_start_month": 4, "part_time_days": 4}, status=409)
+    assert (refused["code"], refused["params"]) == ("products.leave_year_carried", {"name": "Training"})
+    assert leave.quotas() == before
+    changed = leave.place.call("PUT", f"{LEAVE_API}/year", {"year_start_month": 1, "part_time_days": 4}, status=200)
+    assert len(changed["items"]) == 2  # what isn't the month still changes
 
 
 def test_an_employee_reads_both_of_their_allowances(leave: Counting) -> None:
