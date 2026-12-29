@@ -60,7 +60,7 @@ from ..storage.models import (
     WorkspaceNode,
 )
 from ..storage.tenant import OSSession
-from . import access, counted_people, events
+from . import counted_people, events
 from .context import (
     Context,
     check_filters,
@@ -78,6 +78,7 @@ from .convert import (
     carry_over_in,
     carry_over_stored,
     counted_days_in,
+    counted_days_out,
     counted_days_stored,
     quota_allowance_out,
     quota_grant_out,
@@ -86,6 +87,7 @@ from .convert import (
 )
 from .names import name_groups
 from .person_groups import AskedGroups, Counted, require_group_lookup
+from .private_days import GrantDays, PrivateDays, grant_days, period_days, private_days
 from .quota_usage import counted_bookings, recount, subject_balances
 from .visibility import Visibility, subject_users
 from .write_targets import changed_keys
@@ -94,6 +96,7 @@ __all__ = ["QuotaAllowances", "QuotaGrants", "Quotas", "remove_group"]
 
 _COLUMNS = {"metadata": "meta"}
 _FIXED = ("unit", "per", "weight")
+_GRANT_WINDOW = ("valid_from", "valid_until")
 _MONTH_RULES = ("full_months", "months_15")
 _MONTH_PERIODS = ("year", "quarter", "month")
 _HOURS = ("hours", "working_hours")
@@ -219,35 +222,52 @@ def _days_after(
     return counted_days_stored({id: spans for id, spans in days.items() if spans and spans != ALWAYS})
 
 
-def _first_shown(visibility: Visibility, quota: QuotaOut, ordered: Sequence[str], limit: int) -> tuple[list[str], bool]:
+def _counting(quota: QuotaOut, types: Iterable[str], days: Mapping[str, list[list[str | None]]]) -> QuotaOut:
+    """The quota as if it counted these types on these `counted_days`."""
+    return quota.model_copy(
+        update={"booking_type_ids": [uuid.UUID(id) for id in types], "counted_days": counted_days_out(days)}
+    )
+
+
+def _first_shown(
+    visibility: Visibility, quota: QuotaOut, ordered: Sequence[str], limit: int, private: Callable[[], bool]
+) -> tuple[list[str], bool]:
     """The first `limit` of `ordered` whose numbers the user may see (M3 spec §4.5), and whether more follow. Subjects
-    are asked about a page at a time, so a page is still full when some are left out."""
-    if not visibility.hides_quota_subjects(quota):
+    are asked about a page at a time, so a page is still full when some are left out. `private`: whether the numbers
+    tell about private bookings."""
+    if visibility.quota_action(quota, private) is None:
         return list(ordered[:limit]), len(ordered) > limit
     shown: list[str] = []
     for start in range(0, len(ordered), limit + 1):
         chunk = ordered[start : start + limit + 1]
-        allowed = visibility.quota_subjects(quota, chunk)
+        allowed = visibility.quota_subjects(quota, chunk, private)
         shown.extend(subject for subject in chunk if subject in allowed)
         if len(shown) > limit:
             break
     return shown[:limit], len(shown) > limit
 
 
-class _ShownSubjects:
-    """Which grants or allowances of a list the user may see (M3 spec §4.5): each batch's subjects are asked at
-    once."""
+class _ShownRows:
+    """Which grants or allowances of a list the user may see (M3 spec §4.5): a grant that tells about private bookings
+    needs another right than one that doesn't, and each batch's subjects are asked at once, for each of the two."""
 
-    def __init__(self, visibility: Visibility, quota: QuotaOut) -> None:
-        self._visibility = visibility
-        self._quota = quota
-        self._allowed: set[str] = set()
+    def __init__(
+        self, visibility: Visibility, quota: QuotaOut, private: Callable[[QuotaGrant | QuotaAllowance], bool] | None
+    ) -> None:
+        """`private`: whether a row tells about private bookings; None without a host, who sees everything."""
+        self._visibility, self._quota, self._private = visibility, quota, private
+        self._shown: set[uuid.UUID] = set()
 
     def prime(self, rows: Sequence[QuotaGrant] | Sequence[QuotaAllowance]) -> None:
-        self._allowed |= self._visibility.quota_subjects(self._quota, [row.subject for row in rows])
+        told: dict[bool, list[QuotaGrant | QuotaAllowance]] = {}
+        for row in rows:
+            told.setdefault(self._private is not None and self._private(row), []).append(row)
+        for private, some in told.items():
+            allowed = self._visibility.quota_subjects(self._quota, [row.subject for row in some], lambda p=private: p)
+            self._shown.update(row.id for row in some if row.subject in allowed)
 
     def keep(self, item: QuotaGrantOut | QuotaAllowanceOut) -> bool:
-        return item.subject in self._allowed
+        return item.id in self._shown
 
 
 class _QuotaAccess:
@@ -325,21 +345,43 @@ class _QuotaAccess:
         self._ctx.authorize("quota.write", ask(quota))
         return quota
 
-    def _require_subject(self, s: OSSession, quota: Quota, subject: str) -> None:
+    def _require_subject(
+        self, s: OSSession, quota: Quota, subject: str, private: Callable[[PrivateDays], bool]
+    ) -> None:
         """403 unless the user may see the subject's numbers of the quota (M3 spec §4.5): reading a grant or an
-        allowance, and writing one, since nobody changes what they can't see (§4.2)."""
-        Visibility(self._ctx, s).require_quota_subject(quota_out(quota), subject)
+        allowance, and writing one, since nobody changes what they can't see (§4.2). `private`: whether what is read or
+        written tells about private bookings."""
+        visibility, shown = Visibility(self._ctx, s), quota_out(quota)
+        visibility.require_quota_subject(shown, subject, partial(private, visibility.private_days(shown)))
 
-    def _shown_subjects(
-        self, s: OSSession, quota: Quota, subject: str | None
-    ) -> tuple[str | None, _ShownSubjects | None]:
-        """A list's `subject` filter in its stored form, which the user must be allowed to see (403, M3 spec §4.5);
-        without one, what keeps the rows of the subjects they may see."""
-        if subject is not None:
-            stored = _filter_subject(quota, subject)
-            self._require_subject(s, quota, stored)
-            return stored, None
-        return None, _ShownSubjects(Visibility(self._ctx, s), quota_out(quota))
+    def _require_grant(self, s: OSSession, quota: Quota, subject: str, *windows: GrantDays) -> None:
+        """`_require_subject` for a grant that holds, or would hold, in these days."""
+        self._require_subject(s, quota, subject, lambda days: any(days.grant(window) for window in windows))
+
+    def _require_allowance(self, s: OSSession, quota: Quota, subject: str) -> None:
+        self._require_subject(s, quota, subject, self._tells_from_now(s, quota))
+
+    def _tells_from_now(self, s: OSSession, quota: Quota) -> Callable[[PrivateDays], bool]:
+        """Whether a private type counts in the quota's current period or later: an allowance says nothing of the ones
+        before, whenever it started."""
+        today = local_date(self._ctx.now(), zone(get_or_404(s, Workspace, quota.workspace_id).time_zone))
+        first, _ = period_days(quota, today)
+        return lambda days: days.count((first, None))
+
+    def _shown_rows(self, s: OSSession, quota: Quota, subject: str | None) -> tuple[str | None, _ShownRows]:
+        """A list's `subject` filter in its stored form, and what keeps the rows the user may see. Naming a subject
+        whose allowance they may not see is 403 (M3 spec §4.5); a grant of an earlier time that they may not see is
+        left out, as in a list of everyone's."""
+        visibility, shown = Visibility(self._ctx, s), quota_out(quota)
+        days, from_now = visibility.private_days(shown), self._tells_from_now(s, quota)
+        stored = None if subject is None else _filter_subject(quota, subject)
+        if stored is not None:
+            visibility.require_quota_subject(shown, stored, lambda: from_now(days))
+
+        def private(row: QuotaGrant | QuotaAllowance) -> bool:
+            return days.grant(grant_days(row)) if isinstance(row, QuotaGrant) else from_now(days)
+
+        return stored, _ShownRows(visibility, shown, None if self._ctx.hooks is None else private)
 
 
 class Quotas(_QuotaAccess):
@@ -440,9 +482,12 @@ class Quotas(_QuotaAccess):
             counting = bool(changes.keys() & {"booking_type_ids", "prototype"})  # the prototype check reads the others
             quota = self._writable(s, id, op="update", body=patch, part_of_quota=False, counting=counting)
             before_out = quota_out(quota)
-            if "booking_type_ids" in changes:
-                counted = [uuid.UUID(t) for t in quota.booking_type_ids]
-                if Visibility(self._ctx, s).publishes_quota(counted, changes["booking_type_ids"]):
+            types_after = {str(t) for t in changes.get("booking_type_ids", quota.booking_type_ids)}
+            left, joined = set(quota.booking_type_ids) - types_after, types_after - set(quota.booking_type_ids)
+            if left or joined:
+                changes["counted_days"] = _days_after(quota.counted_days, left, joined, counts_from)
+                after = _counting(before_out, types_after, changes["counted_days"])
+                if Visibility(self._ctx, s).publishes_quota(before_out, after):
                     # Taking the last private type out shows every subject's numbers (M3 spec §4.5, §4.8).
                     workspace = get_or_404(s, Workspace, quota.workspace_id)
                     self._ctx.authorize("workspace.view_private", workspace_out(workspace))
@@ -489,7 +534,7 @@ class Quotas(_QuotaAccess):
                 require_group_lookup(self._ctx)
             if "external_id" in changes:
                 ensure_external_id_free(s, Quota, changes["external_id"], quota.id)
-            before, groups_before = set(quota.booking_type_ids), set(quota.group_ids)
+            groups_before = set(quota.group_ids)
             for name, value in changes.items():
                 if name in _FIXED:
                     continue
@@ -500,9 +545,6 @@ class Quotas(_QuotaAccess):
                 elif name == "pro_rate":
                     value = None if value is None else value.model_dump(mode="json")
                 setattr(quota, _COLUMNS.get(name, name), value)
-            left, joined = before - set(quota.booking_type_ids), set(quota.booking_type_ids) - before
-            if left or joined:
-                quota.counted_days = _days_after(quota.counted_days, left, joined, counts_from)
             s.flush()
             tz = zone(get_or_404(s, Workspace, quota.workspace_id).time_zone)
             if left or joined:
@@ -515,7 +557,6 @@ class Quotas(_QuotaAccess):
                 if joined:
                     recount(self._ctx, s, quota, counted_bookings(quota, tz, joined), since=counts_from)
                 s.flush()
-                access.forget_held_private(s)
             if "group_ids" in changes:
                 groups_after = set(quota.group_ids)
                 if gone_groups := groups_before - groups_after:
@@ -527,7 +568,6 @@ class Quotas(_QuotaAccess):
                 if new_groups := groups_after - groups_before:
                     recount(self._ctx, s, quota, counted_bookings(quota, tz), subjects=new_groups)
                 s.flush()
-                access.forget_held_private(s)
             out = quota_out(quota)
             events.updated(s, "quota", before_out, out, workspace_id=quota.workspace_id)
             return out
@@ -594,17 +634,23 @@ class Quotas(_QuotaAccess):
         with self._ctx.write() as s:
             self._ctx.db.lock_quota_counting(s, workspace_id, exclusive=True)
 
-    def tells_private(self, id: uuid.UUID) -> bool:
-        """Whether the quota's numbers tell about private bookings, for a plugin about to say some of them: whoever may
-        not see private data in the workspace (`workspace.view_private`) must not get them (M3 spec §4.5)."""
+    def tells_private(self, id: uuid.UUID, *, day: date | None = None, later: bool = False) -> bool:
+        """Whether the quota's numbers of the period that contains `day` (default: today in the workspace's zone), and
+        with `later` also those of every later one, tell about private bookings, for a plugin about to say some of them:
+        whoever may not see private data in the workspace (`workspace.view_private`) must not get them (M3 spec
+        §4.5)."""
         with self._ctx.read() as s:
-            return Visibility(self._ctx, s).quota_counts_private(quota_out(self._readable(s, id)))
+            quota = self._readable(s, id)
+            if day is None:
+                day = local_date(self._ctx.now(), zone(get_or_404(s, Workspace, quota.workspace_id).time_zone))
+            first, last = period_days(quota, day)
+            return private_days(s, quota).period((first, None if later else last))
 
     def recompute(self, id: uuid.UUID, data: QuotaRecomputeIn) -> QuotaRecomputeOut:
         """Count the quota's active bookings again with today's calendars (M2 spec §6.2) and, per group, today's
         members (M8 spec §14.9), on the days their type counts: those of `subject` (all if None) that end after `from`,
         replacing their rows dated `from` or later (all if None). The answer counts the subject's bookings, or for a
-        group those it may be in, so naming one the user may not see is 403 (M3 spec §4.5)."""
+        group those it may be in, so naming one the user may not see on those days is 403 (M3 spec §4.5)."""
 
         def whom(s: OSSession, quota: Quota) -> Counted:
             ids = map(uuid.UUID, quota.counted_type_ids)
@@ -620,7 +666,7 @@ class Quotas(_QuotaAccess):
             if data.subject is not None:
                 subject, issues = _subject(s, quota, data.subject, ("subject",))
                 raise_issues(issues)
-                self._require_subject(s, quota, subject)
+                self._require_subject(s, quota, subject, lambda days: days.count((data.from_, None)))
             ids = counted_bookings(quota, zone(get_or_404(s, Workspace, quota.workspace_id).time_zone))
             if (first := self._first_moment(s, quota, data)) is not None:
                 ids = ids.where(Booking.end_at > first)
@@ -720,6 +766,7 @@ class Quotas(_QuotaAccess):
                 day = local_date(self._ctx.now(), zone(workspace.time_zone))
             visibility = Visibility(self._ctx, s)
             shown = quota_out(quota)
+            private = partial(visibility.private_days(shown).period, period_days(quota, day))
             if subjects is not None:
                 issues: list[Issue] = []
                 names: set[str] = set()
@@ -729,11 +776,11 @@ class Quotas(_QuotaAccess):
                     names.add(name)
                 raise_issues(issues)
                 for name in sorted(names):
-                    visibility.require_quota_subject(shown, name)
+                    visibility.require_quota_subject(shown, name, private)
             else:
                 names = every_subject(s, quota)
             ordered = sorted(name for name in names if after is None or name > after)
-            page, more = _first_shown(visibility, shown, ordered, limit)
+            page, more = _first_shown(visibility, shown, ordered, limit, private)
             items = subject_balances(s, quota, day, page, now=self._ctx.now())
             if quota.per == "group":
                 found = {group.id: group.name for group in name_groups(self._ctx.hooks, self._ctx.tenant_id, page)}
@@ -816,7 +863,7 @@ class QuotaGrants(_QuotaAccess):
     def get(self, id: uuid.UUID) -> QuotaGrantOut:
         with self._ctx.read() as s:
             grant = get_or_404(s, QuotaGrant, id)
-            self._require_subject(s, self._readable(s, grant.quota_id), grant.subject)
+            self._require_grant(s, self._readable(s, grant.quota_id), grant.subject, grant_days(grant))
             return quota_grant_out(grant)
 
     def create(self, quota_id: uuid.UUID, data: QuotaGrantIn) -> QuotaGrantOut:
@@ -824,7 +871,7 @@ class QuotaGrants(_QuotaAccess):
             quota = self._writable(s, quota_id, op="create", body=data, part_of_quota=True)
             subject, issues = _subject(s, quota, data.subject, ("subject",))
             raise_issues(issues)
-            self._require_subject(s, quota, subject)
+            self._require_grant(s, quota, subject, GrantDays(None, data.valid_from, data.valid_until))
             raise_issues(_range_issues(data.valid_from, data.valid_until))
             ensure_external_id_free(s, QuotaGrant, data.external_id)
             grant = QuotaGrant(
@@ -840,9 +887,8 @@ class QuotaGrants(_QuotaAccess):
             s.add(grant)
             s.flush()
             out = quota_grant_out(grant)
-            events.created(
-                s, "quota_grant", out, workspace_id=quota.workspace_id, facts=subject_facts(s, quota, subject)
-            )
+            facts = subject_facts(s, quota, subject, private=private_days(s, quota).grant(grant_days(out)))
+            events.created(s, "quota_grant", out, workspace_id=quota.workspace_id, facts=facts)
             return out
 
     def update(self, id: uuid.UUID, patch: QuotaGrantPatch) -> QuotaGrantOut:
@@ -850,11 +896,13 @@ class QuotaGrants(_QuotaAccess):
             grant = get_or_404(s, QuotaGrant, id)
             part = quota_grant_out(grant)
             quota = self._writable(s, grant.quota_id, op="update", body=patch, part_of_quota=True, part=part)
-            self._require_subject(s, quota, grant.subject)
             s.refresh(grant)
-            _refuse_carried(quota, grant)
             before = quota_grant_out(grant)
             changes = patch.changes()
+            stored = grant_days(before)
+            changed = stored._replace(**{name: changes[name] for name in _GRANT_WINDOW if name in changes})
+            self._require_grant(s, quota, grant.subject, stored, changed)
+            _refuse_carried(quota, grant)
             raise_issues(
                 _range_issues(
                     changes.get("valid_from", grant.valid_from), changes.get("valid_until", grant.valid_until)
@@ -866,7 +914,8 @@ class QuotaGrants(_QuotaAccess):
                 setattr(grant, _COLUMNS.get(name, name), value)
             s.flush()
             out = quota_grant_out(grant)
-            facts = subject_facts(s, quota, grant.subject)
+            days = private_days(s, quota)
+            facts = subject_facts(s, quota, grant.subject, private=days.grant(stored) or days.grant(changed))
             events.updated(s, "quota_grant", before, out, workspace_id=quota.workspace_id, facts=facts)
             return out
 
@@ -875,9 +924,9 @@ class QuotaGrants(_QuotaAccess):
             grant = get_or_404(s, QuotaGrant, id)
             part = quota_grant_out(grant)
             quota = self._writable(s, grant.quota_id, op="delete", body=None, part_of_quota=True, part=part)
-            self._require_subject(s, quota, grant.subject)
+            self._require_grant(s, quota, grant.subject, grant_days(grant))
             _refuse_carried(quota, grant)
-            facts = subject_facts(s, quota, grant.subject)
+            facts = subject_facts(s, quota, grant.subject, private=private_days(s, quota).grant(grant_days(grant)))
             events.deleted(s, "quota_grant", quota_grant_out(grant), workspace_id=quota.workspace_id, facts=facts)
             s.delete(grant)
 
@@ -888,7 +937,7 @@ class QuotaGrants(_QuotaAccess):
         with self._ctx.read() as s:
             quota = self._readable(s, quota_id)
             base = select(QuotaGrant).where(QuotaGrant.quota_id == quota.id)
-            named, shown = self._shown_subjects(s, quota, subject)
+            named, shown = self._shown_rows(s, quota, subject)
             if named is not None:
                 base = base.where(QuotaGrant.subject == named)
             return paginate(
@@ -898,8 +947,8 @@ class QuotaGrants(_QuotaAccess):
                 limit=limit,
                 cursor=cursor,
                 convert=quota_grant_out,
-                keep=None if shown is None else shown.keep,
-                prime=None if shown is None else shown.prime,
+                keep=shown.keep,
+                prime=shown.prime,
             )
 
 
@@ -917,10 +966,13 @@ def _range_issues(valid_from: date, valid_until: date | None) -> list[Issue]:
 
 
 class QuotaAllowances(_QuotaAccess):
+    def _allowance_facts(self, s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
+        return subject_facts(s, quota, subject, private=self._tells_from_now(s, quota)(private_days(s, quota)))
+
     def get(self, id: uuid.UUID) -> QuotaAllowanceOut:
         with self._ctx.read() as s:
             row = get_or_404(s, QuotaAllowance, id)
-            self._require_subject(s, self._readable(s, row.quota_id), row.subject)
+            self._require_allowance(s, self._readable(s, row.quota_id), row.subject)
             return quota_allowance_out(row)
 
     def create(self, quota_id: uuid.UUID, data: QuotaAllowanceIn) -> QuotaAllowanceOut:
@@ -928,7 +980,7 @@ class QuotaAllowances(_QuotaAccess):
             quota = self._writable(s, quota_id, op="create", body=data, part_of_quota=True)
             subject, issues = _subject(s, quota, data.subject, ("subject",))
             raise_issues(issues)
-            self._require_subject(s, quota, subject)
+            self._require_allowance(s, quota, subject)
             raise_issues(_duplicate_issues(s, quota.id, subject, data.valid_from))
             row = QuotaAllowance(
                 quota_id=quota.id,
@@ -940,7 +992,7 @@ class QuotaAllowances(_QuotaAccess):
             s.add(row)
             s.flush()
             out = quota_allowance_out(row)
-            facts = subject_facts(s, quota, subject)
+            facts = self._allowance_facts(s, quota, subject)
             events.created(s, "quota_allowance", out, workspace_id=quota.workspace_id, facts=facts)
             return out
 
@@ -949,7 +1001,7 @@ class QuotaAllowances(_QuotaAccess):
             row = get_or_404(s, QuotaAllowance, id)
             part = quota_allowance_out(row)
             quota = self._writable(s, row.quota_id, op="update", body=patch, part_of_quota=True, part=part)
-            self._require_subject(s, quota, row.subject)
+            self._require_allowance(s, quota, row.subject)
             s.refresh(row)
             before = quota_allowance_out(row)
             changes = patch.changes()
@@ -959,7 +1011,7 @@ class QuotaAllowances(_QuotaAccess):
                 setattr(row, name, value)
             s.flush()
             out = quota_allowance_out(row)
-            facts = subject_facts(s, quota, row.subject)
+            facts = self._allowance_facts(s, quota, row.subject)
             events.updated(s, "quota_allowance", before, out, workspace_id=quota.workspace_id, facts=facts)
             return out
 
@@ -968,8 +1020,8 @@ class QuotaAllowances(_QuotaAccess):
             row = get_or_404(s, QuotaAllowance, id)
             part = quota_allowance_out(row)
             quota = self._writable(s, row.quota_id, op="delete", body=None, part_of_quota=True, part=part)
-            self._require_subject(s, quota, row.subject)
-            facts = subject_facts(s, quota, row.subject)
+            self._require_allowance(s, quota, row.subject)
+            facts = self._allowance_facts(s, quota, row.subject)
             events.deleted(s, "quota_allowance", quota_allowance_out(row), workspace_id=quota.workspace_id, facts=facts)
             s.delete(row)
 
@@ -980,7 +1032,7 @@ class QuotaAllowances(_QuotaAccess):
         with self._ctx.read() as s:
             quota = self._readable(s, quota_id)
             base = select(QuotaAllowance).where(QuotaAllowance.quota_id == quota.id)
-            named, shown = self._shown_subjects(s, quota, subject)
+            named, shown = self._shown_rows(s, quota, subject)
             if named is not None:
                 base = base.where(QuotaAllowance.subject == named)
             return paginate(
@@ -990,8 +1042,8 @@ class QuotaAllowances(_QuotaAccess):
                 limit=limit,
                 cursor=cursor,
                 convert=quota_allowance_out,
-                keep=None if shown is None else shown.keep,
-                prime=None if shown is None else shown.prime,
+                keep=shown.keep,
+                prime=shown.prime,
             )
 
 
@@ -1009,14 +1061,12 @@ def _duplicate_issues(
     return [Issue("value.invalid", ("valid_from",), {"reason": "duplicate"})]
 
 
-def subject_facts(s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
-    """What reading the log needs to hide a grant's or an allowance's event (M3 spec §4.5, §5.3): whether the quota
-    tells about private bookings or keeps balances to their own (M8 spec §4.5), the user the subject is, and the
-    quota, which may be gone by then."""
-    counted = [uuid.UUID(id) for id in quota.booking_type_ids]
-    private = any(access.private_types(s, counted).values())
+def subject_facts(s: OSSession, quota: Quota, subject: str, *, private: bool) -> dict[str, Any]:
+    """What reading the log needs to hide a grant's or an allowance's event (M3 spec §4.5, §5.3): whether it tells
+    about private bookings (`private`) or its quota keeps balances to their own (M8 spec §4.5), the user the subject is,
+    and the quota, which may be gone by then."""
     return {
-        "counts_private": private or access.holds_private(s, quota.id, quota.workspace_id, counted),
+        "counts_private": private,
         "balances_own": quota.balances == "own",
         "user_id": subject_users(s, quota.per, [subject]).get(subject),
         "quota": quota_out(quota).model_dump(mode="json"),

@@ -30,6 +30,7 @@ from ..storage.tenant import OSSession
 from . import events, jobs
 from .context import Context
 from .convert import quota_grant_out
+from .private_days import GrantDays, grant_days, private_days
 from .quota_usage import allowance_specs, employments, grant_specs, quota_spec
 from .schedules import CORE_SCHEDULES, queue_keyed
 
@@ -194,6 +195,7 @@ def _carry_batch(
     valid_from = period[1] + timedelta(days=1)
     valid_until = carry_valid_until(period, expires_after)
     written = note(quota, period, locale)
+    days, window = private_days(s, quota), GrantDays(period[0], valid_from, valid_until)
     for subject in subjects:
         amount = carried(spec, allowances[subject], grants[subject], usage[subject], period, employed.get(subject))
         grant = existing.get(subject)
@@ -212,7 +214,7 @@ def _carry_batch(
             )
             s.add(grant)
             s.flush()
-            facts = subject_facts(s, quota, subject)
+            facts = subject_facts(s, quota, subject, private=days.grant(window))
             events.created(s, "quota_grant", quota_grant_out(grant), workspace_id=quota.workspace_id, facts=facts)
             counts["created"] += 1
         elif not rerun and grant.valid_until is not None and grant.valid_until < today:
@@ -223,7 +225,8 @@ def _carry_batch(
             before = quota_grant_out(grant)
             grant.amount, grant.valid_until, grant.note = amount, valid_until, written
             s.flush()
-            facts = subject_facts(s, quota, subject)
+            private = days.grant(window) or days.grant(grant_days(before))
+            facts = subject_facts(s, quota, subject, private=private)
             events.updated(
                 s, "quota_grant", before, quota_grant_out(grant), workspace_id=quota.workspace_id, facts=facts
             )

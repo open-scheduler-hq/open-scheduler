@@ -10,13 +10,15 @@ privacy can change while a booking's version doesn't. Without hooks, everything 
 """
 
 import uuid
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import TypeVar
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from ..engine.counted_days import Span
 from ..engine.fields import FieldDef, Issue
 from ..errors import Forbidden
 from ..hooks import BookingFacts
@@ -26,6 +28,7 @@ from ..storage.models import Booking, BookingSeries, BookingType
 from . import access
 from .context import ANSWERS_KEY, BookingTarget, Context, field_defs
 from .convert import booking_out
+from .private_days import PrivateDays
 
 __all__ = ["PRIVATE_BLOCK_NAMESPACE", "SplitIds", "Visibility", "private_block", "private_block_id", "redact_fields"]
 
@@ -225,85 +228,70 @@ class Visibility:
         there are some."""
         return not keys or self._ask("resource.view_private", resource)
 
-    def quota_counts_private(self, quota: QuotaOut) -> bool:
-        """Whether the quota's numbers tell about private bookings (§4.5): it counts a private booking type, or still
-        holds what one used that it no longer counts (`access.holds_private`)."""
-        private = self._ctx.private_types(self._s, quota.booking_type_ids)
-        if any(private.get(id, False) for id in quota.booking_type_ids):
-            return True
-        return access.holds_private(self._s, quota.id, quota.workspace_id, quota.booking_type_ids)
+    def private_days(self, quota: QuotaOut) -> PrivateDays:
+        """Which of the quota's numbers tell about private bookings (§4.5), for what the methods below ask of them."""
+        return PrivateDays(self._s, quota, partial(self._ctx.private_types, self._s))
 
-    def quota_action(self, quota: QuotaOut, *, own_balances: bool = True) -> str | None:
+    def quota_action(self, quota: QuotaOut, private: Callable[[], bool], *, own_balances: bool = True) -> str | None:
         """The action that guards a subject's numbers of the quota, if any: `quota.view_private` when they tell about
-        private bookings (M3 spec §4.5); else `quota.view_balance` when its `balances` is `own` (M8 spec §4.5) and
-        `own_balances`, which the booking check's findings and usage lines leave out (§4.5's last point)."""
+        private bookings (M3 spec §4.5), which `private` says, asked only where a host decides; else
+        `quota.view_balance` when its `balances` is `own` (M8 spec §4.5) and `own_balances`, which the booking check's
+        findings and usage lines leave out (§4.5's last point)."""
         if self._ctx.hooks is None:
             return None
-        if self.quota_counts_private(quota):
+        if private():
             return "quota.view_private"
         if own_balances and quota.balances == "own":
             return "quota.view_balance"
         return None
 
-    def quota_subject(self, quota: QuotaOut, subject: str, user_id: str | None, *, own_balances: bool = True) -> bool:
-        """Whether the user may see the subject's numbers of the quota, asked with `quota_action`'s action when there
-        is one. `user_id`: the user the subject is (M3 spec §4.5)."""
-        action = self.quota_action(quota, own_balances=own_balances)
-        if action is None:
-            return True
-        return self._ask(action, _quota_subject(quota, subject, user_id))
-
     def quota_subject_then(
         self, quota: QuotaOut, subject: str, user_id: str | None, *, counted_private: bool, balances_own: bool = False
     ) -> bool:
-        """`quota_subject` as an event knew it: whether the quota counted a private type then, or had `balances: own`,
-        and the user the subject was (M3 spec §5.3). Not kept."""
+        """Whether the user may see a subject's grant or allowance as an event knew it: whether it told about private
+        bookings then, or the quota had `balances: own`, and the user the subject was (M3 spec §5.3). Not kept."""
         if self._ctx.hooks is None or not (counted_private or balances_own):
             return True
         action = "quota.view_private" if counted_private else "quota.view_balance"
         return self._ctx.allowed(action, _quota_subject(quota, subject, user_id))
 
-    def publishes_quota(self, before: Sequence[uuid.UUID], after: Sequence[uuid.UUID]) -> bool:
-        """Whether a quota that counts the booking types `before`, at least one of them private, would count none once
-        it counts `after`: every subject's numbers would then show (M3 spec §4.5), which publishes them, as making the
-        type public does (§4.8). Decided from the types alone, whatever the quota holds."""
+    def publishes_quota(self, before: QuotaOut, after: QuotaOut) -> bool:
+        """Whether a change of the types a quota counts, or of their days, leaves days without a private type that had
+        one: every subject's numbers of them would then show (M3 spec §4.5), which publishes them, as making the type
+        public does (§4.8)."""
         if self._ctx.hooks is None:
             return False
-        private = self._ctx.private_types(self._s, [*before, *after])
-        return any(private.get(id, False) for id in before) and not any(private.get(id, False) for id in after)
+        return not self.private_days(before).within(self.private_days(after))
 
-    def hides_quota_subjects(self, quota: QuotaOut, *, own_balances: bool = True) -> bool:
-        """Whether some subject's numbers of the quota may be hidden from the user: a host decides, and the quota
-        tells about private bookings or keeps balances to their own (M3 spec §4.5, M8 spec §4.5)."""
-        return self.quota_action(quota, own_balances=own_balances) is not None
-
-    def quota_subjects(self, quota: QuotaOut, subjects: Iterable[str], *, own_balances: bool = True) -> set[str]:
+    def quota_subjects(
+        self, quota: QuotaOut, subjects: Iterable[str], private: Callable[[], bool], *, own_balances: bool = True
+    ) -> set[str]:
         """The subjects whose numbers of the quota the user may see: every one, unless `quota_action` names an action;
-        then those it allows, each asked with the user the subject is."""
+        then those it allows, each asked with the user the subject is (M3 spec §4.5)."""
         listed = list(dict.fromkeys(subjects))
-        if not listed or not self.hides_quota_subjects(quota, own_balances=own_balances):
+        action = self.quota_action(quota, private, own_balances=own_balances) if listed else None
+        if action is None:
             return set(listed)
         users = subject_users(self._s, quota.per, listed)
-        return {
-            subject
-            for subject in listed
-            if self.quota_subject(quota, subject, users.get(subject), own_balances=own_balances)
-        }
+        return {subject for subject in listed if self._ask(action, _quota_subject(quota, subject, users.get(subject)))}
 
-    def require_quota_subject(self, quota: QuotaOut, subject: str) -> None:
+    def require_quota_subject(self, quota: QuotaOut, subject: str, private: Callable[[], bool]) -> None:
         """403 unless the user may see the subject's numbers of the quota (M3 spec §4.5, M8 spec §4.5)."""
-        if subject not in self.quota_subjects(quota, [subject]):
-            raise Forbidden(f"{self.quota_action(quota)} is not allowed")
+        if subject not in self.quota_subjects(quota, [subject], private):
+            raise Forbidden(f"{self.quota_action(quota, private)} is not allowed")
 
     def usage(self, quotas: Iterable[QuotaOut], items: Sequence[UsageOut]) -> list[UsageOut]:
-        """A dry run's `usage` without the subjects whose numbers the user may not see (M3 spec §4.5)."""
-        allowed = {
-            quota.id: self.quota_subjects(
-                quota, [item.subject for item in items if item.quota_id == quota.id], own_balances=False
-            )
-            for quota in quotas
-        }
-        return [item for item in items if item.subject in allowed.get(item.quota_id, set())]
+        """A dry run's `usage` without the lines whose numbers the user may not see (M3 spec §4.5): a subject's, in a
+        period."""
+        allowed: set[tuple[uuid.UUID, Span, str]] = set()
+        for quota in quotas:
+            days = self.private_days(quota)
+            lines = [item for item in items if item.quota_id == quota.id]
+            for period in dict.fromkeys(_period(line) for line in lines):
+                named = [line.subject for line in lines if _period(line) == period]
+                shown = self.quota_subjects(quota, named, partial(days.period, period), own_balances=False)
+                allowed.update((quota.id, period, subject) for subject in shown)
+        return [item for item in items if (item.quota_id, _period(item), item.subject) in allowed]
 
     def split(self, ids: Iterable[uuid.UUID], workspace_id: uuid.UUID) -> SplitIds:
         """Booking ids that the user may see listed, and the others counted by workspace (M3 spec §4.4). Ids of
@@ -366,6 +354,10 @@ def _key(action: str, target: object) -> tuple[object, ...] | None:
     if isinstance(target, QuotaSubject):
         return (action, target.quota.id, target.subject)
     return None
+
+
+def _period(line: UsageOut) -> Span:
+    return line.period_start, line.period_end
 
 
 def _quota_subject(quota: QuotaOut, subject: str, user_id: str | None) -> QuotaSubject:

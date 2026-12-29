@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from open_scheduler.engine.counted_days import ALWAYS, Spans, cut_from, holds, overlap, with_days_from
+from open_scheduler.engine.counted_days import ALWAYS, Spans, cut_from, holds, overlap, union, with_days_from, within
 
 START = date(2027, 1, 1)
 DAYS = [START + timedelta(days=n) for n in range(24)]
@@ -48,6 +48,27 @@ def test_overlap_is_having_a_day_in_common(changes: list[tuple[bool, date]], one
     spans, days = after(changes)
     first, last = min(one, other), max(one, other)
     assert overlap(spans, (first, last)) == bool(days & {day for day in DAYS if first <= day <= last})
+
+
+@given(CHANGES, CHANGES, CHANGES)
+def test_the_days_of_several_types_together(
+    one: list[tuple[bool, date]], other: list[tuple[bool, date]], third: list[tuple[bool, date]]
+) -> None:
+    (a, days_a), (b, days_b), (c, days_c) = after(one), after(other), after(third)
+    both = union([*a, *b])
+    assert {day for day in DAYS if holds(both, day)} == days_a | days_b
+    assert within(a, both) and within(b, both)
+    # A type that counts on the last day counts on, so these days tell of the later ones too.
+    assert within(c, both) == (days_c <= days_a | days_b)
+    always = union([*a, *cut_from(ALWAYS, START), *b])  # with a type that counted before all of these days
+    assert holds(always, date.min) and {day for day in DAYS if holds(always, day)} == days_a | days_b
+
+
+def test_one_type_takes_over_from_another() -> None:
+    before, since = cut_from(ALWAYS, START), with_days_from((), START)
+    assert union([*since, *before]) == ALWAYS and within(ALWAYS, union([*before, *since]))
+    assert not within(ALWAYS, union([*before, *with_days_from((), START + timedelta(days=1))]))
+    assert union([]) == () and within((), ()) and within((), before) and not within(before, ())
 
 
 def test_a_type_that_comes_back_on_the_day_it_left_counts_always_again() -> None:

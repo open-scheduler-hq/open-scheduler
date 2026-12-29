@@ -4,7 +4,7 @@ those holders, since in a small group the total less one's own tells a colleague
 to someone who'd learn from it which group the person booked for is in."""
 
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -21,6 +21,7 @@ from open_scheduler.schemas import (
     QuotaGrantIn,
     QuotaIn,
     QuotaOut,
+    QuotaPatch,
     QuotaSubject,
 )
 from open_scheduler.service import Scheduler, SchedulerSession
@@ -157,6 +158,49 @@ def test_booking_for_someone_else_doesnt_tell_their_group(clinic: Clinic, as_: U
         rows = [alloc(clinic.bob)]
         data = BookingIn(booking_type_id=clinic.sick.id, start=at(8), end=at(9), resources=rows, booked_for="bob")
         assert hal.bookings.create(data, dry_run=True).usage == []
+
+
+def test_a_group_is_told_of_where_no_private_type_counts(clinic: Clinic, as_: Users, db: Database) -> None:
+    """Sick leave counted until this week's end. Of next week's numbers, Hal, who is in no group, is told with Bob's
+    groups, and a member of one of them too; of this week's, Hal hears no group, and the member theirs alone."""
+    made = quota(as_("alice"), clinic, clinic.meeting, booking_type_ids=[clinic.meeting.id, clinic.sick.id])
+    with hookless(db) as setup:
+        meetings = QuotaPatch(booking_type_ids=[clinic.meeting.id])
+        setup.quotas.update(made.id, meetings, counts_from=date(2026, 12, 21))
+
+    class Booker(DecidingGroupHost):
+        def authorize(self, check: AuthCheck) -> bool:
+            if check.action in ("quota.view_private", "booking.view_private"):
+                return False
+            return check.action.startswith(("booking.", "workspace.book", "workspace.view")) or decide(check)
+
+    def told(s: SchedulerSession, start: datetime, end: datetime) -> list[tuple[object, object, object]]:
+        with pytest.raises(RuleRejected) as refused:
+            book(s, clinic.meeting, start, end, alloc(clinic.bob), booked_for="bob")
+        found = [params for _, _, params in problems(refused.value)]
+        return [(params["period_start"], params.get("group_name"), params.get("used")) for params in found]
+
+    this, following = "2026-12-14", "2026-12-21"
+    now, across = (at(8, 1), at(16, 1)), (at(22, 6), at(8, 8))
+    with Scheduler(db, Booker(people={"bob": ("staff", "lab-a")}), load_entry_points=False).session(
+        "acme", User(id="hal")
+    ) as hal:
+        assert told(hal, *now) == [(this, None, None)]
+        assert told(hal, *across) == [(following, "Lab A", 32), (following, "Staff", 32)]
+        dry = BookingIn(
+            booking_type_id=clinic.meeting.id,
+            start=at(23, 6),
+            end=at(1, 7),
+            resources=[alloc(clinic.bob)],
+            booked_for="bob",
+        )
+        lines = hal.bookings.create(dry, dry_run=True).usage or []
+        assert [(str(line.period_start), line.subject_name) for line in lines] == [
+            (following, "Lab A"),
+            (following, "Staff"),
+        ]
+    assert told(as_("paula"), *now) == [(this, "Lab A", None)]
+    assert told(as_("paula"), *across) == [(following, "Lab A", 32), (following, "Staff", 32)]
 
 
 def test_whoever_may_see_the_numbers_is_told_of_every_group(clinic: Clinic, as_: Users) -> None:

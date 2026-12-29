@@ -175,7 +175,7 @@ New actions; M1's and M2's keep their meaning:
 | `booking.view` (part B) | the stored booking, the draft or the series template | before showing a booking, and before and after every write to one (§4.2) |
 | `booking.view_private` (part B) | the same | before showing a booking's private fields (§4.1) |
 | `workspace.view_private` (part B) | the workspace | before making private data public (§4.8), and for webhooks that include private data (§7.3) |
-| `quota.view_private` (part B) | `QuotaSubject(quota, subject, user_id)` | before showing a subject's numbers of a quota that counts a private type (§4.5) |
+| `quota.view_private` (part B) | `QuotaSubject(quota, subject, user_id)` | before showing a subject's numbers that tell about a private type's bookings (§4.5) |
 | `resource.view_private` (part B) | the resource | before showing its private fields (§4.1) |
 
 A host whose `authorize` refuses actions it doesn't know must allow these as each part lands, or users lose access:
@@ -381,8 +381,7 @@ since they run inside the host.
 A quota that counts a private type tells about private bookings through every number it keeps per subject. For such a
 quota, the service asks `quota.view_private` with `QuotaSubject(quota, subject, user_id)`, where `user_id` is the user
 the subject is: the subject itself for `per: user`, the resource's `user_id` for `per: resource`, none for
-`per: workspace`. A quota that no longer counts a private type, but still holds what its bookings used before (a
-plugin's change can count from a day on), tells about them just as much and is treated the same. Without it:
+`per: workspace`. Without it:
 
 - balances leave the subject out, and naming it with `subject=` is 403;
 - the subject's grants and allowances are left out of lists, and reading one is 403;
@@ -391,6 +390,22 @@ plugin's change can count from a day on), tells about them just as much and is t
 
 A rejection still tells the user that the subject has no room left. Only users who may book for the subject can learn
 that.
+
+**A private type that counts on some days only** (added 2026-12-29). A type can join or leave a quota as of a day (M2
+§6.1), and then only the numbers that tell of a private type's days are asked about. The answer comes from the quota,
+its types' privacy as it is now, and its grants. No booking is looked at, so hiding a number doesn't tell whether there
+was a private booking.
+- **A period's numbers** (its balance, a finding, a line of a dry run) tell when a private type counts on one of its
+  days. So do those of a later period that holds what was left of such a day: a grant valid in it was carried over from
+  that period, or was valid on that day already. A rest that runs out with its period is carried on with that period's
+  own rest, so the next one tells too. One that ran out before is not in it, and the next one shows.
+- **A grant** tells when a private type counts on a day it's valid on. A carry-over also tells when one counts in the
+  period it comes from, or when it holds a rest that tells.
+- **An own allowance** tells when a private type counts in the current period or later. It says nothing of what was
+  used.
+- **Lists** leave out the grants that tell. Naming a subject whose allowance may not be seen is 403.
+- **Counting again** for a subject (`recompute`) goes by the days from its `from` on.
+- **An event** keeps what its grant or allowance told when it was written.
 
 ### 4.6 Redacting fields
 
@@ -416,8 +431,9 @@ read-only bars with the workspace's name in the tooltip.
 
 Changing a booking type's `privacy` from `private` to `public`, or a booking type's field from private to not, asks
 `workspace.view_private` as well as `workspace.admin`: an admin who can't see private data can't publish it. So
-does removing a private field (adding it back as public would show the stored values), making a quota that counts a
-private type count none, by changing its types or deleting that type (every subject's numbers would show, §4.5), and
+does removing a private field (adding it back as public would show the stored values), making a quota count no private
+type on days on which it counts one, by changing its types or deleting that type (every subject's numbers would show,
+§4.5), and
 linking a resource to a user (`user_id`), who becomes involved in the private bookings on it: that one is asked
 tenant-wide, with the resource as it would be linked, as well as `tenant.admin` (part B's review). A resource type's
 fields need `tenant.admin`, whose holders may see resources' private fields anyway.
@@ -643,7 +659,7 @@ Each event that matches an active webhook queues one delivery job in the event's
 
 - The body is the event as `GET /v1/events` shows it (§5.3) to a reader who may see everything, except without
   `include_private`: then the events of a booking that is private before or after the change, and those of the
-  allowances and grants of a quota that counts a private type (§4.5), aren't delivered at all, and private fields (of
+  allowances and grants that tell of a private type's days (§4.5), aren't delivered at all, and private fields (of
   bookings and of resources) and comments are left out of the rest. The message is built when the attempt runs, from
   the webhook as it is then. Webhooks' own events never hold their `url`, which often holds the receiver's token; an
   update that changed only the URL isn't delivered. An attempt records `private` when its message held anything a

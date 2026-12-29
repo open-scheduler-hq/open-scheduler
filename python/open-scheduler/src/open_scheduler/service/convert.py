@@ -67,6 +67,7 @@ __all__ = [
     "carry_over_in",
     "carry_over_stored",
     "counted_days_in",
+    "counted_days_out",
     "counted_days_stored",
     "node_out",
     "quota_allowance_out",
@@ -335,12 +336,15 @@ def counted_days_stored(days: Mapping[str, Spans]) -> dict[str, list[list[str | 
     return {id: [[None if day is None else day.isoformat() for day in span] for span in days[id]] for id in days}
 
 
-def _counted_days_out(q: Quota) -> list[CountedDaysOut]:
-    days = counted_days_in(q.counted_days)
-    ids = [id for id in q.counted_type_ids if id in days]  # in the order of its types, those that left last
+def counted_days_out(
+    stored: Mapping[str, Sequence[Sequence[str | None]]], order: Sequence[str] = ()
+) -> list[CountedDaysOut]:
+    """A quota's `counted_days` as the API shows them; the types of `order` come in it."""
+    days = counted_days_in(stored)
+    ids = [id for id in order if id in days]
     return [
         CountedDaysOut(booking_type_id=uuid.UUID(id), counts_from=first, counts_until=last)
-        for id in ids
+        for id in dict.fromkeys([*ids, *days])
         for first, last in days[id]
     ]
 
@@ -351,7 +355,7 @@ def quota_out(q: Quota) -> QuotaOut:
         workspace_id=q.workspace_id,
         name=q.name,
         booking_type_ids=q.booking_type_ids,  # pyright: ignore[reportArgumentType]
-        counted_days=_counted_days_out(q),
+        counted_days=counted_days_out(q.counted_days, q.counted_type_ids),
         unit=q.unit,  # pyright: ignore[reportArgumentType]
         per=q.per,  # pyright: ignore[reportArgumentType]
         group_ids=q.group_ids,

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import func, select
 
+from open_scheduler.service.quotas import Quotas
 from open_scheduler.storage import Database
 from open_scheduler_products.models import LeaveAllowanceRow, LeaveDefaultRow
 
@@ -277,6 +278,29 @@ def test_the_leave_years_before_and_what_they_carried_over_stay(leave: Counting)
     assert leave.balance("Training", anna, "2026-07-01")["used"] == 0
 
 
+def test_leave_changed_later_counts_in_each_year_by_what_its_type_counted_against_then(leave: Counting) -> None:
+    """Also when everything is counted again."""
+    anna = leave.person("Anna")
+    both = [leave.types[name]["id"] for name in ("Vacation", "Training")]
+    leave.place.call("PATCH", f"/quotas/{leave.quota['id']}", {"booking_type_ids": both}, status=200)
+    days = leave.book("Training", anna, "2026-12-28", "2027-01-05")  # over the turn of the year
+    leave.against("Training", FIVE)
+
+    def used() -> list[float]:
+        quotas = [("Vacation days", "2026-07-01"), ("Vacation days", "2027-03-10"), ("Training", "2027-03-10")]
+        return [leave.balance(name, anna, day)["used"] for name, day in quotas]
+
+    assert used() == [4, 0, 2]
+    longer = {"end": _midnight("2027-01-08", after=True), "start": _midnight("2026-12-29")}
+    leave.place.call("PATCH", f"/bookings/{days['id']}", longer, status=200)
+    assert used() == [3, 0, 4]  # Epiphany is a holiday
+    for quota in leave.quotas().values():
+        leave.place.call("POST", f"/quotas/{quota['id']}/recompute", {}, status=200)
+    assert used() == [3, 0, 4]
+    leave.book("Training", anna, "2026-11-02", "2026-11-03")  # entered late, for last year
+    assert (used(), leave.balance("Training", anna, "2026-07-01")["used"]) == ([5, 0, 4], 0)
+
+
 def test_who_has_more_booked_than_there_is_then_is_named(leave: Counting) -> None:
     anna, ben = leave.person("Anna"), leave.person("Ben")
     leave.book("Training", anna, "2027-02-01", "2027-02-05")
@@ -416,7 +440,8 @@ def _numbers(leave: Counting, person: Any, day: str, user: str, *, status: int) 
     return leave.place.call("GET", path, status=status, user=user, params={"subject": person["id"], "date": day})
 
 
-def test_earlier_private_leave_stays_hidden_when_its_type_no_longer_counts(leave: Counting, boss: str) -> None:
+def test_only_the_years_private_leave_counted_in_stay_hidden(leave: Counting, boss: str) -> None:
+    """With the year that holds what was left of them."""
     anna = leave.person("Anna")
     _numbers(leave, anna, "2026-07-01", boss, status=200)  # vacation is no secret
     both = [leave.types[name]["id"] for name in ("Vacation", "Sick leave")]
@@ -427,11 +452,16 @@ def test_earlier_private_leave_stays_hidden_when_its_type_no_longer_counts(leave
     said = leave.against("Sick leave", {})
     assert said["leaves"][0]["amount"] == 2
     assert leave.balance("Vacation days", anna, "2026-07-01")["used"] == 5  # last year stays, for who may see it
-    for day in ("2026-07-01", "2027-03-10"):  # what carried over tells of last year too
-        _numbers(leave, anna, day, boss, status=403)
+    _numbers(leave, anna, "2026-07-01", boss, status=403)
+    _numbers(leave, anna, "2027-03-10", boss, status=200)
+    path = f"/quotas/{leave.quota['id']}"
+    leave.place.call("POST", f"{path}/carry-over", {"force": True}, status=200)  # as the hourly schedule does
+    for day, status in (("2026-07-01", 403), ("2027-03-10", 403), ("2028-03-10", 200)):
+        _numbers(leave, anna, day, boss, status=status)
     grant = {"subject": anna["id"], "amount": 1, "valid_from": "2027-01-01"}
-    leave.place.call("POST", f"/quotas/{leave.quota['id']}/grants", grant, status=201)
-    leave.place.call("GET", f"/quotas/{leave.quota['id']}/grants", status=403, user=boss, params=_of(anna))
+    leave.place.call("POST", f"{path}/grants", grant, status=201)
+    shown = leave.place.call("GET", f"{path}/grants", status=200, user=boss, params=_of(anna))["items"]
+    assert [(found["amount"], found["carried_from"]) for found in shown] == [(1, None)]
 
 
 def _of(person: Any) -> dict[str, Any]:
@@ -451,6 +481,41 @@ def test_what_a_change_does_to_private_leave_is_said_to_who_may_see_it(leave: Co
     leave.against("Sick leave", leave.vacation())
     ask("Training", leave.vacation(), 403)  # the vacation allowance's numbers tell of sick leave now
     ask("Training", FIVE, 200)
+
+
+def test_a_change_from_this_year_on_says_nothing_of_the_private_leave_of_earlier_ones(
+    leave: Counting, boss: str
+) -> None:
+    """Unless days carried over from then: who has too much booked would tell of them."""
+    leave.person("Anna")
+    both = [leave.types[name]["id"] for name in ("Vacation", "Sick leave")]
+    leave.place.call("PATCH", f"/quotas/{leave.quota['id']}", {"booking_type_ids": both}, status=200)
+    leave.against("Sick leave", {})
+    path = f"{LEAVE_API}/types/{leave.types['Training']['id']}/allowance"
+    dry = {"dry_run": "true"}
+    leave.place.call("PUT", path, leave.vacation(), status=200, user=boss, params=dry)
+    leave.place.call("POST", f"/quotas/{leave.quota['id']}/carry-over", {"force": True}, status=200)
+    leave.place.call("PUT", path, leave.vacation(), status=403, user=boss, params=dry)
+
+
+def test_whether_a_change_tells_of_private_leave_is_asked_once_nothing_else_changes_what_counts(
+    leave: Counting, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: list[bool] = []
+    hold, tells = Quotas.hold_counting, Quotas.tells_private
+
+    def holding(quotas: Quotas, workspace_id: uuid.UUID) -> None:
+        hold(quotas, workspace_id)
+        held.append(True)
+
+    def asked(quotas: Quotas, id: uuid.UUID, **kw: Any) -> bool:
+        assert held
+        return tells(quotas, id, **kw)
+
+    monkeypatch.setattr(Quotas, "hold_counting", holding)
+    monkeypatch.setattr(Quotas, "tells_private", asked)
+    leave.against("Training", leave.vacation())
+    assert held
 
 
 # --- the leave year, one for all --------------------------------------------------------------------------------------

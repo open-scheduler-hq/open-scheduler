@@ -2,11 +2,11 @@
 the type joined or left the quota as of a day. Kept as spans of days, in order and apart, so the same days are always
 the same spans."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import date, timedelta
 from typing import Final
 
-__all__ = ["ALWAYS", "Span", "Spans", "cut_from", "holds", "overlap", "with_days_from"]
+__all__ = ["ALWAYS", "Span", "Spans", "cut_from", "holds", "overlap", "union", "with_days_from", "within"]
 
 Span = tuple[date | None, date | None]  # the first and the last day, both included; None: no bound on that side
 Spans = tuple[Span, ...]
@@ -49,3 +49,20 @@ def overlap(spans: Sequence[Span], days: Span) -> bool:
         (start is None or last is None or start <= last) and (end is None or first is None or first <= end)
         for start, end in spans
     )
+
+
+def union(spans: Iterable[Span]) -> Spans:
+    """The days of any of `spans`, in order and apart."""
+    found: list[Span] = []
+    for first, last in sorted(spans, key=lambda span: span[0] or date.min):
+        end = found[-1][1] if found else date.min
+        if not found or (end is not None and first is not None and first > end and first - _DAY > end):
+            found.append((first, last))
+        elif end is not None and (last is None or last > end):
+            found[-1] = (found[-1][0], last)
+    return tuple(found)
+
+
+def within(spans: Spans, other: Spans) -> bool:
+    """Whether every day of `spans` is one of `other`; both in order and apart."""
+    return union([*spans, *other]) == other

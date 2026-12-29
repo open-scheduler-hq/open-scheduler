@@ -252,7 +252,7 @@ class _Swap:
         types = {str(id) for id in type_ids}
         quotas = s.scalars(select(Quota).where(Quota.workspace_id == self.context.workspace_id))
         _lock(
-            s, Quota.id, [q.id for q in quotas if not q.prototype and types & set(q.booking_type_ids)], key_share=False
+            s, Quota.id, [q.id for q in quotas if not q.prototype and types & set(q.counted_type_ids)], key_share=False
         )
         held = {self.role_id, self.person.id, *(a.resource_id for b in rows.values() for a in b.allocations)}
         _lock(s, Resource.id, held, key_share=False)

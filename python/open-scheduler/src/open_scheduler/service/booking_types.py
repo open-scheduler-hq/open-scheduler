@@ -49,11 +49,12 @@ from ..schemas import (
     OverlapRuleIn,
     Page,
     PluginRuleIn,
+    QuotaOut,
     RuleIn,
 )
 from ..storage.models import Booking, BookingSeries, BookingType, Quota, Resource, ResourceType, Workspace
 from ..storage.tenant import OSSession
-from . import access, events
+from . import events
 from .booking_status import series_stages
 from .context import (
     Context,
@@ -67,7 +68,7 @@ from .context import (
     paginate,
     raise_issues,
 )
-from .convert import booking_out, booking_type_out, series_out, workspace_out
+from .convert import booking_out, booking_type_out, quota_out, series_out, workspace_out
 from .event_facts import of_booking, of_series, pair
 from .visibility import Visibility
 from .write_targets import changed_keys
@@ -211,8 +212,6 @@ class BookingTypes:
                     value = value.value
                 setattr(booking_type, "meta" if name == "metadata" else name, value)
             s.flush()
-            if "privacy" in changes:
-                access.forget_held_private(s)
             out = booking_type_out(booking_type)
             events.updated(s, "booking_type", before, out, workspace_id=booking_type.workspace_id)
             if changes.keys() & {"approval", "approval_stages"}:
@@ -347,13 +346,23 @@ def _publishes(s: OSSession, booking_type: BookingType, patch: BookingTypePatch)
 
 
 def _publishes_quotas(visibility: Visibility, s: OSSession, booking_type: BookingType) -> bool:
-    """Whether deleting the type leaves a quota that counted it, its only private type, counting none: every subject's
-    numbers would show (M3 spec §4.5), as if the type were made public (§4.8)."""
+    """Whether deleting the type leaves a quota with days on which it was the only private type counted, now or once:
+    every subject's numbers of them would show (M3 spec §4.5), as if the type were made public (§4.8)."""
     if booking_type.privacy != "private":
         return False
     quotas = s.scalars(select(Quota).where(Quota.workspace_id == booking_type.workspace_id))
-    counted = [[uuid.UUID(t) for t in q.booking_type_ids] for q in quotas if str(booking_type.id) in q.booking_type_ids]
-    return any(visibility.publishes_quota(ids, [t for t in ids if t != booking_type.id]) for ids in counted)
+    counting = [quota_out(quota) for quota in quotas if str(booking_type.id) in quota.counted_type_ids]
+    return any(visibility.publishes_quota(quota, _without(quota, booking_type.id)) for quota in counting)
+
+
+def _without(quota: QuotaOut, type_id: uuid.UUID) -> QuotaOut:
+    """The quota as if it had never counted the type."""
+    return quota.model_copy(
+        update={
+            "booking_type_ids": [id for id in quota.booking_type_ids if id != type_id],
+            "counted_days": [days for days in quota.counted_days if days.booking_type_id != type_id],
+        }
+    )
 
 
 def _holds_values(s: OSSession, type_id: uuid.UUID, keys: Sequence[str]) -> bool:

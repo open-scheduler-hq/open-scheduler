@@ -1606,7 +1606,8 @@ for a planner or an admin, who may book for anyone. Answers to writes are redact
 **Quotas** that count a private type tell about private bookings through their numbers. So each subject's balance,
 grants, allowances, dry-run usage and quota findings show only to the subject and to users allowed
 `quota.view_private`. A refused booking still tells a planner that the subject has no room left, without the
-numbers.
+numbers. When a plugin has a private type join or leave a quota as of a day (`counted_days`), that holds for the periods
+with such days and for those that hold what was left of them; the others show.
 
 **Publishing** asks for more. Making a private type public, making a private field public, or removing a private
 field (whose stored values would show if a public field took its key) asks `workspace.view_private` as well as
@@ -1765,8 +1766,8 @@ workspace, and the events of none, such as resources'), `include_private` and `a
 `value.invalid` at `events.<i>`, its `reason` `unknown_pattern`.
 
 Each message is the event as the log shows it (section 11), with the same `id`. Without `include_private`, a private
-booking's events aren't sent at all, nor the allowance and grant events of a quota that counts a private booking type or
-keeps balances to their own, and private fields and comments are left out of the rest; `include_private` needs
+booking's events aren't sent at all, nor allowance and grant events that tell of a private booking type's days or whose
+quota keeps balances to their own, and private fields and comments are left out of the rest; `include_private` needs
 `workspace.view_private` in every workspace the webhook reaches. A webhook's own events never hold its URL, which
 often holds the receiver's token.
 

@@ -111,18 +111,18 @@ def test_a_private_types_quota_keeps_view_private(setup: SchedulerSession, clini
     assert len(subjects(as_("alice").quotas.balances(sick.id, day=DAY))) == 4
 
 
-def test_it_stays_while_the_quota_holds_what_a_private_type_used(
+def test_it_stays_for_the_period_a_private_type_counted_in(
     setup: SchedulerSession, clinic: Clinic, as_: Users, db: Database
 ) -> None:
     """A change that counts from a day on leaves the days before it: the sick days would show in what looks like
-    vacation then."""
+    vacation then. It stays without any too, or showing it would tell that there are none."""
     leave = own_quota(setup, clinic, clinic.leave, per="resource")
     setup.quotas.update(leave.id, QuotaPatch(booking_type_ids=[clinic.leave.id, clinic.sick.id]))
     sick = book(setup, clinic.sick, at(9), at(17), clinic.bob)
     vacation = QuotaPatch(booking_type_ids=[clinic.leave.id])
     setup.quotas.update(leave.id, vacation, counts_from=DAY + timedelta(days=1))
     assert setup.quotas.balances(leave.id, day=DAY, subjects=[str(clinic.bob.id)]).items[0].used > 0
-    assert setup.quotas.tells_private(leave.id)
+    assert setup.quotas.tells_private(leave.id, day=DAY)
     assert subjects(as_("frank").quotas.balances(leave.id, day=DAY)) == []
     assert len(subjects(as_("alice").quotas.balances(leave.id, day=DAY))) == 4
     grant = QuotaGrantIn(subject=str(clinic.bob.id), amount=Decimal(2), valid_from=DAY)
@@ -131,8 +131,8 @@ def test_it_stays_while_the_quota_holds_what_a_private_type_used(
         facts = s.scalars(select(Event.facts).where(Event.type == "quota_grant.created")).one()
     assert facts is not None and facts["counts_private"] is True
     setup.bookings.delete(sick.id)
-    assert not setup.quotas.tells_private(leave.id)
-    assert len(subjects(as_("frank").quotas.balances(leave.id, day=DAY))) == 4
+    assert setup.quotas.tells_private(leave.id, day=DAY)
+    assert subjects(as_("frank").quotas.balances(leave.id, day=DAY)) == []
 
 
 def test_it_is_looked_up_again_after_a_change_in_the_same_write(

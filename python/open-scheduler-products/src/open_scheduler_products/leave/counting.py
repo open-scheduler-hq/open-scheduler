@@ -3,10 +3,13 @@ of its own, or none.
 
 A change counts from this leave year on: the leave booked for the type since its first day counts against the new
 allowance at once and no longer against the old one, also what has been taken. The years before stay as they were, with
-what they carried over. An allowance needs a type, so one that loses its last is deleted, with its defaults, people's
-own allowances and adjustments, and only when the caller says so (`delete_unused`); the vacation allowance always keeps
-one. `count_against` answers what a change did, so a dry run of the same write says it beforehand, and a caller who
-sends that answer's `expect` with the change gets it only while it still does the same."""
+what they carried over: the allowances keep the day (`Quota.counted_days`), so leave of then that is entered, changed or
+counted again later counts by it too.
+
+An allowance needs a type, so one that loses its last is deleted, with its defaults, people's own allowances and
+adjustments, and only when the caller says so (`delete_unused`); the vacation allowance always keeps one.
+`count_against` answers what a change did, so a dry run of the same write says it beforehand, and a caller who sends
+that answer's `expect` with the change gets it only while it still does the same."""
 
 import hashlib
 import json
@@ -237,8 +240,7 @@ def _count_against(
     delete_unused: bool,
     dry_run: bool,
 ) -> CountsAgainstOut:
-    lock_directory(s)
-    session.quotas.hold_counting(workspace_id)  # what is read from here on stays true until the write ends
+    _hold(session, s, workspace_id)
     quotas = _allowances(session, workspace_id)
     chosen = next((q for q in quotas if q.id == target.quota_id), None)
     if target.quota_id is not None and chosen is None:
@@ -267,12 +269,21 @@ def tells_private(
     session: SchedulerSession, workspace_id: uuid.UUID, leave_type: BookingTypeOut, target: CountsAgainst
 ) -> bool:
     """Whether what a change does says something about private leave: the type is private, or an allowance it joins or
-    leaves has numbers that do."""
+    leaves has numbers that do, in this leave year or a later one. Holds what the allowances count, as the change does,
+    so the answer stays true until the write ends."""
     if leave_type.privacy == "private":
         return True
-    quotas = _allowances(session, workspace_id)
-    concerned = [q.id for q in quotas if q.id == target.quota_id or leave_type.id in q.booking_type_ids]
-    return any(session.quotas.tells_private(id) for id in concerned)
+    with session.write() as s:
+        _hold(session, s, workspace_id)
+        quotas = _allowances(session, workspace_id)
+        concerned = [q.id for q in quotas if q.id == target.quota_id or leave_type.id in q.booking_type_ids]
+        return any(session.quotas.tells_private(id, later=True) for id in concerned)
+
+
+def _hold(session: SchedulerSession, s: Session, workspace_id: uuid.UUID) -> None:
+    """What is read of the allowances from here on stays true until the write ends."""
+    lock_directory(s)
+    session.quotas.hold_counting(workspace_id)
 
 
 def _allowances(session: SchedulerSession, workspace_id: uuid.UUID) -> list[QuotaOut]:

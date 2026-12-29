@@ -144,9 +144,9 @@ class _Reader:
         return data, changes, row.comment
 
     def _quota_subject(self, row: Event) -> bool:
-        """An allowance's or a grant's event shows only with `quota.view_private` when its quota counted a private
-        type, else with `quota.view_balance` when it kept balances to their own, asked with the quota and the user its
-        subject was (M3 spec §4.5, M8 spec §4.5)."""
+        """An allowance's or a grant's event shows only with `quota.view_private` when it told about a private type's
+        bookings, else with `quota.view_balance` when its quota kept balances to their own, asked with the quota and the
+        user its subject was (M3 spec §4.5, M8 spec §4.5)."""
         known = row.facts
         counted_private, balances_own = bool(known.get("counts_private")), bool(known.get("balances_own"))
         if not (counted_private or balances_own):

@@ -6,6 +6,7 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from typing import Any
 
 import pytest
@@ -169,8 +170,9 @@ def test_a_quota_subject_is_asked_about_only_when_the_quota_counts_a_private_typ
     hooks.allow = lambda check: check.action != "quota.view_private"
     hooks.checks.clear()
     with seen(s) as visibility:
-        assert visibility.quota_subject(public, "bob", "bob")
-        assert not visibility.quota_subject(mixed, "bob", "bob")
+        for shown, bob in ((public, {"bob"}), (mixed, set[str]())):
+            year = partial(visibility.private_days(shown).period, (None, None))
+            assert visibility.quota_subjects(shown, ["bob"], year) == bob
     [check] = hooks.checks
     assert check.action == "quota.view_private" and isinstance(check.target, QuotaSubject)
     assert (check.target.quota, check.target.subject, check.target.user_id) == (mixed, "bob", "bob")

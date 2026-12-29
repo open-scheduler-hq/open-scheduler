@@ -307,7 +307,6 @@ class Context:
             nested.rollback()
             events.rewind(s, mark)
             _forget(s)
-            access.forget_held_private(s)
             raise
         if keep:
             nested.commit()
@@ -317,7 +316,6 @@ class Context:
             nested.rollback()
             events.rewind(s, mark)
             _forget(s)
-            access.forget_held_private(s)
 
     @contextmanager
     def as_plugin(self) -> Generator[None]:

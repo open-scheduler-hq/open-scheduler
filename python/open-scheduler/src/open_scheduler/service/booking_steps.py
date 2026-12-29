@@ -8,6 +8,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from typing import Any, Final, cast
 
 from sqlalchemy import func, select
@@ -15,6 +16,7 @@ from sqlalchemy import func, select
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
 from ..engine.approval import stage_at
 from ..engine.calendars import Calendar as ResolvedCalendar
+from ..engine.counted_days import Span
 from ..engine.fields import CustomFieldType, FieldDef, Issue, validate_values, visible_values
 from ..engine.localtime import local_date, zone
 from ..engine.quotas import QuotaCheck, QuotaSpec
@@ -574,25 +576,36 @@ def _quota_shown(
     often it says so would tell of groups too."""
     known = {str(quota.id): quota for quota in quotas}
 
-    def about(finding: Finding) -> tuple[str, str] | None:
+    def about(finding: Finding) -> tuple[tuple[str, Span], str] | None:
         quota_id, subject = str(finding.params.get("quota_id")), finding.params.get("subject")
-        return (quota_id, subject) if quota_id in known and isinstance(subject, str) else None
+        if quota_id not in known or not isinstance(subject, str):
+            return None
+        first, last = finding.params.get("period_start"), finding.params.get("period_end")
+        period = (first, last) if isinstance(first, date) and isinstance(last, date) else (None, None)
+        return (quota_id, period), subject
 
     subjects = [about(finding) for finding in findings]
-    named: dict[str, list[str]] = {}
+    named: dict[tuple[str, Span], list[str]] = {}
     for found in subjects:
         if found is not None:
             named.setdefault(found[0], []).append(found[1])
+    quotas_out = {id: quota_out(known[id]) for id, _ in named}
+    days = {id: visibility.private_days(quota) for id, quota in quotas_out.items()}
     allowed = {
-        id: visibility.quota_subjects(quota_out(known[id]), about_it, own_balances=False)  # M8 spec §4.5's last point
-        for id, about_it in named.items()
+        (id, period): visibility.quota_subjects(
+            quotas_out[id],
+            about_it,
+            partial(days[id].period, period),
+            own_balances=False,  # M8 spec §4.5's last point
+        )
+        for (id, period), about_it in named.items()
     }
     told = {
-        (id, group)
-        for id, groups in named.items()
-        if known[id].per == "group"
+        (numbers, group)
+        for numbers, groups in named.items()
+        if known[numbers[0]].per == "group"
         for group in groups
-        if group in allowed[id] or group in ctx.user.groups
+        if group in allowed[numbers] or group in ctx.user.groups
     }
     names = people.name({group for _, group in told})
     shown: list[Finding] = []
@@ -601,14 +614,15 @@ def _quota_shown(
         if found is None:
             shown.append(finding)
             continue
-        id, subject = found
+        numbers, subject = found
+        id, _ = numbers
         params = dict(finding.params)
-        if subject not in allowed[id]:
+        if subject not in allowed[numbers]:
             params = {key: params[key] for key in _QUOTA_KEPT if key in params}
         if found in told:
             params |= {"group_id": subject, "group_name": names[subject]}
         elif known[id].per == "group":
-            if any(quota_id == id for quota_id, _ in told):
+            if any(quota_id == id for (quota_id, _), _ in told):
                 continue
             key = (id, finding.code)
             if key in unnamed:  # the first period of any of them
