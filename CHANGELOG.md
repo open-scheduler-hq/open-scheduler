@@ -558,6 +558,14 @@ differently there too: see the end of Changed, and Fixed.
   while the command loads.
 - **A stop while another process writes to the SQLite database** ends `app migrate`, or a server that is starting, at
   once. It took up to half a minute, longer than `docker stop` waits.
+- **A timeline's week shows all seven days where they nearly fit**, instead of leaving the first one out to the left,
+  and Back and Forward open a week on its first day. "Today" in a year wider than the screen shows today.
+- **A timeline's rows and its name column grow with a larger text**, and a long name takes two lines where the column
+  can't grow any further.
+- **On phones 340 px wide or less** the controls over a calendar, a list and Equipment's plans take two rows, not three,
+  and "Find & book" cuts no day.
+- **The question before a move or a deletion closes, and says why, once somebody else has changed the booking.**
+- **A limit per group says when there are no groups yet**, and where to make one.
 
 ## [0.1.1] - 2026-12-24
 
