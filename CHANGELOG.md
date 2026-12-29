@@ -48,8 +48,9 @@ differently there too: see the end of Changed, and Fixed.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
 - **Equipment & rooms: booking links.** People without an account book an item or a room, or ask for it, from a link
-  or a QR code. They confirm by email, and see, change or cancel the booking on a page of their own, where they can
-  also delete their data. Without an email server every such booking needs approval. Products migration 0006.
+  or a QR code. They confirm by email, and see or cancel the booking on a page of their own, where they can also delete
+  their data; for another time they ask again. Without an email server every such booking needs approval. Products
+  migration 0006.
 - **Equipment & rooms: move over from Snipe-IT.** "Import a CSV file" in the Catalogue takes Snipe-IT's own export of its
   assets as it is, sorts them into categories and places, and leaves out archived ones and everything about people.
 - **Equipment & rooms: a CSV file can hold items of several categories**; categories and places that are missing are
@@ -505,9 +506,18 @@ differently there too: see the end of Changed, and Fixed.
 - Long names without a space wrap beside a box and in a new workspace's preview.
 - **While a large import or change holds an SQLite database, others are told so.** What they save waits up to half a
   minute and is then refused with "The server is busy … Try again in a minute", in the API with 503 `database.busy` and
-  `Retry-After`, not with an internal error. The app's pages go on loading meanwhile. On PostgreSQL bookings go on during
-  an import.
+  `Retry-After`, not with an internal error. The app's pages go on loading meanwhile, however many people save, and so do
+  calendar feeds, service mode and an assistant's reading tools; one whose proposal can't be kept is told when to try
+  again. An email or webhook sent meanwhile isn't sent twice. On PostgreSQL bookings go on during an import, and adding
+  a category doesn't wait for the check of one.
 - A quota's balances are up to date right after its settings are saved.
+- **Earlier years of an allowance keep their numbers** when a leave type stops or starts counting against it: a quota
+  remembers from and until which day it counts each booking type, also when old leave is changed or usage is computed
+  again. After a private type such as Sick leave stops counting, only the years it counted in stay hidden from those who
+  may not see it, with the years that hold days carried over from them. In the API, `counted_days` of a quota says the
+  days. Migration 0028.
+- An assistant's view of balances follows the same rules of privacy as the app.
+- Deleting an equipment category while somebody books one of its items no longer fails on PostgreSQL.
 - **A long description on a resource's page folds to four lines**, with "Show more", so that "Book" stays on a phone's
   first screen.
 - **An invitation's actions are a menu**, as a member's are: at 1440 px they ran out of the table, in German cut off.
