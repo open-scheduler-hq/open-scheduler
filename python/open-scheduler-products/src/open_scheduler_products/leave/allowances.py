@@ -286,8 +286,8 @@ def hold_allowances(session: SchedulerSession) -> None:
     """Lock now, in id order, every quota `sync_allowances` may write an allowance of later in this write: Leave's
     quotas with a location's default. A write that changes a person's row and then brings their allowances in step
     (People's edit, the import, the plugin's handler) calls it before that row, so it takes the quotas before the
-    resources, as booking writes do (the directory row first, then the plan's row, the quotas, the resources). Without
-    Leave or People it does nothing."""
+    resources, as booking writes do (the directory row first, then the trees, the plan's row, the quotas, the
+    resources). Without Leave or People it does nothing."""
     leave = session.products.workspace_ids().get(LEAVE)
     if leave is None:
         return

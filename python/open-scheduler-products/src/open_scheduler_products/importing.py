@@ -21,7 +21,7 @@ from .directory import locked_directory
 from .leave.allowances import hold_allowances, sync_allowances
 from .models import LocationRow
 from .planning.capacity import follow_working_day, hold_quotas
-from .sync import sync_person, sync_trees
+from .sync import hold_trees, sync_person, sync_trees
 
 __all__ = ["BODY_LIMIT", "PeopleImportIn", "import_people"]
 
@@ -93,6 +93,7 @@ def import_people(session: SchedulerSession, data: PeopleImportIn) -> ResourceIm
             rows = s.scalars(select(LocationRow).order_by(LocationRow.position, LocationRow.created_at))
             names = _location_names(session, [r.calendar_id for r in rows])
             if not data.dry_run:  # the rows it changes aren't known yet: everyone's, before any of them is written
+                hold_trees(session)
                 hold_quotas(session)
                 hold_allowances(session)
         answer = import_resources(

@@ -41,6 +41,7 @@ __all__ = [
     "PeopleCheckOut",
     "as_uuid",
     "check_people",
+    "hold_trees",
     "last_check",
     "mark_former",
     "own_calendar_external_id",
@@ -211,6 +212,16 @@ def _team_labels(session: SchedulerSession, kind: uuid.UUID) -> dict[str, str]:
     return {}
 
 
+def hold_trees(session: SchedulerSession) -> None:
+    """Lock now, in id order, every tree `sync_trees` may write later in this write, as the plugin: the workspaces of
+    the products that hold People. A write that changes people's rows and then places them calls it right after the
+    directory row, before it holds a quota or a person: whoever else locks a tree (an import, the deletion of a group,
+    a booking under a rejecting limit on how many at once) locks it before those. Without People it does nothing."""
+    with session.write() as s:
+        if lock_directory(s) is not None:
+            session.nodes.hold([workspace.id for workspace in session.products.workspaces(uses_people=True)])
+
+
 def sync_trees(session: SchedulerSession, person_ids: Collection[uuid.UUID] | None = None) -> list[Repair]:
     """Place people in every People workspace (`person_ids`: only these; None: everyone), and keep the teams' groups
     named and the empty ones removed; what it changed."""
@@ -336,6 +347,7 @@ def check_people(session: SchedulerSession) -> PeopleCheckOut | None:
         row = lock_directory(s)
         if row is None:
             return None
+        hold_trees(session)  # before any person's row is repaired
         repairs: list[Repair] = []
         try:
             kind = session.resource_types.get(row.person_type_id)

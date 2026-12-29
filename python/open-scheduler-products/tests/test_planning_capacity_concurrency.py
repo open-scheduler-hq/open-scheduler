@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from open_scheduler.hooks import User
 from open_scheduler.schemas import BookingIn
+from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
 from open_scheduler_products import importing, people
 from open_scheduler_products.importing import PeopleImportIn, import_people
@@ -80,12 +81,30 @@ def booking_meanwhile(
     after: bool = False,
     at: str = "sync_person",
 ) -> dict[str, Any]:
-    """Run `write` in a session as the plugin's route has it and, once it has written the person's row, book `body` as
-    the owner; the write goes on once the booking waits for a lock it holds. The row is written before the write's
+    """`meanwhile` with a booking of `body` as the other write."""
+
+    def book(session: SchedulerSession) -> Any:
+        return session.bookings.create(BookingIn.model_validate(body))
+
+    return meanwhile(place, monkeypatch, module, write, book, after=after, at=at)
+
+
+def meanwhile(
+    place: Place,
+    monkeypatch: pytest.MonkeyPatch,
+    module: Any,
+    write: Callable[[Any], Any],
+    other: Callable[[SchedulerSession], Any],
+    *,
+    after: bool = False,
+    at: str = "sync_person",
+) -> dict[str, Any]:
+    """Run `write` in a session as the plugin's route has it and, once it has written the person's row, `other` in one
+    of the owner's; the write goes on once `other` waits for a lock it holds. The row is written before the write's
     first `sync_person` in `module` (or what `at` names there), which comes right after, or, with `after`, by that
-    `sync_person` itself. Each one's answer, or the error it raised, and `waited`: whether the booking waited for the
+    `sync_person` itself. Each one's answer, or the error it raised, and `waited`: whether `other` waited for the
     write."""
-    written, booked = threading.Event(), threading.Event()
+    written, ended = threading.Event(), threading.Event()
     real = getattr(module, at)
     outcomes: dict[str, Any] = {"waited": False}
 
@@ -101,7 +120,7 @@ def booking_meanwhile(
         if written.is_set():
             return
         with nullcontext(session) if isinstance(session, Session) else session.write() as s:
-            outcomes["waited"] = holds_up(place.scheduler.db, s, written, booked)
+            outcomes["waited"] = holds_up(place.scheduler.db, s, written, ended)
 
     monkeypatch.setattr(module, at, gated)
 
@@ -112,17 +131,17 @@ def booking_meanwhile(
         except Exception as error:
             outcomes["people"] = error
 
-    def booking() -> None:
+    def beside() -> None:
         written.wait(10)
         try:
             with place.scheduler.session("acme", User(id=OWNER)) as session:
-                outcomes["booking"] = session.bookings.create(BookingIn.model_validate(body))
+                outcomes["other"] = other(session)
         except Exception as error:
-            outcomes["booking"] = error
+            outcomes["other"] = error
         finally:
-            booked.set()
+            ended.set()
 
-    threads = [threading.Thread(target=changing), threading.Thread(target=booking)]
+    threads = [threading.Thread(target=changing), threading.Thread(target=beside)]
     for thread in threads:
         thread.start()
     for thread in threads:

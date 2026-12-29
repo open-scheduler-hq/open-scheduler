@@ -33,7 +33,16 @@ from .leave.allowances import hold_allowances, sync_allowances
 from .models import DirectoryRow, FormerRow, LinkConflictRow
 from .planning.access import PLANNING
 from .planning.capacity import follow_working_day, hold_quotas
-from .sync import as_uuid, mark_former, own_calendar_external_id, people, sync_person, sync_trees, today_at
+from .sync import (
+    as_uuid,
+    hold_trees,
+    mark_former,
+    own_calendar_external_id,
+    people,
+    sync_person,
+    sync_trees,
+    today_at,
+)
 
 __all__ = [
     "MAX_PAGE",
@@ -255,6 +264,8 @@ def create_person(session: SchedulerSession, data: PersonIn) -> PersonOut:
     with session.write() as s:
         row = locked_directory(s)
         session.authorize("products.people_plan")
+        with session.as_plugin():
+            hold_trees(session)  # before the person's row, whose unique values an import takes after the trees
         made = session.resources.create(
             ResourceIn(resource_type_id=row.person_type_id, name=data.name, fields=_trimmed(data.fields))
         )
@@ -278,6 +289,8 @@ def update_person(session: SchedulerSession, person_id: uuid.UUID, patch: Person
         if patch.fields is not None:
             changes["fields"] = {**current.fields, **_trimmed(patch.fields)}
         if changes:
+            with session.as_plugin():
+                hold_trees(session)  # before the quotas, as booking writes lock them
             hold_quotas(session, [person_id])  # before the person's row, as booking writes lock them (spec §7.2)
             hold_allowances(session)  # and Leave's, which their allowances are written in (spec §5.2)
             session.resources.update(person_id, ResourcePatch.model_validate(changes))

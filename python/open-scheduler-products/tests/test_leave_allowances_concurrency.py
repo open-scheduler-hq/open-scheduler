@@ -2,34 +2,38 @@
 brings their allowances in step with their location's default (M10 spec §5.2) writes allowance rows, which lock their
 leave quotas, so it takes those quotas before the person's row, in the lock order booking writes use (the directory,
 then quotas, then resources). A leave request on that person at the same moment then waits for it instead of
-deadlocking with it: People's edit, the import, and the plugin's handler of a person changed under Advanced.
+deadlocking with it: People's edit, the import, and the plugin's handler of a person changed under Advanced. One that
+places people in their trees takes those trees before the quotas.
 
 A change of what a leave type counts against holds the counting before any quota, as booking writes do, also when it
 deletes an allowance first, and what it says of booked leave was read after that."""
 
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
 
+from open_scheduler.data_out.csv_import import import_resources
 from open_scheduler.hooks import User
 from open_scheduler.schemas import BookingIn
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
-from open_scheduler_products import background, importing, people
+from open_scheduler_products import background, importing, people, sync
 from open_scheduler_products.importing import PeopleImportIn, import_people
 from open_scheduler_products.leave import counting
 from open_scheduler_products.leave.counting import CountsAgainst, CountsAgainstOut, count_against
 from open_scheduler_products.leave.routes import SETTINGS
-from open_scheduler_products.people import PersonPatch, update_person
+from open_scheduler_products.people import PersonIn, PersonPatch, create_person, update_person
+from open_scheduler_products.sync import check_people
 
 from .helpers import OWNER
 from .leave_helpers import types_of
 from .people_helpers import Place, place_at
 from .test_leave_allowances import LEAVE_API, NEXT_YEAR, THIS_YEAR, World
-from .test_planning_capacity_concurrency import booking_meanwhile, bookings, holds_up
+from .test_planning_capacity_concurrency import booking_meanwhile, bookings, holds_up, meanwhile
+from .test_sync import kind, set_options, tree
 
 
 @pytest.fixture
@@ -104,6 +108,98 @@ def test_a_change_under_advanced_and_a_leave_request_at_once_both_go_through(wor
     assert world.place.call("GET", f"/resources/{anna['id']}", status=200)["active_until"] == "2027-12-31"
     assert world.rows(anna) == [(THIS_YEAR, 30), (NEXT_YEAR, 20)]
     assert len(bookings(world.place, anna["id"])) == 1
+
+
+# --- people's trees ---------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def limited(world: World) -> World:
+    """Vacation with a rejecting limit on how many are away at once, which its bookings hold the workspace for, before
+    the quota and the person; and a team no one is in yet."""
+    leave_type = types_of(world.place, world.workspace)["Vacation"]
+    rule = {"kind": "concurrent", "max": 5, "scope": "workspace", "booking_type_ids": [], "on_violation": "reject"}
+    world.place.call("PATCH", f"/booking-types/{leave_type['id']}", {"rules": [*leave_type["rules"], rule]}, status=200)
+    set_options(world.place, "team", [{"value": "design", "label": "Design"}])
+    return world
+
+
+Beside = tuple[Any, Callable[[Any], Any], bool]
+"""`booking_meanwhile`'s `module`, `write` and `after`."""
+
+
+def _import(world: World, _: Any) -> Beside:
+    csv = "name,field.email,field.location\nAnna,anna@x.example,Munich\nBen,ben@x.example,Munich\n"
+    return importing, lambda session: import_people(session, PeopleImportIn(csv=csv)), False
+
+
+def _edit(world: World, anna: Any) -> Beside:
+    patch = PersonPatch(fields={"team": "design"})
+    return people, lambda session: update_person(session, uuid.UUID(anna["id"]), patch), False
+
+
+def _under_advanced(world: World, anna: Any) -> None:
+    path = f"/resources/{anna['id']}"
+    fields = world.place.call("GET", path, status=200)["fields"]
+    world.place.call("PATCH", path, {"fields": {**fields, "team": "design", "left": "2027-12-31"}}, status=200)
+
+
+def _handler(world: World, anna: Any) -> Beside:
+    _under_advanced(world, anna)
+    return background, lambda _: world.place.run_jobs(), True
+
+
+def _nightly_check(world: World, anna: Any) -> Beside:
+    _under_advanced(world, anna)
+    return sync, check_people, True
+
+
+@pytest.mark.parametrize("write", [_import, _edit, _handler, _nightly_check])
+def test_people_placed_in_their_trees_and_a_leave_request_at_once_both_go_through(
+    limited: World, monkeypatch: Any, write: Any
+) -> None:
+    """Whoever writes people's rows and then places them holds the trees first, as such a request does: a new person
+    in a file, a change of team, its event, and the nightly check that finds it."""
+    anna = limited.person("Anna", email="anna@x.example")
+    module, work, after = write(limited, anna)
+    went_through(booking_meanwhile(limited.place, monkeypatch, module, work, vacation(limited, anna), after=after))
+    limited.place.run_jobs()
+    assert len(bookings(limited.place, anna["id"])) == 1
+    placed = tree(limited.place, limited.workspace)
+    assert placed == ({None: ["Anna", "Ben"]} if write is _import else {None: [], "Design": ["Anna"]})
+
+
+def test_someone_leaving_a_team_and_the_deletion_of_its_group_at_once_both_go_through(
+    limited: World, monkeypatch: Any
+) -> None:
+    """Deleting a group under Advanced holds the tree, then everyone in it."""
+    anna, _ = limited.person("Anna", team="design"), limited.person("Ben", team="design")
+    nodes = limited.place.call("GET", f"/workspaces/{limited.workspace}/nodes", status=200)
+    (group,) = [uuid.UUID(node["id"]) for node in nodes if node["label"] == "Design"]
+
+    def leave(session: SchedulerSession) -> Any:
+        return update_person(session, uuid.UUID(anna["id"]), PersonPatch(fields={"team": None}))
+
+    went_through(meanwhile(limited.place, monkeypatch, people, leave, lambda session: session.nodes.delete(group)))
+    assert tree(limited.place, limited.workspace) == {None: ["Anna"]}
+
+
+def test_a_person_added_by_hand_and_an_import_under_advanced_at_once_both_go_through(
+    limited: World, monkeypatch: Any
+) -> None:
+    """That import holds the tree it places people in, then their emails, which no two people share."""
+    limited.person("Anna")
+    person_type = uuid.UUID(kind(limited.place)["id"])
+    ben = PersonIn(name="Ben", fields={"email": "ben@x.example", "team": "design"})
+
+    def imported(session: SchedulerSession) -> Any:
+        csv = "external_id,name,path,field.email\nC-1,Cleo,Interns,cleo@x.example\n"
+        leave = uuid.UUID(limited.workspace)
+        return import_resources(session, csv=csv, resource_type_id=person_type, match="external_id", workspace_id=leave)
+
+    went_through(meanwhile(limited.place, monkeypatch, people, lambda session: create_person(session, ben), imported))
+    limited.place.run_jobs()
+    assert tree(limited.place, limited.workspace) == {None: ["Anna"], "Design": ["Ben"], "Interns": ["Cleo"]}
 
 
 # --- what a leave type counts against ---------------------------------------------------------------------------------

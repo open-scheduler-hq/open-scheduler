@@ -39,6 +39,7 @@ from .sync import (
     CHECK,
     HANDLER,
     check_people,
+    hold_trees,
     mark_former,
     own_calendar_external_id,
     sync_person,
@@ -97,7 +98,8 @@ def _handle(handling: Handling) -> None:
                 mark_former(session, subject, today_at(session, _first_location(session)))
                 return
             with session.write():
-                hold_allowances(session)  # before `sync_person` may write the person's row, as booking writes lock them
+                hold_trees(session)  # the trees, then the quotas, before `sync_person` may write the person's row:
+                hold_allowances(session)  # booking writes lock them in that order
                 sync_person(session, subject)
                 sync_trees(session, [subject])
                 sync_allowances(session, [subject])
