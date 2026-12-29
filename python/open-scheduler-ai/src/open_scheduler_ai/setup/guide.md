@@ -137,13 +137,12 @@ What can be booked, its color, its rules and its approval.
 
 ### `quotas` (a list of items)
 
-Allowances, such as 25 vacation days a year; `allowances` set a resource's own amount. Never `per: group`: its `group_ids` are the organization's own, which an admin picks later.
+Allowances, such as 25 vacation days a year; `allowances` set a resource's own amount. Never `per: group`: the groups are the organization's own, and an admin picks them later.
 
 - `name`: string; required; at least 1 character; at most 200 characters.
 - `booking_types`: list of `{"$ref": …}`; required; at least 1 item; at most 50 items.
 - `unit`: one of `days`, `hours`, `working_hours`, `bookings`; required.
 - `per`: one of `resource`, `user`, `group`, `workspace`; required.
-- `group_ids`: list of string; at most 50 items. The groups a quota `per: group` covers, by the host's ids: 1 to 50, and none for any other quota. A booking counts whole in the balance of every one of them that the person it's for is in, and is refused as soon as one is full; a person in none of them isn't limited. Empty for a quota whose groups were all deleted: it limits nobody.
 - `period`: one of `year`, `quarter`, `month`, `week`, `day`, `none`; required.
 - `year_start_month`: integer; ≥ 1; ≤ 12; default `1`.
 - `allowance`: number or null; ≥ 0; ≤ 99999999.9999.

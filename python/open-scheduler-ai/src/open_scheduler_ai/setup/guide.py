@@ -50,9 +50,10 @@ _TEMPLATE_KEYS: Final[Mapping[str, str]] = {
 (`RENAMES`, a rule's `booking_types` and `resources`, a field definition's `resource_types`, a sample's
 `resources`)."""
 
-_LEFT_OUT: Final = frozenset({"workspace_id", "external_id"})
+_LEFT_OUT: Final = frozenset({"workspace_id", "external_id", "group_ids"})
 """Keys a template doesn't write: the workspace's id is added when applying; an `external_id` (like a shared item's
-`id`, which no input model has) would match the tenant's own records, which a written template mustn't do."""
+`id`, which no input model has) would match the tenant's own records, which a written template mustn't do; a quota's
+groups are the organization's own."""
 
 _API_KEY: Final = re.compile(r"\b(" + "|".join(sorted(_TEMPLATE_KEYS, key=len, reverse=True)) + r"|workspace_id)\b")
 
@@ -208,7 +209,7 @@ _SECTION_NOTES: Final[Mapping[str, str]] = {
     "booking_types": "What can be booked, its color, its rules and its approval.",
     "quotas": (
         "Allowances, such as 25 vacation days a year; `allowances` set a resource's own amount. Never `per: group`: "
-        "its `group_ids` are the organization's own, which an admin picks later."
+        "the groups are the organization's own, and an admin picks them later."
     ),
     "blocked_periods": "Times nothing (or none of `booking_types`) may be booked, on the whole tree or on `nodes`.",
     "assignments": "Who may do what in the new workspace: a preset role for a principal.",
