@@ -4002,8 +4002,9 @@ exits 0. Give it that long: `stop_grace_period: 75s` in compose, `terminationGra
 (`docker stop` waits 10 seconds unless told `-t 75`). Requests that take longer are cut off, such as those that wait for
 a database which no longer answers; a second `SIGINT` (Ctrl+C) meanwhile cuts them and the jobs off at once. The log
 counts them. A worker stops the same way; a second signal ends its wait. Where jobs still ran, the exit code is 1; the
-log names them, and each runs again within 5 minutes. A stop before the engine serves, or during `db upgrade`, says so
-in one line and exits 1 too: no migration is half applied, and the next start or `db upgrade` goes on from there.
+log names them, and each runs again within 5 minutes. A job cut off right after it sent a webhook sends it again then,
+with the same `webhook-id`. A stop before the engine serves, or during `db upgrade`, says so in one line and exits 1
+too: no migration is half applied, and the next start or `db upgrade` goes on from there.
 
 **The image,** `deploy/engine/Dockerfile` (its README covers running it): `ENTRYPOINT ["tini", "-s", "--",
 "open-scheduler"]` and `CMD ["serve"]`, so `worker`, `db upgrade` and `roles bootstrap` run from it too; uid 10001;
