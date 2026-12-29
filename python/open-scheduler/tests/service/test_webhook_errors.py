@@ -38,7 +38,17 @@ def test_a_failure_has_a_text_and_the_code_it_came_from(code: str, values: dict[
     assert code_of(text) == (code, values)
 
 
-@pytest.mark.parametrize("text", [None, "", "timeout", "the connection was refused twice"])
+NOWHERE = [
+    None,
+    "",
+    "timeout",
+    "the connection was refused twice",
+    "no answer within . seconds",
+    "no answer within 1e999 seconds",
+]
+
+
+@pytest.mark.parametrize("text", NOWHERE)
 def test_a_text_from_nowhere_here_has_no_code(text: str | None) -> None:
     assert code_of(text) == (None, {})
 

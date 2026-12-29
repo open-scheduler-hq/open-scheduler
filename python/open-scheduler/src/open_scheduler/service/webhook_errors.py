@@ -25,7 +25,7 @@ changed here leaves the attempts logged with the old one without a code, which a
 
 
 def _pattern(text: str) -> re.Pattern[str]:
-    written = re.escape(text).replace(r"\{seconds\}", r"(?P<seconds>[0-9.e+-]+)")
+    written = re.escape(text).replace(r"\{seconds\}", r"(?P<seconds>\d{1,9}(?:\.\d+)?(?:e[+-]\d\d)?)")
     return re.compile(written.replace(r"\{reason\}", "(?P<reason>.*)"), re.DOTALL)
 
 
