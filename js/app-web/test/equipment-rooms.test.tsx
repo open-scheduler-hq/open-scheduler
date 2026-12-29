@@ -414,14 +414,15 @@ describe('the page’s bar', () => {
     // English weeks start on Sunday, as the calendar's do.
     expect(screen.getByRole('heading', { level: 2, name: /^Mar 14\s*–\s*20, 2027$/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
-    await waitFor(() => expect(seen.props.date).toBe('2027-03-24'));
+    // The next week from its first day on: seven days after the Wednesday, its Sunday could be off the screen.
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-21'));
     expect(screen.getByRole('heading', { level: 2, name: /^Mar 21\s*–\s*27, 2027$/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Day' }));
     await waitFor(() => expect(seen.props.view).toBe('day'));
     expect(screen.getByRole('button', { name: 'Day' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('heading', { level: 2, name: 'Wednesday, March 24, 2027' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Sunday, March 21, 2027' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    await waitFor(() => expect(seen.props.date).toBe('2027-03-23'));
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-20'));
     fireEvent.click(screen.getByRole('button', { name: 'Today' }));
     await waitFor(() => expect(seen.props.date).toBe('2027-03-15'));
     expect(view.location()).toBe('/o/a/equipment/calendar?view=day&date=2027-03-15');
@@ -702,12 +703,13 @@ describe('the timeline', () => {
     renderApp('/o/a/equipment/calendar?show=timeline&view=week&date=2027-03-17', world());
     await timeline();
     fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
-    await waitFor(() => expect(seen.props.date).toBe('2027-03-24'));
+    // The next week from its first day on: seven days after the Wednesday, its Sunday could be off the screen.
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-21'));
     expect(screen.getByRole('heading', { level: 2, name: /^Mar 21\s*–\s*27, 2027$/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Day' }));
     await waitFor(() => expect(seen.props.view).toBe('day'));
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    await waitFor(() => expect(seen.props.date).toBe('2027-03-23'));
+    await waitFor(() => expect(seen.props.date).toBe('2027-03-20'));
     fireEvent.click(screen.getByRole('button', { name: 'Today' }));
     await waitFor(() => expect(seen.props.date).toBe('2027-03-15'));
     expect(screen.getByTestId('timeline')).toBeTruthy();
@@ -721,7 +723,7 @@ describe('the timeline', () => {
       screen.getByRole('button', { name: 'Timeline' }).click();
     });
     await timeline();
-    expect(view.location()).toBe('/o/a/equipment/calendar?view=week&date=2027-03-24&show=timeline');
+    expect(view.location()).toBe('/o/a/equipment/calendar?view=week&date=2027-03-21&show=timeline');
   });
 
   it('keeps the day asked for while it’s on screen in the period shown, and follows a scroll from it', async () => {

@@ -52,9 +52,10 @@ export function periodRange(view: PlanView, day: string, tag: string, zone: stri
   return { start, end };
 }
 
-/** The day “Back” (-1) and “Forward” (1) go to: a day or a week on, or the first of the month. */
-export function movedBy(view: PlanView, day: string, way: 1 | -1): string {
-  return view === 'month' ? monthOf(day, way) : addDays(day, way * (view === 'day' ? 1 : 7));
+/** The day “Back” (-1) and “Forward” (1) go to: the first of the period before or after `day`'s. */
+export function movedBy(view: PlanView, day: string, way: 1 | -1, tag: string): string {
+  const [first, after] = daysOf(view, day, tag);
+  return way === 1 ? after : daysOf(view, addDays(first, -1), tag)[0];
 }
 
 /** `instant` rounded to a multiple of `step` minutes of its day in `zone`: `down` before it, `up` after it. */

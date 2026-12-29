@@ -3168,7 +3168,7 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
 | `view` | Shows | Ticks |
 |---|---|---|
 | `day` | one day | hours |
-| `week` | one week, from the locale's first day | days |
+| `week` | one week, from the locale's first day | days; where the seven nearly fit, they share the width |
 | `month` | one month | days |
 | `year` | the twelve months of a year | days, at least 3 px wide; in a narrow element the view scrolls |
 
@@ -3179,6 +3179,9 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
   today beside it where both fit. Back and Forward always open on the first day. Another view picked in the toolbar
   opens for the same day, or for the first day on screen once the user has scrolled. Until then, the period is placed
   again as the element's width changes.
+- **A week's seven days** share the width where they would nearly fit, down to three quarters of a day's usual width, so
+  that none is just off the screen. In less room they keep that width, and the rest of the week is a scroll away.
+- **A year wider than the element** opens on 1 January; "Today" shows today in it.
 - **The title** names the period: "Wednesday, December 16, 2026", "Week 50, 2026", "December 2026", "2026". A week
   is numbered as the time axis's header numbers it: it starts on the locale's first day, belongs to the year of its
   fourth day, and week 1 is the first with four days in the year. With German's Monday weeks that is ISO 8601, so
@@ -3536,7 +3539,7 @@ leaves its parts as they are.
 | `--os-bar-reach` | none | On the timeline, the least width a bar answers the pointer over, in pixels (`24px`): an hour is 4 px of a week, unless `--os-day-width` widens it. The ground beside a narrower bar is then the bar's too, up to half way to the next one; the bar itself stays as wide as its time, and is drawn in its type's full color, as one exactly that wide is, so keep it to `24px` or less: wider bars have room for a name |
 | `--os-bar-name-position` | `static` | `sticky` keeps a bar's name in view on the timeline when the bar's start is scrolled away |
 | `--os-day-step` | off-time at its hours | `1` draws the timeline's off-time in whole days in a month and a year, where an hour is a pixel or two: weekends, holidays and other days without a working hour, from line to line. Blocked periods keep their times |
-| `--os-day-width` | 100 px in a week, 40 px in a month | On the timeline, the least width of a day in a week and a month, in pixels (`288px` draws an hour 12 px wide). The days that don't fit are a scroll away: the view opens far enough on for today, or for the day in `date`, and for the week after it. Read as a view opens, so a change shows with the next one |
+| `--os-day-width` | 100 px in a week, 40 px in a month | On the timeline, the least width of a day in a week and a month, in pixels (`288px` draws an hour 12 px wide). A week's may be up to a quarter narrower, where all seven are on screen then. The days that don't fit are a scroll away: the view opens far enough on for today, or for the day in `date`, and for the week after it. Read as a view opens, so a change shows with the next one |
 | `--os-form-head` | `flex` | `none` leaves out the title in `<os-booking-form>`, for a dialog of yours that has one |
 
 ```css

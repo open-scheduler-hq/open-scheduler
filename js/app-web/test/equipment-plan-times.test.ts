@@ -4,6 +4,7 @@ import {
   drawnTimes,
   followed,
   movedBy,
+  type PlanView,
   periodRange,
   periodTitle,
   roundedIn,
@@ -35,13 +36,16 @@ describe('a period', () => {
     ]);
   });
 
-  it('moves by its own length: a month to the first day of the one before or after', () => {
-    expect([movedBy('day', '2027-03-01', -1), movedBy('day', '2027-12-31', 1)]).toEqual(['2027-02-28', '2028-01-01']);
-    expect([movedBy('week', '2027-03-03', -1), movedBy('week', '2027-03-03', 1)]).toEqual(['2027-02-24', '2027-03-10']);
-    expect([movedBy('month', '2027-01-31', 1), movedBy('month', '2027-01-31', -1)]).toEqual([
-      '2027-02-01',
-      '2026-12-01',
-    ]);
+  it('moves to the period before or after: a week to its first day, a month to its first', () => {
+    const moved = (view: PlanView, day: string, tag = 'en') =>
+      [-1, 1].map((way) => movedBy(view, day, way as 1 | -1, tag));
+    expect(moved('day', '2027-03-01')).toEqual(['2027-02-28', '2027-03-02']);
+    expect(moved('day', '2027-12-31')).toEqual(['2027-12-30', '2028-01-01']);
+    // A Wednesday: a week that opened seven days on had its first days off the screen.
+    expect(moved('week', '2027-03-03')).toEqual(['2027-02-21', '2027-03-07']);
+    expect(moved('week', '2027-03-03', 'de')).toEqual(['2027-02-22', '2027-03-08']);
+    expect(moved('week', '2027-02-28')).toEqual(['2027-02-21', '2027-03-07']); // a Sunday: the first of its own
+    expect(moved('month', '2027-01-31')).toEqual(['2026-12-01', '2027-02-01']);
   });
 });
 

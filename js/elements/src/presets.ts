@@ -15,6 +15,19 @@ const WEEK_DAY = 100;
 const MONTH_DAY = 40;
 
 /**
+ * How much narrower than asked for a week's days may get to be on screen all seven, as a share of their width. At three
+ * quarters of 288 px an hour is 9 px: its bar still reaches 24 px for the pointer, and can still be taken by its ends.
+ * Below that, two bookings an hour apart leave no ground between them to press.
+ */
+const LEAST_DAY = 0.75;
+
+/** How wide a week's days are on an axis of `axis` pixels: `width`, or a seventh of it where the seven nearly fit. */
+export function weekDay(axis: number, width: number): number {
+  const seventh = axis / 7;
+  return seventh < width && seventh >= width * LEAST_DAY ? seventh : width;
+}
+
+/**
  * The preset for `view`; a week's and a month's days are at least `dayWidth` pixels wide. `nameWeek` names the week that
  * starts on a day, in place of Bryntum's own name (docs/bryntum.md, "The day and year views").
  */

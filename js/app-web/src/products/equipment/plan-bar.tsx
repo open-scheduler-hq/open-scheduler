@@ -60,14 +60,14 @@ export function PlanBar<View extends PlanView>(props: {
         <IconButton
           aria-label={t('app.equipment.plan.back')}
           title={t('app.equipment.plan.back')}
-          onClick={() => onGo({ date: movedBy(view, date, -1) })}
+          onClick={() => onGo({ date: movedBy(view, date, -1, tag) })}
         >
           <ChevronLeftOutlined fontSize="small" />
         </IconButton>
         <IconButton
           aria-label={t('app.equipment.plan.forward')}
           title={t('app.equipment.plan.forward')}
-          onClick={() => onGo({ date: movedBy(view, date, 1) })}
+          onClick={() => onGo({ date: movedBy(view, date, 1, tag) })}
         >
           <ChevronRightOutlined fontSize="small" />
         </IconButton>

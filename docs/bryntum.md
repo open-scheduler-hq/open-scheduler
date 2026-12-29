@@ -487,6 +487,7 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
 - **Ticks narrower than the view stretch** to fill it (3 px asked, 3.09 px drawn on a 1,145 px axis); wider ones
   scroll (`tickSize = 10` gave a 3,710 px scroll width). Bryntum fits them again when the element's width changes, so
   the year asks for 3 px and lets Bryntum widen them: a width computed when the view opens doesn't follow a resize.
+  A week's days that share the axis (`weekDay`) are given their width instead, by `scheduler.tickSize`, on every resize.
 - **Fitting also gives each step of `timeResolution` a pixel** (`TimeAxisViewModel.calculateTickSize`): with a
   resolution of a minute, a day is 1,440 px at the next layout. `suppressFit` switches all fitting off, which a week and
   a month want; the year needs its days fitted, so the timeline replaces the model's `calculateTickSize` for it. A drag

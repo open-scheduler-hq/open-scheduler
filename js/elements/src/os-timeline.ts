@@ -139,7 +139,7 @@ import {
   VIEWS,
   type View,
 } from './options';
-import { viewPreset } from './presets';
+import { viewPreset, weekDay } from './presets';
 import {
   afterYear,
   covers,
@@ -393,7 +393,8 @@ export class OsTimeline extends HTMLElement {
   /** Counts the moves to a period, so only the latest one scrolls again (`#scrollTo`). */
   #move = 0;
   /** Whether the latest move is on its way: what's on screen meanwhile isn't where the user scrolled. */
-  #moving = false;
+  #moving = false; // and `#heading` the day it goes to
+  #heading: Date | undefined;
   #opened: Opened | undefined;
   /** Today by the clock known when the timeline was made, where the page names no day; until the first read. */
   #openedOn: Date | undefined;
@@ -1453,7 +1454,8 @@ export class OsTimeline extends HTMLElement {
     if (!scheduler || this.#view === 'year' || (!around && this.#view !== 'day')) return range.start;
     // Made while the element was hidden, the scheduler has one day as wide as the axis until its first move.
     const tick = Math.min(scheduler.tickSize, (scheduler.viewPreset as ViewPreset).tickWidth);
-    const fits = Math.floor(this.#axisWidth(scheduler) / tick);
+    // Seven that share the axis are seven, whatever a division leaves of the last one.
+    const fits = Math.floor(this.#axisWidth(scheduler) / tick + SAME_TICK);
     if (this.#view === 'day') return dayOpensAt(range, this.#hourOf(range), fits);
     return around ? opensAt(range, [this.#now(), around], this.#roomy(scheduler) ? Math.max(fits, 1) : 0) : range.start;
   }
@@ -1578,16 +1580,41 @@ export class OsTimeline extends HTMLElement {
     else window.removeEventListener('pointermove', this.#pointerMoved, true);
   };
 
-  /** Opens the period again for the axis's width now, unless the user scrolled on, or holds a bar over its days. */
+  /**
+   * Opens the period again for the axis's width now, unless the user scrolled on: then a week whose days get another
+   * width keeps the first one on screen. Not while the user holds a bar over the days.
+   */
   #refit(): void {
+    const scheduler = this.#scheduler;
+    if (!scheduler || !this.#roomy(scheduler) || gestureOn(scheduler)) return;
     const opened = this.#unmoved();
-    if (!opened || !this.#scheduler || !this.#roomy(this.#scheduler)) return;
-    if (gestureOn(this.#scheduler)) return;
+    // The width may change again on the way there: a window dragged by its edge does with every step.
+    const first = this.#moving ? this.#heading : this.#visible?.start;
+    const shared = this.#shareWeek(scheduler);
+    if (!opened) {
+      if (!shared || !first) return;
+      this.#opened = undefined; // on its way back to where the user went, the view isn't on its way to where it opened
+      void this.#scrollTo(first);
+      return;
+    }
     const start = this.#opensAt(opened.range, opened.around);
-    if (opened.placed && start.getTime() === opened.start.getTime()) return;
+    if (opened.placed && !shared && start.getTime() === opened.start.getTime()) return;
     this.#opened = { ...opened, start, placed: true };
     this.#visible = { start, end: opened.range.end };
     void this.#scrollTo(start);
+  }
+
+  /**
+   * The seven days of a week share the axis where they nearly fit (`weekDay`); answers whether their width changed.
+   * Bryntum's own fitting would also change what a drag snaps to (`suppressFit`), so the width is set.
+   */
+  #shareWeek(scheduler: Scheduler): boolean {
+    const axis = this.#view === 'week' ? this.#axisWidth(scheduler) : 0;
+    if (axis <= 0) return false;
+    const width = weekDay(axis, (scheduler.viewPreset as ViewPreset).tickWidth);
+    if (Math.abs(scheduler.tickSize - width) <= SAME_TICK) return false;
+    scheduler.tickSize = width;
+    return true;
   }
 
   /**
@@ -1607,6 +1634,7 @@ export class OsTimeline extends HTMLElement {
     if (changed) scheduler.viewPreset = { ...this.#preset(view), options: {} };
     this.#move++; // an earlier move's second scroll is off
     this.#moving = false;
+    this.#shareWeek(scheduler);
     const start = this.#opensAt(range, around);
     if (yearly) scheduler.setTimeSpan(range.start, range.end);
     void this.#scrollTo(start); // a year wider than the axis too: it would stand where the view before was scrolled to
@@ -1638,6 +1666,7 @@ export class OsTimeline extends HTMLElement {
       return !shown || Math.abs(shown.startDate.getTime() - start.getTime()) < near;
     };
     this.#moving = true;
+    this.#heading = start;
     for (let tries = 0; tries < SCROLL_TRIES && scheduler && current(); tries++) {
       if (tries > 0) scheduler.timeAxisSubGrid.element.scrollLeft -= 1;
       await scheduler.scrollToDate(start, { block: 'start' });

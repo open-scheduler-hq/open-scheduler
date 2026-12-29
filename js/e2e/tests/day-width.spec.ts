@@ -203,3 +203,157 @@ test('bars of one length look alike wherever they are, those as wide as the poin
   );
   expect([...new Set(drawn)]).toEqual(['24 true']);
 });
+
+/** The days on screen, and how wide one is. */
+async function days(page: Page): Promise<[from: string, to: string, wide: number]> {
+  const [from, to] = await onScreen(page);
+  const wide = await page
+    .locator('os-timeline .b-sch-header-row:last-of-type .b-sch-header-time-axis-cell')
+    .first()
+    .evaluate((cell) => cell.getBoundingClientRect().width);
+  return [from.slice(0, 10), to.slice(0, 10), Math.round(wide)];
+}
+
+const settles = (page: Page) => page.waitForTimeout(600);
+
+async function resized(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 800 });
+  await settles(page);
+}
+
+test('a week whose seven days nearly fit shows all seven, and as many as before where they don’t', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z'));
+  await page.setViewportSize({ width: 2150, height: 800 });
+  await dressedFrom(page, WIDE);
+  await open(page, 'locale=en&view=week&date=2026-12-24'); // a Thursday
+  await opensOn(page, '2026-12-20 00:00');
+  const [from, to, wide] = await days(page);
+  expect([from, to]).toEqual(['2026-12-20', '2026-12-27']);
+  expect(wide).toBeGreaterThanOrEqual(216);
+  expect(wide).toBeLessThan(288);
+  // As the window gets wider and narrower: the days follow, and the week with them.
+  await resized(page, 2050);
+  expect((await days(page)).slice(0, 2)).toEqual([from, to]);
+  expect((await days(page))[2]).toBeLessThan(wide);
+  await resized(page, 2600);
+  expect(await days(page)).toEqual([from, '2026-12-28', 288]);
+  await resized(page, 1500);
+  expect(await days(page)).toEqual(['2026-12-23', '2026-12-27', 288]);
+  await resized(page, 2150);
+  expect(await days(page)).toEqual([from, to, wide]);
+  // Another view and back, another week, today.
+  await control(page, 'view').selectOption('month');
+  await settles(page);
+  await control(page, 'view').selectOption('week');
+  await opensOn(page, '2026-12-20 00:00');
+  expect(await days(page)).toEqual([from, to, wide]);
+  await control(page, 'forward').click();
+  await opensOn(page, '2026-12-27 00:00');
+  expect(await days(page)).toEqual(['2026-12-27', '2027-01-03', wide]);
+  await control(page, 'today').click();
+  await opensOn(page, '2026-12-13 00:00');
+  // Scrolled on by two days, the user stays there as the days get another width.
+  await axis(page).evaluate((node, by) => {
+    node.scrollLeft += by;
+  }, 2 * wide);
+  await opensOn(page, '2026-12-15 00:00');
+  await resized(page, 2100);
+  expect((await days(page))[0]).toBe('2026-12-15');
+  expect((await days(page))[2]).toBeLessThan(wide);
+  await resized(page, 1500);
+  expect((await days(page)).slice(0, 1)).toEqual(['2026-12-15']);
+});
+
+test('weeks on, the days that share the axis keep their width, and a bar stands at its hour', async ({ page }) => {
+  await page.setViewportSize({ width: 2150, height: 800 });
+  await booked(page, [['2026-12-16T09:00:00Z', '2026-12-16T12:00:00Z']]);
+  await dressedFrom(page, WIDE);
+  await open(page, 'locale=en&view=week&date=2026-10-08');
+  await opensOn(page, '2026-10-04 00:00');
+  const [, , wide] = await days(page);
+  for (let week = 0; week < 10; week++) {
+    await axis(page).evaluate((node, by) => {
+      node.scrollLeft += by;
+    }, 7 * wide);
+    await page.waitForTimeout(100);
+  }
+  await settles(page);
+  const [from, , now] = await days(page);
+  expect(from).toBe('2026-12-13');
+  expect(now).toBe(wide);
+  const target = page.locator('os-timeline .b-sch-event-wrap[data-event-id$="0"]').first();
+  await expect(target).toBeVisible();
+  const [bar, day] = [
+    await box(target),
+    await box(page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: /16$/ })),
+  ];
+  // To a pixel, the line between two days.
+  expect(Math.abs(bar.x - day.x - (10 / 24) * day.width)).toBeLessThan(1.5);
+  expect(Math.abs(bar.width - (3 / 24) * day.width)).toBeLessThan(1.5);
+});
+
+test('Bryntum’s own days share the axis too', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z'));
+  await page.setViewportSize({ width: 930, height: 800 });
+  await open(page, 'locale=en&view=week&date=2026-12-24');
+  await opensOn(page, '2026-12-20 00:00');
+  const [from, to, wide] = await days(page);
+  expect([from, to]).toEqual(['2026-12-20', '2026-12-27']);
+  expect(wide).toBeLessThan(100);
+  expect(wide).toBeGreaterThanOrEqual(75);
+});
+
+test('a bar held as the window gets narrower keeps its days until it’s let go', async ({ page }) => {
+  await page.setViewportSize({ width: 2600, height: 800 });
+  await dressedFrom(page, WIDE);
+  await open(page, 'locale=en&view=week&date=2027-01-12');
+  const made = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Maintenance',
+    resource: RESOURCE,
+    start: '2027-01-12T09:00:00Z',
+    end: '2027-01-12T12:00:00Z',
+    description: 'Held',
+  });
+  await page.reload();
+  const target = await bar(page, made, RESOURCE);
+  await expect(target).toBeVisible();
+  await settles(page);
+  try {
+    const from = await stillCenter(page, target);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 144, from.y, { steps: 8 });
+    await page.mouse.move(from.x + 288, from.y, { steps: 8 });
+    await resized(page, 2150);
+    expect((await days(page))[2]).toBe(288);
+    const written = nextWrite(page, 'PATCH');
+    await page.mouse.up();
+    const { start } = (await (await written).json()) as Booking;
+    expect(new Date(start).toISOString()).toBe('2027-01-13T09:00:00.000Z');
+    // The bar just dropped stays in sight; the next new width shares the axis.
+    await settles(page);
+    expect((await days(page))[2]).toBe(288);
+    await resized(page, 2140);
+    expect((await days(page)).slice(0, 2)).toEqual(['2027-01-10', '2027-01-17']);
+  } finally {
+    expect((await page.request.delete(`/scheduler/v1/bookings/${made.id}`)).status()).toBe(204);
+  }
+});
+
+test('a name column made wider or narrower leaves the days it moves beside their week', async ({ page }) => {
+  await page.setViewportSize({ width: 2150, height: 800 });
+  await dressedFrom(page, WIDE);
+  await open(page, 'locale=en&view=week&date=2026-12-24');
+  await opensOn(page, '2026-12-20 00:00');
+  const [from, to, wide] = await days(page);
+  const splitter = page.locator('os-timeline .b-grid-splitter').first();
+  const { x, y, width } = await box(splitter);
+  await page.mouse.move(x + width / 2, y + 100);
+  await page.mouse.down();
+  await page.mouse.move(x + 100, y + 100, { steps: 8 });
+  await page.mouse.up();
+  await settles(page);
+  expect((await days(page)).slice(0, 2)).toEqual([from, to]);
+  expect((await days(page))[2]).toBeLessThan(wide);
+});
