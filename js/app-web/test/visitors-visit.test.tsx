@@ -97,6 +97,16 @@ describe('a visitor’s page', () => {
     expect(Boolean(screen.queryByRole('button', { name: 'Cancel the booking' }))).toBe(state === 'confirmed');
   });
 
+  it('says that the time is over for who confirms too late', async () => {
+    const over = { code: 'value.invalid', params: { reason: 'past' } };
+    const confirm = () => refused(409, 'products.visit_refused', { params: { issues: [over] } });
+    renderApp(PAGE, visiting(unconfirmed, { [ROUTES.confirm]: confirm }));
+    await screen.findByRole('heading', { level: 1, name: 'Camera' });
+    press('Confirm');
+    expect((await screen.findByRole('alert')).textContent).toContain('This time is over. Pick a later one.');
+    expect(screen.getByRole('link', { name: 'Choose another time' })).toBeTruthy();
+  });
+
   it('says when it’s due back, that it’s overdue and that it’s back', async () => {
     const out = { now: 0, cancels: 0, later: 1 };
     let visit = visitShown({ state: 'confirmed', handed_out: true, can_cancel: false, forgetting: out });
