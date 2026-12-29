@@ -27,10 +27,10 @@ import { useClients } from '../session/session';
 import { Field, FieldGroup, SelectField, TextAreaField } from '../ui/field';
 import { Hint } from '../ui/hint';
 import { Notice } from '../ui/notice';
-import { Pair } from '../ui/pair';
+import { Bound } from './bound';
 import { readCatalog } from './catalog';
 import { ChoiceLine, ChoiceList } from './choices';
-import { DURATION_UNITS, type DurationUnit, joinDuration, splitDuration } from './duration';
+import { type DurationUnit, joinDuration } from './duration';
 import { Extra } from './editor-row';
 import { GoneNote, keptIds } from './gone-ids';
 import { formProblem } from './refusal';
@@ -119,53 +119,6 @@ const AddLine = styled('div')({
   marginTop: 12,
   '& > .field': { flex: '1 1 12rem' },
 });
-
-/** A length's or a notice's bound: a whole number and a unit, or the stored value "As saved". */
-function Bound(props: {
-  at: string;
-  legend: string;
-  value: string | null;
-  unit: DurationUnit;
-  disabled: boolean;
-  onChange(): void;
-}) {
-  const { t } = useI18n();
-  const split = props.value ? splitDuration(props.value) : null;
-  const saved = props.value && !split ? props.value : null;
-  const [unit, setUnit] = useState<string>(saved ? 'saved' : (split?.unit ?? props.unit));
-  return (
-    <FieldGroup name={props.at} legend={props.legend}>
-      <Pair>
-        <Extra hidden={unit === 'saved'}>
-          <Field
-            name={`${props.at}.amount`}
-            label={t('app.rules.number')}
-            type="number"
-            min="0"
-            step="1"
-            inputMode="numeric"
-            defaultValue={split?.amount ?? ''}
-            disabled={props.disabled || unit === 'saved'}
-          />
-        </Extra>
-        <SelectField
-          name={`${props.at}.unit`}
-          label={t('app.rules.unit')}
-          options={[
-            ...(saved ? [{ value: 'saved', label: t('app.rules.asSaved', { value: saved }) }] : []),
-            ...DURATION_UNITS.map((item) => ({ value: item, label: t(`app.rules.unit.${item}`) })),
-          ]}
-          value={unit}
-          disabled={props.disabled}
-          onChange={(value) => {
-            setUnit(value);
-            props.onChange();
-          }}
-        />
-      </Pair>
-    </FieldGroup>
-  );
-}
 
 function OnViolation(props: { at: string; value: string | undefined; disabled: boolean; onChange(): void }) {
   const { t } = useI18n();

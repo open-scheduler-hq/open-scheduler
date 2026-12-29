@@ -5,7 +5,6 @@
  */
 import Card from '@mui/material/Card';
 import { type SxProps, styled, type Theme } from '@mui/material/styles';
-import Typography from '@mui/material/Typography';
 import { createContext, type ReactNode, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { HEADER_HEIGHT, PHONE_BAR_HEIGHT, SECOND_LINE } from '../shell/heights';
@@ -73,14 +72,8 @@ export const Tools = styled('div')(({ theme }) => ({
   },
 }));
 
-/** How to use the plan, in the line's free room; under the rest where there is none. */
-export function Hint(props: { children: ReactNode }) {
-  return (
-    <Typography variant="body2" component="div" sx={{ flex: '1 1 14rem', maxWidth: '44rem', color: 'text.secondary' }}>
-      {props.children}
-    </Typography>
-  );
-}
+/** How to use the plan takes the line's free room; it goes under the rest where there is none. */
+export const FREE_ROOM = { flex: '1 1 14rem' } as const;
 
 /** The places of a page that what is on it can fill: beside the title, among its buttons, and below the plan. */
 export type Place = 'tools' | 'actions' | 'below';

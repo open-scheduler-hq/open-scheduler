@@ -43,10 +43,11 @@ import { useClients, useSession } from '../../session/session';
 import { useNarrow } from '../../shell/narrow';
 import { Empty } from '../../ui/empty';
 import { SelectField } from '../../ui/field';
+import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page } from '../../ui/page';
-import { At, Hint, Plan } from '../../ui/plan-page';
+import { At, FREE_ROOM, Plan } from '../../ui/plan-page';
 import type { BuiltinPageProps } from '../builtin';
 import { barOf, FromBar } from '../parts/from-bar';
 import { instantOf, localOf } from '../times';
@@ -312,7 +313,9 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
           })}
           onChange={(value) => go({ room: value })}
         />
-        <Hint>{t(show === 'timeline' ? 'app.equipment.rooms.hintTimeline' : 'app.equipment.rooms.hint')}</Hint>
+        <Hint sx={FREE_ROOM}>
+          {t(show === 'timeline' ? 'app.equipment.rooms.hintTimeline' : 'app.equipment.rooms.hint')}
+        </Hint>
       </At>
       <At place="actions">
         <PlanButtons buttons={actions.buttons} />

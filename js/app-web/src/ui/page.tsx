@@ -18,7 +18,8 @@ import { Mark } from '../shell/icons';
 import { Breakable } from './breakable';
 import { Coloured } from './coloured';
 import { inFloating } from './floating';
-import { EDGES, Fold, Hint, ONE_LINE, Places, PlanHead, Tools } from './plan-page';
+import { Hint } from './hint';
+import { EDGES, Fold, FREE_ROOM, ONE_LINE, Places, PlanHead, Tools } from './plan-page';
 
 const Head = styled('div')(({ theme }) => ({
   display: 'flex',
@@ -200,7 +201,7 @@ function PlanParts(props: {
   const toolsPart = (
     <Tools key="tools">
       <Slot ref={setTools} />
-      {props.subtitle && <Hint>{props.subtitle}</Hint>}
+      {props.subtitle && <Hint sx={FREE_ROOM}>{props.subtitle}</Hint>}
     </Tools>
   );
   const actionsPart = (

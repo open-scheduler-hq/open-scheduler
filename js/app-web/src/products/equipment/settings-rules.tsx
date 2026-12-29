@@ -12,6 +12,7 @@
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { Bound } from '../../admin/bound';
 import { ChoiceLine, ChoiceList } from '../../admin/choices';
 import { DURATION_UNITS, type DurationUnit, joinDuration, splitDuration } from '../../admin/duration';
 import { formProblem } from '../../admin/refusal';
@@ -21,7 +22,7 @@ import type { components } from '../../api/products-schema';
 import type { BookingTypeOut } from '../../api/types';
 import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
-import { Field, FieldGroup, SelectField } from '../../ui/field';
+import { FieldGroup } from '../../ui/field';
 import { Form } from '../../ui/form';
 import { Hint } from '../../ui/hint';
 import { Section, useStatus } from '../parts/section';
@@ -179,65 +180,6 @@ function zeroAtMax(error: unknown): unknown {
   return new ApiProblem({ ...problem, errors }, error.handled);
 }
 
-/** Of the number and the unit: their group's name stands over both, and only who can't see it has to be told more. */
-const UNSEEN_LABELS = {
-  '& .MuiInputLabel-root': {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-} as const;
-
-/** A bound: a whole number and a unit, or the stored value "As saved". A maximum is at least 1. */
-function Bound(props: {
-  at: string;
-  end: End;
-  legend: string;
-  value: string | null;
-  unit: DurationUnit;
-  disabled: boolean;
-}) {
-  const { t } = useI18n();
-  const split = props.value ? splitDuration(props.value) : null;
-  const saved = props.value && !split ? props.value : null;
-  const [unit, setUnit] = useState<string>(saved ? 'saved' : (split?.unit ?? props.unit));
-  return (
-    <FieldGroup name={props.at} legend={props.legend} sx={{ flex: '0 1 13rem' }}>
-      <Box sx={{ display: 'flex', gap: 1, position: 'relative', ...UNSEEN_LABELS }}>
-        <Box hidden={unit === 'saved'} sx={{ flex: '0 0 5rem', '&[hidden]': { display: 'none' } }}>
-          <Field
-            name={`${props.at}.amount`}
-            label={t('app.rules.number')}
-            type="number"
-            min={props.end === 'max' ? '1' : '0'}
-            step="1"
-            inputMode="numeric"
-            defaultValue={split?.amount ?? ''}
-            disabled={props.disabled || unit === 'saved'}
-          />
-        </Box>
-        <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
-          <SelectField
-            name={`${props.at}.unit`}
-            label={t('app.rules.unit')}
-            options={[
-              ...(saved ? [{ value: 'saved', label: t('app.rules.asSaved', { value: saved }) }] : []),
-              ...DURATION_UNITS.map((item) => ({ value: item, label: t(`app.rules.unit.${item}`) })),
-            ]}
-            value={unit}
-            disabled={props.disabled}
-            onChange={setUnit}
-          />
-        </Box>
-      </Box>
-    </FieldGroup>
-  );
-}
-
 /** A kind's at least and at most, filled with `bounds`. */
 function KindBounds(props: { kind: Kind; bounds: Bounds | null; disabled?: boolean }) {
   const { t } = useI18n();
@@ -247,7 +189,8 @@ function KindBounds(props: { kind: Kind; bounds: Bounds | null; disabled?: boole
         <Bound
           key={end}
           at={`${props.kind}.${end}`}
-          end={end}
+          least={end === 'max' ? 1 : 0}
+          compact
           legend={t(end === 'min' ? 'app.equipment.settings.atLeast' : 'app.equipment.settings.atMost')}
           value={props.bounds?.[end] ?? null}
           unit={props.kind === 'notice' ? 'days' : 'hours'}

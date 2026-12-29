@@ -13,7 +13,8 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/provider';
-import { Hint, ONE_LINE } from '../../ui/plan-page';
+import { Hint } from '../../ui/hint';
+import { FREE_ROOM, ONE_LINE } from '../../ui/plan-page';
 import { movedBy, type PlanView, periodTitle } from './plan-times';
 
 /** What the page has to say of the last booking, over the plan. */
@@ -96,7 +97,7 @@ export function PlanBar<View extends PlanView>(props: {
             minWidth: 0,
           }}
         >
-          <Hint>{props.hint}</Hint>
+          <Hint sx={FREE_ROOM}>{props.hint}</Hint>
         </Box>
       )}
       <ToggleButtonGroup
