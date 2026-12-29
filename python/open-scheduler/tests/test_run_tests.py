@@ -56,6 +56,12 @@ def test_a_file_left_out_must_be_one() -> None:
         run_tests.test_files(PYTHON, [left_out, "open-scheduler/tests/test_gone.py"])
 
 
+def test_no_test_file_at_all_is_no_success(tmp_path: Path) -> None:
+    (tmp_path / "one" / "tests").mkdir(parents=True)
+    with pytest.raises(SystemExit, match="no test files in "):
+        run_tests.main(["--processes", "4"], tmp_path)
+
+
 @pytest.fixture
 def packages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Two packages, each with a `tests` of its own, as in `python/`; the second has a test that fails."""

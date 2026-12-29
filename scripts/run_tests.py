@@ -73,6 +73,8 @@ def test_files(root: Path, without: Sequence[str] = ()) -> list[str]:
         for pattern in ("test_*.py", "*_test.py")
         for path in folder.rglob(pattern)
     }
+    if not found:
+        raise SystemExit(f"no test files in {root}/*/tests")
     if unknown := set(without) - found:
         raise SystemExit(f"no such test file: {', '.join(sorted(unknown))}")
     return sorted(found - set(without))
