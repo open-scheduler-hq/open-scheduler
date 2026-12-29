@@ -13,7 +13,7 @@ from starlette.requests import Request
 
 from open_scheduler.hooks import AuthCheck, Credential, FoundPrincipal, User
 from open_scheduler.permissions import decide
-from open_scheduler.storage import Database, lowercase
+from open_scheduler.storage import Database, by_name, lowercase
 
 from .accounts import check_email, email_key
 from .domains import same_domain
@@ -204,6 +204,7 @@ class AppHooks:
         found: list[FoundPrincipal] = []
         with reading(self._database) as s:
             lower = lowercase(s)  # every letter's case on both databases
+            name = by_name(s)
             if "user" in kinds:
                 people = s.execute(
                     select(UserRow.id, UserRow.display_name)
@@ -216,7 +217,7 @@ class AppHooks:
                             UserRow.email_key == email_key(text),
                         ),
                     )
-                    .order_by(UserRow.display_name, UserRow.id)
+                    .order_by(name(UserRow.display_name), UserRow.id)
                     .limit(limit)
                 )
                 found += [FoundPrincipal("user", str(id), name) for id, name in people]
@@ -227,7 +228,7 @@ class AppHooks:
                         GroupRow.organization_id == organization,
                         lower(GroupRow.name).contains(text.lower(), autoescape=True),
                     )
-                    .order_by(GroupRow.name, GroupRow.id)
+                    .order_by(name(GroupRow.name), GroupRow.id)
                     .limit(limit - len(found))
                 )
                 found += [FoundPrincipal("group", str(id), name) for id, name in groups]

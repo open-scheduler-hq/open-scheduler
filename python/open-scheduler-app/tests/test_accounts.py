@@ -13,7 +13,7 @@ from argon2 import PasswordHasher
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from open_scheduler.storage import Database, lowercase
+from open_scheduler.storage import Database, by_name
 from open_scheduler_app import passwords
 from open_scheduler_app.accounts import (
     change_password,
@@ -355,7 +355,8 @@ def test_accounts_are_listed_by_name_in_any_case_then_by_id(
     lister: Lister, database: Database, clock: FakeClock
 ) -> None:
     """They came by id, so by when each account was made. Two of one name are told apart by the id, on both sides of a
-    page's end; a longest name in letters of four bytes fits into a cursor the API takes."""
+    page's end; a longest name in letters of four bytes fits into a cursor the API takes. An accent moves nobody past
+    Z on SQLite either."""
     longest = "𝒵" * 100
     made = [make_user(database, clock, "zoe@x.example", "zoe")]
     acme = make_organization(database, clock, "Acme", made[0])
@@ -365,8 +366,8 @@ def test_accounts_are_listed_by_name_in_any_case_then_by_id(
         with writing(database) as s:
             add_member(s, acme.id, user.id, clock=clock)
     with reading(database) as s:
-        lower = lowercase(s)(UserRow.display_name)
-        wanted = list(s.scalars(select(UserRow.display_name).order_by(lower, UserRow.id)))
+        order = by_name(s)(UserRow.display_name)
+        wanted = list(s.scalars(select(UserRow.display_name).order_by(order, UserRow.id)))
         found: list[str] = []
         cursor = None
         while True:
@@ -378,6 +379,23 @@ def test_accounts_are_listed_by_name_in_any_case_then_by_id(
     assert found == wanted and len(found) == len(made)
     plain = [name for name in found if name.isascii()]
     assert [name.lower() for name in plain] == ["anna", "bob", "bob", "bob", "carl", "zoe"]
+    if database.dialect_name == "sqlite":  # PostgreSQL's collation may stand elsewhere: `C` has Ä after Z
+        folded = [name.lower() for name in found]
+        assert folded == ["anna", "änne", "änne", "bob", "bob", "bob", "carl", "zoe", longest]
+
+
+@pytest.mark.parametrize("letter", ["\ufdfa", "\U0001d160"], ids=["18 letters in one", "3 signs of 4 bytes in one"])
+def test_a_name_much_longer_taken_apart_still_ends_a_page(letter: str, database: Database, clock: FakeClock) -> None:
+    """A name's place takes its letters apart, and a cursor holds that place: one longer than the API takes would leave
+    everyone after it out of reach."""
+    first = make_user(database, clock, "a@x.example", "a")
+    for number in range(3):
+        make_user(database, clock, f"user{number}@x.example", letter * 100)
+    with reading(database) as s:
+        page, cursor = users_page(s, q=None, cursor=None, limit=2)
+        assert page[0].id == first.id and cursor is not None and len(cursor) <= 1000
+        rest, end = users_page(s, q=None, cursor=cursor, limit=2)
+    assert len({user.id for user in [*page, *rest]}) == 4 and end is None
 
 
 @pytest.mark.parametrize("lister", [_people, _members, _users], ids=["people", "members", "users"])

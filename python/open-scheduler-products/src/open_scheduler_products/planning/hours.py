@@ -32,6 +32,7 @@ from open_scheduler.plugins import Session
 from open_scheduler.schemas import Number
 from open_scheduler.service import SchedulerSession
 from open_scheduler.service.quota_usage import resource_calendars
+from open_scheduler.storage import name_key
 from open_scheduler.storage.models import Booking, BookingType, QuotaUsage, Resource
 from open_scheduler.storage.tenant import OSSession
 
@@ -139,7 +140,7 @@ def planned_hours(
         if project is not None:
             people = counter.people(project)
         names = {r.id: r.name for r in s.scalars(select(Resource).where(Resource.id.in_(list(people))))}
-        order = sorted(people, key=lambda id: (names.get(id, "").casefold(), names.get(id, ""), str(id)))
+        order = sorted(people, key=lambda id: (name_key(names.get(id, "")), names.get(id, ""), str(id)))
         return HoursOut(
             step=step,
             time_zone=context.workspace.time_zone,
@@ -164,7 +165,7 @@ def _projects(s: OSSession, workspace_id: uuid.UUID, project: uuid.UUID | None) 
     )
     if project is not None:
         statement = statement.where(BookingType.id == project)
-    found = sorted(s.execute(statement), key=lambda row: (row[1].casefold(), row[1], str(row[0])))
+    found = sorted(s.execute(statement), key=lambda row: (name_key(row[1]), row[1], str(row[0])))
     if project is not None and not found:
         raise NotAProject("the plan has no such project")
     return [id for id, _ in found]

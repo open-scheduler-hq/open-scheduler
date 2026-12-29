@@ -26,6 +26,7 @@ from open_scheduler.schemas import (
     Weeks,
 )
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage import name_key
 
 from .directory import directory, locked_directory
 from .leave.allowances import hold_allowances, sync_allowances
@@ -240,9 +241,10 @@ def list_people(
             ):
                 continue
             found.append(person)
-        found.sort(key=lambda p: (p.name, str(p.id)))
+        found.sort(key=lambda p: (name_key(p.name), str(p.id)))
         if after is not None:
-            found = [p for p in found if (p.name, str(p.id)) > after]
+            start = (name_key(after[0]), after[1])
+            found = [p for p in found if (name_key(p.name), str(p.id)) > start]
         page = found[:limit]
         more = len(found) > limit
         return PersonPage(items=[reader.out(p) for p in page], next_cursor=_next(page[-1]) if more else None)

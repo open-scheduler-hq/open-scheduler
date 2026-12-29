@@ -141,10 +141,10 @@ def test_buckets_are_the_plans_weeks_clipped_to_the_window(plan: Plan) -> None:
 
 
 def test_every_project_by_name_archived_ones_too(plan: Plan) -> None:
-    zeus, apollo = plan.project("Zeus"), plan.project("apollo")
+    zeus, apollo, ares = plan.project("Zeus"), plan.project("apollo"), plan.project("Äres")
     plan.call("PATCH", f"{API}/projects/{zeus}", {"archived": True}, status=200, user="pia")
     found = _hours(plan, "2027-05-03", "2027-05-10", user="max")  # a team member reads them too
-    assert [p["project_id"] for p in found["projects"]] == [apollo, zeus]
+    assert [p["project_id"] for p in found["projects"]] == [apollo, ares, zeus]
 
 
 def test_the_window_is_at_most_400_days_and_ends_after_it_starts(plan: Plan) -> None:

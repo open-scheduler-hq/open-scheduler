@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from open_scheduler.errors import LastAdmin, SchedulerError, ValidationFailed
 from open_scheduler.schemas import RoleAssignmentOut
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage import name_key
 from open_scheduler_products.invites import InviteTarget, invitation_targets
 
 from .. import invitations
@@ -318,7 +319,7 @@ def list_groups(state: State, caller: OrgAdmin) -> GroupsOut:
     """The organization's groups by name, with their members' ids."""
     with reading(state.database) as s:
         rows = list(s.scalars(select(GroupRow).where(GroupRow.organization_id == _organization(caller))))
-        rows.sort(key=lambda group: (group.name.lower(), group.name, group.id))
+        rows.sort(key=lambda group: (name_key(group.name), group.name, group.id))
         slugs = provider_slugs(s, state)
         return GroupsOut(items=[_group_out(s, group, slugs) for group in rows])
 

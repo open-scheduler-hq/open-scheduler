@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from open_scheduler.errors import NotFound, SchedulerError
 from open_scheduler.schemas import BookingTypePatch, Color
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage import name_key
 
 from ..leave.presets import fold
 from ..models import PlanningClientRow, PlanningProjectRow
@@ -79,9 +80,9 @@ def _clean(name: str) -> str:
 
 
 def clients(s: Session, workspace_id: uuid.UUID) -> list[PlanningClientRow]:
-    """The plan's clients by name, ignoring case, then as written, then by id."""
+    """The plan's clients by name, ignoring case and accents, then as written, then by id."""
     found = s.scalars(select(PlanningClientRow).where(PlanningClientRow.workspace_id == workspace_id))
-    return sorted(found, key=lambda row: (fold(row.name), row.name, str(row.id)))
+    return sorted(found, key=lambda row: (name_key(row.name), row.name, str(row.id)))
 
 
 def client_row(s: Session, workspace_id: uuid.UUID, client_id: uuid.UUID) -> PlanningClientRow:

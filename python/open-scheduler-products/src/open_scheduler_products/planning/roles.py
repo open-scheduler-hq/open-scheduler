@@ -23,6 +23,7 @@ from open_scheduler.schemas import (
     ResourceTypePatch,
 )
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage import name_key
 from open_scheduler.storage.models import (
     Booking,
     BookingResource,
@@ -220,7 +221,7 @@ def _out(role: ResourceOut, nodes: dict[uuid.UUID, uuid.UUID]) -> RoleOut:
 
 
 def list_roles(session: SchedulerSession, context: PlanningContext) -> list[RoleOut]:
-    """Every open role, by name ignoring case, then as written, then by id."""
+    """Every open role, by name ignoring case and accents, then as written, then by id."""
     kind = role_type(session)
     found: list[ResourceOut] = []
     cursor: str | None = None
@@ -232,7 +233,7 @@ def list_roles(session: SchedulerSession, context: PlanningContext) -> list[Role
             break
     with session.read() as s:
         nodes = _nodes_of(s, context.workspace_id)
-    found.sort(key=lambda role: (fold(role.name), role.name, str(role.id)))
+    found.sort(key=lambda role: (name_key(role.name), role.name, str(role.id)))
     return [_out(role, nodes) for role in found]
 
 

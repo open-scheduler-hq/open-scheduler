@@ -85,6 +85,16 @@ def test_names_are_unique_ignoring_case(plan: Plan) -> None:
     assert renamed["code"] == "products.project_name_taken"
 
 
+def test_projects_clients_and_open_roles_come_by_name_whatever_its_case_and_accents(plan: Plan) -> None:
+    for name in ("Zebra", "Ökobau", "optik", "Office"):
+        plan.client(name)
+        plan.project(name)
+        plan.role(name)
+    state = plan.state()
+    for part in ("clients", "projects", "roles"):
+        assert [item["name"] for item in state[part]] == ["Office", "Ökobau", "optik", "Zebra"], part
+
+
 def test_a_planner_changes_and_archives_a_project_and_its_budget(plan: Plan) -> None:
     apollo = plan.project("Apollo", budget_hours=100)
     changed = plan.call(

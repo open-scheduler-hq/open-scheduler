@@ -256,6 +256,8 @@ differently there too: see the end of Changed, and Fixed.
   - `products.leave_quota_gone` is no longer answered: without the vacation allowance, its ID is a 404.
 - **Users, members and the search for people are ordered by name**, in the app and in the API, not by when each was
   added. A page's cursor from before the update starts the list again.
+- **Lists by name put "Ömer" beside "Omar"** on SQLite too, not after "Zoe": users, members, groups, people, and
+  Resource planning's projects, clients and open roles.
 - **The imports of people and of items take the same steps in the same words.**
 - **A stop during a migration, or with jobs still running, says so in one line** and ends the server with exit code 1,
   not with a traceback. No migration is left half applied.

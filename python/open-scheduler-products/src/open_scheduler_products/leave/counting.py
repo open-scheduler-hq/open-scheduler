@@ -38,6 +38,7 @@ from open_scheduler.schemas import (
     QuotaPatch,
 )
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage import name_key
 from open_scheduler.storage.models import Booking, Quota, QuotaAllowance, QuotaGrant, QuotaUsage, Workspace
 
 from ..directory import lock_directory
@@ -431,7 +432,7 @@ def _over(session: SchedulerSession, quota: QuotaOut, today: date, booked: Booke
         for person, balance in over
         if person in people
     ]
-    return sorted(named, key=lambda o: (o.name, str(o.person_id), o.since or date.min))
+    return sorted(named, key=lambda o: (name_key(o.name), str(o.person_id), o.since or date.min))
 
 
 BATCH: Final = 100

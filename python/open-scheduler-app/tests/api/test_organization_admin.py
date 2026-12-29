@@ -584,6 +584,13 @@ def test_groups_are_made_listed_renamed_and_deleted(acme: Acme) -> None:
     assert [item["name"] for item in acme.call(acme.bob, "GET", "/organization/groups").json()["items"]] == ["Team"]
 
 
+def test_groups_are_listed_by_name_whatever_their_case_and_accents(acme: Acme) -> None:
+    for name in ("Zebra", "ökologie", "Optik", "Office"):
+        assert acme.call(acme.bob, "POST", "/organization/groups", {"name": name}).status_code == 201
+    listed = acme.call(acme.bob, "GET", "/organization/groups").json()["items"]
+    assert [item["name"] for item in listed] == ["Office", "ökologie", "Optik", "Zebra"]
+
+
 def test_a_deleted_group_leaves_the_resources_principals_fields(acme: Acme) -> None:
     """Fields naming a deleted group would keep waiting for it: nobody could book, and a field stage would never fall
     back to the holders of `booking.approve`. Others in the field stay."""

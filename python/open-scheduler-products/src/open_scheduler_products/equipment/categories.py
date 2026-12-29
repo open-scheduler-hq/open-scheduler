@@ -4,7 +4,6 @@ types carry an external id `products.category.<preset>…`, by which a later Equ
 left (the resource type stays with its items when the product is removed)."""
 
 import secrets
-import unicodedata
 import uuid
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Final, Literal
@@ -25,6 +24,7 @@ from open_scheduler.schemas import (
     ResourceTypePatch,
 )
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage import name_key
 from open_scheduler.storage.models import BookingType, ResourceType
 
 from ..leave.presets import fold
@@ -125,9 +125,7 @@ def preset_of(external_id: str | None) -> Preset | None:
 def name_order(name: str) -> tuple[str, str, str]:
     """A name's place in a list, as a reader of English or German looks for it: by its letters ignoring case and
     accents ("Öfen" between "Ofen" and "Oszilloskope", not after "Z"), then ignoring case, then as written."""
-    folded = name.casefold()
-    plain = "".join(c for c in unicodedata.normalize("NFKD", folded) if not unicodedata.combining(c))
-    return plain, folded, name
+    return name_key(name), name.casefold(), name
 
 
 def equipment_workspace_id(session: SchedulerSession) -> uuid.UUID:

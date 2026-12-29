@@ -24,6 +24,7 @@ from open_scheduler.schemas import (
     QuotaPatch,
 )
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage import name_key
 from open_scheduler.storage.models import BookingType, Quota
 
 from ..leave.presets import fold
@@ -214,13 +215,13 @@ def _is_project(workspace_id: uuid.UUID) -> list[Any]:
 
 def projects(s: Session, workspace_id: uuid.UUID) -> list[ProjectOut]:
     """The plan's projects, its booking types of the kind `project` but the prototype, each with the plugin's row if
-    it has one, by name ignoring case, then as written, then by id."""
+    it has one, by name ignoring case and accents, then as written, then by id."""
     found = s.execute(
         select(BookingType, PlanningProjectRow)
         .outerjoin(PlanningProjectRow, PlanningProjectRow.booking_type_id == BookingType.id)
         .where(*_is_project(workspace_id))
     )
-    ordered = sorted(found, key=lambda pair: (fold(pair[0].name), pair[0].name, str(pair[0].id)))
+    ordered = sorted(found, key=lambda pair: (name_key(pair[0].name), pair[0].name, str(pair[0].id)))
     quotas = _quotas(s, workspace_id)
     return [_out(s, kind, row, quotas) for kind, row in ordered]
 

@@ -1,16 +1,16 @@
-"""The lists of accounts a page at a time, by name in any case, then by id: an instance admin's accounts, an
-organization's members and its people. Each database folds and sorts the names itself: SQLite by their characters
-(É after Z), PostgreSQL as its collation says."""
+"""The lists of accounts a page at a time, by name whatever its case and accents, then by id: an instance admin's
+accounts, an organization's members and its people. PostgreSQL sorts the names as its collation says, SQLite as the
+library does (`by_name`)."""
 
 import base64
 import json
 import uuid
 from typing import Any, Final
 
-from sqlalchemy import Row, Select, and_, or_
+from sqlalchemy import Row, Select, and_, func, or_
 from sqlalchemy.orm import Session
 
-from open_scheduler.storage import lowercase
+from open_scheduler.storage import by_name
 
 from .errors import AppError
 from .storage import UserRow
@@ -18,6 +18,7 @@ from .storage import UserRow
 __all__ = ["MAX_PAGE", "page_by_name"]
 
 MAX_PAGE: Final = 200
+_KEY: Final = 100
 
 
 def page_by_name(
@@ -25,7 +26,9 @@ def page_by_name(
 ) -> tuple[list[Row[*tuple[Any, ...]]], str | None]:
     """The page after `cursor` of the accounts `statement` selects from `UserRow`, each row with its own columns first,
     and the cursor of the next page (None at the end); 422 `cursor.invalid` for one no list gave."""
-    name = lowercase(s)(UserRow.display_name)  # any case on both databases
+    # The cursor holds what the page is sorted by. Its first 100 characters: an odd name's letters taken apart are many
+    # more (`ﷺ` is 18), and a cursor longer than the API takes would leave everyone after it out of reach.
+    name = func.substr(by_name(s)(UserRow.display_name), 1, _KEY)
     after = _after(cursor)
     if after is not None:
         statement = statement.where(or_(name > after[0], and_(name == after[0], UserRow.id > after[1])))

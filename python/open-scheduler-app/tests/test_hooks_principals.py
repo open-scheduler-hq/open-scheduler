@@ -72,6 +72,24 @@ def test_groups_by_name_and_the_kinds_and_limit(database: Database, clock: FakeC
     assert hooks.search_principals(INSTANCE_TENANT, "al", ["user", "group"], 20) == []
 
 
+def test_found_people_and_groups_come_by_name_whatever_their_case_and_accents(
+    database: Database, clock: FakeClock
+) -> None:
+    owner = make_user(database, clock, "owner@x.example", "Zoe Lab")
+    acme = make_organization(database, clock, "Acme", owner)
+    for number, name in enumerate(["Ömer Lab", "oskar lab", "Omar Lab"]):
+        user = make_user(database, clock, f"user{number}@x.example", name)
+        with writing(database) as s:
+            add_member(s, acme.id, user.id, clock=clock)
+    for name in ("ultra lab", "Übung lab", "Alpha lab"):
+        make_group(database, acme.id, name)
+    found = AppHooks(database).search_principals(str(acme.id), "lab", ["user", "group"], 20)
+    if database.dialect_name == "sqlite":  # PostgreSQL's collation may stand elsewhere: `C` has Ä after Z
+        people, groups = ["Omar Lab", "Ömer Lab", "oskar lab", "Zoe Lab"], ["Alpha lab", "Übung lab", "ultra lab"]
+        assert [p.name for p in found] == [*people, *groups]
+    assert len(found) == 7
+
+
 def test_get_groups_names_the_organizations_only(database: Database, clock: FakeClock) -> None:
     w = world(database, clock)
     hooks = AppHooks(database)

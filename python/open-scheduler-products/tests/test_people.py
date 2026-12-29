@@ -52,6 +52,20 @@ def test_a_member_cannot_add_and_a_planner_cannot_either(place: Place) -> None:
     place.call("POST", PEOPLE, {"name": "Zoe"}, status=403, user="planner")
 
 
+def test_the_list_is_by_name_whatever_its_case_and_accents(place: Place) -> None:
+    for name in ("Zoe", "Ömer", "oskar", "Omar", "Omer"):
+        place.person(name)
+    paged: list[str] = []
+    cursor: dict[str, str] = {}
+    while True:
+        page = place.call("GET", PEOPLE, status=200, params={"limit": 1, **cursor})
+        paged += names(page)
+        if page["next_cursor"] is None:
+            break
+        cursor = {"cursor": page["next_cursor"]}
+    assert paged == ["Omar", "Ömer", "Omer", "oskar", "Zoe"]  # two alike by when they were made
+
+
 def test_the_list_searches_filters_and_pages(place: Place) -> None:
     place.person("Cara", team="sales")
     place.person("Anna", team="design", email="anna@x.example")
