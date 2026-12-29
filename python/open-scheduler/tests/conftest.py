@@ -6,7 +6,8 @@ import os
 import shutil
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from importlib.metadata import EntryPoints
 from pathlib import Path
@@ -101,24 +102,29 @@ def _no_worker_left(before: set[threading.Thread]) -> None:
     assert not any(thread.is_alive() for thread in left), "the test left a worker running"
 
 
-@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
-def db(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Database]:
+@contextmanager
+def database_at(url: str) -> Generator[Database]:
+    """The database at `url`, for one test: whatever that test leaves behind, the next one finds it empty."""
     workers = _workers()
-    if request.param == "sqlite":
-        template: Path = request.getfixturevalue("sqlite_template")
-        path = tmp_path / "os.db"
-        shutil.copy(template, path)
-        database = Database(f"sqlite:///{path}")
+    database = Database(url)
+    try:
         yield database
         _no_worker_left(workers)
+    finally:
+        if database.dialect_name == "postgresql":  # a SQLite file is the test's own
+            with database.engine.begin() as connection:  # every table, the plugins' too, but not the histories
+                names = [name for name in inspect(connection).get_table_names() if not name.endswith("alembic_version")]
+                quoted = ", ".join(f'"{name}"' for name in names)
+                connection.execute(text(f"TRUNCATE {quoted} CASCADE"))
         database.engine.dispose()
-        return
-    url: str = request.getfixturevalue("postgres_url")
-    database = Database(url)
-    yield database
-    _no_worker_left(workers)
-    with database.engine.begin() as connection:  # every table there is, the plugins' too, but not the histories
-        names = [name for name in inspect(connection).get_table_names() if not name.endswith("alembic_version")]
-        quoted = ", ".join(f'"{name}"' for name in names)
-        connection.execute(text(f"TRUNCATE {quoted} CASCADE"))
-    database.engine.dispose()
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
+def db(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Database]:
+    if request.param == "sqlite":
+        shutil.copy(request.getfixturevalue("sqlite_template"), tmp_path / "os.db")
+        url = f"sqlite:///{tmp_path / 'os.db'}"
+    else:
+        url = request.getfixturevalue("postgres_url")
+    with database_at(url) as database:
+        yield database
