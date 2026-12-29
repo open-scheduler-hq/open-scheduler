@@ -2247,6 +2247,7 @@
   "app.leave.settings.counts.own": "A new allowance of its own",
   "app.leave.settings.counts.none": "No allowance",
   "app.leave.settings.countsAtOnce": "This applies to the whole leave year, also to leave already booked.",
+  "app.leave.settings.countsNamed": "There is an allowance named “{name}” already. Choose it here, or give the leave type another name.",
   "app.leave.settings.ownDays": "Days a year",
   "app.leave.settings.ownDaysHint": "For full-time work. Every location starts with it.",
   "app.leave.settings.countsTitle": "Change what {name} counts against?",

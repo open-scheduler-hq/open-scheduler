@@ -12,7 +12,7 @@ import Button from '@mui/material/Button';
 import type { ApiClient, Booking, Problem } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
 import { RowActions } from '../../admin/list';
-import { problemOf, unwrap } from '../../api/problems';
+import { ApiProblem, problemOf, unwrap } from '../../api/problems';
 import type { BookingTypeOut, BookingTypePatch } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
@@ -158,7 +158,16 @@ function Switches(props: {
 /** The change does something else by now than the reader agreed to. */
 const CHANGED = 'products.leave_counts_changed';
 /** A name another allowance has: the type's own takes the type's. */
-const NAME_TAKEN = { 'products.leave_allowance_name_taken': 'name' } as const;
+const TAKEN = 'products.leave_allowance_name_taken';
+const NAME_TAKEN = { [TAKEN]: 'name' } as const;
+
+/** The same, said at what the type counts against: the reader left the type's name alone, and asked for an allowance. */
+function takenAtCounts(error: unknown): unknown {
+  const { problem } = problemOf(error);
+  if (problem.code !== TAKEN) return error;
+  const item = { code: 'app.leave.settings.countsNamed', path: ['counts'], params: problem.params };
+  return new ApiProblem({ ...problem, errors: [item] });
+}
 
 /** A leave type in a dialog; none for a new one. */
 function TypeDialog(
@@ -238,6 +247,14 @@ function TypeDialog(
   };
 
   const save = async (before: BookingTypeOut, form: FormData) => {
+    try {
+      return await store(before, form);
+    } catch (error) {
+      throw String(form.get('name') ?? '').trim() === before.name ? takenAtCounts(error) : error;
+    }
+  };
+
+  const store = async (before: BookingTypeOut, form: FormData) => {
     const changes = typeChanges(form, before, data.types, t);
     const allowance = countsTyped(form, data, before);
     const does = allowance && (await agreed(before, allowance, false));

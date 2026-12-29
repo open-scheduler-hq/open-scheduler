@@ -2247,6 +2247,7 @@
   "app.leave.settings.counts.own": "Neuen eigenen Anspruch",
   "app.leave.settings.counts.none": "Keinen Anspruch",
   "app.leave.settings.countsAtOnce": "Das gilt für das ganze Urlaubsjahr, auch für bereits eingetragene Abwesenheiten.",
+  "app.leave.settings.countsNamed": "Einen Anspruch „{name}“ gibt es bereits. Wählen Sie ihn hier aus, oder geben Sie der Abwesenheitsart einen anderen Namen.",
   "app.leave.settings.ownDays": "Tage pro Jahr",
   "app.leave.settings.ownDaysHint": "Für Vollzeit. Jeder Standort beginnt damit.",
   "app.leave.settings.countsTitle": "Ändern, worauf {name} zählt?",

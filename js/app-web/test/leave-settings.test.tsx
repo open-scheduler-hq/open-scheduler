@@ -555,6 +555,18 @@ describe('What a leave type counts against', () => {
     expect(form.getByLabelText('Days a year').getAttribute('aria-invalid')).not.toBe('true');
   });
 
+  it('says it at what the type counts against when its name was left as it is', async () => {
+    const taken = () => refused(409, 'products.leave_allowance_name_taken', { params: { name: 'Unpaid leave' } });
+    renderApp('/o/a/leave/settings', world({ types, quotas, more: { [COUNTS]: taken } }));
+    const form = await edit('Unpaid leave');
+    against(form, 'A new allowance of its own');
+    fireEvent.change(form.getByLabelText('Days a year'), { target: { value: '5' } });
+    press(form, 'Save');
+    const counts = form.getByLabelText('Counts against');
+    await waitFor(() => expect(counts.getAttribute('aria-invalid')).toBe('true'));
+    expect(form.getByLabelText('Name').getAttribute('aria-invalid')).not.toBe('true');
+  });
+
   it('says who changes what private leave counts against', async () => {
     renderApp('/o/a/leave/settings', world({ types, quotas, more: { [COUNTS]: () => refused(403, 'forbidden') } }));
     const form = await edit('Sick leave');
