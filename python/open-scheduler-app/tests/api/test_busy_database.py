@@ -3,6 +3,7 @@ request notes in passing (that the session or the token was used) waits for noth
 `database.busy`, by the library's API and by the app's."""
 
 import logging
+import threading
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -14,7 +15,7 @@ from sqlalchemy import func, select
 import open_scheduler.storage.db as storage
 from open_scheduler.storage import Database
 from open_scheduler_app.org_settings import OrganizationSettings
-from open_scheduler_app.storage import ApiTokenRow, SessionRow, reading, writing
+from open_scheduler_app.storage import ApiTokenRow, SessionRow, noting, reading, writing
 from open_scheduler_app.tokens import create_token
 
 from .conftest import World, problem
@@ -98,6 +99,28 @@ def test_a_tokens_reads_go_on_too(world: World, caplog: pytest.LogCaptureFixture
     assert world.call("GET", "/api/v1/workspaces", headers=asked).status_code == 200
     with reading(world.database) as s:
         assert s.scalar(select(ApiTokenRow.last_used_at)) == world.clock.now()
+
+
+def test_an_ordinary_write_beside_it_doesnt_cost_a_note(world: World) -> None:
+    """A request's note (its session or token was used) waits a moment, so a write of some milliseconds doesn't leave
+    it out."""
+
+    def noted() -> bool:
+        began = threading.Event()
+
+        def write() -> None:
+            with writing(world.database):
+                began.set()
+                time.sleep(0.01)
+
+        writer = threading.Thread(target=write)
+        writer.start()
+        assert began.wait(5)
+        rows = noting(world.database, lambda s: 1)
+        writer.join()
+        return rows == 1
+
+    assert any(noted() for _ in range(10))  # not every time, should the machine be slow
 
 
 def test_an_ended_session_is_nobodys_and_goes_later(world: World) -> None:

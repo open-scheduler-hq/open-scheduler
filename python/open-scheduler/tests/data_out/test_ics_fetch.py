@@ -3,6 +3,7 @@ may see the timelines now; busy/free unless the feed asks for details, and priva
 and the owner's permissions let it out."""
 
 import re
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -26,6 +27,7 @@ from open_scheduler.plugins import private_block_id
 from open_scheduler.storage import Database
 
 from ..api.build import Lab, at, book, call, create, lab, problem
+from ..service.test_worker import hold_for
 from .build import Week, text, week
 from .conftest import HeaderHooks
 
@@ -603,6 +605,30 @@ def test_a_fetch_doesnt_wait_to_be_recorded(
     assert call(client, "GET", f"{FEEDS}/{feed['id']}", status=200)["last_fetched_at"] is None
     fetch(client, feed["path"])
     assert call(client, "GET", f"{FEEDS}/{feed['id']}", status=200)["last_fetched_at"] is not None
+
+
+def test_an_ordinary_write_beside_a_fetch_doesnt_leave_it_unrecorded(
+    client: TestClient, db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    week(client)
+    feed = create(client, FEEDS, {"name": "Lab"})
+    record = ics_fetch._record_fetch  # pyright: ignore[reportPrivateUsage]
+    writers: list[threading.Thread] = []
+
+    def beside_a_short_write(*args: Any) -> None:
+        writers.append(hold_for(db, 0.01))
+        record(*args)
+
+    monkeypatch.setattr(ics_fetch, "_record_fetch", beside_a_short_write)
+
+    def recorded() -> bool:
+        assert len(events(fetch(client, feed["path"]))) > 0
+        writers.pop().join()
+        return call(client, "GET", f"{FEEDS}/{feed['id']}", status=200)["last_fetched_at"] is not None
+
+    assert any(recorded() for _ in range(10))  # not every time, should the machine be slow
 
 
 def test_the_last_fetch_is_recorded_at_most_once_an_hour(client: TestClient, clock: Clock) -> None:

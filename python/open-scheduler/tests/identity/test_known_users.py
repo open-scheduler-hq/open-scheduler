@@ -17,6 +17,7 @@ from open_scheduler.identity import KnownUsers
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import KnownUserRow
 
+from ..service.test_worker import hold_for
 from .conftest import Clock
 
 DAY = 24 * 3600
@@ -299,6 +300,22 @@ def test_a_request_doesnt_wait_to_be_noted(
     assert known.get("acme", "alice") is None
     known.record("acme", alice("staff"), issued_at=None)
     assert known.get("acme", "alice") == alice("staff")
+
+
+def test_an_ordinary_write_beside_it_doesnt_cost_the_note(db: Database, clock: Clock) -> None:
+    """A write of a few milliseconds is worth a moment's wait: otherwise somebody new stays unknown, and so without
+    notices, for as long as their requests meet others' writes."""
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    known = KnownUsers(db, clock=clock.now)
+
+    def noted(n: int) -> bool:
+        writer = hold_for(db, 0.01)
+        known.record("acme", User(id=f"user-{n}"), issued_at=None)
+        writer.join()
+        return known.get("acme", f"user-{n}") is not None
+
+    assert any(noted(n) for n in range(10))  # not every time, should the machine be slow
 
 
 def test_a_request_doesnt_wait_for_the_days_pruning(

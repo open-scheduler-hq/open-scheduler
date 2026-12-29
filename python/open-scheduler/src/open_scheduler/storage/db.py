@@ -45,6 +45,10 @@ _SQLITE_BUSY_TIMEOUT_MS: Final = 30_000
 # those that come after them wait `_SOONER` seconds only.
 _PATIENT = 20
 _SOONER = 5.0
+NOTE_WAIT: Final = 0.05
+"""How many seconds a request's note waits for another write: what it writes in passing, such as when its user was last
+seen. Ordinary writes take some milliseconds, so they don't cost the note; beside a long one the request goes on, and
+a later one writes it."""
 _log = logging.getLogger(__name__)
 
 
@@ -100,6 +104,12 @@ def _busy() -> sqlite3.OperationalError:
     error.sqlite_errorcode = sqlite3.SQLITE_BUSY
     error.sqlite_errorname = "SQLITE_BUSY"
     return error
+
+
+def _check_wait(wait: float | None) -> None:
+    """A lock takes -1 for "without end", and SQLite for "not at all": it's a mistake either way."""
+    if wait is not None and not wait >= 0:  # so that NaN is refused too
+        raise ValueError(f"`wait` is a number of seconds, 0 or more (None: half a minute), not {wait!r}")
 
 
 def _begin_immediate(dbapi: sqlite3.Connection, wait: float | None) -> None:
@@ -397,6 +407,7 @@ class Database:
     def _turn(self, wait: float | None) -> Generator[float | None]:
         """A write's turn to ask SQLite for its write lock, on a connection it takes only then (`_Line`): how long it
         may still wait. PostgreSQL and a host's own engine have no line: `wait` as it is."""
+        _check_wait(wait)
         if self._line is None:
             yield wait
             return
@@ -453,6 +464,7 @@ class Database:
         if s.in_transaction():
             raise RuntimeError("begin_write must be called before the session runs any statement")
         if self.dialect_name == "postgresql":
+            _check_wait(wait)
             s.connection(execution_options={"isolation_level": "READ COMMITTED"})
             return
         with self._turn(wait) as left:

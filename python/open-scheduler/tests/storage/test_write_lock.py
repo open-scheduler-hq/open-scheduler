@@ -295,6 +295,17 @@ def test_a_write_that_wont_wait_is_refused_at_once(tmp_path: Path) -> None:
     db.engine.dispose()
 
 
+@pytest.mark.parametrize("wait", [-1, -0.001, float("nan")])
+def test_a_wait_below_nothing_is_refused(db: Database, wait: float) -> None:
+    """Not taken for "without end", which it is to the lock the writes wait in line for."""
+    with pytest.raises(ValueError, match="`wait` is a number of seconds, 0 or more"), db.system_write(wait=wait):
+        pass
+    with db.session("acme") as s, pytest.raises(ValueError, match="`wait` is a number of seconds, 0 or more"):
+        db.begin_write(s, wait=wait)
+    with db.system_write(wait=0):  # and nobody is left in the line
+        pass
+
+
 def busy_writer(db: Database, took: list[float]) -> None:
     """Try a write while another one holds the lock; `took`: how long until it was refused as busy."""
     started = time.monotonic()

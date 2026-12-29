@@ -27,7 +27,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.engine import URL
 
 from ..hooks import User
-from ..storage import Database, database_busy
+from ..storage import NOTE_WAIT, Database, database_busy
 from ..storage.models import KnownUserRow
 
 __all__ = ["KnownUsers"]
@@ -84,8 +84,9 @@ class KnownUsers:
 
     def record(self, tenant_id: str, user: User, *, issued_at: datetime | None) -> None:
         """Records `user` as seen now, with the name and groups of a token issued at `issued_at` (None: now). Logs a
-        failure instead of raising it. Every request does this, reads too, so it never waits: while another write holds
-        SQLite's one write lock, such as a large import, nothing is recorded and the user's next request does it."""
+        failure instead of raising it. Every request does this, reads too, so it waits a moment only: while another
+        write holds SQLite's one write lock for longer, such as a large import, nothing is recorded and the user's next
+        request does it."""
         if issued_at is not None and issued_at.utcoffset() is None:
             raise ValueError("issued_at must be an aware datetime")
         now = self._clock()
@@ -117,7 +118,7 @@ class KnownUsers:
                 self._swept = now.astimezone(UTC).date()
         if sweep and self.max_age is not None:
             try:
-                self.prune(wait=0)
+                self.prune(wait=NOTE_WAIT)
             except Exception as error:
                 if database_busy(error):
                     with self._lock:
@@ -147,7 +148,7 @@ class KnownUsers:
                 "issued_at": case((newer, statement.excluded.issued_at), else_=_TABLE.c.issued_at),
             },
         )
-        with self._db.system_write(wait=0) as connection:
+        with self._db.system_write(wait=NOTE_WAIT) as connection:
             connection.execute(statement)
 
     def _remember(self, key: tuple[str, str], written: _Written) -> None:
