@@ -538,7 +538,13 @@ differently there too: see the end of Changed, and Fixed.
   not see it. Without carry-over the later years show; with carry-over they stay hidden too, since what is left goes on
   from year to year. In the API, `counted_days` of a quota says the days. Migration 0028.
 - **Who booked nothing all year carries over too** in a quota per user: the users of the workspace's resources get what
-  they have left, like everybody else. Leave always did this.
+  they have left, like everybody else. Leave always did this. Within an hour after the update, these people get what
+  they had left of the last period, and of older ones whose carried days are still valid. Each is a
+  `quota_grant.created`, which goes to the webhooks that listen for it.
+- **Who left before the new period begins no longer carries days over**, in Leave too. Days they have already stay.
+- **Carry-over keeps private leave to itself**: "Carry over now" gives no numbers to an admin who may not see the
+  private leave in them (in the API, `created`, `updated` and `unchanged` are null), and turning carry-over off after a
+  private type has left the quota takes someone who may see it.
 - An assistant's view of balances follows the same rules of privacy as the app.
 - Deleting an equipment category, a resource type or a booking type while somebody books, adds or imports something of
   it no longer fails on PostgreSQL: it waits, and says that it's in use.
