@@ -177,7 +177,8 @@ def test_an_email_still_waiting_goes_with_the_visitors_data(mail_world: World, s
     smtp.behavior.rcpt_reply = None
     mail_world.clock.advance(timedelta(minutes=2))
     scheduler.run_due_jobs()
-    assert [received.rcpt_to for received in smtp.received[before:]] == [("max@visitor.example",)]
+    sent = [to for received in smtp.received[before:] for to in received.rcpt_to]
+    assert [to for to in sent if to.endswith("@visitor.example")] == ["max@visitor.example"]  # Alice has a notice, too
 
 
 def test_a_strangers_asks_use_up_nobodys_password_reset(mail_world: World, smtp: SmtpServer) -> None:
