@@ -9,16 +9,19 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from open_scheduler.api.problems import BUSY_RETRY_SECONDS
 from open_scheduler.errors import InvalidState, Unprocessable
 from open_scheduler.plugins import Public, Session, router
 from open_scheduler.schemas import LocaleTag
+from open_scheduler.service import SchedulerSession
+from open_scheduler.storage import database_busy
 
 from ..calls import call
 from ..messages import MESSAGES
 from ..plugin import ai_plugin
 from ..settings import effective
 from ..usage_out import TokenUsage
-from .check import CheckOut, check_draft
+from .check import CheckItem, CheckOut, check_draft
 from .context import BookingContext, booking_context
 from .draft import Draft, ModelQuestion, Unclear, make_draft
 from .prompt import booking_request
@@ -147,5 +150,17 @@ def propose_booking(body: ProposeIn, session: Session, scheduler: Public) -> Pro
         return ProposeOut(draft=None, labels=None, check=None, question=result.text, choices=choices, usage=usage)
     draft, labels = draft_out(result, context)
     return ProposeOut(
-        draft=draft, labels=labels, check=check_draft(session, result), question=None, choices=[], usage=usage
+        draft=draft, labels=labels, check=_checked(session, result), question=None, choices=[], usage=usage
     )
+
+
+def _checked(session: SchedulerSession, draft: Draft) -> CheckOut:
+    """The draft's check. The model's answer is paid for, so while the database is too busy for the dry run the draft
+    comes back all the same, with that as its check's error: saving it checks it anyway."""
+    try:
+        return check_draft(session, draft)
+    except Exception as error:
+        if not database_busy(error):
+            raise
+        busy = CheckItem(code="database.busy", path=[], params={"retry_after": BUSY_RETRY_SECONDS})
+        return CheckOut(ok=False, warnings=[], usage=[], errors=[busy])

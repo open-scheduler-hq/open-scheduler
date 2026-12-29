@@ -6,8 +6,12 @@ A turn claims its row with one conditional update (`queued`/`repairing` → `wri
 that changed the row; a job that finds the row still `writing` or `checking` on a later attempt belongs to a worker
 that died mid-turn, and ends the setup with `ai.timeout`. Every later write is conditional the same way, so a
 cancelled (deleted) or finished setup is never written. No transaction is open during the provider's call or the dry
-run. A turn never raises: what it doesn't expect ends the setup with `ai.setup_failed`, and the log gets the
-exception's type only."""
+run. A turn doesn't raise: what it doesn't expect ends the setup with `ai.setup_failed`, and the log gets the
+exception's type only.
+
+A database that another write keeps busy is the exception. A turn that can't begin for it is put off by a minute, as
+any job is. Once the model was asked, its answer is paid for: the turn tries to check and keep it for as long as a
+job's lease (`record`). If that isn't enough, the job is put off too, and finds a turn that had begun: `ai.timeout`."""
 
 import logging
 import uuid
@@ -20,6 +24,8 @@ from sqlalchemy import Engine, delete, or_, select, update
 from open_scheduler.errors import Forbidden, SchedulerError
 from open_scheduler.hooks import User
 from open_scheduler.plugins import JobKind, Running, Schedule, queue
+from open_scheduler.service.jobs import record
+from open_scheduler.storage import database_busy
 
 from ..calls import call
 from ..errors import AiProblem
@@ -27,7 +33,7 @@ from ..models import AiSetup
 from ..plugin import ai_plugin
 from ..providers.base import Usage
 from ..settings import effective
-from .checks import Checked, check_answer, error
+from .checks import Checked, Failed, check_answer, error
 from .prompt import MAX_ERRORS, setup_request
 
 __all__ = ["KIND", "MAX_RUNNING", "PRUNE", "RUNNING", "TURNS", "prune_schedule", "setup_prune", "setup_turn"]
@@ -64,6 +70,10 @@ class _Turn:
         return self.scheduler.clock()
 
     def move(self, before: Sequence[str], *, then: int | None = None, **values: Any) -> bool:
+        """`_move`, tried again while another write holds the database: the model's answer is paid for."""
+        return record(lambda: self._move(before, then=then, **values))
+
+    def _move(self, before: Sequence[str], *, then: int | None = None, **values: Any) -> bool:
         """Set `values` on the row if it is still at this turn in one of the states `before`; with `then`, queue that
         turn in the same write. Whether it changed the row."""
         with self.running.session.write() as s:
@@ -90,8 +100,9 @@ class _Turn:
         self.move((*_WAITING, *_BUSY), **values, **_tokens(usage))
 
     def run(self) -> None:
-        if not self.move(_WAITING, state="writing"):
-            if self.running.job.attempt > 1:  # a worker died mid-turn and the lease lapsed: never call twice
+        if not self._move(_WAITING, state="writing"):
+            job = self.running.job  # a worker died mid-turn and the lease lapsed, or it was put off: never call twice
+            if job.attempt > 1 or job.busy:
                 self.move(_BUSY, state="failed", errors=[error("ai.timeout")], finished_at=self._now())
             return
         with self.running.session.read() as s:
@@ -146,8 +157,12 @@ class _Turn:
             return
         if not self.move(("writing",), state="checking"):
             return
-        with self.scheduler.session(self.tenant_id, person) as session:
-            outcome = check_answer(answer.data, person=session, locale=row.locale, samples=row.samples)
+
+        def check() -> Checked | Failed:
+            with self.scheduler.session(self.tenant_id, person) as session:
+                return check_answer(answer.data, person=session, locale=row.locale, samples=row.samples)
+
+        outcome = record(check)
         if isinstance(outcome, Checked):
             self.move(
                 ("checking",),
@@ -195,7 +210,9 @@ def _run(running: Running) -> None:
     turn = _Turn(running)
     try:
         turn.run()
-    except Exception as failure:  # never raised out of the job: the setup ends, and the next turn never runs twice
+    except Exception as failure:  # not raised out of the job: the setup ends, and the next turn never runs twice
+        if database_busy(failure):
+            raise  # nor can the end be written now: the job is put off, and begins the turn or ends it then
         _log.warning("ai setup turn %d failed: %s", turn.turn, type(failure).__name__)
         turn.fail([error("ai.setup_failed")])
 

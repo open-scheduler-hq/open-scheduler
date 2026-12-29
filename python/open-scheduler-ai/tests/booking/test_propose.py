@@ -3,14 +3,17 @@ them, against the three template packs; nothing is saved."""
 
 import json
 import os
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from open_scheduler.storage import Database
 from open_scheduler_ai.providers import ProviderError
 
-from ..helpers import ADMIN, call, own_key
+from ..helpers import ADMIN, call, hold_for, hurry, own_key
 from .world import AS_ANNA, World, user_text, world
 
 FIXTURE = Path(__file__).parent / "answer.json"
@@ -219,3 +222,27 @@ def test_refusals_spend_nothing_and_the_providers_errors_pass_through(db: Databa
         assert len(fake.requests) == calls
         months = w.env.client.get("/v1/plugins/ai/usage").json()["months"]
         assert [m["requests"] for m in months if m["feature"] == "booking"] == [20]
+
+
+def test_a_draft_comes_back_though_the_database_is_too_busy_to_check_it(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model's answer is paid for: the person gets their draft, and saving it checks it anyway."""
+    holders: list[threading.Thread] = []
+    with world(db) as w:
+
+        def meanwhile(request: Any) -> dict[str, Any]:
+            holders.append(hold_for(db, 0.6))
+            return answer(booking_type=w.types["vacation"]["Vacation"], start="2026-12-23", end="2027-01-02")
+
+        w.env.made.fake.replies = [meanwhile]
+        hurry(db, monkeypatch)
+        got = propose(w, "vacation", "I'm off Dec 23 – Jan 2")
+        holders[0].join()
+        assert got["draft"]["start"] == "2026-12-23T00:00:00+01:00"
+        assert got["check"] == {
+            "ok": False,
+            "warnings": [],
+            "usage": [],
+            "errors": [{"code": "database.busy", "path": [], "params": {"retry_after": 60}}],
+        }

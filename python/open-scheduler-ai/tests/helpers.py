@@ -1,19 +1,23 @@
 """Helpers of the AI plugin's tests: an API client with the plugin, signed in by headers, on a clock tests move."""
 
+import threading
+import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
+import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
+import open_scheduler.storage.db as storage
 from open_scheduler.api import create_app, scheduler_of
 from open_scheduler.files import FileStore
 from open_scheduler.hooks import AuthCheck, Credential, User
 from open_scheduler.permissions import decide
-from open_scheduler.service import Scheduler
+from open_scheduler.service import Scheduler, jobs
 from open_scheduler.storage import Database
 from open_scheduler_ai import AiPlugin
 from open_scheduler_ai.providers import Provider, ProviderSettings
@@ -125,3 +129,26 @@ def call(client: TestClient, method: str, path: str, body: Any = None, *, status
 
 def own_key(**changes: Any) -> dict[str, Any]:
     return {"mode": "own", "provider": "anthropic", "model": "claude-opus-5-5", "key": ANTHROPIC_KEY, **changes}
+
+
+def hold_for(db: Database, seconds: float) -> threading.Thread:
+    """Another write that holds the database's one write lock from now on, for `seconds`: a large import, say."""
+    began = threading.Event()
+
+    def write() -> None:
+        with db.system_write(wait=5):
+            began.set()
+            time.sleep(seconds)
+
+    holder = threading.Thread(target=write)
+    holder.start()
+    assert began.wait(5)
+    return holder
+
+
+def hurry(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    """SQLite, whose writes wait for each other a moment here, not half a minute; elsewhere the test is skipped."""
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 50)
+    monkeypatch.setattr(jobs, "RECORD_AGAIN", timedelta(milliseconds=20))

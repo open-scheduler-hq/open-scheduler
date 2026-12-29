@@ -31,10 +31,17 @@ class MonthUse:
 
 
 def record_usage(
-    scheduler: Scheduler, tenant_id: str, feature: str, usage: Usage | None, *, error: bool, own_key: bool = False
+    scheduler: Scheduler,
+    tenant_id: str,
+    feature: str,
+    usage: Usage | None,
+    *,
+    error: bool,
+    own_key: bool = False,
+    wait: float | None = None,
 ) -> None:
     """Adds one request (and its tokens, and an error if it failed) to today's count of the key it ran on (`own_key`:
-    the organization's own), in a transaction of its own."""
+    the organization's own), in a transaction of its own; `wait` as `Database.system_write`'s."""
     day = scheduler.clock().astimezone(UTC).date()
     tokens_in = usage.input_tokens if usage else 0
     tokens_out = usage.output_tokens if usage else 0
@@ -60,7 +67,7 @@ def record_usage(
             "errors": _USAGE.c.errors + failed,
         },
     )
-    with db.system_write() as connection:
+    with db.system_write(wait=wait) as connection:
         connection.execute(upsert)
 
 

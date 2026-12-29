@@ -1,20 +1,23 @@
 """Limits, counts and the log line (M9 spec §2.6–2.8)."""
 
 import logging
+import threading
+import time
 from datetime import date, timedelta
 
 import pytest
 
 from open_scheduler.errors import TooManyRequests
+from open_scheduler.service import jobs
 from open_scheduler.storage import Database
 from open_scheduler_ai.calls import call as ai_call
 from open_scheduler_ai.limits import check_throttle
-from open_scheduler_ai.providers import Completion, Message, ProviderError, Usage
+from open_scheduler_ai.providers import Answer, Completion, Message, ProviderError, Usage
 from open_scheduler_ai.settings import InstanceChange, effective, update_instance
 from open_scheduler_ai.testing import FakeProvider
 from open_scheduler_ai.usage import first_month, tenant_usage, usage_by_tenant
 
-from .helpers import ANTHROPIC_KEY, Env, call, client_for, own_key
+from .helpers import ANTHROPIC_KEY, Env, call, client_for, hold_for, hurry, own_key
 
 SECRET_TEXT = "I'm off for my surgery Dec 23"
 REQUEST = Completion(system="sys", messages=[Message("user", SECRET_TEXT)], schema=None)
@@ -208,3 +211,59 @@ def test_own_key_use_is_left_out_of_the_instance_admins_view(db: Database) -> No
         assert [(m["feature"], m["requests"]) for m in mine] == [("booking", 1), ("test", 1)]
         theirs = call(env.client, "GET", "/usage", status=200, headers=globex)["months"]
         assert [(m["feature"], m["requests"]) for m in theirs] == [("test", 2)]
+
+
+# --- a busy database after the call -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["answer", "problem"])
+def test_a_busy_database_never_replaces_what_a_call_brought(
+    db: Database, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fails: bool
+) -> None:
+    """The answer is paid for, and a large import began while the model wrote it: it comes back, and the call is
+    counted once the database is free."""
+    holders: list[threading.Thread] = []
+
+    def meanwhile(request: Completion) -> dict[str, bool]:
+        holders.append(hold_for(db, 0.6))
+        if fails:
+            raise ProviderError("ai.provider_error", "overloaded", usage=Usage(input_tokens=10, output_tokens=0))
+        return {"ok": True}
+
+    with client_for(db, fake=FakeProvider(replies=[meanwhile])) as env:
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        hurry(db, monkeypatch)
+        if fails:
+            assert code_of(env) == "ai.provider_error"
+        else:
+            answer = ask(env)
+            assert isinstance(answer, Answer) and answer.data == {"ok": True}
+        assert holders[0].is_alive()  # and nobody waited for it
+        holders[0].join()
+        deadline = time.monotonic() + 5
+        while not (use := tenant_usage(env.scheduler, "acme", 1)):
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        assert [(u.requests, u.input_tokens, u.errors) for u in use] == [(1, 10, int(fails))]
+        assert "Traceback" not in caplog.text
+
+
+def test_a_call_that_cant_be_counted_is_in_the_log(
+    db: Database, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    holders: list[threading.Thread] = []
+
+    def meanwhile(request: Completion) -> dict[str, bool]:
+        holders.append(hold_for(db, 0.8))
+        return {"ok": True}
+
+    with client_for(db, fake=FakeProvider(replies=[meanwhile])) as env:
+        call(env.client, "PUT", "/settings", own_key(), status=200)
+        hurry(db, monkeypatch)
+        monkeypatch.setattr(jobs, "RECORD_FOR", timedelta(milliseconds=100))
+        ask(env)
+        holders[0].join()
+        [said] = [r for r in caplog.records if r.name == "open_scheduler_ai" and r.levelno >= logging.WARNING]
+        assert "isn't in the use counts" in said.getMessage() and "input_tokens=10" in said.getMessage()
+        assert said.exc_info is None and SECRET_TEXT not in caplog.text
+        assert tenant_usage(env.scheduler, "acme", 1) == []

@@ -81,6 +81,8 @@ template file, and a short summary.
   32,000 output tokens, and for a local model a context window of 64,000 tokens or more (Ollama's default is far
   smaller: raise `num_ctx`). When a turn fails at the provider, the provider's own message (such as its output limit)
   goes to the server's log, never to the screen.
+- **A busy database:** while a large import holds a SQLite database, a finished answer waits until it's free, so
+  nobody pays for it twice. If that takes longer than about five minutes, the setup ends with `ai.timeout`.
 - **Kept:** a setup, its description and each turn's answer, is its admin's own: nobody else, not even another admin,
   can read it. It's deleted an hour after it ends, or a day after it began; **Stop writing** deletes it at once, and
   removing a person removes their setups.
@@ -122,6 +124,8 @@ nothing is saved until the person saves it. Resource planning has no such field.
   form can't show), the answer is a 422 `ai.booking_unclear` with a `reason` and a sentence in the person's language.
 - **Limits:** a text of 1 to 2,000 characters; a request is one call of at most 8,000 output tokens with a 30-second
   deadline, counted under `booking` (20 per person in 10 minutes by default) and in the organization's daily ceiling.
+- **A busy database:** while a large import holds a SQLite database, the draft still comes back. Its `check` then has
+  one error, `database.busy`, and the form checks the booking again.
 - **Smoke:** `just ai-smoke booking` runs ten texts against the three template packs with the provider in the
   environment, and prints each draft or question and its check for a person to judge.
 

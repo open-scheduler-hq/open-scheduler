@@ -2,13 +2,17 @@
 with the feature, the duration, the tokens and the error code; never the text or the key."""
 
 import logging
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Final
 
 from open_scheduler.errors import InvalidState
 from open_scheduler.service import Scheduler
+from open_scheduler.service.jobs import record
+from open_scheduler.storage import NOTE_WAIT, database_busy
 
 from .errors import problem_of
 from .limits import check_limits
@@ -92,7 +96,7 @@ def call(
         raise problem_of(error, for_admin=for_admin) from None
     finally:
         _close(provider)
-        record_usage(scheduler, tenant_id, feature, usage, error=code is not None, own_key=own)
+        _count(scheduler, tenant_id, feature, usage, error=code is not None, own_key=own)
         _log.info(
             "ai call: feature=%s duration_ms=%d input_tokens=%d output_tokens=%d code=%s",
             feature,
@@ -100,6 +104,35 @@ def call(
             usage.input_tokens if usage else 0,
             usage.output_tokens if usage else 0,
             code or "ok",
+        )
+
+
+def _count(
+    scheduler: Scheduler, tenant_id: str, feature: str, usage: Usage | None, *, error: bool, own_key: bool
+) -> None:
+    """Count the call. Its answer is paid for, so a busy database never replaces it: while another write holds SQLite's
+    one write lock for longer than a moment, a thread counts the call once it's free."""
+    count = partial(record_usage, scheduler, tenant_id, feature, usage, error=error, own_key=own_key)
+    try:
+        count(wait=NOTE_WAIT)
+    except Exception as failure:
+        if not database_busy(failure):
+            raise
+        tokens = (usage.input_tokens, usage.output_tokens) if usage else (0, 0)
+        later = partial(_count_later, count, tenant_id, feature, tokens)
+        threading.Thread(target=later, name="open-scheduler-ai-count", daemon=True).start()
+
+
+def _count_later(count: Callable[[], None], tenant_id: str, feature: str, tokens: tuple[int, int]) -> None:
+    try:
+        record(count)
+    except Exception as failure:
+        _log.warning(
+            "an ai call isn't in the use counts (%s): tenant=%r feature=%s input_tokens=%d output_tokens=%d",
+            type(failure).__name__,
+            tenant_id,
+            feature,
+            *tokens,
         )
 
 

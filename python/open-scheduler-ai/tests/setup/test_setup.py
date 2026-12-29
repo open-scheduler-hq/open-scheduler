@@ -1,11 +1,16 @@
 """AI workspace setup (M9 spec §3.1–3.4): a setup row per description, its turns as jobs,
 each answer checked as applying would check it, repaired with the errors at most twice; nothing is made."""
 
+import contextlib
 import copy
+import dataclasses
 import json
 import logging
 import re
+import sqlite3
+import threading
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +28,7 @@ from open_scheduler_ai.providers.openai import OpenAIProvider
 from open_scheduler_ai.setup.turns import RUNNING
 from open_scheduler_ai.testing import FakeProvider
 
-from ..helpers import ADMIN, Env, call, client_for, own_key
+from ..helpers import ADMIN, Env, call, client_for, hold_for, hurry, own_key
 from ..providers.wire import KEY as WIRE_KEY
 from ..providers.wire import Wire, exchange, ok
 
@@ -434,3 +439,82 @@ def test_a_failed_turn_logs_the_providers_message_for_the_admin(db: Database, ca
         assert any("32000 > 8192" in line for line in warnings)
         assert all(len(line) < 500 for line in warnings)
         assert "8192" not in json.dumps(got(env, setup_id))
+
+
+# --- a busy database --------------------------------------------------------------------------------------------------
+
+
+def test_a_turn_the_database_is_too_busy_to_begin_runs_a_minute_later(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with client_for(db, fake=FakeProvider(replies=[answer()])) as env:
+        ready(env)
+        setup_id = start(env)
+        [claimed] = jobs.claim(env.scheduler.db, env.clock(), limit=1, kinds=env.scheduler.kinds)
+        hurry(db, monkeypatch)
+        holder = hold_for(db, 0.4)
+        assert jobs.run(env.scheduler, claimed) == "retried"
+        holder.join()
+        assert (got(env, setup_id)["state"], requests(env)) == ("queued", [])
+        env.clock.move(minutes=1)
+        env.scheduler.run_due_jobs()
+        assert (got(env, setup_id)["state"], len(requests(env))) == ("done", 1)
+
+
+def test_an_answer_somebody_paid_for_waits_until_the_database_is_free(
+    db: Database, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A large import began while the model wrote: the answer is checked and kept once it ends."""
+    holders: list[threading.Thread] = []
+
+    def meanwhile(request: Completion) -> dict[str, Any]:
+        holders.append(hold_for(db, 0.6))
+        return answer()
+
+    with client_for(db, fake=FakeProvider(replies=[meanwhile])) as env:
+        ready(env)
+        setup_id = start(env)
+        hurry(db, monkeypatch)
+        env.scheduler.run_due_jobs()
+        holders[0].join()
+        found = got(env, setup_id)
+        assert (found["state"], found["summary"], len(requests(env))) == ("done", "A lab.", 1)
+        assert "Traceback" not in caplog.text
+
+
+def test_an_answer_the_database_stays_too_busy_for_ends_the_setup_and_isnt_asked_for_twice(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Otherwise it would stay "writing", and the organization couldn't start another for a day."""
+    holders: list[threading.Thread] = []
+
+    def meanwhile(request: Completion) -> dict[str, Any]:
+        holders.append(hold_for(db, 1.0))
+        monkeypatch.setattr(jobs, "RECORD_FOR", timedelta(milliseconds=100))
+        return answer()
+
+    with client_for(db, fake=FakeProvider(replies=[meanwhile])) as env:
+        ready(env)
+        setup_id = start(env)
+        hurry(db, monkeypatch)
+        with contextlib.suppress(sqlite3.OperationalError):  # nor can the job's own outcome be recorded: its lease ends
+            env.scheduler.run_due_jobs()
+        holders[0].join()
+        env.clock.move(minutes=6)
+        env.scheduler.run_due_jobs()
+        found = got(env, setup_id)
+        assert (found["state"], [e["code"] for e in found["errors"]]) == ("failed", ["ai.timeout"])
+        assert len(requests(env)) == 1
+
+
+def test_a_put_off_job_ends_a_turn_it_had_begun(db: Database) -> None:
+    """A put-off job gets its attempt back, so the attempt alone doesn't say that the turn began before."""
+    with client_for(db, fake=FakeProvider(replies=[answer()])) as env:
+        ready(env)
+        setup_id = start(env)
+        [claimed] = jobs.claim(env.scheduler.db, env.clock(), limit=1, kinds=env.scheduler.kinds)
+        with env.scheduler.db.session("acme") as s, s.begin():
+            s.execute(update(AiSetup).where(AiSetup.id == uuid.UUID(setup_id)).values(state="checking"))
+        assert jobs.run(env.scheduler, dataclasses.replace(claimed, busy=1)) == "done"
+        found = got(env, setup_id)
+        assert (found["state"], [e["code"] for e in found["errors"]], requests(env)) == ("failed", ["ai.timeout"], [])
