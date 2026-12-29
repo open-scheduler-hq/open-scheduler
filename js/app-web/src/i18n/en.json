@@ -3154,7 +3154,6 @@
   "app.planning.words.ui.ics.intro": "Calendar apps can show this plan’s allocations through a private address. Without details, each allocation shows as “Busy”.",
   "app.planning.words.ui.ics.mine": "Only my allocations",
   "app.planning.words.ui.ics.entered": "Also allocations I entered for others",
-  "app.planning.words.ui.list.title": "Allocations",
   "app.planning.words.ui.list.resources": "People and open roles",
   "app.planning.words.ui.list.empty": "No allocations in this period.",
   "app.planning.words.ui.resources.button": "{count, plural, =0 {People} other {People (#)}}",

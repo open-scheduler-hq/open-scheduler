@@ -344,7 +344,6 @@
   "ui.form.principals_failed": "Die Suche hat nicht geklappt: Sie dürfen vielleicht keine Personen nachschlagen, oder die Verbindung ist fehlgeschlagen.",
   "ui.form.refused_reject": "für diese Person nicht erlaubt",
   "ui.form.refused_warn": "mit Warnung: für diese Person nicht eingetragen",
-  "ui.list.title": "Buchungen",
   "ui.list.inbox_title": "Zu genehmigende Anfragen",
   "ui.list.status": "Status",
   "ui.list.resources": "Ressourcen",

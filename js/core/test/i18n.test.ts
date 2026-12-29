@@ -201,7 +201,6 @@ const UI = [
   'ui.back',
   'ui.edit',
   'ui.delete',
-  'ui.list.title',
   'ui.list.inbox_title',
   'ui.list.status',
   'ui.list.resources',

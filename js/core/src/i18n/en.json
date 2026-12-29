@@ -344,7 +344,6 @@
   "ui.form.principals_failed": "The search didn’t work: you may not be allowed to look people up, or the connection failed.",
   "ui.form.refused_reject": "not allowed for this person",
   "ui.form.refused_warn": "will warn: not listed for this person",
-  "ui.list.title": "Bookings",
   "ui.list.inbox_title": "Requests to approve",
   "ui.list.status": "Status",
   "ui.list.resources": "Resources",
