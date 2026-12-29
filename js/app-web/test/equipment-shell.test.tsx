@@ -280,7 +280,7 @@ describe('useEquipment', () => {
       maintenanceType: 'bt-maintenance',
       places: { 'r-microscope': ['Main', 'Lab'], 'r-laptop': ['Main'], 'r-ada': [] },
       requiredItems: ['r-laptop'],
-      can: { desk: true, admin: false },
+      can: { desk: true, outage: true, admin: false },
     });
   });
 
@@ -305,12 +305,12 @@ describe('useEquipment', () => {
     ]);
   });
 
-  it('lets a borrower do neither, and an admin both', async () => {
+  it('lets a borrower do nothing of it, and an admin all', async () => {
     const borrower = renderTree('/o/a/equipment', equipmentWorld({ held: BORROWER }), <Probe />);
-    expect((await read()).can).toEqual({ desk: false, admin: false });
+    expect((await read()).can).toEqual({ desk: false, outage: false, admin: false });
     borrower.unmount();
     renderTree('/o/a/equipment', equipmentWorld({ held: ADMIN }), <Probe />);
-    expect((await read()).can).toEqual({ desk: true, admin: true });
+    expect((await read()).can).toEqual({ desk: true, outage: true, admin: true });
   });
 });
 
