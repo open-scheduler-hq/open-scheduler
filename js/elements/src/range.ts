@@ -158,10 +158,15 @@ export function periodTitle(view: View, range: Range, translator: Translator): s
   return translator.t('ui.nav.week_title', { week, year: String(year) });
 }
 
-/** The name over the days of the week that starts on `start`: its number, and the month it begins in. */
-export function weekHeader(start: Date, translator: Translator): string {
+/**
+ * The name over the days of the week that holds `date`, with weeks starting on `weekStartDay`: its number, and the
+ * month it begins in. The time axis's first week may begin before the axis does.
+ */
+export function weekHeader(date: Date, translator: Translator, weekStartDay: number): string {
+  const past = (date.getDay() - weekStartDay + 7) % 7;
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - past);
   const month = dateFormat(translator.locale, { month: 'short', year: 'numeric' }).format(start);
-  return translator.t('ui.nav.week_header', { week: weekNumber(start, start.getDay()).week, month });
+  return translator.t('ui.nav.week_header', { week: weekNumber(start, weekStartDay).week, month });
 }
 
 /** A date's day as `YYYY-MM-DD`, what the `date` attribute takes. */

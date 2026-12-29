@@ -218,7 +218,7 @@ describe('weekNumber', () => {
   });
 
   it('numbers Sunday weeks as Bryntum’s headers do: by their fourth day, a Wednesday', () => {
-    expect(weekNumber(day(2026, 12, 16), 0)).toEqual({ week: 50, year: 2026 }); // the header's "w.50"
+    expect(weekNumber(day(2026, 12, 16), 0)).toEqual({ week: 50, year: 2026 }); // the header's "Week 50"
     expect(weekNumber(day(2026, 6, 14), 0)).toEqual({ week: 24, year: 2026 });
     expect(weekNumber(day(2026, 12, 29), 0)).toEqual({ week: 52, year: 2026 }); // Sun 27 – Sat 2
     expect(weekNumber(day(2027, 1, 3), 0)).toEqual({ week: 1, year: 2027 }); // Sun 3 – Sat 9
@@ -251,11 +251,15 @@ describe('periodTitle', () => {
 describe('weekHeader', () => {
   it('names a week by its number and the month it begins in, in the element’s language', () => {
     const [en, de] = [createTranslator('en'), createTranslator('de')];
-    expect(weekHeader(day(2026, 12, 27), en)).toBe('Week 52 · Dec 2026');
-    expect(weekHeader(day(2027, 1, 3), en)).toBe('Week 1 · Jan 2027');
-    expect(weekHeader(day(2026, 12, 28), de)).toBe('KW 53 · Dez. 2026'); // to 3 January
-    expect(weekHeader(day(2027, 1, 4), de)).toBe('KW 1 · Jan. 2027');
-    expect(weekHeader(day(2027, 3, 1), de)).toBe('KW 9 · März 2027');
+    expect(weekHeader(day(2026, 12, 27), en, 0)).toBe('Week 52 · Dec 2026');
+    expect(weekHeader(day(2027, 1, 3), en, 0)).toBe('Week 1 · Jan 2027');
+    expect(weekHeader(day(2026, 12, 28), de, 1)).toBe('KW 53 · Dez. 2026'); // to 3 January
+    expect(weekHeader(day(2027, 1, 4), de, 1)).toBe('KW 1 · Jan. 2027');
+    expect(weekHeader(day(2027, 3, 1), de, 1)).toBe('KW 9 · März 2027');
+    // The axis's first cell may begin in the middle of a week: it's that week's all the same, not the next one's.
+    expect(weekHeader(day(2027, 1, 29), de, 1)).toBe('KW 4 · Jan. 2027');
+    expect(weekHeader(day(2027, 7, 2), de, 1)).toBe('KW 26 · Juni 2027'); // begun on 28 June
+    expect(weekHeader(day(2027, 1, 2), en, 0)).toBe('Week 52 · Dec 2026');
   });
 });
 

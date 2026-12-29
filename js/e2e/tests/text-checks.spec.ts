@@ -34,7 +34,7 @@ const SKIP: readonly string[] = [
   '.b-cal-cell-overflow', // Calendar's "+2 more"
   '.b-cal-agenda-header', // the agenda's Date, Time and Event
   '.b-aria-live-el', // Grid's announcements for screen readers: "No rows match filter."
-  '.b-sch-header-text', // the time axis's headers, in Bryntum's formats: "w.50 Dec 2026"
+  '.b-lowest .b-sch-header-text', // the time axis's days and hours, in Bryntum's formats: "Mo 14"
   '.b-menu-item[data-ref="deleteEvent"]', // the booking menu's Delete, Scheduler's own item
   // Grid's header menu: its own items (the column picker's submenu lists our column titles, which stay in)
   ...['toggleFilterBar', 'columnPicker', 'hideColumn', 'resizeColumn', 'sortAsc', 'sortDesc', 'multiSort'].map(

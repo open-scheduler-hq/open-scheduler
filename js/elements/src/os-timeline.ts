@@ -1433,7 +1433,7 @@ export class OsTimeline extends HTMLElement {
   /** The scale of `view`, with the days of a week and a month as wide as the page wants them (`--os-day-width`). */
   #preset(view: View): Record<string, unknown> {
     return viewPreset(view, pixels(this.#pageValue('--os-day-width')), (start) =>
-      weekHeader(start, this.#plugins.translator),
+      weekHeader(start, this.#plugins.translator, this.#weekStart()),
     );
   }
 

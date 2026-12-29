@@ -36,7 +36,7 @@ test.beforeEach(async ({ page }) => {
     const write = request.method() !== 'GET' && pathname.startsWith('/scheduler/v1/bookings');
     if (write && !searchParams.has('dry_run')) writes.push(`${request.method()} ${request.postData()}`);
   });
-  // The month opens on a day that keeps the 30th on screen, so a new width would move it.
+  // On the 23rd the month opens far enough on to have the 30th, a week later, on screen: a new width would move it.
   await page.clock.setFixedTime(new Date('2026-12-23T10:00:00Z'));
 });
 
