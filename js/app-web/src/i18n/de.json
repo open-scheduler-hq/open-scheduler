@@ -2697,7 +2697,7 @@
   "app.equipment.import.backToSort": "Zurück zu Kategorien und Orten",
   "app.equipment.import.checkStep": "3. Prüfen und importieren",
   "app.equipment.import.checkStepLast": "4. Prüfen und importieren",
-  "app.equipment.import.slow": "Bei so vielen Zeilen kann das eine Minute oder länger dauern. Lassen Sie die Seite offen.",
+  "app.equipment.import.slow": "Bei so vielen Zeilen kann das ein bis zwei Minuten dauern. Lassen Sie die Seite offen. Bis es fertig ist, können andere vielleicht nichts speichern.",
   "app.equipment.import.newCategories": "{count, plural, one {Neue Kategorie: {names}.} other {Neue Kategorien: {names}.}}",
   "app.equipment.import.newPlaces": "Neu im Baum: {names}.",
   "app.equipment.import.newIds": "{count, plural, one {# Zeile hat keine ID und bekommt eine neue.} other {# Zeilen haben keine ID und bekommen neue.}} Dieselbe Datei noch einmal zu importieren, würde sie noch einmal hinzufügen.",

@@ -201,13 +201,15 @@ you add or edit opens in a dialog over it, and the tree stays as you left it.
 
 ## Moving over from Snipe-IT
 
-Snipe-IT's own CSV export goes into the catalogue as it is. Nothing in the file needs editing.
+Snipe-IT's own CSV export goes into the catalogue as it is, without editing the file. Only a name of more than 200
+characters has to be shortened first: the check names its line.
 
 1. **Export from Snipe-IT.** "Reports" → "Custom Asset Report" is the better way: it holds every asset. The export
    button over the list of assets works too, but it saves only the columns and the page of the list you see: show all
    rows first. The columns are recognized when Snipe-IT is set to English or German while you export; you can change
    its language in your profile there. In a file in another language, choose the columns yourself in step 3, the status
-   among them, so that archived assets stay out.
+   among them, so that archived assets stay out. When you include deleted assets in the report, tick its column
+   "Deleted" too: without it nothing in the file says which ones they are, and they come in like the others.
 2. **Choose the file.** In the Catalogue, press "Import a CSV file" and choose it.
 3. **Its columns.** Each shows what it becomes, and you can change it:
 
@@ -223,27 +225,43 @@ Snipe-IT's own CSV export goes into the catalogue as it is. Nothing in the file 
    | Status, Deleted | only choose which assets come in |
    | anything else | left out; a custom field that is named like a field of yours goes into it |
 
-4. **Categories and places.** Retired, archived and deleted assets are left out unless you tick them. All others become
-   items that can be booked, also broken or missing ones, so untick those too if you like. Each of Snipe-IT's categories
-   goes into yours of the same name; one you don't have is made, for loan items unless you choose another kind, or left
-   out. A location is looked for in the tree by its name; the ones that are missing become sites, or groups inside a
-   site you choose, or aren't added.
+4. **Categories and places.** What is gone or can't be lent starts out unticked: deleted assets, and every status that
+   Snipe-IT's report calls archived or undeployable. The export of the list doesn't say that of a status, so there its
+   name decides: archived, retired, lost, stolen, sold, scrapped and the like. Tick a status to import its assets all
+   the same. What you import can be booked, so look for broken or missing ones among the rest and untick them. Each of
+   Snipe-IT's categories goes into yours of the same name; one you don't have is made, for loan items unless you choose
+   another kind, or left out. A location is looked for in the tree by its name; the ones that are missing become sites,
+   or groups inside a site you choose, or aren't added.
 5. **Check and import.** You see every item with its line in the file before anything is changed. All of them are
-   imported, or none. With thousands of rows, the check and the import each take up to a minute.
+   imported, or none. With thousands of rows, the check and the import each take a minute or two; see
+   [Large files](#large-files).
 
 - **Who has an asset isn't imported.** Names, user names, email addresses and everything else the file says about people
   are neither offered nor sent; the page lists those columns. The report has two columns "Notes", one about the person
-  who has the asset and one about the asset: only the asset's is taken. Everyone who can see an item can read its
-  description, so check that your own notes say nothing about people.
+  who has the asset and one about the asset: only the asset's is taken. When the file has one "Notes" alone and it
+  stands before the status, it may be the person's: it's left out unless you choose it. Everyone who can see an item
+  can read its description, so check that your own notes say nothing about people.
 - **Loans that are out now** don't come over: enter them at the desk, or import once they're back.
 - **Importing again.** The same or a newer export changes the items it made instead of adding them twice, as long as
   their asset tags stay the same. An item keeps its category, and an item whose asset is gone from the file stays: retire
-  or delete it yourself.
+  or delete it yourself. A row without an asset tag gets an ID of its own each time, so importing the file again would
+  add its item again; the check says how many such rows there are.
 - **Pictures, purchase details, warranties, audits, licenses, accessories and consumables** aren't imported.
-- **Large files.** At most 5,000 rows, 5 MB and 100 categories in one file, and 500 new places. Split a larger one, for
-  example by company or category in Snipe-IT's report, and import the parts one after the other.
 
 A new category has the usual rules of its kind. Look at them in Settings before people book.
+
+### Large files
+
+- At most 5,000 rows, 5 MB and 100 categories in one file, and 500 new places. Split a larger one, for example by
+  company or category in Snipe-IT's report, and import the parts one after the other.
+- **On SQLite nobody else can save anything while a check or an import runs.** Whoever tries waits, and after half a
+  minute is asked to try again in a minute; reading goes on. Import thousands of rows when few people work, or run Open
+  Scheduler on PostgreSQL: there people go on booking, and only other changes of the catalogue's tree and categories
+  wait.
+- **A reverse proxy** may give up earlier than the import: many wait 60 seconds for an answer. The page then says that
+  the server couldn't be reached or answered with an error, but the import goes on to its end. Look into the Catalogue
+  before you import again. To avoid it, let the proxy wait five minutes for Open Scheduler (nginx:
+  `proxy_read_timeout 300s;`).
 
 ## Qualifications
 

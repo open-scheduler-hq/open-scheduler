@@ -2697,7 +2697,7 @@
   "app.equipment.import.backToSort": "Back to categories and places",
   "app.equipment.import.checkStep": "3. Check and import",
   "app.equipment.import.checkStepLast": "4. Check and import",
-  "app.equipment.import.slow": "With this many rows it can take a minute or more. Leave the page open.",
+  "app.equipment.import.slow": "With this many rows it can take a minute or two. Leave the page open. Until it’s done, others may not be able to save anything.",
   "app.equipment.import.newCategories": "{count, plural, one {New category: {names}.} other {New categories: {names}.}}",
   "app.equipment.import.newPlaces": "New in the tree: {names}.",
   "app.equipment.import.newIds": "{count, plural, one {# row has no ID and gets a new one.} other {# rows have no ID and get new ones.}} Importing the same file again would add {count, plural, one {it} other {them}} once more.",
