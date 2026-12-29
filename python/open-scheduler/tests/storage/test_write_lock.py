@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine, event, select, text
 
+import open_scheduler.storage.db as storage
 from open_scheduler.storage import Database
 from open_scheduler.storage.db import _enable_sqlite_foreign_keys, database_busy
 from open_scheduler.storage.models import (
@@ -274,21 +275,97 @@ def test_series_writers_take_turns_and_occurrences_still_insert(db: Database) ->
 
 
 def test_a_write_that_wont_wait_is_refused_at_once(tmp_path: Path) -> None:
-    """`system_write(wait=False)`, for what may as well be written later: SQLite's writers wait half a minute, and one
-    that isn't worth it doesn't. The connection waits again afterwards."""
+    """`system_write(wait=0)`, for what may as well be written later: SQLite's writers wait half a minute, and one that
+    isn't worth it doesn't. The connection waits again afterwards."""
     db = Database(f"sqlite:///{tmp_path / 'os.db'}")
     with db.system_write() as connection:
         connection.exec_driver_sql("CREATE TABLE t (v INTEGER)")
     with db.system_write():
         started = time.monotonic()
-        with pytest.raises(Exception) as raised, db.system_write(wait=False):
+        with pytest.raises(Exception) as raised, db.system_write(wait=0):
             pass
         assert time.monotonic() - started < 5
     assert database_busy(raised.value)
     assert not database_busy(ValueError("database is locked"))
-    with db.system_write(wait=False) as connection:
+    with db.system_write(wait=0) as connection:
         assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar() == 30000
         connection.exec_driver_sql("INSERT INTO t VALUES (1)")
     with db.engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT v FROM t").scalar() == 1
+    db.engine.dispose()
+
+
+def busy_writer(db: Database, took: list[float]) -> None:
+    """Try a write while another one holds the lock; `took`: how long until it was refused as busy."""
+    started = time.monotonic()
+    with pytest.raises(Exception) as raised, db.system_write():
+        raise AssertionError("another write held the lock")
+    assert database_busy(raised.value), raised.value
+    took.append(time.monotonic() - started)
+
+
+def test_writes_that_wait_leave_the_connections_to_the_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """They stand in line for SQLite's write lock without a connection, all but the first; and each waits its time
+    once, not once in line and once more at SQLite."""
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 1500)
+    db = Database(f"sqlite:///{tmp_path / 'line.db'}")
+    took: list[float] = []
+    with db.system_write():
+        writers = [threading.Thread(target=busy_writer, args=(db, took)) for _ in range(20)]
+        for writer in writers:
+            writer.start()
+        time.sleep(0.3)
+        assert db.engine.pool.checkedout() == 2  # type: ignore[attr-defined]  # who writes, and who is next
+        started = time.monotonic()
+        with db.engine.connect() as connection:
+            assert connection.scalar(text("SELECT 1")) == 1
+        assert time.monotonic() - started < 0.5
+        for writer in writers:
+            writer.join(10)
+    assert len(took) == 20 and min(took) > 1.4 and max(took) < 2.5, took
+    with db.system_write() as connection:  # the line is as before
+        connection.execute(text("CREATE TABLE t (x)"))
+    db.engine.dispose()
+
+
+def test_a_long_line_is_refused_sooner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each waiting write holds one of the server's threads, which the reads need too: once many wait, those that come
+    after them wait a few seconds only."""
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 1500)
+    monkeypatch.setattr(storage, "_PATIENT", 3)
+    monkeypatch.setattr(storage, "_SOONER", 0.2)
+    db = Database(f"sqlite:///{tmp_path / 'line.db'}")
+    first: list[float] = []
+    later: list[float] = []
+    with db.system_write():
+        waiting = [threading.Thread(target=busy_writer, args=(db, first)) for _ in range(3)]
+        for writer in waiting:
+            writer.start()
+        time.sleep(0.2)
+        after = [threading.Thread(target=busy_writer, args=(db, later)) for _ in range(4)]
+        for writer in after:
+            writer.start()
+        for writer in [*waiting, *after]:
+            writer.join(10)
+    assert len(first) == 3 and min(first) > 1.4, first
+    assert len(later) == 4 and max(later) < 1, later
+    db.engine.dispose()
+
+
+def test_a_burst_of_short_writes_all_go_through(tmp_path: Path) -> None:
+    db = Database(f"sqlite:///{tmp_path / 'line.db'}")
+    with db.system_write() as connection:
+        connection.execute(text("CREATE TABLE t (x)"))
+
+    def add(n: int) -> None:
+        with db.system_write() as connection:
+            connection.execute(text("INSERT INTO t VALUES (:n)"), {"n": n})
+
+    writers = [threading.Thread(target=add, args=(n,)) for n in range(60)]
+    for writer in writers:
+        writer.start()
+    for writer in writers:
+        writer.join(30)
+    with db.engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM t")) == 60
     db.engine.dispose()

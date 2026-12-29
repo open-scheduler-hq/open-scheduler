@@ -217,9 +217,10 @@ change them. Beside `open-scheduler.db` there are then two more files while the 
 - On a file system that refuses the mode, or with a read-only file, the app logs a warning once and works without it.
 - A change that was confirmed survives a crash and a power cut: each one is synced to the disk.
 - **One change at a time.** While a large import runs, which can take a minute or two for thousands of rows, everybody
-  can go on reading, but another change waits for it. After half a minute it's refused, nothing of it is saved, and the
-  page asks to try again in a minute (the API answers 503 `database.busy` with `Retry-After`). So import large files
-  when few people work, or use PostgreSQL, where people go on booking meanwhile.
+  can go on reading, but another change waits for it. After half a minute (a few seconds once twenty others wait) it's
+  refused, the refused write kept nothing, and the page asks to try again in a minute (the API answers 503
+  `database.busy` with `Retry-After`). So import large files when few people work, or use PostgreSQL, where people go
+  on booking meanwhile.
 
 ## Kubernetes (Helm)
 

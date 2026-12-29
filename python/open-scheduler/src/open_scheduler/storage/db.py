@@ -7,9 +7,10 @@ import os
 import re
 import sqlite3
 import threading
+import time
 import uuid
 from collections.abc import Callable, Generator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -40,7 +41,10 @@ _SUPPORTED = ("sqlite", "postgresql")
 # How long a SQLite writer waits for the write lock before "database is locked": the driver's own 5 s is too short
 # behind a slow authorize hook, a big template apply or a worker's job.
 _SQLITE_BUSY_TIMEOUT_MS: Final = 30_000
-_LOCKED: Final = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)  # the primary codes of "database is locked"
+# How many of our writes wait that long at once. Each holds one of the server's threads (40), and so does each read:
+# those that come after them wait `_SOONER` seconds only.
+_PATIENT = 20
+_SOONER = 5.0
 _log = logging.getLogger(__name__)
 
 
@@ -82,20 +86,67 @@ def lowercase(s: Session) -> Callable[[Any], Any]:
 
 def database_busy(error: BaseException) -> bool:
     """Whether SQLite refused a statement because another connection held its one write lock too long ("database is
-    locked"), as SQLAlchemy raises it or the driver itself. The write kept nothing and can be tried again."""
+    locked"), as SQLAlchemy raises it or the driver itself. The write kept nothing and can be tried again. Not
+    `SQLITE_LOCKED` ("database table is locked"): that is our own connection in its own way, and stays so."""
     cause = error.orig if isinstance(error, DBAPIError) else error
     code: object = getattr(cause, "sqlite_errorcode", None)
-    return isinstance(cause, sqlite3.OperationalError) and isinstance(code, int) and code & 0xFF in _LOCKED
+    # The primary code: the extended ones, such as `SQLITE_BUSY_SNAPSHOT`, say more in the bits above it.
+    return isinstance(cause, sqlite3.OperationalError) and isinstance(code, int) and code & 0xFF == sqlite3.SQLITE_BUSY
 
 
-def _begin_if_free(dbapi: sqlite3.Connection) -> None:
-    """BEGIN IMMEDIATE without waiting for another write; the connection's later ones wait as before."""
+def _busy() -> sqlite3.OperationalError:
+    """SQLite's own refusal, for a write that waited its time without getting as far as SQLite."""
+    error = sqlite3.OperationalError("database is locked")
+    error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+    error.sqlite_errorname = "SQLITE_BUSY"
+    return error
+
+
+def _begin_immediate(dbapi: sqlite3.Connection, wait: float | None) -> None:
+    """BEGIN IMMEDIATE, waiting up to `wait` seconds for another write (None: as long as the connection's own
+    `busy_timeout` says); the connection's later statements wait as before. Nothing inside a transaction."""
+    if dbapi.in_transaction:
+        return
+    if wait is None:
+        dbapi.execute("BEGIN IMMEDIATE")
+        return
     timeout = int(dbapi.execute("PRAGMA busy_timeout").fetchone()[0])
-    dbapi.execute("PRAGMA busy_timeout=0")
+    dbapi.execute(f"PRAGMA busy_timeout={round(wait * 1000)}")
     try:
         dbapi.execute("BEGIN IMMEDIATE")
     finally:
         dbapi.execute(f"PRAGMA busy_timeout={timeout}")
+
+
+class _Line:
+    """Where this process's writes wait for a SQLite file's one write lock. The first in line asks SQLite for it, on a
+    connection; the others wait behind it without one. Otherwise a long write, such as a large import, would leave
+    the reads nothing to read on: fifteen waiting writes take every connection of the pool."""
+
+    def __init__(self) -> None:
+        self._first = threading.Lock()  # held by the write that asks SQLite, until it has its answer
+        self._waiting = 0
+        self._counting = threading.Lock()
+
+    @contextmanager
+    def turn(self, wait: float) -> Generator[float]:
+        """Be the first in line, which may take `wait` seconds, or `_SOONER` once `_PATIENT` writes wait; gives the
+        seconds left to ask SQLite in. `database_busy` tells the error when the time is up."""
+        with self._counting:
+            if self._waiting >= _PATIENT:
+                wait = min(wait, _SOONER)
+            self._waiting += 1
+        until = time.monotonic() + wait
+        try:
+            if not self._first.acquire(timeout=wait):
+                raise _busy()
+            try:
+                yield max(0.0, until - time.monotonic())
+            finally:
+                self._first.release()
+        finally:
+            with self._counting:
+                self._waiting -= 1
 
 
 def _enable_sqlite_foreign_keys(dbapi_connection: Any, connection_record: object) -> None:
@@ -260,6 +311,7 @@ class Database:
     it, and calls `hide_server_detail`."""
 
     def __init__(self, url_or_engine: str | URL | Engine, *, hide_parameters: bool | None = None) -> None:
+        self._line: _Line | None = None
         if isinstance(url_or_engine, Engine):
             if hide_parameters:
                 raise ValueError("hide_parameters is for an engine Database creates: pass it to your create_engine")
@@ -274,7 +326,8 @@ class Database:
             if self.engine.dialect.name == "sqlite":
                 # Our own engine: the file the owner's alone, made so before SQLite opens it; a write-ahead log;
                 # foreign keys, which back the tenant guard (spec §2.1); and 30 s for a writer to wait for the write
-                # lock.
+                # lock, in a line that leaves the readers their connections.
+                self._line = _Line()
                 if (path := _sqlite_file(url)) is not None and os.name == "posix":
                     event.listen(self.engine, "do_connect", _OwnerOnly(path))
                 event.listen(self.engine, "connect", _WriteAheadLog())
@@ -341,22 +394,30 @@ class Database:
                 _log.exception("a jobs listener failed")
 
     @contextmanager
-    def system_write(self, *, wait: bool = True) -> Generator[Connection]:
+    def _turn(self, wait: float | None) -> Generator[float | None]:
+        """A write's turn to ask SQLite for its write lock, on a connection it takes only then (`_Line`): how long it
+        may still wait. PostgreSQL and a host's own engine have no line: `wait` as it is."""
+        if self._line is None:
+            yield wait
+            return
+        with self._line.turn(_SQLITE_BUSY_TIMEOUT_MS / 1000 if wait is None else wait) as left:
+            yield left
+
+    @contextmanager
+    def system_write(self, *, wait: float | None = None) -> Generator[Connection]:
         """A write transaction on the engine, outside any tenant, for the system tables (`os_job`, M3 spec §7.1):
         READ COMMITTED on PostgreSQL, BEGIN IMMEDIATE on SQLite, as `begin_write`. Commits when the block ends, rolls
-        back if it raises. `wait=False`, for what may as well be written later: while another write holds SQLite's
-        write lock it raises at once (`database_busy` tells), instead of waiting for half a minute."""
-        with self.engine.connect() as connection:
-            if self.dialect_name == "postgresql":
-                connection.execution_options(isolation_level="READ COMMITTED")
-            with connection.begin():
+        back if it raises. `wait`, for what isn't worth half a minute: how many seconds to wait at most while another
+        write holds SQLite's write lock, 0 for not at all; then it raises (`database_busy` tells)."""
+        with ExitStack() as open_:
+            with self._turn(wait) as left:
+                connection = open_.enter_context(self.engine.connect())
+                if self.dialect_name == "postgresql":
+                    connection.execution_options(isolation_level="READ COMMITTED")
+                open_.enter_context(connection.begin())
                 if self.dialect_name == "sqlite":
-                    dbapi = cast(sqlite3.Connection, connection.connection.dbapi_connection)
-                    if not dbapi.in_transaction and wait:
-                        dbapi.execute("BEGIN IMMEDIATE")
-                    elif not dbapi.in_transaction:
-                        _begin_if_free(dbapi)
-                yield connection
+                    _begin_immediate(cast(sqlite3.Connection, connection.connection.dbapi_connection), left)
+            yield connection
 
     def _announce(self, tenant_id: str, last_seq: int) -> None:
         """`NOTIFY` in a transaction of its own, outside the write's, on a connection of the engine's pool."""
@@ -382,21 +443,20 @@ class Database:
         tenant's table raises `TenantNotSetError`. Plugins reach it through `scheduler.system_read()`."""
         return self._sessions()
 
-    def begin_write(self, s: OSSession) -> None:
+    def begin_write(self, s: OSSession, *, wait: float | None = None) -> None:
         """Start a write transaction. Must be the first thing the session does in this transaction.
 
         PostgreSQL: READ COMMITTED on our connection, whatever the engine's default (row locks then see the latest
-        committed rows). SQLite: BEGIN IMMEDIATE, so no other writer can slip in between check and write.
+        committed rows). SQLite: BEGIN IMMEDIATE, so no other writer can slip in between check and write; `wait` as
+        `system_write`'s.
         """
         if s.in_transaction():
             raise RuntimeError("begin_write must be called before the session runs any statement")
         if self.dialect_name == "postgresql":
             s.connection(execution_options={"isolation_level": "READ COMMITTED"})
             return
-        connection = s.connection()
-        dbapi = cast(sqlite3.Connection, connection.connection.dbapi_connection)
-        if not dbapi.in_transaction:
-            dbapi.execute("BEGIN IMMEDIATE")
+        with self._turn(wait) as left:
+            _begin_immediate(cast(sqlite3.Connection, s.connection().connection.dbapi_connection), left)
 
     def lock_resources(self, s: OSSession, ids: Sequence[uuid.UUID]) -> None:
         """Lock the resources' rows in id order (no deadlocks). On SQLite, BEGIN IMMEDIATE already serializes."""

@@ -3,7 +3,9 @@ the API answers 503 `database.busy` with `Retry-After`, on every route, and noth
 
 import logging
 import sqlite3
+import time
 from collections.abc import Generator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
@@ -99,6 +101,56 @@ def test_only_a_locked_database_is_busy(app: FastAPI, client: TestClient, tmp_pa
     holder.execute("BEGIN IMMEDIATE")
     problem(client.get("/v1/locked"), 503, "database.busy")
     holder.close()
+
+
+def test_a_table_we_hold_ourselves_is_a_fault_of_ours(app: FastAPI, client: TestClient, tmp_path: Path) -> None:
+    """SQLite calls that "locked" too, but nobody else holds it: trying again would never help, so it's a 500."""
+
+    @app.get("/v1/ours")
+    def ours() -> None:  # pyright: ignore[reportUnusedFunction]
+        connection = sqlite3.connect(tmp_path / "ours.db", isolation_level=None)
+        try:
+            connection.execute("CREATE TABLE t (x)")
+            connection.execute("INSERT INTO t VALUES (1), (2)")
+            reading = connection.execute("SELECT x FROM t")
+            reading.fetchone()
+            connection.execute("DROP TABLE t")
+        finally:
+            connection.close()
+
+    problem(client.get("/v1/ours"), 500, "internal_error")
+
+
+@pytest.mark.parametrize("many", [20, 45])
+def test_reads_go_on_however_many_writes_wait(
+    sqlite_template: Path, tmp_path: Path, hooks: HeaderHooks, monkeypatch: pytest.MonkeyPatch, many: int
+) -> None:
+    """More writes than the pool has connections (15), and than the server has threads (40): they mustn't take from the
+    reads what those need. Every write is refused as busy, none for want of a connection."""
+    wait, sooner = 3.0, 0.5
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", int(wait * 1000))
+    monkeypatch.setattr(storage, "_SOONER", sooner)
+    path = tmp_path / "busy.db"
+    path.write_bytes(sqlite_template.read_bytes())
+    db = Database(f"sqlite:///{path}")
+    app = create_app(db, hooks, load_entry_points=False, run_jobs=False)
+    with (
+        TestClient(app, headers={"X-User": "alice"}, raise_server_exceptions=False) as client,
+        ThreadPoolExecutor(many) as people,
+    ):
+        client.get("/v1/workspaces")
+        with somebody_writes(db):
+            started = time.monotonic()
+            writes = [people.submit(client.post, "/v1/workspaces", json={"name": f"Lab {n}"}) for n in range(many)]
+            time.sleep(0.2)
+            asked = time.monotonic()
+            assert client.get("/v1/workspaces").json()["items"] == []
+            assert time.monotonic() - asked < sooner + 0.5  # not until the writes have given up
+            for write in writes:
+                problem(write.result(), 503, "database.busy")
+            assert time.monotonic() - started < 2 * wait
+        assert create(client, "/workspaces", {"name": "Lab"})["name"] == "Lab"
+    db.engine.dispose()
 
 
 def test_the_document_names_it(app: FastAPI) -> None:

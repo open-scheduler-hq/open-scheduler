@@ -83,7 +83,7 @@ def noting(database: Database, work: Callable[[Session], int]) -> int:
     rows `work` wrote. It never holds the request up: while another write has SQLite's one write lock, such as a large
     import, nothing is written and a later request does it."""
     try:
-        with database.system_write(wait=False) as connection, Session(bind=connection) as s:
+        with database.system_write(wait=0) as connection, Session(bind=connection) as s:
             return work(s)
     except Exception as error:
         if not database_busy(error):
