@@ -931,3 +931,54 @@ for (const [view, narrow, wide, period, dayWidth] of [
     });
   }
 }
+
+/** Scrolls the days by `px` in steps, as a wheel does. */
+async function scrollBy(page: Page, px: number): Promise<void> {
+  const days = page.locator('os-timeline .b-grid-sub-grid-normal');
+  for (let done = 0; done !== px; done += Math.sign(px) * 120) {
+    await days.evaluate((node, by) => {
+      node.scrollLeft += by;
+    }, Math.sign(px) * 120);
+    await page.waitForTimeout(50);
+  }
+  await page.waitForTimeout(1000); // a jump may come late
+}
+
+for (const [view, first, on, back] of [
+  ['month', '2026-12-01', '2026-12-31', '2026-11-01'],
+  ['week', '2026-12-13', '2026-12-25', '2026-12-01'],
+] as const) {
+  for (const [screen, width] of [
+    [[3840, 2160], 1400],
+    [[3840, 2160], 3800],
+    [[2560, 1440], 2500],
+  ] as const) {
+    test(`a ${view} in a window moved from a laptop to a screen of ${screen[0]} px, ${width} px wide there, stays in its days as it is scrolled`, async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        const size = { width: 1440, height: 900 };
+        Object.defineProperties(Screen.prototype, {
+          width: { get: () => size.width },
+          height: { get: () => size.height },
+        });
+        Object.assign(window, { moveTo: (width: number, height: number) => Object.assign(size, { width, height }) });
+      });
+      await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z')); // a Friday
+      await page.setViewportSize({ width: 1400, height: 800 });
+      await open(page, `locale=en&view=${view}`);
+      await expect(treeRows(page).first()).toBeVisible();
+      await opensOn(page, first);
+      await page.waitForTimeout(600);
+      await page.evaluate(([width, height]) => window.moveTo(width, height), screen);
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(600);
+      expect((await onScreen(page))[0], 'on the other screen').toBe(`${first} 00:00`);
+      // 1,200 px: 30 days of a month, 12 of a week.
+      await scrollBy(page, 1200);
+      expect((await onScreen(page))[0], 'scrolled on').toBe(`${on} 00:00`);
+      await scrollBy(page, -2400);
+      expect((await onScreen(page))[0], 'scrolled back').toBe(`${back} 00:00`);
+    });
+  }
+}
