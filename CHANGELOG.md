@@ -66,7 +66,7 @@ differently there too: see the end of Changed, and Fixed.
 - **A room or an item can be booked every day, weekday, week, two weeks or month.** The form says how many times that is
   and which of them aren't free, books the others and says which were left out. On My bookings such a booking says
   "Repeats", and "Cancel booking" asks whether to cancel only this one or all that are still to come.
-- **Members shows who administers the organization**, with "Make an administrator" and "Take administration away".
+- **Members shows who administers the organization**, with "Make an organization admin" and "Take administration away".
   Giving someone a role says what it allows, and what it doesn't.
 - **"Report sick" on My leave** opens the form with sick leave for today, or for your next working day.
 - **The Team calendar says who is off next week**, with the days, under who is off today.
@@ -257,8 +257,6 @@ differently there too: see the end of Changed, and Fixed.
 - **Users, members and the search for people are ordered by name**, in the app and in the API, not by when each was
   added. A page's cursor from before the update starts the list again.
 - **The imports of people and of items take the same steps in the same words.**
-- **A member who administers the organization is marked "Organization admin"**, as the page is named, not
-  "Administrator".
 - **A stop during a migration, or with jobs still running, says so in one line** and ends the server with exit code 1,
   not with a traceback. No migration is left half applied.
 
