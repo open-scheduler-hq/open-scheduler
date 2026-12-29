@@ -791,7 +791,8 @@ describe('booking from the list', () => {
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.click(dialog.getByRole('button', { name: 'Book' }));
     const status = await screen.findByText(/Booked: Microscope/);
-    expect(within(status).getByRole('link').getAttribute('href')).toMatch(/[?&]booking=b-new$/);
+    // The dialog that closes hides the page from roles a moment longer.
+    expect((await within(status).findByRole('link')).getAttribute('href')).toMatch(/[?&]booking=b-new$/);
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(finds().length).toBeGreaterThan(before));
     const sent = api.requests.filter((request) => request.method === 'POST' && !isDryRun(request)).at(-1);
