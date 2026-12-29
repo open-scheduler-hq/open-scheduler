@@ -2363,7 +2363,7 @@ registry, so a plugin can register before or after the element is on the page. T
 | `messages` | `{ locale, entries }` | texts for its keys and codes, in a language such as `de` |
 | `barText` | `render(ctx)`: a string, or null for none | a line under a booking's name on its bar; the first contribution with a text wins |
 | `barName` | `render(ctx)`: a string, or null for none | a booking's name on its bar and calendar entry, in place of its type's; the first contribution with a text wins |
-| `resourceNote` | `render(ctx)`: a string, or null for none; `ctx.resource` is the row's resource | a few words under a resource's name in the timeline's rows, e.g. that it is retired; the first contribution with a text wins |
+| `resourceNote` | `render(ctx)`: a string, or null for none; `ctx.resource` is the row's resource | a few words under a resource's name in the timeline's rows, e.g. that it is retired, and in the name's tooltip, which has them whole; the first contribution with a text wins |
 | `tooltipLines` | `render(ctx)`: `[label, value]` pairs | lines in a booking's tooltip, each label in bold |
 | `bookingActions` | `{ label, visible(ctx)?, run(ctx) }` | items in the booking menu, after the core's |
 | `toolbarActions` | `{ label, visible(ctx)?, run(ctx) }` | buttons in the toolbar above the timeline, after its own controls (section 16) |
