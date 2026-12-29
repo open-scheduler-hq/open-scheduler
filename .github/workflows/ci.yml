@@ -1,9 +1,9 @@
-# Every push and pull request (spec §9): Python on the oldest and the newest supported versions on SQLite, and with the
-# lowest versions of its packages; the Django and Flask examples; TypeScript on Node 24; the end-to-end tests in Chromium
-# and WebKit; the engine's image, UI-only mode (M6 spec §4.3) and the Django and Flask examples' pages; service mode (the
-# Spring Boot example and the engine under compose); the app's image, its Compose files and its Helm chart; and the drift
-# checks. PostgreSQL has a workflow of its own (postgres.yml), each night. Actions are pinned to commit SHAs, with the
-# release they belong to in a comment.
+# Every push and pull request (spec §9), but one run for a Dependabot branch, its pull request's: Python on the oldest
+# and the newest supported versions on SQLite, and with the lowest versions of its packages; the Django and Flask
+# examples; TypeScript on Node 24; the end-to-end tests in Chromium and WebKit; the engine's image, UI-only mode (M6
+# spec §4.3) and the Django and Flask examples' pages; service mode (the Spring Boot example and the engine under
+# compose); the app's image, its Compose files and its Helm chart; and the drift checks. PostgreSQL has a workflow of
+# its own (postgres.yml), each night. Actions are pinned to commit SHAs, with the release they belong to in a comment.
 #
 # GitHub runs 20 jobs of an organization on its Free plan at once (docs.github.com/en/actions/reference/limits); the
 # others wait. So the long jobs are divided into parts, and there are 20 jobs that start at once: the long ones, the
