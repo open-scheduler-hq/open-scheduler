@@ -550,10 +550,13 @@ for (const run of RUNS) {
         await book();
         wanted.push(`${roomDay} 10:00–11:00`);
       }
-      // Of the plugins' toolbar buttons only these two are here, in one menu where the line is short, beside "Book".
+      // Of the plugins' toolbar buttons only the file and the feed are here, in one menu beside "Book".
       await expect(ben.locator('os-calendar .b-day-view-day-detail').first()).toBeVisible();
-      const plugins = planMenu(ben, t) ? [''] : [t('ui.csv.export'), t('ui.ics.subscribe')];
-      await expect(ben.locator('[data-page-actions] button')).toHaveText([...plugins, t('app.equipment.rooms.book')]);
+      await expect(ben.locator('[data-page-actions] button')).toHaveText(['', t('app.equipment.rooms.book')]);
+      await planMenu(ben, t)?.click();
+      await expect(ben.getByRole('menuitem')).toHaveText([t('ui.csv.export'), t('ui.ics.subscribe')]);
+      await ben.keyboard.press('Escape');
+      await expect(ben.getByRole('menu')).toHaveCount(0);
       await speaksEquipment(ben);
       const bookings = await library<{ items: { start: string; end: string; status: string }[] }>(
         'GET',
