@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { type Booking, createApiClient, TimelineController } from '@open-scheduler/core';
+import { type Booking, createApiClient, type Schemas, TimelineController } from '@open-scheduler/core';
 import { describe, expect, it } from 'vitest';
 import { type PluginsHost, ViewPlugins } from '../src/views/view-plugins';
 
@@ -106,5 +106,23 @@ describe('ViewPlugins: a booking’s context', () => {
     });
     expect(plugins.barName(context)).toBe('Team sync');
     expect(plugins.barName(() => undefined)).toBe('');
+  });
+
+  it('gives a row the note a plugin has about its resource, from a copy of it; none where there is no resource', () => {
+    const plugins = listed([]);
+    const camera = { id: 'r1', name: 'Old camera', active_until: '2026-12-28' } as Schemas['ResourceOut'];
+    expect(plugins.resourceNote(() => camera)).toBe('');
+    plugins.registry.add('resourceNote', {
+      id: 'until',
+      plugin: 't',
+      render: ({ resource, workspaceId }) => {
+        const said = `${workspaceId}: until ${resource.active_until}`;
+        (resource as { active_until: unknown }).active_until = null;
+        return said;
+      },
+    });
+    expect(plugins.resourceNote(() => camera)).toBe('w1: until 2026-12-28');
+    expect(camera.active_until).toBe('2026-12-28');
+    expect(plugins.resourceNote(() => undefined)).toBe('');
   });
 });

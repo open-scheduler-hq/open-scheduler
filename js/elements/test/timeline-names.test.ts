@@ -34,7 +34,12 @@ function rules(css: string): Rule[] {
 
 const NARROW = '.os-toolbar-narrow ~ .os-root';
 const ALL = rules(CSS);
-const VALUE = ALL.filter((rule) => rule.selectors.some((selector) => /\.b-tree-cell-value\b/.test(selector)));
+const CELLS = ALL.filter((rule) => rule.selectors.some((selector) => /\.b-tree-cell-value\b/.test(selector)));
+/** Narrow, a name with a plugin's note under it (`resourceNote`). */
+const NOTED = CELLS.filter((rule) =>
+  rule.selectors.every((selector) => selector.endsWith(':has(> .os-resource-note)')),
+);
+const VALUE = CELLS.filter((rule) => !NOTED.includes(rule));
 
 describe("a timeline's names", () => {
   it('take two lines on a narrow element, then end in an ellipsis', () => {
@@ -77,6 +82,17 @@ describe("a timeline's names", () => {
     expect(CSS).not.toMatch(/--b-grid-row-height\s*:/);
     const timeline = readFileSync(new URL('../src/os-timeline.ts', import.meta.url), 'utf8');
     expect(timeline).not.toMatch(/\browHeight\s*:/);
+  });
+
+  it('keep their two lines where a plugin says something under them, which has the third', () => {
+    expect(NOTED.map((rule) => [rule.selectors.length, Object.fromEntries(rule.declarations)])).toEqual([
+      [1, { '-webkit-line-clamp': '3', 'line-clamp': '3' }],
+    ]);
+    expect(NOTED[0]?.selectors[0]?.startsWith(NARROW)).toBe(true);
+    const [note] = ALL.filter((rule) => rule.selectors.includes('.os-resource-note'));
+    // Three lines fit the row: the note's is smaller than the name's.
+    expect(note?.declarations.get('display')).toBe('block');
+    expect(Number.parseFloat(note?.declarations.get('font-size') ?? '')).toBeLessThanOrEqual(0.8);
   });
 
   it('stay on one line on a wide element, as before', () => {

@@ -16,13 +16,14 @@ import {
   NO_SERVER_PLUGINS,
   pluginMessages,
   type Registry,
+  type Resource,
   type ServerPlugins,
   type TimelineController,
   type Translator,
   type ViewContext,
   type WorkspaceAction,
 } from '@open-scheduler/core';
-import { barLine, barName, runAction, tooltipLines, visibleActions } from '../contributions';
+import { barLine, barName, resourceNote, runAction, tooltipLines, visibleActions } from '../contributions';
 import { allowedOf } from '../status';
 import type { PluginMenuItem } from './booking-menu';
 
@@ -217,6 +218,15 @@ export class ViewPlugins {
     if (this.#registry.list('barName', active).length === 0) return '';
     const ctx = context();
     return ctx ? barName(this.#registry, active, ctx) : '';
+  }
+
+  /** What a plugin says under a resource's name in its row, plain text; '' for nothing. */
+  resourceNote(resource: () => Resource | undefined): string {
+    const active = this.#server.names;
+    if (this.#registry.list('resourceNote', active).length === 0) return '';
+    const [about, view] = [resource(), this.viewContext()];
+    if (!about || !view) return '';
+    return resourceNote(this.#registry, active, { ...view, resource: structuredClone(about) });
   }
 
   /** A plugin's second line on a booking's bar, or ''. */

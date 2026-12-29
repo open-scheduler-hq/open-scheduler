@@ -1705,18 +1705,21 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * A name in its cell. Narrow, a long word may break at its syllables, at marks without a text of their own: what is
-   * read, searched and copied is the name. Bryntum takes a string as text, and a list as what stands in the cell.
+   * A name in its cell, with what a plugin says under it. Narrow, a long word may break at its syllables, at marks
+   * without a text of their own: what is read, searched and copied is the name. Bryntum takes a string as text, and a
+   * list as what stands in the cell.
    */
   #nameCell(name: string, record: Model): string | NamePart[] {
     const pieces = this.#narrow?.narrow ? syllables(name) : [name];
     const parts = pieces.flatMap((piece, index): NamePart[] =>
       index === 0 ? [piece] : [{ tag: 'span', class: 'os-break' }, piece],
     );
-    if (this.#options?.openResources && record.get('resourceId')) {
-      return [{ tag: 'span', class: 'os-open-resource', children: parts }];
-    }
-    return pieces.length === 1 ? name : parts;
+    const id = record.get('resourceId') as string | null | undefined;
+    if (!id) return pieces.length === 1 ? name : parts;
+    const said = this.#plugins.resourceNote(() => this.#controller?.resource(id));
+    const note: NamePart[] = said === '' ? [] : [{ tag: 'span', class: 'os-resource-note', children: [said] }];
+    if (this.#options?.openResources) return [{ tag: 'span', class: 'os-open-resource', children: parts }, ...note];
+    return pieces.length === 1 && note.length === 0 ? name : [...parts, ...note];
   }
 
   /** A resource's name was pressed, or Enter on its cell: the page is told, the element itself does nothing. */

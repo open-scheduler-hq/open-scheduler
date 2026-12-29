@@ -66,6 +66,8 @@ export {
   type Point,
   type Points,
   type Registry,
+  type ResourceContext,
+  type ResourceNoteContribution,
   type SettingsPanelContext,
   type SettingsPanelContribution,
   type ToastKind,

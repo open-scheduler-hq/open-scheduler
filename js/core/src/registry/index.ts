@@ -6,7 +6,7 @@
  * merging), with no change here.
  */
 import type { ApiClient } from '../api/client';
-import type { Booking, BookingAction, BookingType, FieldDef, Workspace, WorkspaceAction } from '../api/types';
+import type { Booking, BookingAction, BookingType, FieldDef, Resource, Workspace, WorkspaceAction } from '../api/types';
 import type { Translator } from '../i18n';
 
 export interface Contribution {
@@ -35,6 +35,14 @@ export interface BarTextContribution extends Contribution {
  */
 export interface BarNameContribution extends Contribution {
   render(ctx: BookingContext): string | null | undefined;
+}
+
+/**
+ * A few words under a resource's name in the timeline's rows, such as that it is no longer offered (M10 spec §6.3):
+ * plain text, which the component escapes; the first that returns text wins.
+ */
+export interface ResourceNoteContribution extends Contribution {
+  render(ctx: ResourceContext): string | null | undefined;
 }
 
 /** A tooltip line: a label and a value, both plain text. */
@@ -119,12 +127,13 @@ export interface SettingsPanelContribution extends Contribution {
 
 /**
  * The points of M4 (spec §10.2), M5 (`fieldEditors`, M5 spec §5.1), M7 (`settingsPanels`, M7 spec §3.2) and M10
- * (`barName`, M10 spec §6.3).
+ * (`barName` and `resourceNote`, M10 spec §6.3).
  */
 export interface Points {
   messages: MessagesContribution;
   barText: BarTextContribution;
   barName: BarNameContribution;
+  resourceNote: ResourceNoteContribution;
   tooltipLines: TooltipLinesContribution;
   bookingActions: ActionContribution<BookingContext>;
   toolbarActions: ActionContribution<ViewContext>;
@@ -194,6 +203,11 @@ export interface BookingContext extends ViewContext {
    * nobody, and for one the read didn't name.
    */
   personName(id: string | null): string;
+}
+
+/** What a contribution about a resource's row gets: the resource as the view's read gave it. */
+export interface ResourceContext extends ViewContext {
+  readonly resource: Resource;
 }
 
 export interface UiPlugin {

@@ -1,10 +1,18 @@
 /**
- * What `<os-timeline>` shows from the UI registry (M4 spec §10.2): a bar's second line (and its name, M10 spec §6.3),
+ * What `<os-timeline>` shows from the UI registry (M4 spec §10.2): a bar's second line, its name and the words under a
+ * resource's (M10 spec §6.3),
  * the tooltip's lines, and the actions of the booking menu and the toolbar. Plugins give text, never markup: everything
  * is encoded here. A contribution that throws, or gives something other than its point takes, is skipped and logged
  * once.
  */
-import type { ActionContribution, BookingContext, Contribution, Registry, TooltipLine } from '@open-scheduler/core';
+import type {
+  ActionContribution,
+  BookingContext,
+  Contribution,
+  Registry,
+  ResourceContext,
+  TooltipLine,
+} from '@open-scheduler/core';
 
 type Encode = (text: string) => string;
 
@@ -20,6 +28,15 @@ export function barLine(registry: Registry, active: ReadonlySet<string>, ctx: Bo
 /** A booking's name from the first `barName` contribution that renders text, as plain text; '' when none does. */
 export function barName(registry: Registry, active: ReadonlySet<string>, ctx: BookingContext): string {
   for (const contribution of registry.list('barName', active)) {
+    const text = registry.attempt(contribution, () => textOrNothing(contribution, contribution.render(ctx)));
+    if (text !== undefined && text.trim() !== '') return text;
+  }
+  return '';
+}
+
+/** The words under a resource's name from the first `resourceNote` contribution that renders text; '' when none does. */
+export function resourceNote(registry: Registry, active: ReadonlySet<string>, ctx: ResourceContext): string {
+  for (const contribution of registry.list('resourceNote', active)) {
     const text = registry.attempt(contribution, () => textOrNothing(contribution, contribution.render(ctx)));
     if (text !== undefined && text.trim() !== '') return text;
   }

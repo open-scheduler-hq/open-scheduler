@@ -159,13 +159,13 @@
 
 /* A name that opens its resource (`open-resources`) isn't a text to Bryntum (`b-text-value`): what ends a long one in
    "…" stands here. */
-.b-tree-cell-inner:has(.os-open-resource) {
+.b-tree-cell-inner:has(.os-open-resource, .os-resource-note) {
   flex-shrink: 1;
   min-width: 0;
   overflow: hidden;
 }
 
-.b-tree-cell-value:has(> .os-open-resource) {
+.b-tree-cell-value:has(> :is(.os-open-resource, .os-resource-note)) {
   display: block; /* a flex box, as Bryntum's is, cuts the name without the "…" */
   overflow: hidden;
   text-overflow: ellipsis;
@@ -198,6 +198,21 @@
 /* A place in a long word where it may break, with a hyphen: nothing to see, to hear or to copy where it doesn't. */
 .os-break::before {
   content: "\00ad" / "";
+}
+
+/* What a plugin says under a name (`resourceNote`), on a line of its own; narrow, below the name's two lines. */
+.os-resource-note {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.8em;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.os-toolbar-narrow ~ .os-root .b-tree-cell-inner .b-tree-cell-value:has(> .os-resource-note) {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 
 /* A resource's name that opens it (`open-resources`). */

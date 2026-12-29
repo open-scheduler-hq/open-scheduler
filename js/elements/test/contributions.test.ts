@@ -3,10 +3,11 @@ import {
   type BookingContext,
   createRegistry,
   type Registry,
+  type ResourceContext,
   type TooltipLine,
 } from '@open-scheduler/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { barLine, barName, runAction, tooltipLines, visibleActions } from '../src/contributions';
+import { barLine, barName, resourceNote, runAction, tooltipLines, visibleActions } from '../src/contributions';
 
 const ACTIVE = new Set(['demo']);
 const MARKUP = '<img src=x onerror=alert(1)>';
@@ -86,6 +87,21 @@ describe('barName', () => {
     expect(barName(registry, ACTIVE, ctx)).toBe('');
     registry.add('barName', { id: 'demo', plugin: 't', requires: 'demo', render: () => 'Demo' });
     expect(barName(registry, new Set(), ctx)).toBe('');
+  });
+});
+
+describe('resourceNote', () => {
+  const row = { resource: { id: 'r1', name: 'Old camera', active_until: '2026-12-28' } } as unknown as ResourceContext;
+
+  it('is the first text a contribution renders, as plain text; empty without one', () => {
+    expect(resourceNote(registry, ACTIVE, row)).toBe('');
+    registry.add('resourceNote', { id: 'throws', plugin: 't', render: fail });
+    registry.add('resourceNote', { id: 'none', plugin: 't', render: () => null });
+    registry.add('resourceNote', { id: 'until', plugin: 't', render: (c) => `Until ${c.resource.active_until}` });
+    registry.add('resourceNote', { id: 'later', plugin: 't', render: () => 'Later' });
+    expect(resourceNote(registry, ACTIVE, row)).toBe('Until 2026-12-28');
+    resourceNote(registry, ACTIVE, row);
+    expect(error).toHaveBeenCalledTimes(1);
   });
 });
 
