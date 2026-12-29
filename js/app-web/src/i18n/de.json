@@ -513,6 +513,7 @@
   "app.groups.created": "{name} wurde angelegt. Öffnen Sie die Gruppe, um Mitglieder hinzuzufügen.",
   "app.groups.delete": "Gruppe löschen",
   "app.groups.deleteConfirm": "Ja, {name} löschen",
+  "app.groups.deleteQuestion": "Kontingente zählen dann nicht mehr für diese Gruppe: Auch ihre Gutschriften und eigenen Ansprüche darin werden gelöscht.",
   "app.groups.description": "Beschreibung",
   "app.groups.disabledNote": "Deaktivierte Mitglieder verlassen die Gruppe bei der nächsten Änderung ihrer Mitglieder.",
   "app.groups.edit": "Bearbeiten",

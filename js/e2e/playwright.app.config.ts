@@ -15,12 +15,11 @@
  * and language: `chromium` runs them in English on a desktop and in German on a phone, `mobile-safari` the phone; so
  * do equipment-snipe-it.spec.ts, moving over from Snipe-IT, and group-quotas.spec.ts, a limit per group, in `chromium`
  * alone; phone-header.spec.ts and phone-bar.spec.ts are a German phone in both. `firefox` runs six files (M11):
- * policy.spec.ts, as the theme's styles
- * are inserted by script and each browser reads the security policy its own way, controls.spec.ts, the app's lists,
- * days and times, and four that `mobile-safari` runs too: mode.spec.ts, the switch between light and dark,
- * admin-pages.spec.ts and language.spec.ts, the pages and the texts that load when they are needed, and
- * every-page.spec.ts, every page's contrast, names, order and width in Chromium, the long forms in the other two. The
- * support servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
+ * policy.spec.ts, as the theme's styles are inserted by script and each browser reads the security policy its own
+ * way, controls.spec.ts, the app's lists, days and times, and four that `mobile-safari` runs too: mode.spec.ts, the
+ * switch between light and dark, admin-pages.spec.ts and language.spec.ts, the pages and the texts that load when
+ * they are needed, and every-page.spec.ts, every page's contrast, names, order and width in Chromium, the long forms
+ * in the other two. The support servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

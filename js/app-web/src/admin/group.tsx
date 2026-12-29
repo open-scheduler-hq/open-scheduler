@@ -310,6 +310,7 @@ function GroupBody(props: {
       <DeleteZone
         label={t('app.groups.delete')}
         confirm={t('app.groups.deleteConfirm', { name: group.name })}
+        question={t('app.groups.deleteQuestion')}
         refusal={deleteRefusal && refusalText(translator, deleteRefusal)}
         onDelete={() => void remove()}
       />

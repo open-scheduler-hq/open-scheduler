@@ -412,6 +412,7 @@ describe("a group's page", () => {
     );
     await screen.findByRole('heading', { name: 'Crew', level: 1 });
     fireEvent.click(screen.getByRole('button', { name: 'Delete group' }));
+    expect(screen.getByText(/^Quotas then no longer count this group/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Yes, delete Crew' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/without an admin/);
     lastAdmin = false;

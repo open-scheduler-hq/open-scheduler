@@ -201,6 +201,15 @@ describe('the form of a quota per group', () => {
     expect(await within(dialog).findByText('Choose at least one group.')).toBeTruthy();
     expect(sent(fake.requests, 'PATCH', '/api/v1/quotas/q-lab')).toHaveLength(2);
   });
+
+  it('says that the search for groups failed, not one for people', async () => {
+    renderApp(`${BASE}/new`, api({}, { 'GET /api/v1/principals': () => refused(500, 'internal') }));
+    const dialog = await opened('New quota');
+    await choose(await within(dialog).findByLabelText('Whose'), 'Each group');
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Groups' }), { target: { value: 'phy' } });
+    const said = await within(dialog).findByText(/The search didn’t work/, {}, { timeout: 5000 });
+    expect(said.textContent).toMatch(/you may not be allowed to search here/);
+  });
 });
 
 describe('the page of a quota per group', () => {
@@ -276,6 +285,15 @@ describe('the page of a quota per group', () => {
     fireEvent.click(form.getByRole('button', { name: 'Compute again' }));
     expect(await screen.findByText('Usage of 3 bookings computed again.')).toBeTruthy();
     expect(sent(fake.requests, 'POST', '/api/v1/quotas/q-lab/recompute')[0]?.body).toEqual({ subject: 'g-chem' });
+  });
+
+  it('speaks of no saving when a recompute can’t look the groups up', async () => {
+    const down = { 'POST /api/v1/quotas/{quota_id}/recompute': () => refused(503, 'quota.groups_unavailable') };
+    renderApp(`${BASE}/q-lab`, api({}, down));
+    const form = within(await screen.findByRole('form', { name: 'Compute usage again' }));
+    fireEvent.click(form.getByRole('button', { name: 'Compute again' }));
+    const said = await form.findByText(/the groups can’t be looked up right now/);
+    expect(said.textContent).toMatch(/^That didn’t work: /);
   });
 
   it('says that one without groups limits nobody, there and in the list', async () => {

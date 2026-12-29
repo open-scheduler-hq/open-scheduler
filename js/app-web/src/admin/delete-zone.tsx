@@ -10,14 +10,26 @@ const Zone = styled('section')(({ theme }) => ({
   borderTop: `1px solid ${(theme.vars ?? theme).palette.divider}`,
 }));
 
-export function DeleteZone(props: { label: string; confirm: string; refusal: ReactNode; onDelete(): void }) {
+export function DeleteZone(props: {
+  label: string;
+  confirm: string;
+  /** What else goes with it, said beside the question. */
+  question?: string;
+  refusal: ReactNode;
+  onDelete(): void;
+}) {
   const id = useId();
   return (
     <Zone aria-labelledby={id}>
       <h2 id={id} className="visually-hidden">
         {props.label}
       </h2>
-      <ConfirmButton label={props.label} confirm={props.confirm} onConfirm={props.onDelete} />
+      <ConfirmButton
+        label={props.label}
+        confirm={props.confirm}
+        {...(props.question ? { question: props.question } : {})}
+        onConfirm={props.onDelete}
+      />
       {props.refusal && <RowRefusal>{props.refusal}</RowRefusal>}
     </Zone>
   );

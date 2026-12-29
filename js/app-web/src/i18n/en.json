@@ -513,6 +513,7 @@
   "app.groups.created": "{name} was created. Open it to add members.",
   "app.groups.delete": "Delete group",
   "app.groups.deleteConfirm": "Yes, delete {name}",
+  "app.groups.deleteQuestion": "Quotas then no longer count this group: its grants and own allowances in them are deleted too.",
   "app.groups.description": "Description",
   "app.groups.disabledNote": "Disabled members leave the group with the next change to its members.",
   "app.groups.edit": "Edit",
