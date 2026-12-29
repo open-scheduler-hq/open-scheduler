@@ -101,9 +101,15 @@ export interface Sorted {
   lost: { column: string; category: string }[];
 }
 
-/** A name as two are compared: without case and extra spaces, as the server compares categories' names. */
+/**
+ * A letter as Python's `casefold` has it: "ß" is "ss" there, as "SS" is, and `toLowerCase` alone would keep it. Letter
+ * by letter, since a "Σ" is lowered otherwise at a word's end; "ı" is no "i", though both have the capital "I".
+ */
+const folded = (letter: string) => (letter === 'ı' ? letter : letter.toLowerCase().toUpperCase().toLowerCase());
+
+/** A name as two are compared: without case and extra spaces, exactly as the server compares categories' names. */
 export function sameName(text: string): string {
-  return text.trim().replace(/\s+/g, ' ').toLowerCase();
+  return Array.from(text.trim().replace(/\s+/g, ' '), folded).join('');
 }
 
 const at = (file: SortFile, key: string) => file.columns.findIndex((column) => column.key === key);

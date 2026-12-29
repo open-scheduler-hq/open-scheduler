@@ -81,6 +81,22 @@ describe('the values of a column', () => {
     expect(valuesOf(ASSETS, 'status', [0])).toEqual([]);
   });
 
+  it('are one when the server takes them for one name, in whatever case a letter has two of', () => {
+    const one = (...names: string[]) =>
+      valuesOf(
+        file(
+          { Kind: 'category' },
+          names.map((name) => [name]),
+        ),
+        'category',
+        [...names.keys()],
+      );
+    expect(one('Straße', 'STRASSE', 'strasse', 'STRAẞE')).toEqual([{ key: 'strasse', name: 'Straße', count: 4 }]);
+    expect(one('ΧΏΡΟΣ', 'χώρος', 'Χώροσ')).toHaveLength(1); // two small sigmas, one capital
+    expect(one('Maße', 'Masse', 'Mase')).toHaveLength(2);
+    expect(one('Kır', 'Kir')).toHaveLength(2); // a dotless ı is another letter there too
+  });
+
   it('keep out the statuses left out, and what was deleted unless asked for', () => {
     const statuses = file({ Name: 'name', Status: 'status', Deleted: 'deleted' }, [
       ['A', 'Ready (deployable)', ''],
@@ -104,6 +120,13 @@ describe('where a category goes', () => {
         fallback ? CATEGORIES[0] : undefined,
       ),
     );
+
+  it('is the one of its name as the server compares names, so none is made that it would refuse', () => {
+    const named = [{ ...CATEGORIES[0], id: 'rt-street', name: 'Straße' }] as typeof CATEGORIES;
+    const at = file({ Name: 'name', Kind: 'category' }, [['Cone', 'STRASSE']]);
+    const values = valuesOf(at, 'category', [0]);
+    expect([...suggested(at, values, [0], tree(), named, undefined).values()]).toEqual(['id:rt-street']);
+  });
 
   it('is the one of its name, else the one its items are in already, else a new one', () => {
     expect(suggest(ASSETS)).toEqual({ instruments: 'id:rt-instrument', laptops: 'id:rt-loan', '': '' });
