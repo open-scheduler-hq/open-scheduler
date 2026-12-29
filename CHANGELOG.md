@@ -508,8 +508,12 @@ differently there too: see the end of Changed, and Fixed.
   minute and is then refused with "The server is busy … Try again in a minute", in the API with 503 `database.busy` and
   `Retry-After`, not with an internal error. The app's pages go on loading meanwhile, however many people save, and so do
   calendar feeds, service mode and an assistant's reading tools; one whose proposal can't be kept is told when to try
-  again. An email or webhook sent meanwhile isn't sent twice. On PostgreSQL bookings go on during an import, and adding
-  a category doesn't wait for the check of one.
+  again. An email or webhook sent meanwhile isn't sent twice, a reminder or another background job runs a minute later
+  instead of being lost, and an AI answer you paid for is kept: a described booking still opens, and a workspace's setup
+  finishes once the import ends. On PostgreSQL bookings go on during an import, and adding a category doesn't wait for
+  the check of one.
+- **On PostgreSQL, a booking of several items no longer fails, or ends an import**, when the import changes the same
+  items. Two imports into the same category or type take turns.
 - A quota's balances are up to date right after its settings are saved.
 - **Earlier years of an allowance keep their numbers** when a leave type stops or starts counting against it: a quota
   remembers from and until which day it counts each booking type, also when old leave is changed or usage is computed
