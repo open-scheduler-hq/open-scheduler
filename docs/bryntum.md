@@ -477,6 +477,8 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
   headers: [{ unit: 'month', dateFormat: 'MMM YYYY' }, { unit: 'week', dateFormat: 'WW' }, { unit: 'day', dateFormat: ' ' }] }
 ```
 
+- **The week's header is ours** (`weekHeader`): `dayAndWeek` writes "w." in German too, and where weeks start on Monday
+  it takes the month from a date worked out from the ISO week, "w.01 Dez 2027" over the week from January 4, 2027.
 - **The lowest header row sets the tick**: with weeks at the bottom the ticks are weeks, whatever `timeResolution`
   says. Day ticks need a day row (`b-lowest`), which we keep empty.
 - **The span is rounded to the main header row's unit** (`mainHeaderLevel`, by default the middle row): with weeks

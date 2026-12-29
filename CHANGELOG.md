@@ -247,7 +247,8 @@ differently there too: see the end of Changed, and Fixed.
 - **A timeline made much wider keeps its days.** A month opened in a phone-wide window that was then made as wide as a
   screen went to September, and stayed there after a reload.
 - **The timeline's header names a month or a week where it begins.** The name stood in the middle of it, so the next
-  month's was out of sight while its first days were on screen.
+  month's was out of sight while its first days were on screen. A week is named in the page's language, "KW 1 · Jan.
+  2027" in German; it said "w.01 Dez 2027" there.
 - **A timeline's week or month stays where it is when its width changes**, in a workspace that has a type booked by the
   minute, as Equipment & rooms does. A single day filled the screen, months away from the one asked for, and Today
   didn't bring the width back.

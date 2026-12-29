@@ -136,6 +136,7 @@
   "ui.group.expand_all": "Expand all",
   "ui.group.collapse_all": "Collapse all",
   "ui.nav.week_title": "Week {week}, {year}",
+  "ui.nav.week_header": "Week {week} · {month}",
   "ui.group.no_value": "No {label}",
   "ui.group_not_bookable": "A group can’t be booked. Use one of its resources.",
   "ui.close": "Close",

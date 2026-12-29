@@ -14,13 +14,25 @@ export const MIN_YEAR_TICK = 3;
 const WEEK_DAY = 100;
 const MONTH_DAY = 40;
 
-/** The preset for `view`; a week's and a month's days are at least `dayWidth` pixels wide. */
-export function viewPreset(view: View, dayWidth = 0): Record<string, unknown> {
+/**
+ * The preset for `view`; a week's and a month's days are at least `dayWidth` pixels wide. `nameWeek` names the week that
+ * starts on a day, in place of Bryntum's own name (docs/bryntum.md, "The day and year views").
+ */
+export function viewPreset(view: View, dayWidth = 0, nameWeek?: (start: Date) => string): Record<string, unknown> {
   switch (view) {
     case 'day':
       return { base: 'hourAndDay' };
     case 'week':
-      return { base: 'dayAndWeek', tickWidth: Math.max(WEEK_DAY, dayWidth) };
+      return {
+        base: 'dayAndWeek',
+        tickWidth: Math.max(WEEK_DAY, dayWidth),
+        ...(nameWeek && {
+          headers: [
+            { unit: 'week', renderer: (start: Date) => nameWeek(start) },
+            { unit: 'day', dateFormat: 'dd DD' }, // as Bryntum's
+          ],
+        }),
+      };
     case 'month':
       return { base: 'dayAndMonth', tickWidth: Math.max(MONTH_DAY, dayWidth) };
     case 'year':

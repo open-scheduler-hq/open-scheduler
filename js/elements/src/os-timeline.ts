@@ -150,6 +150,7 @@ import {
   type Range,
   step,
   visibleRange,
+  weekHeader,
   withPeriod,
 } from './range';
 import { inDays, inWholeDays, opensOn, type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
@@ -1431,7 +1432,9 @@ export class OsTimeline extends HTMLElement {
 
   /** The scale of `view`, with the days of a week and a month as wide as the page wants them (`--os-day-width`). */
   #preset(view: View): Record<string, unknown> {
-    return viewPreset(view, pixels(this.#pageValue('--os-day-width')));
+    return viewPreset(view, pixels(this.#pageValue('--os-day-width')), (start) =>
+      weekHeader(start, this.#plugins.translator),
+    );
   }
 
   /**

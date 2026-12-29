@@ -158,6 +158,12 @@ export function periodTitle(view: View, range: Range, translator: Translator): s
   return translator.t('ui.nav.week_title', { week, year: String(year) });
 }
 
+/** The name over the days of the week that starts on `start`: its number, and the month it begins in. */
+export function weekHeader(start: Date, translator: Translator): string {
+  const month = dateFormat(translator.locale, { month: 'short', year: 'numeric' }).format(start);
+  return translator.t('ui.nav.week_header', { week: weekNumber(start, start.getDay()).week, month });
+}
+
 /** A date's day as `YYYY-MM-DD`, what the `date` attribute takes. */
 export function isoDate(date: Date): string {
   const pad = (value: number, size: number) => String(value).padStart(size, '0');

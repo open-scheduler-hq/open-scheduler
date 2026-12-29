@@ -21,6 +21,20 @@ describe('the views’ presets (M5 spec §10, docs/bryntum.md)', () => {
     expect(viewPreset('month')).toMatchObject({ base: 'dayAndMonth', tickWidth: 40 });
   });
 
+  it('names a week as the element does, over the days as Bryntum names them', () => {
+    const { headers } = viewPreset('week', 0, (start) => `the week from ${start.getDate()}`) as {
+      headers: { unit: string; dateFormat?: string; renderer?: (start: Date) => string }[];
+    };
+    expect(headers.map((header) => header.unit)).toEqual(['week', 'day']);
+    expect(headers[0]?.renderer?.(new Date(2027, 0, 4))).toBe('the week from 4');
+    const presets = createRequire(import.meta.url).resolve(
+      '@bryntum/scheduler-community/lib/Scheduler/preset/PresetManager.js',
+    );
+    const own = /\bdayAndWeek: \{[\s\S]*?unit: 'day',\s*dateFormat: '([^']+)'/.exec(readFileSync(presets, 'utf8'))?.[1];
+    expect(headers[1]?.dateFormat).toBe(own);
+    expect(viewPreset('week')).not.toHaveProperty('headers');
+  });
+
   it('gives a week’s and a month’s days the least width a page asks for, and leaves the other views alone', () => {
     const presets = createRequire(import.meta.url).resolve(
       '@bryntum/scheduler-community/lib/Scheduler/preset/PresetManager.js',
