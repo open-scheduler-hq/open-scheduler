@@ -112,6 +112,7 @@ const PAGES: Record<string, Record<string, readonly Visit[]>> = {
   'the account and the installation': {
     '/': ['/'],
     '/welcome': ['/welcome'],
+    '/r/:resource': ['/r/:item'],
     ...own('/settings', ['profile', 'password', 'second-factor', 'sign-in', 'sessions', 'tokens', '*']),
     ...own('/admin', ['settings', 'email', 'ai', 'sign-in', 'organizations', 'users', '*']),
   },

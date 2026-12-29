@@ -1,6 +1,7 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { json, refused } from './fake-api';
+import { page } from './admin';
+import { refused } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
 describe('the routes', () => {
@@ -25,10 +26,9 @@ describe('the routes', () => {
   });
 
   describe('open an item’s page for whoever has only its id, as from a booking link', () => {
-    const asked = 'GET /api/v1/resources/{resource_id}';
+    const asked = 'GET /api/v1/resources';
     const HEADER = 'X-Open-Scheduler-Organization';
-    const inBeta = (request: { headers: Headers }) =>
-      request.headers.get(HEADER) === 'b' ? json({ id: 'r-1' }) : refused(404, 'not_found');
+    const inBeta = (request: { headers: Headers }) => page(request.headers.get(HEADER) === 'b' ? [{ id: 'r-1' }] : []);
 
     it('in the one of their organizations that has it', async () => {
       const app = renderApp('/r/r-1', apiFor(sessionOut(), statusOut(), { [asked]: inBeta }));
@@ -38,17 +38,27 @@ describe('the routes', () => {
 
     it('at once where they are in one alone', async () => {
       const one = sessionOut({ organizations: [{ id: 'a', name: 'Acme' }] });
-      const api = apiFor(one, statusOut(), { [asked]: () => refused(404, 'not_found') });
-      const app = renderApp('/r/r-1', api);
+      const app = renderApp('/r/r-1', apiFor(one));
       await waitFor(() => expect(app.location()).toBe('/o/a/r/r-1'));
     });
 
     it('and the not-found page where none has it, or they have none', async () => {
-      const lost = renderApp('/r/r-9', apiFor(sessionOut(), statusOut(), { [asked]: () => refused(404, 'not_found') }));
+      const lost = renderApp('/r/r-9', apiFor(sessionOut(), statusOut(), { [asked]: () => page([]) }));
       expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
       lost.unmount();
       renderApp('/r/r-9', apiFor(sessionOut({ organizations: [], current_organization: null })));
       expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
+    });
+
+    it('or another try when one of them couldn’t be asked', async () => {
+      let up = false;
+      const one = (request: { headers: Headers }) =>
+        request.headers.get(HEADER) === 'b' && !up ? refused(500, 'internal') : inBeta(request);
+      const app = renderApp('/r/r-1', apiFor(sessionOut(), statusOut(), { [asked]: one }));
+      const again = await screen.findByRole('button', { name: 'Try again' });
+      up = true;
+      fireEvent.click(again);
+      await waitFor(() => expect(app.location()).toBe('/o/b/r/r-1'));
     });
 
     it('after they signed in', async () => {

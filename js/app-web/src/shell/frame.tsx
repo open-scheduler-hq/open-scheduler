@@ -67,6 +67,7 @@ export function SignedInFrame(props: { organization: string | null }) {
 
 /** Around the routes below it, or around `children`. */
 export function OutsideFrame(props: { children?: ReactNode }) {
+  useClearFields();
   return (
     <>
       <Box

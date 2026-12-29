@@ -119,6 +119,34 @@ describe('a link to one item', () => {
     expect(dayOf(screen.getByLabelText('End time'))).toBe('16:00');
   });
 
+  it('opens on the next day with a free time, as after closing time or at the weekend', async () => {
+    const later = { start: '2027-03-18T10:00:00Z', end: '2027-03-18T11:30:00Z' };
+    const times = ({ body }: FakeRequest) =>
+      json({ spans: (body as { day: string }).day === '2027-03-18' ? [later] : [] });
+    const api = visiting(linkShown(), { [ROUTES.times]: times });
+    renderApp(PAGE, api);
+    await waitFor(() => expect(dayOf(screen.getByLabelText('Start time'))).toBe('11:00'));
+    expect(dayOf(screen.getByLabelText('Start day'))).toBe('2027-03-18');
+    expect(sentTo(api.requests, ROUTES.times)).toHaveLength(4);
+    expect(await screen.findByText('It’s free then.')).toBeTruthy();
+    // From then on the day is the visitor's: one without a free time stays picked.
+    await setDay(screen.getByLabelText('Start day'), '2027-03-19');
+    expect(await screen.findByText('Nothing is free on this day. Pick another one.')).toBeTruthy();
+    expect(sentTo(api.requests, ROUTES.times)).toHaveLength(5);
+  });
+
+  it.each([
+    ['a week', null, 8],
+    ['the link’s last day', '2027-03-16', 2],
+  ])('looks on for a free time no longer than %s, and says that today has none', async (_, last_day, asked) => {
+    const api = visiting(linkShown({ last_day }), { [ROUTES.times]: () => json({ spans: [] }) });
+    renderApp(PAGE, api);
+    expect(await screen.findByText('Nothing is free on this day. Pick another one.')).toBeTruthy();
+    expect(dayOf(screen.getByLabelText('Start day'))).toBe('2027-03-15');
+    const days = new Set(sentTo(api.requests, ROUTES.times).map(({ body }) => (body as { day: string }).day));
+    expect(days.size).toBe(asked);
+  });
+
   it('leaves a time alone that somebody has picked', async () => {
     let answer: (response: Response) => void = () => undefined;
     const late = new Promise<Response>((done) => {

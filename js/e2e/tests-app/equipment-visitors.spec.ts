@@ -2,7 +2,8 @@
  * A booking link from end to end (M10 spec §6.5), in English on a desktop and in German on a phone: Alice makes one for
  * a camera on its page; a visitor without an account opens it, asks, confirms on the page the email leads to, and only
  * then is there a booking; Alice reads on Approvals who it is and approves; the visitor's page says so, cancels the
- * booking and deletes their data. No request of the visitor's carries a code in its address.
+ * booking and deletes their data. No request of the visitor's carries a code in its address. Until it's confirmed the
+ * page the email leads to says nothing of what was entered, and "Have an account? Sign in" leads a member to the item.
  */
 import { addDays, every, linkIn, mails, PEOPLE, signedIn } from './api';
 import { expect, test } from './fixtures';
@@ -62,6 +63,12 @@ for (const run of RUNS) {
       const code = new URL(address).hash.replace(/^#link=/, '');
       expect(code).toMatch(/^[\w-]{22}$/);
 
+      // For whoever has an account the link leads on to the item's own page.
+      await desk.goto(address);
+      await desk.getByRole('link', { name: t('app.visitor.book.inApp'), exact: true }).click();
+      await expect(desk).toHaveURL(new RegExp(`/o/${organization}/r/${made.id}$`));
+      await expect(desk.getByRole('heading', { level: 1 })).toContainText(item);
+
       // The visitor asks.
       const urls: string[] = [];
       page.on('request', (request) => urls.push(request.url()));
@@ -84,6 +91,9 @@ for (const run of RUNS) {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(item);
       await page.reload();
       await expect(page.getByText(t('app.visitor.state.unconfirmed'), { exact: true })).toBeVisible();
+      await expect(page.getByText(t('app.visitor.unasked.text'), { exact: true })).toBeVisible();
+      for (const entered of ['Vera Example', vera, 'For the open day'])
+        await expect(page.getByText(entered)).toHaveCount(0);
       expect(await bookings()).toEqual([]);
       await page.getByRole('button', { name: t('app.visitor.visit.confirm'), exact: true }).click();
       await expect(page.getByText(t('app.visitor.state.requested'), { exact: true })).toBeVisible();

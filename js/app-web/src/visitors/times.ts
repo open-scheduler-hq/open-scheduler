@@ -13,6 +13,7 @@ export type LinkShown = components['schemas']['LinkShown'];
 export type FreeSpan = components['schemas']['FreeSpan'];
 
 const MINUTE = 60_000;
+const WEEK = 7 * 24 * 60 * MINUTE;
 
 const iso = (at: number) => new Date(at).toISOString();
 
@@ -74,6 +75,13 @@ export function inStretch(link: LinkShown, span: FreeSpan, times: Times): Times 
   const wanted = Math.max(was > 0 ? was : usualMinutes(link), minutesOf(link.shortest) ?? 0);
   const from = Date.parse(span.start);
   return lasting(from, Math.min(wanted, (Date.parse(span.end) - from) / MINUTE), zone);
+}
+
+/** The day after `day`, while the page still looks for its first free time: a week, and no longer than the link goes. */
+export function nextToLookAt(link: LinkShown, first: Times, day: string): string | null {
+  const next = nextDay(day);
+  const beyond = Date.parse(next) - Date.parse(first.startDay) > WEEK;
+  return beyond || (link.last_day && next > link.last_day) ? null : next;
 }
 
 /** Whether `times` lie in one of the free stretches. */

@@ -3,7 +3,7 @@
  * (M10 spec §6.5), which doesn't say whose it is: looked for in each of the person's organizations.
  */
 import { Navigate, useParams } from 'react-router';
-import { unwrap } from '../api/problems';
+import { problemOf, unwrap } from '../api/problems';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useClients, useSignedIn } from '../session/session';
@@ -20,13 +20,14 @@ export function FindResourcePage() {
   const found = useApi(
     async (signal) => {
       if (ids.length < 2) return ids[0] ?? null; // its own page says when it isn't there
-      const params = { path: { resource_id: resource } };
+      const params = { query: { id: [resource] } };
       const answers = await Promise.all(
-        ids.map((id) => libraryIn(id).GET('/v1/resources/{resource_id}', { params, signal })),
+        ids.map((id) => unwrap(libraryIn(id).GET('/v1/resources', { params, signal })).catch(problemOf)),
       );
-      const at = answers.findIndex((answer) => answer.response.ok);
-      const broken = answers.find((answer) => answer.response.status >= 500);
-      if (at < 0 && broken) await unwrap(Promise.resolve(broken)); // it may be in that one: offer another try
+      const at = answers.findIndex((answer) => 'items' in answer && answer.items.length > 0);
+      // Not one that refuses, but one that couldn't answer may have it: offer another try.
+      const silent = answers.find((answer) => 'problem' in answer && Math.trunc(answer.problem.status / 100) !== 4);
+      if (at < 0 && silent) throw silent;
       return ids[at] ?? null;
     },
     [libraryIn, ids.join(' '), resource],

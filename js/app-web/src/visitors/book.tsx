@@ -27,7 +27,7 @@ import { formatWhen } from '../ui/when';
 import { useAddressCode } from './codes';
 import { lengthText } from './lengths';
 import { type Contact, ContactFields, contactOf, Kept, Small, Stretches, TimeFields, VisitorPicture } from './parts';
-import { firstTimes, fits, inStretch, type LinkShown, pickedSpan } from './times';
+import { firstTimes, fits, inStretch, type LinkShown, nextToLookAt, pickedSpan, startPicked } from './times';
 import { issueLines, plainly, VisitorWords } from './words';
 
 type FreeItem = components['schemas']['FreeItem'];
@@ -291,7 +291,6 @@ function ItemBody(props: BodyProps) {
   const many = capacity > 1 ? Math.max(1, Math.trunc(Number(amount)) || 1) : null;
   const { start, end, errors } = pickedSpan(link, times, Date.now());
   const valid = start !== null && end !== null && !errors.start && !errors.end;
-  const free = useFree(code, valid ? start : null, valid ? end : null, many);
   const day = times.startDay;
   const stretches = useApi(
     async (signal) =>
@@ -307,19 +306,27 @@ function ItemBody(props: BodyProps) {
           ).spans,
     [visitors, code, item, day, many],
   );
-  // The page opens on a time that can be booked, when that day has one; from then on the times are the visitor's.
-  const opening = useRef(before === undefined);
+  // The page opens on a time that can be booked, today or within the week: after closing time today has none any more.
+  // From then on the times are the visitor's.
+  const [opening, setOpening] = useState(before === undefined && !link.whole_days);
+  const opened = useRef(times);
   const change = (next: Times) => {
-    opening.current = false;
+    setOpening(false);
     setTimes(next);
   };
   const spans = stretches.data;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `spans` are those of `day`, once they are there.
   useEffect(() => {
-    if (!opening.current || !spans) return;
-    opening.current = false;
+    if (!opening || !spans) return;
     const [first] = spans;
+    const next = nextToLookAt(link, opened.current, day);
     if (first) setTimes((now) => (fits(link, spans, now) ? now : inStretch(link, first, now)));
+    else if (next) setTimes((now) => startPicked(link, now, { day: next, time: now.startTime }));
+    else setTimes(opened.current);
+    if (first || !next) setOpening(false);
   }, [spans, link]);
+  const looking = opening && !stretches.problem;
+  const free = useFree(code, valid && !looking ? start : null, valid && !looking ? end : null, many);
   const ask = useAsk(code, (contact) => props.onSent({ contact, times, amount }));
 
   return (
@@ -353,7 +360,7 @@ function ItemBody(props: BodyProps) {
       >
         <TimeFields link={link} times={times} errors={errors} onChange={change} />
         <InZone zone={link.time_zone} />
-        {spans && <Stretches link={link} times={times} spans={spans} onChange={change} />}
+        {spans && !looking && <Stretches link={link} times={times} spans={spans} onChange={change} />}
         <FreeLine free={free} valid={valid} />
         {capacity > 1 && (
           <CountField
