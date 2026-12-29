@@ -9,17 +9,20 @@ Locks: a booking write locks the quotas it touches after the booking's row and b
 (`lock_booking_quotas`); quota, grant and allowance writes lock their quota's row. So everything that reads or writes
 a quota's usage takes turns (M2 spec §8.3). Which quotas count a type stays put during a booking write: the write holds
 the workspace's quota counting shared, and a quota write that adds a type to a quota holds it exclusive.
+
+A quota per group reads less: its people together use it all day, for years, so a check and a balance read only the
+dates their answer can depend on (`dates_in_play`, M8 spec §14.9). The other quotas read all a subject ever used.
 """
 
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import date, datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, case, delete, func, select
+from sqlalchemy import ColumnElement, Select, case, delete, func, select
 from sqlalchemy.orm import selectinload
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
@@ -39,6 +42,7 @@ from ..engine.quotas import (
     balance,
     buckets,
     by_period,
+    dates_in_play,
     deductions,
 )
 from ..engine.rules import OnViolation
@@ -253,7 +257,10 @@ def quota_checks(s: OSSession, quotas: Sequence[QuotaSpec], booking_id: uuid.UUI
         quota_id = uuid.UUID(quota.id)
         grants = grant_specs(s, quota_id, subjects)
         allowances = allowance_specs(s, quota_id, subjects)
-        others = _others(s, quota_id, subjects, booking_id)
+        changed = {subject: (*before.get(subject, {}), *after.get(subject, {})) for subject in subjects}
+        others: dict[str, dict[date, Decimal]] = {}
+        for dates, some in _by_dates(quota, grants, changed).items():
+            others |= _others(s, quota_id, some, booking_id, dates)
         employed = employments(s, quota, subjects)
         found = [
             _subject_usage(
@@ -268,6 +275,35 @@ def quota_checks(s: OSSession, quotas: Sequence[QuotaSpec], booking_id: uuid.UUI
         ]
         checks.append(QuotaCheck(quota, tuple(found)))
     return checks
+
+
+_Dates = tuple[date, date]  # the first and the last date whose usage is read, both included
+_ALL: _Dates = (date.min, date.max)
+_NONE: _Dates = (date.max, date.min)
+_AHEAD = timedelta(days=400)  # how far on a series' ledger reads a group's usage at once
+
+
+def _needed(quota: QuotaSpec, grants: Sequence[GrantSpec], changed: Iterable[date]) -> _Dates:
+    """The dates whose usage a check needs when usage changes on `changed`, or a balance on a day of it: all, but for
+    a quota per group those from the first to the last its answer can depend on. What lies between two ranges of
+    `dates_in_play` is read along: more usage changes no answer."""
+    ranges = dates_in_play(quota, grants, changed) if quota.per is QuotaPer.GROUP else None
+    return (ranges[0][0], ranges[-1][1]) if ranges else _ALL
+
+
+def _by_dates(
+    quota: QuotaSpec, grants: Mapping[str, Sequence[GrantSpec]], changed: Mapping[str, Iterable[date]]
+) -> dict[_Dates, list[str]]:
+    """The subjects of `changed` by the dates needed for them: one query for those alike."""
+    found: dict[_Dates, list[str]] = {}
+    for subject, days in changed.items():
+        found.setdefault(_needed(quota, grants[subject], days), []).append(subject)
+    return found
+
+
+def _dated(dates: _Dates) -> list[ColumnElement[bool]]:
+    """The conditions for usage rows of `dates`; none for all."""
+    return [] if dates == _ALL else [QuotaUsage.date >= dates[0], QuotaUsage.date <= dates[1]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,7 +343,8 @@ class QuotaLedger:
 
     Each subject's usage, grants, allowances and employment are read the first time a check needs them; the usage is
     then kept as the write changes it (`written`), so a check reads nothing more and gets what `quota_checks` would
-    read at that moment. The caller holds the quotas' locks (`lock_booking_quotas`) throughout, so nothing else
+    read at that moment. Of a group's usage it reads the dates a check needs and a good year on, and again when a
+    later occurrence needs more. The caller holds the quotas' locks (`lock_booking_quotas`) throughout, so nothing else
     changes them meanwhile. `bookings`: stored bookings the write checks as updates, whose rows are read together."""
 
     def __init__(self, s: OSSession, quotas: Sequence[QuotaSpec], bookings: Iterable[uuid.UUID] = ()) -> None:
@@ -327,7 +364,7 @@ class QuotaLedger:
             subjects = sorted(set(before) | set(after))
             if not subjects:
                 continue
-            self._read(quota, subjects)
+            self._read(quota, {who: (*before.get(who, {}), *after.get(who, {})) for who in subjects})
             found: list[SubjectUsage] = []
             for subject in subjects:
                 held = self._subjects[quota.id, subject]
@@ -373,41 +410,62 @@ class QuotaLedger:
                     days[day] = (had + amount, count + 1)
         return self._rows[booking_id]
 
-    def _read(self, quota: QuotaSpec, subjects: Sequence[str]) -> None:
-        """Read the subjects of `quota` the ledger doesn't hold yet: the usage of every booking, as `_others` reads
-        it, grants, allowances and employment."""
-        missing = [subject for subject in subjects if (quota.id, subject) not in self._subjects]
-        if not missing:
-            return
+    def _read(self, quota: QuotaSpec, changed: Mapping[str, Iterable[date]]) -> None:
+        """Read what the ledger doesn't hold yet of what a check needs that changes usage on `changed`, by subject of
+        `quota`: grants, allowances, employment, and the usage of every booking, as `_others` reads it. What the write
+        has saved so far is among the rows, so dates read again are right too."""
         quota_id = uuid.UUID(quota.id)
-        amounts: dict[str, dict[date, Decimal]] = {subject: {} for subject in missing}
-        counts: dict[str, dict[date, int]] = {subject: {} for subject in missing}
-        rows = self._s.execute(
-            select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, func.count())
-            .where(QuotaUsage.quota_id == quota_id, QuotaUsage.subject.in_(missing))
-            .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount)
-        )
-        for subject, day, amount, times in rows:
-            amounts[subject][day] = amounts[subject].get(day, Decimal(0)) + amount * times
-            counts[subject][day] = counts[subject].get(day, 0) + times
-        grants = grant_specs(self._s, quota_id, missing)
-        allowances = allowance_specs(self._s, quota_id, missing)
-        employed = employments(self._s, quota, missing)
-        for subject in missing:
-            inputs = _Inputs(grants[subject], allowances[subject], employed.get(subject))
-            self._subjects[quota.id, subject] = _Subject(amounts[subject], counts[subject], inputs)
+        if missing := [subject for subject in changed if (quota.id, subject) not in self._subjects]:
+            grants = grant_specs(self._s, quota_id, missing)
+            allowances = allowance_specs(self._s, quota_id, missing)
+            employed = employments(self._s, quota, missing)
+            for subject in missing:
+                inputs = _Inputs(grants[subject], allowances[subject], employed.get(subject))
+                self._subjects[quota.id, subject] = _Subject(inputs)
+        unread: dict[_Dates, list[str]] = {}
+        for subject, days in changed.items():
+            held = self._subjects[quota.id, subject]
+            if held.dates != _ALL and not held.holds(needed := _needed(quota, held.inputs.grants, days)):
+                unread.setdefault(held.with_more(needed), []).append(subject)
+        for dates, subjects in unread.items():
+            for subject in subjects:
+                self._subjects[quota.id, subject].begin(dates)
+            rows = self._s.execute(
+                select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, func.count())
+                .where(QuotaUsage.quota_id == quota_id, QuotaUsage.subject.in_(subjects), *_dated(dates))
+                .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount)
+            )
+            for subject, day, amount, times in rows:
+                self._subjects[quota.id, subject].add({day: (amount * times, times)}, 1)
 
 
 @dataclass(slots=True)
 class _Subject:
-    """A quota's subject in a `QuotaLedger`: per date, the amount of all its usage rows and how many rows they are."""
+    """A quota's subject in a `QuotaLedger`: per date of `dates`, the amount of all its usage rows and how many rows
+    they are. Other dates weren't read, so what the write changes on them is left for when they are."""
 
-    amounts: dict[date, Decimal]
-    counts: dict[date, int]
     inputs: _Inputs
+    dates: _Dates = _NONE
+    amounts: dict[date, Decimal] = field(default_factory=dict[date, Decimal])
+    counts: dict[date, int] = field(default_factory=dict[date, int])
+
+    def holds(self, dates: _Dates) -> bool:
+        return self.dates[0] <= dates[0] and dates[1] <= self.dates[1]
+
+    def with_more(self, dates: _Dates) -> _Dates:
+        """The dates to read when `dates` are needed: with those held, and some ahead, as a series goes on."""
+        ahead = _AHEAD if date.max - dates[1] > _AHEAD else date.max - dates[1]
+        return min(self.dates[0], dates[0]), max(self.dates[1], dates[1] + ahead)
+
+    def begin(self, dates: _Dates) -> None:
+        """Empty, to be filled with the rows of `dates`."""
+        self.dates, self.amounts, self.counts = dates, {}, {}
 
     def add(self, days: _Days, sign: int) -> None:
+        first, last = self.dates
         for day, (amount, count) in days.items():
+            if not first <= day <= last:
+                continue
             left = self.counts.get(day, 0) + sign * count
             if left > 0:
                 self.counts[day] = left
@@ -429,15 +487,16 @@ class _Subject:
 
 
 def _others(
-    s: OSSession, quota_id: uuid.UUID, subjects: Sequence[str], booking_id: uuid.UUID
+    s: OSSession, quota_id: uuid.UUID, subjects: Sequence[str], booking_id: uuid.UUID, dates: _Dates
 ) -> dict[str, dict[date, Decimal]]:
-    """The subjects' usage from every other booking, per date. The database counts the equal amounts of a date, so a
-    project's budget with thousands of bookings reads a few rows a day: multiplied here, they stay exact, which a
-    `sum()` over SQLite's text isn't."""
+    """The subjects' usage from every other booking, per date of `dates`. The database counts the equal amounts of a
+    date, so a project's budget with thousands of bookings reads a few rows a day: multiplied here, they stay exact,
+    which a `sum()` over SQLite's text isn't."""
     found: dict[str, dict[date, Decimal]] = {}
     rows = s.execute(
         select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, func.count())
         .where(QuotaUsage.quota_id == quota_id, QuotaUsage.subject.in_(subjects), QuotaUsage.booking_id != booking_id)
+        .where(*_dated(dates))
         .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount)
     )
     for subject, day, amount, times in rows:
@@ -588,20 +647,22 @@ def subject_balances(
     requested: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
     ended: dict[str, dict[date, Decimal]] = {subject: {} for subject in subjects}
     over = case((Booking.end_at <= now, True), else_=False).label("ended")
-    rows = s.execute(
-        select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status, over, func.count())
-        .join(Booking, Booking.id == QuotaUsage.booking_id)
-        .where(QuotaUsage.quota_id == quota.id, QuotaUsage.subject.in_(subjects), Booking.status.in_(active))
-        .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status, over)  # as in `_others`
-    )
-    for subject, when, amount, status, done, times in rows:
-        if status == BookingStatus.REQUESTED.value:
-            parts = (booked, requested)
-        else:
-            parts = (booked, ended) if done else (booked,)
-        for totals in parts:
-            totals[subject][when] = totals[subject].get(when, Decimal(0)) + amount * times
     grants = grant_specs(s, quota.id, subjects)
+    for dates, some in _by_dates(spec, grants, dict.fromkeys(subjects, (day,))).items():
+        rows = s.execute(
+            select(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status, over, func.count())
+            .join(Booking, Booking.id == QuotaUsage.booking_id)
+            .where(QuotaUsage.quota_id == quota.id, QuotaUsage.subject.in_(some), Booking.status.in_(active))
+            .where(*_dated(dates))
+            .group_by(QuotaUsage.subject, QuotaUsage.date, QuotaUsage.amount, Booking.status, over)  # as in `_others`
+        )
+        for subject, when, amount, status, done, times in rows:
+            if status == BookingStatus.REQUESTED.value:
+                parts = (booked, requested)
+            else:
+                parts = (booked, ended) if done else (booked,)
+            for totals in parts:
+                totals[subject][when] = totals[subject].get(when, Decimal(0)) + amount * times
     allowances = allowance_specs(s, quota.id, subjects)
     employed = employments(s, spec, subjects)
     found: list[BalanceOut] = []
