@@ -5,7 +5,16 @@
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { inBackground } from '../background';
-import { bookedByTheMinute, onScreen, open, requestsTo, showsAllOf, showWorkspace, VACATION_ROWS } from './helpers';
+import {
+  bookedByTheMinute,
+  onScreen,
+  open,
+  requestsTo,
+  showsAllOf,
+  showWorkspace,
+  treeRows,
+  VACATION_ROWS,
+} from './helpers';
 
 const DAY_MS = 86_400_000;
 
@@ -862,3 +871,44 @@ test('the month and the week that begin on screen are named where they begin', a
   });
   await expect(names.filter({ hasText: /^w\.01 Jan 2027$/ })).toBeInViewport({ ratio: 1 });
 });
+
+for (const [view, narrow, at1200, at1400, period, day] of [
+  ['month', '2026-12-17', '2026-12-04', '2026-12-01', 'December 2026', 40],
+  ['week', '2026-12-18', '2026-12-13', '2026-12-13', 'Week 50, 2026', 100],
+] as const) {
+  test(`a ${view} in a phone-wide window made as wide as a screen stays in its days, scrolled on or not`, async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z')); // a Friday
+    await page.setViewportSize({ width: 390, height: 800 });
+    await open(page, 'locale=en&view=year');
+    for (const [width, wide] of [
+      [1200, at1200],
+      [1400, at1400],
+    ] as const) {
+      await page.setViewportSize({ width: 390, height: 800 });
+      await page.goto(`/?locale=en&view=${view}`);
+      await expect(treeRows(page).first()).toBeVisible();
+      await opensOn(page, narrow);
+      await page.setViewportSize({ width, height: 800 });
+      await opensOn(page, wide);
+      await expect(title(page)).toHaveText(period);
+      // Scrolled on, a little or a lot: the user stays where they are, to the hour.
+      for (const days of [1.5, 10.5]) {
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.goto(`/?locale=en&view=${view}`);
+        await expect(treeRows(page).first()).toBeVisible();
+        await opensOn(page, narrow);
+        await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node, by) => {
+          node.scrollLeft += by;
+        }, days * day);
+        await page.waitForTimeout(600);
+        const [scrolled] = await onScreen(page);
+        expect(scrolled > `${narrow} 24:00`, scrolled).toBe(true);
+        await page.setViewportSize({ width, height: 800 });
+        await page.waitForTimeout(600);
+        expect((await onScreen(page))[0], `${days} days on, ${width} px wide`).toBe(scrolled);
+      }
+    }
+  });
+}

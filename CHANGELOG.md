@@ -244,6 +244,8 @@ differently there too: see the end of Changed, and Fixed.
   They now open far enough on for today, or the day in the address, and the week after it to be on screen, and keep
   them there as the element's width changes, until you scroll; on a phone, most of what is on screen is still to come.
   Back and Forward open on the period's first day, as before.
+- **A timeline made much wider keeps its days.** A month opened in a phone-wide window that was then made as wide as a
+  screen went to September, and stayed there after a reload.
 - **The timeline's header names a month or a week where it begins.** The name stood in the middle of it, so the next
   month's was out of sight while its first days were on screen.
 - **A timeline's week or month stays where it is when its width changes**, in a workspace that has a type booked by the

@@ -1277,6 +1277,8 @@ export class OsTimeline extends HTMLElement {
 
   #onRange = ({ new: range }: { new: { startDate: Date; endDate: Date } }): void => {
     const scheduler = this.#scheduler;
+    // Another width moves the days before `#axisChanged` hears of it, which puts them back: not the user scrolling on.
+    if (scheduler && this.#axisWas && this.#axisWidth(scheduler) !== this.#axisWas) return;
     // A year is loaded whole, whatever part of it a narrow element shows.
     this.#visible =
       this.#view === 'year' && scheduler
@@ -1516,15 +1518,31 @@ export class OsTimeline extends HTMLElement {
   #axisChanged(): void {
     const scheduler = this.#scheduler;
     if (!scheduler) return;
-    const width = this.#axisWidth(scheduler);
-    if (width === this.#axisWas) return;
+    const [was, width] = [this.#axisWas, this.#axisWidth(scheduler)];
+    if (width === was) return;
     this.#axisWas = width;
     if (width > 0) {
       this.#checkHeld(scheduler);
+      if (was) this.#keepPlace(scheduler);
       this.#refit();
       return;
     }
     if (this.#moving && this.#opened) this.#opened = { ...this.#opened, placed: false };
+  }
+
+  /**
+   * Keeps the first day on screen where it was before the axis got another width. Bryntum moves its scroll a little
+   * then, and takes a day near the axis's end for one the user scrolled to: it goes on with other days around it, and
+   * lands months away where the axis is still as long as it was.
+   */
+  #keepPlace(scheduler: Scheduler): void {
+    const shown = scheduler.visibleDateRange as { startDate: Date; endDate: Date } | undefined;
+    if (!shown) return;
+    const start = this.#visible?.start;
+    const keeps = start && this.#view !== 'year' && this.#roomy(scheduler) && !gestureOn(scheduler);
+    if (keeps && !this.#unmoved()) this.#opened = undefined; // scrolled on: the move to come isn't one to the period
+    this.#onRange({ new: keeps && start < shown.endDate ? { ...shown, startDate: start } : shown });
+    if (keeps) void this.#scrollTo(start);
   }
 
   /**
