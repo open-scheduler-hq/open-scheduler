@@ -721,6 +721,8 @@ booking's type:
 - **It's asked before the write begins**, with no transaction of the library open, so it may take its time and may
   read the same database. Two cases ask inside the write: a call inside your own `session.write()`, and someone whose
   booking came in between.
+- **A booking's check asks for groups before the caller's permission is checked**, at most twice per request. Nothing of
+  the answer goes back to someone who may not book.
 - **Hooks without `get_user`** can't have such quotas: making one is 501 `quota.groups_unsupported`.
 - **When someone joins or leaves a group**, nothing is counted again by itself. New and changed bookings use the groups
   of that moment, and a recompute counts the bookings again with today's members.
