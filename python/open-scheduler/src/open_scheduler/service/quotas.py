@@ -485,13 +485,17 @@ class Quotas(_QuotaAccess):
             before_out = quota_out(quota)
             types_after = {str(t) for t in changes.get("booking_type_ids", quota.booking_type_ids)}
             left, joined = set(quota.booking_type_ids) - types_after, types_after - set(quota.booking_type_ids)
+            after = before_out
             if left or joined:
                 changes["counted_days"] = _days_after(quota.counted_days, left, joined, counts_from)
                 after = _counting(before_out, types_after, changes["counted_days"])
-                if Visibility(self._ctx, s).publishes_quota(before_out, after):
-                    # Taking the last private type out shows every subject's numbers (M3 spec §4.5, §4.8).
-                    workspace = get_or_404(s, Workspace, quota.workspace_id)
-                    self._ctx.authorize("workspace.view_private", workspace_out(workspace))
+            if "carry_over" in changes:
+                after = after.model_copy(update={"carry_over": changes["carry_over"]})
+            if after is not before_out and Visibility(self._ctx, s).publishes_quota(before_out, after):
+                # Taking the last private type out shows every subject's numbers (M3 spec §4.5, §4.8), and turning
+                # carry-over off those of the periods after it.
+                workspace = get_or_404(s, Workspace, quota.workspace_id)
+                self._ctx.authorize("workspace.view_private", workspace_out(workspace))
             issues = [
                 Issue("value.invalid", (name,), {"reason": "fixed"})
                 for name in _FIXED

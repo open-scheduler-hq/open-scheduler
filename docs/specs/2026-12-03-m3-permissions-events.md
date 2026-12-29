@@ -445,7 +445,8 @@ Changing a booking type's `privacy` from `private` to `public`, or a booking typ
 `workspace.view_private` as well as `workspace.admin`: an admin who can't see private data can't publish it. So
 does removing a private field (adding it back as public would show the stored values), making a quota count no private
 type on days on which it counts one, by changing its types or deleting that type (every subject's numbers would show,
-§4.5), and
+§4.5), turning a quota's `carry_over` off when only that hides its later periods (one that then shows would say that
+nobody had anything left; it goes by the settings, so the refusal doesn't say so either), and
 linking a resource to a user (`user_id`), who becomes involved in the private bookings on it: that one is asked
 tenant-wide, with the resource as it would be linked, as well as `tenant.admin` (part B's review). A resource type's
 fields need `tenant.admin`, whose holders may see resources' private fields anyway.

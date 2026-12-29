@@ -268,6 +268,8 @@ current leave year, so in December it counts the whole year that is ending again
   in which private leave counted against an allowance keep their numbers for the person and for those who may see it.
   **The years after them** depend on carry-over. Without it, they show as any allowance's do. With it, they stay hidden
   as well: how many days carry over depends on how much private leave there was, and that goes on from year to year.
+  Turning carry-over off then takes someone who may see private leave too, and a year in which days carried over still
+  count stays hidden.
 
 ## Notices and emails
 

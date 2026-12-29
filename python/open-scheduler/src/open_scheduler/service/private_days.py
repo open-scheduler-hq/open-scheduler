@@ -114,10 +114,21 @@ class PrivateDays:
         return first and first[0], last and last[1]
 
     @cached_property
+    def _periods(self) -> Spans:
+        """The days of the periods in which a private type counts."""
+        return union(self._whole(days) for days in self._days)
+
+    @property
+    def carry_over_matters(self) -> bool:
+        """Whether a period after the first one with private days has none itself, so that only carry-over hides it.
+        Read from the quota alone, not from its grants."""
+        return bool(self._periods) and self._periods[0][1] is not None
+
+    @cached_property
     def _told(self) -> tuple[Spans, Mapping[str, Spans]]:
         """The days of the periods whose numbers tell: everybody's, and all those of the subjects with more."""
-        told = union(self._whole(days) for days in self._days)
-        if not told or told[0][1] is None:
+        told = self._periods
+        if not self.carry_over_matters:
             return told, {}
         since = told[0][0]
         if self._quota.carry_over is not None:

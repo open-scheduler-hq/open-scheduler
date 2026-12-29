@@ -260,10 +260,13 @@ class Visibility:
     def publishes_quota(self, before: QuotaOut, after: QuotaOut) -> bool:
         """Whether a change of the types a quota counts, or of their days, leaves days without a private type that had
         one: every subject's numbers of them would then show (M3 spec §4.5), which publishes them, as making the type
-        public does (§4.8)."""
+        public does (§4.8). So does turning its carry-over off when that is all that hides the later periods."""
         if self._ctx.hooks is None:
             return False
-        return not self.private_days(before).within(self.private_days(after))
+        days = self.private_days(after)
+        if before.carry_over is not None and after.carry_over is None and days.carry_over_matters:
+            return True
+        return not self.private_days(before).within(days)
 
     def quota_subjects(
         self, quota: QuotaOut, subjects: Iterable[str], private: Callable[[str], bool], *, own_balances: bool = True

@@ -454,6 +454,28 @@ def test_a_run_does_not_count_for_whom_the_years_are_hidden_from(
     assert {grant.carried_from for grant in frank.quota_grants.list(quota.id).items} == {date(2024, 1, 1)}
 
 
+def test_turning_carry_over_off_publishes_the_years_it_hid(setup: SchedulerSession, clinic: Clinic, as_: Users) -> None:
+    """A year that then shows says that nobody carried anything into it. The refusal goes by the settings alone: that
+    it's refused doesn't say so either."""
+    off_ = QuotaPatch(carry_over=None)
+    quota = absences(setup, clinic, carry_over=SPRING)
+    without_sick(setup, clinic, quota)
+    lasting = absences(setup, clinic, name="Lasting", carry_over=CarryOverIn())
+    without_sick(setup, clinic, lasting)
+    carry(setup, lasting, Y2026)
+    frank = as_("frank")
+    for hidden in (quota, lasting):
+        with pytest.raises(Forbidden, match=r"^workspace\.view_private is not allowed"):
+            frank.quotas.update(hidden.id, off_)
+        assert frank.quotas.update(hidden.id, QuotaPatch(carry_over=CarryOverIn(max=Decimal(2)))).carry_over
+    assert as_("alice").quotas.update(quota.id, off_).carry_over is None
+    # Nothing shows that didn't before: no private type counts, or one counts from its first day on.
+    public = absences(setup, clinic, name="Leave", carry_over=SPRING, booking_type_ids=[clinic.leave.id])
+    still = absences(setup, clinic, name="Still", carry_over=SPRING)
+    for other in (public, still):
+        assert frank.quotas.update(other.id, off_).carry_over is None
+
+
 # --- a booking's check, and counting again --------------------------------------------------------------------------
 
 

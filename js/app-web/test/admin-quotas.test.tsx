@@ -320,7 +320,7 @@ describe('a quota’s page', () => {
       403,
       'forbidden',
       {},
-      'Taking the last private booking type out of a quota needs permission to see private details in this workspace.',
+      'Taking the last private booking type out of a quota, or turning its carry-over off after one has counted, needs permission to see private details in this workspace.',
     ],
   ])('says why the server refused a change (%s %s)', async (status, code, extra, text) => {
     const fake = api({}, { 'PATCH /api/v1/quotas/{quota_id}': () => json(problem(status, code, extra), status) });

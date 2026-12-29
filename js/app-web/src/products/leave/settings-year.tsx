@@ -53,6 +53,7 @@ export function LeaveYearSection(props: { data: LeaveData; reload(): void }) {
   const [quotas, store] = useStored(props.data.quotas);
   const status = useStatus();
   const [ask, question] = useAsk();
+  const notes = { forbidden: t('app.leave.settings.carryOffRefused') };
 
   const save = async (form: FormData) => {
     status.say(null);
@@ -86,7 +87,7 @@ export function LeaveYearSection(props: { data: LeaveData; reload(): void }) {
       refusal = error;
     }
     store((stored) => stored.map((item) => changed.get(item.id) ?? item));
-    if (refusal) status.refuse(refusal);
+    if (refusal) status.refuse(refusal, notes);
     else status.say(t('app.admin.saved'), true);
     props.reload();
   };
@@ -94,13 +95,17 @@ export function LeaveYearSection(props: { data: LeaveData; reload(): void }) {
   const settings = quotas.map((quota) => [quota.id, quota.year_start_month, quota.pro_rate, quota.carry_over]);
   return (
     <Section title={t('app.leave.settings.year')} status={status}>
-      <YearForm key={JSON.stringify([status.round, settings])} quotas={quotas} onSave={save} />
+      <YearForm key={JSON.stringify([status.round, settings])} quotas={quotas} notes={notes} onSave={save} />
       {question}
     </Section>
   );
 }
 
-function YearForm(props: { quotas: readonly QuotaOut[]; onSave(form: FormData): Promise<void> }) {
+function YearForm(props: {
+  quotas: readonly QuotaOut[];
+  notes: Readonly<Record<string, string>>;
+  onSave(form: FormData): Promise<void>;
+}) {
   const { t, tag } = useI18n();
   const { quotas } = props;
   const month = new Intl.DateTimeFormat(tag, { month: 'long', timeZone: 'UTC' });
@@ -113,6 +118,7 @@ function YearForm(props: { quotas: readonly QuotaOut[]; onSave(form: FormData): 
       submit={t('app.save')}
       onSubmit={props.onSave}
       codeFields={{ 'products.leave_year_carried': 'year_start_month' }}
+      notes={props.notes}
     >
       <SelectField
         name="year_start_month"

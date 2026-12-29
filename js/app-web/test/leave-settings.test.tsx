@@ -1011,6 +1011,37 @@ describe('Leave year', () => {
     await waitFor(() => expect(sent(api)).toEqual([['PATCH', '/quotas/q-vacation', { carry_over: null }]]));
   });
 
+  it('says who may turn carry-over off after private leave, also when another allowance was saved', async () => {
+    const said =
+      'Once private leave has counted against an allowance, turning its carry-over off takes somebody who may see private leave, such as HR.';
+    const quotas = [{ ...TRAINING_DAYS, carry_over: { max: 2, expires_after: null } }, VACATION_DAYS];
+    let saved = 0;
+    const api = world({
+      types,
+      quotas,
+      more: {
+        [PATCH]: ({ path, body }) => {
+          if (path.endsWith('/q-vacation')) return refused(403, 'forbidden');
+          saved += 1;
+          return json({ ...TRAINING_DAYS, ...(body as object) });
+        },
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Leave year');
+    const off = (name: string) =>
+      fireEvent.click(box(within(part.getByRole('group', { name })), 'Carry over what is left to the next year'));
+    off('Vacation days');
+    save(part);
+    expect((await part.findByRole('alert')).textContent).toContain(said);
+    expect(saved).toBe(0);
+    off('Training');
+    save(part);
+    await waitFor(() => expect(saved).toBe(1));
+    await waitFor(() => expect(part.getByRole('alert').textContent).toContain(said));
+    expectLeaveWords(screen.getByRole('main'));
+  });
+
   it('refuses months and days that aren’t whole', async () => {
     const { api, part } = await start();
     fireEvent.change(part.getByLabelText('Months'), { target: { value: '0' } });

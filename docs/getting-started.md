@@ -1618,7 +1618,8 @@ without it, the later ones show.
 **Publishing** asks for more. Making a private type public, making a private field public, or removing a private
 field (whose stored values would show if a public field took its key) asks `workspace.view_private` as well as
 `workspace.admin`: an admin who can't see private data can't publish it. So does making a quota count no private
-type, by changing its types or deleting the last private type it counts, since every subject's numbers would show.
+type, by changing its types or deleting the last private type it counts, since every subject's numbers would show, and
+turning its carry-over off after a private type has left it.
 Linking a row to a user (`user_id`) makes that user involved in the private bookings on it, so it asks
 `workspace.view_private` tenant-wide, with the resource as it would be linked, as well as `tenant.admin`. A resource
 type's fields need `tenant.admin`, whose holders see resources' private fields anyway.

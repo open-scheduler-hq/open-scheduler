@@ -16,9 +16,13 @@ export interface SectionStatus {
   /** `focus`: move there, since what had the focus went away with the form. */
   say(note: string | null, focus?: boolean): void;
   refusal: Problem | null;
+  why: string | null;
   alert: RefObject<HTMLDivElement | null>;
-  /** Says what the server refused, above a form that starts over with what is stored (`round`, for its key). */
-  refuse(error: unknown): void;
+  /**
+   * Says what the server refused, above a form that starts over with what is stored (`round`, for its key). `notes`:
+   * a sentence after it, by its code, as a form has them.
+   */
+  refuse(error: unknown, notes?: Readonly<Record<string, string>>): void;
   round: number;
 }
 
@@ -26,6 +30,7 @@ export function useStatus(): SectionStatus {
   const [note, setNote] = useState<string | null>(null);
   const line = useRef<HTMLParagraphElement>(null);
   const [refusal, setRefusal] = useState<Problem | null>(null);
+  const [why, setWhy] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   const alert = useRef<HTMLDivElement>(null);
   const later = useFocusLater();
@@ -33,13 +38,15 @@ export function useStatus(): SectionStatus {
     note,
     line,
     refusal,
+    why,
     alert,
     round,
-    refuse(error) {
+    refuse(error, notes) {
       const found = problemOf(error);
       if (found.handled) return;
       setNote(null);
       setRefusal(found.problem);
+      setWhy(notes?.[found.problem.code] ?? null);
       setRound((value) => value + 1);
       later(() => alert.current?.focus());
     },
@@ -64,7 +71,7 @@ export function Section(props: { title: string; status: SectionStatus; children:
       <StatusLine ref={props.status.line}>{props.status.note}</StatusLine>
       {props.status.refusal && (
         <Notice kind="error" className="section-refusal" tabIndex={-1} ref={props.status.alert}>
-          {translator.formatProblem(props.status.refusal)}
+          {[translator.formatProblem(props.status.refusal), props.status.why].filter(Boolean).join(' ')}
         </Notice>
       )}
       {props.children}
