@@ -376,6 +376,15 @@ CI_TEXT = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"
 CI: dict[str, dict[str, Any]] = yaml.safe_load(CI_TEXT)["jobs"]
 
 
+def test_ci_runs_once_for_a_dependabot_branch_and_for_every_other_push() -> None:
+    """Dependabot pushes to a branch of this repository and opens a pull request from it: each of them ran CI, so its
+    week's updates queued twice the jobs, ahead of main's. A release still needs CI's run of a push (release.yml)."""
+    ci: dict[Any, Any] = yaml.safe_load((WORKFLOW.parent / "ci.yml").read_text(encoding="utf-8"))
+    on = ci[True]  # YAML 1.1 reads the word as a yes
+    assert "pull_request" in on and on["pull_request"] is None
+    assert on["push"] == {"branches-ignore": ["dependabot/**"], "tags": ["**"]}
+
+
 def ci_runs(job: str, command: str) -> list[dict[str, Any]]:
     """The steps of CI's `job` that run `command`."""
     return [step for step in CI[job]["steps"] if command in step.get("run", "")]

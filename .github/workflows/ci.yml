@@ -14,6 +14,8 @@ name: CI
 
 on:
   push:
+    branches-ignore: ["dependabot/**"] # its pull request runs it already
+    tags: ["**"] # with only branches here, GitHub leaves out the tags
   pull_request:
   workflow_dispatch:
 
