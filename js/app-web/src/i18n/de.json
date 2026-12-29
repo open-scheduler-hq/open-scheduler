@@ -2458,7 +2458,7 @@
   "app.equipment.change.approval": "Die Buchung wartet dann wieder auf Genehmigung: Sie erfahren, wie entschieden wird.",
   "app.equipment.change.hint": "Ändern Sie {several, select, yes {Tag, Uhrzeit oder Anzahl} other {Tag oder Uhrzeit}}: Dann steht hier, ob es frei ist.",
   "app.equipment.change.page": "Alles zu dieser Buchung",
-  "app.equipment.all.hint": "Ziehen Sie in einer Zeile eine Zeit auf, um zu buchen. Zeile voll? Wählen Sie den Namen, dann „Buchen“.",
+  "app.equipment.all.hint": "Ziehen Sie zum Buchen eine Zeit auf. Zeile voll? Wählen Sie den Namen, dann „Buchen“.",
   "app.equipment.all.none": "Es gibt noch keine Gegenstände.",
   "app.equipment.all.retired": "Nicht mehr angeboten",
   "app.equipment.all.archived": "Kategorie archiviert",

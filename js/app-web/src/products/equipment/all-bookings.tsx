@@ -4,7 +4,8 @@
  *
  * - A retired item (§3.15) and one of an archived category still have the bookings made before: they have their rows,
  *   which say so, and a time drawn there is refused with a sentence. The server leaves a retired one out of a period
- *   before which it was retired and in which it has no booking. An item in no place of the tree has no row.
+ *   after its last day with no booking of it, then or in the days read around. An item in no place of the tree has no
+ *   row.
  * - The category and the search (a part of a name or a place, as in Find & book) narrow the rows. The address keeps
  *   both, the view and the day (`?category=&q=&view=&date=`); without them: every item, on Equipment's today, by the day.
  * - The page's bar has the day, the week and the month. Export CSV and Subscribe stand beside the title
