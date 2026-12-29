@@ -213,10 +213,11 @@ describe('ViewSession: edits', () => {
     expect(finalize).toHaveBeenLastCalledWith(false);
   });
 
-  it('takes the question back once somebody else changed the booking or deleted it, and says why', async () => {
+  it('takes the question back once somebody else changed the booking or took it off, and says why', async () => {
     for (const [op, code, after] of [
       [shown(booking({ version: 6 })), 'booking.stale', ['put', B1, 6]],
-      [{ op: 'booking_removed', id: B1 }, 'not_found', ['remove', B1]],
+      // Cancelled, declined or deleted: the stream says only that it left.
+      [{ op: 'booking_removed', id: B1 }, 'booking.gone', ['remove', B1]],
     ] as const) {
       const { host, session, stream, requests } = await setUp();
       session.startLive(true, true);

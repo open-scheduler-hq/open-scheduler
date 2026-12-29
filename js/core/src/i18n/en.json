@@ -29,6 +29,7 @@
   "role_assignment.exists": "They already have this role here.",
   "role_assignment.last_admin": "This would leave no one with administrator rights for everything.",
   "booking.stale": "Someone else changed this booking in the meantime. The view now shows the latest state.",
+  "booking.gone": "Someone else cancelled, declined or deleted this booking in the meantime.",
   "unsupported_media_type": "The request was sent in a format the server doesn’t accept.",
   "request.too_large": "This is too much to send at once: the server takes at most {limit, number} bytes.",
   "validation_failed": "Please check your input.",

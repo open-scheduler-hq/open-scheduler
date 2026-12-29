@@ -29,6 +29,7 @@
   "role_assignment.exists": "Diese Rolle ist hier bereits vergeben.",
   "role_assignment.last_admin": "Danach hätte niemand mehr Administratorrechte für alles.",
   "booking.stale": "Jemand anderes hat diese Buchung inzwischen geändert. Die Ansicht zeigt jetzt den aktuellen Stand.",
+  "booking.gone": "Jemand anderes hat diese Buchung inzwischen storniert, abgelehnt oder gelöscht.",
   "unsupported_media_type": "Die Anfrage wurde in einem Format gesendet, das der Server nicht annimmt.",
   "request.too_large": "Das ist zu viel auf einmal: Der Server nimmt höchstens {limit, number} Byte an.",
   "validation_failed": "Bitte überprüfen Sie Ihre Eingaben.",

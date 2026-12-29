@@ -125,6 +125,7 @@ const CODES = [
   'booking.inactive',
   'booking.invalid_transition',
   'booking.stale_stage', // another approver moved the request on first
+  'booking.gone', // the client's own: it left the view while the user was asked about it
   'booking.checked_out', // M8 part D: handover (M8 spec §5.1)
   'handover.off',
   'handover.state',
