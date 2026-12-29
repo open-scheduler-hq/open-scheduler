@@ -11,6 +11,8 @@ export class ViewMessages {
   readonly #toasts: Toasts;
   readonly #offline: HTMLDivElement;
   readonly #translator: (type?: string) => Translator;
+  /** The last read that failed was of what the view doesn't have: it's over once the reader is back at what it has. */
+  #elsewhere = false;
 
   /**
    * Puts the offline mark and the toasts into `root`, after what it holds; `element` sends the events. `translator`:
@@ -58,9 +60,24 @@ export class ViewMessages {
     this.#fail('os-booking-rejected', failure.problem, type);
   }
 
-  /** Something else failed, e.g. a load or the stream: `os-error`, and the message where the page doesn't say it. */
-  failed(problem: Problem): void {
+  /**
+   * Something else failed, e.g. a load or the stream: `os-error`, and the message where the page doesn't say it.
+   * `elsewhere`: a load of what the view doesn't have, which leaves what it has as good as it was.
+   */
+  failed(problem: Problem, elsewhere = false): void {
+    this.#elsewhere = elsewhere;
     this.#fail('os-error', problem);
+  }
+
+  /** The view has read what it shows: `os-loaded`, for a page that says a failed load itself. */
+  loaded(): void {
+    this.#elsewhere = false;
+    emit(this.#element, 'os-loaded', {});
+  }
+
+  /** The reader is at what the view has, so it reads nothing: a failed load of anything else is over. */
+  back(): void {
+    if (this.#elsewhere) this.loaded();
   }
 
   /** The "offline" mark, in the view's language; its title says what it means. */

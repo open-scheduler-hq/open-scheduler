@@ -1326,6 +1326,7 @@ export class OsTimeline extends HTMLElement {
     if (!options || !visible) return false;
     if (kind === 'range' && covers(this.#loaded, visible)) {
       this.#syncUtilization(); // reads only if its step or week start changed
+      this.#messages.back();
       return true;
     }
     // The view settles while its first load is on its way, which a slow answer turned into a second load of it all.
@@ -1379,12 +1380,13 @@ export class OsTimeline extends HTMLElement {
       this.#applyFilter(); // the rows' bars are known now
       this.#renderControls();
       this.#viewSoon();
+      this.#messages.loaded();
       return true;
     } catch (error) {
       if (token !== this.#loadToken) return false;
       if (!(error instanceof ProblemError)) console.error(error);
       const problem = error instanceof ProblemError ? error.problem : localProblem('unknown', 0);
-      this.#messages.failed(problem);
+      this.#messages.failed(problem, !covers(this.#loaded, window));
       return false;
     }
   }

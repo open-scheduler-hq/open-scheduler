@@ -912,7 +912,10 @@ export class OsCalendar extends HTMLElement {
     const visible = this.#visible ?? this.#calendarRange();
     if (!this.#options || !visible) return false;
     this.#visible = visible;
-    if (kind === 'range' && covers(this.#loaded, visible)) return true;
+    if (kind === 'range' && covers(this.#loaded, visible)) {
+      this.#messages.back();
+      return true;
+    }
     return this.#load(loadWindow(this.#view, visible));
   }
 
@@ -958,12 +961,13 @@ export class OsCalendar extends HTMLElement {
       this.#followDay();
       this.#renderControls();
       this.#viewSoon();
+      this.#messages.loaded();
       return true;
     } catch (error) {
       if (token !== this.#loadToken) return false;
       if (!(error instanceof ProblemError)) console.error(error);
       const problem = error instanceof ProblemError ? error.problem : localProblem('unknown', 0);
-      this.#messages.failed(problem);
+      this.#messages.failed(problem, !covers(this.#loaded, window));
       return false;
     }
   }

@@ -35,6 +35,11 @@ export interface OsTimelineEventMap {
   /** Something else failed, e.g. loading the timeline. */
   'os-error': { problem: Problem; message: string };
   /**
+   * The element has read what it shows: at first, each time it reads again, and when the user is back at days it has
+   * after a read of others failed. A page that said an `os-error` itself takes it back then.
+   */
+  'os-loaded': Record<string, never>;
+  /**
    * The stream of changes brought something (one's own changes come back on it too), or was away and the element read
    * again: a page that shows more of the workspace beside the element reads that again, instead of holding a stream of
    * its own. It comes for each message, so a page waits for a burst to end.
@@ -138,6 +143,7 @@ export interface OsListEventMap {
   'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
   'os-booking-rejected': OsTimelineEventMap['os-booking-rejected'];
   'os-error': OsTimelineEventMap['os-error'];
+  'os-loaded': OsTimelineEventMap['os-loaded'];
   'os-live-change': OsTimelineEventMap['os-live-change'];
   /**
    * The window moved (Back, Forward, Today, or `from` and `to`), not at the first render (Decision 12): `date` is its
@@ -159,6 +165,7 @@ export interface OsCalendarEventMap {
   'os-series-deleted': OsTimelineEventMap['os-series-deleted'];
   'os-booking-rejected': OsTimelineEventMap['os-booking-rejected'];
   'os-error': OsTimelineEventMap['os-error'];
+  'os-loaded': OsTimelineEventMap['os-loaded'];
   'os-live-change': OsTimelineEventMap['os-live-change'];
   /**
    * The view or its range changed (Decision 12), not at the first render: `date` is the calendar's day, as the `date`
@@ -190,6 +197,8 @@ export type OsCalendarEventName = keyof OsCalendarEventMap;
 export interface OsBalancesEventMap {
   /** Reading the balances failed: the element shows a line saying so. */
   'os-error': OsTimelineEventMap['os-error'];
+  /** The balances were read, at first or again. */
+  'os-loaded': OsTimelineEventMap['os-loaded'];
 }
 
 export type OsBalancesEventName = keyof OsBalancesEventMap;
@@ -216,6 +225,7 @@ declare global {
     'os-series-saved': CustomEvent<OsTimelineEventMap['os-series-saved']>;
     'os-series-deleted': CustomEvent<OsTimelineEventMap['os-series-deleted']>;
     'os-error': CustomEvent<OsTimelineEventMap['os-error']>;
+    'os-loaded': CustomEvent<OsTimelineEventMap['os-loaded']>;
     'os-live-change': CustomEvent<OsTimelineEventMap['os-live-change']>;
     'os-view-change': CustomEvent<
       OsTimelineEventMap['os-view-change'] | OsListEventMap['os-view-change'] | OsCalendarEventMap['os-view-change']

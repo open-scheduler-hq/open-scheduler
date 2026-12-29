@@ -42,3 +42,22 @@ it('says a refusal in a toast, unless the page takes it on: then it is said once
   other.refused(failure);
   expect(toasts()).toBe(1);
 });
+
+it('tells the page that a read worked, so that what it said of a failed one can go', () => {
+  const root = document.createElement('div').attachShadow({ mode: 'open' });
+  const element = document.createElement('div');
+  const messages = new ViewMessages(element, root, () => createTranslator('en', { timeZone: 'UTC' }));
+  const told: unknown[] = [];
+  element.addEventListener('os-loaded', (event) => told.push(event.detail));
+  messages.loaded();
+  expect(told).toEqual([{}]);
+  messages.back(); // nothing had failed
+  messages.failed({ status: 0, code: 'network' } as unknown as Problem);
+  messages.back(); // what it has may be out of date
+  expect(told).toHaveLength(1);
+  messages.loaded();
+  messages.failed({ status: 0, code: 'network' } as unknown as Problem, true);
+  messages.back();
+  messages.back();
+  expect(told).toHaveLength(3);
+});

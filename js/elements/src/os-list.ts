@@ -885,7 +885,10 @@ export class OsList extends HTMLElement {
     if (kind === 'reload') this.#plugins.retry();
     const wanted = this.#wanted();
     if (!wanted || !this.#options) return false;
-    if (kind === 'range' && this.#loaded === wanted) return true;
+    if (kind === 'range' && this.#loaded === wanted) {
+      this.#messages.back();
+      return true;
+    }
     return this.#load(wanted);
   }
 
@@ -934,12 +937,13 @@ export class OsList extends HTMLElement {
       this.#renderControls();
       this.#renderNote();
       this.#reportView();
+      this.#messages.loaded();
       return true;
     } catch (error) {
       if (!current()) return false;
       if (!(error instanceof ProblemError)) console.error(error);
       const problem = error instanceof ProblemError ? error.problem : localProblem('unknown', 0);
-      this.#messages.failed(problem);
+      this.#messages.failed(problem, this.#loaded !== wanted);
       return false;
     }
   }

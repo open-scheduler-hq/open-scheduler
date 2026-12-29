@@ -307,6 +307,7 @@ export class OsBalances extends HTMLElement {
       this.#failed = false;
       this.#shown = found;
       this.#render(found);
+      emit(this, 'os-loaded', {});
     } catch (error) {
       if (token !== this.#loadToken) return;
       const problem: Problem = isProblem(error) ? error : networkProblem(error);
