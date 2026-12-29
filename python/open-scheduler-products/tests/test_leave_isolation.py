@@ -44,7 +44,8 @@ ROUTES = [
     ("GET", "/people/{person}/allowances", None),
     ("PUT", "/people/{person}/allowances/{quota}", {"amount": 1}),
     ("DELETE", "/people/{person}/allowances/{quota}", None),
-    ("PUT", "/types/{type}/counts", {"counts": True}),
+    ("PUT", "/types/{type}/allowance", {}),
+    ("PUT", "/types/{type}/allowance", {"own": {"amount": 5}}),
 ]
 
 
@@ -56,3 +57,31 @@ def test_leave_isolation(place: Place, method: str, path: str, body: Any) -> Non
     assert [d["amount"] for d in defaults if d["quota_id"] == ids["quota"]] == [30]
     mine = place.call("GET", f"{LEAVE_API}/defaults", status=200)["items"]
     assert ids["quota"] not in {d["quota_id"] for d in mine}
+
+
+def test_a_type_never_counts_against_another_organizations_allowance(place: Place) -> None:
+    ids = theirs(place)
+    [mine] = place.call("GET", "/quotas", status=200, params={"workspace_id": _leave(place)})["items"]
+    body = {"quota_id": ids["quota"]}
+    path = f"{LEAVE_API}/types/{mine['booking_type_ids'][0]}/allowance"
+    for query in ("", "?dry_run=true"):
+        assert place.call("PUT", path + query, body, status=404)["code"] == "products.not_a_leave_quota"
+    place.call("POST", f"{LEAVE_API}/types", {"name": "Sabbatical", "allowance": body}, status=404)
+    kept = place.call("GET", f"/quotas/{ids['quota']}", status=200, tenant="globex")
+    assert mine["booking_type_ids"][0] not in kept["booking_type_ids"]
+
+
+def test_the_leave_year_is_the_callers_organizations_alone(place: Place) -> None:
+    ids = theirs(place)
+    before = place.call("GET", f"/quotas/{ids['quota']}", status=200, tenant="globex")
+    body = {"year_start_month": 4, "part_time_days": 4}
+    [changed] = place.call("PUT", f"{LEAVE_API}/year", body, status=200)["items"]
+    assert changed["workspace_id"] == _leave(place) and changed["year_start_month"] == 4
+    assert place.call("GET", f"/quotas/{ids['quota']}", status=200, tenant="globex") == before
+    missing = place.call("PUT", f"{LEAVE_API}/year", body, status=409, tenant="initech")
+    assert missing["code"] == "products.leave_not_active"
+
+
+def _leave(place: Place) -> str:
+    with place.session() as session:
+        return str(session.products.workspace_ids()["products.leave"])

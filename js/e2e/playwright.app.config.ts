@@ -11,9 +11,9 @@
  * flow and the phone-sized screens in WebKit, as an iPhone; all three also run People, Leave management and Equipment &
  * rooms (M10). Equipment's admin pages (equipment-admin.spec.ts), the rooms' timeline (equipment-rooms.spec.ts),
  * Resource planning (planning.spec.ts) and the products' other runs (M10 spec §12: the first run with each product,
- * HR's part of Leave, an overdue loan, Describe it on Find & book) set their own screen and language: `chromium` runs
- * them in English on a desktop and in German on a phone, `mobile-safari` the phone; so does equipment-snipe-it.spec.ts,
- * moving over from Snipe-IT, in `chromium` alone; phone-header.spec.ts and
+ * HR's part of Leave, a leave type's own allowance, an overdue loan, Describe it on Find & book) set their own screen
+ * and language: `chromium` runs them in English on a desktop and in German on a phone, `mobile-safari` the phone; so
+ * does equipment-snipe-it.spec.ts, moving over from Snipe-IT, in `chromium` alone; phone-header.spec.ts and
  * phone-bar.spec.ts are a German phone in both. `firefox` runs six files (M11): policy.spec.ts, as the theme's styles
  * are inserted by script and each browser reads the security policy its own way, controls.spec.ts, the app's lists,
  * days and times, and four that `mobile-safari` runs too: mode.spec.ts, the switch between light and dark,
@@ -122,7 +122,8 @@ export default defineConfig({
         /shell\.spec\.ts/,
         /\/controls\.spec\.ts$/,
         /\/(people|leave|equipment|equipment-admin|equipment-rooms|planning)\.spec\.ts$/,
-        /\/(first-run|leave-hr|equipment-overdue|equipment-describe|phone-header|phone-bar|list-cards|mode)\.spec\.ts$/,
+        /\/(first-run|leave-hr|leave-own-allowance|equipment-overdue|equipment-describe)\.spec\.ts$/,
+        /\/(phone-header|phone-bar|list-cards|mode)\.spec\.ts$/,
       ],
       // Less motion: Playwright's WebKit takes a sheet still sliding in for one that stands still, and taps beside its
       // entry. The other projects keep the motion.

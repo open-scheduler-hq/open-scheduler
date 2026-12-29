@@ -1,5 +1,5 @@
-"""Leave types (M10 spec §5.2): matching the wizard's list to the preset types, adding a type so that the other leave
-types' rules count it, and moving a type in or out of the allowance."""
+"""Leave types (M10 spec §5.2): matching the wizard's list to the preset types, and adding a type so that the other
+leave types' rules count it. What a type counts against is in `counting.py`."""
 
 import uuid
 from collections.abc import Sequence
@@ -9,14 +9,14 @@ from typing import Final, TypeVar, cast
 from pydantic import BaseModel
 
 from open_scheduler.errors import SchedulerError
-from open_scheduler.schemas import BookingTypeCopyIn, BookingTypeOut, BookingTypePatch, QuotaPatch
+from open_scheduler.schemas import BookingTypeCopyIn, BookingTypeOut, BookingTypePatch
 from open_scheduler.service import SchedulerSession
 
 from .presets import PRESET_REFS, fold, preset_names
 
 RuleT = TypeVar("RuleT", bound=BaseModel)
 
-__all__ = ["LeaveTypePlan", "add_leave_type", "leave_types", "match_leave_types", "set_counts"]
+__all__ = ["LeaveTypePlan", "NotALeaveType", "add_leave_type", "leave_types", "match_leave_types"]
 
 
 @dataclass(frozen=True)
@@ -75,14 +75,12 @@ def add_leave_type(
     workspace_id: uuid.UUID,
     name: str,
     *,
-    counts: bool = False,
     approval: bool = True,
     half_days: bool = True,
     private: bool = False,
 ) -> BookingTypeOut:
     """A leave type copied from Unpaid leave with these settings, counted by the other leave types' overlap and "at
-    most N of a team away" rules wherever those count Unpaid leave (a copy keeps only its original's lists); with
-    `counts`, the allowance counts it too."""
+    most N of a team away" rules wherever those count Unpaid leave (a copy keeps only its original's lists)."""
     types = leave_types(session, workspace_id)
     (base,) = [t for t in types if t.external_id == "products.leave.unpaid"] or types[:1]
     made = session.booking_types.copy(base.id, BookingTypeCopyIn(name=name, archived=False))
@@ -98,8 +96,6 @@ def add_leave_type(
         if other.id != made.id and any(_counts(r, base.id) for r in other.rules):
             changed = [_joined(r, base.id, made.id) for r in other.rules]
             session.booking_types.update(other.id, BookingTypePatch(rules=changed))
-    if counts:
-        set_counts(session, workspace_id, made.id, True)
     return session.booking_types.get(made.id)
 
 
@@ -114,31 +110,6 @@ def _joined(rule: RuleT, base_id: uuid.UUID, added: uuid.UUID) -> RuleT:
 def _counts(rule: object, type_id: uuid.UUID) -> bool:
     ids = getattr(rule, "booking_type_ids", None)
     return isinstance(ids, list) and type_id in ids
-
-
-def set_counts(session: SchedulerSession, workspace_id: uuid.UUID, booking_type_id: uuid.UUID, counts: bool) -> None:
-    """Move the type in or out of the vacation quota's types (spec §5.2's "counts against the allowance")."""
-    found = session.quotas.list(workspace_id, external_id="products.leave.vacation_days", limit=1).items
-    if not found:
-        raise NoLeaveQuota("Leave's vacation quota is gone")
-    quota = found[0]
-    ids = [i for i in quota.booking_type_ids if i != booking_type_id]
-    if counts:
-        ids.append(booking_type_id)
-    if not ids:
-        raise LastCountedType("the vacation quota needs at least one type that counts against it")
-    if ids != list(quota.booking_type_ids):
-        session.quotas.update(quota.id, QuotaPatch(booking_type_ids=ids))
-
-
-class LastCountedType(SchedulerError):
-    status = 409
-    default_code = "products.leave_last_counted_type"
-
-
-class NoLeaveQuota(SchedulerError):
-    status = 409
-    default_code = "products.leave_quota_gone"
 
 
 class NotALeaveType(SchedulerError):

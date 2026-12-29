@@ -1799,7 +1799,7 @@
           "plugin:products"
         ],
         "summary": "Post Type",
-        "description": "A new leave type, in the overlap and max-away rules, counting against the vacation quota when `counts`.",
+        "description": "A new leave type, in the overlap and max-away rules, and what it counts against.",
         "operationId": "products_post_type",
         "requestBody": {
           "content": {
@@ -1875,14 +1875,14 @@
         }
       }
     },
-    "/v1/plugins/products/leave/types/{booking_type_id}/counts": {
+    "/v1/plugins/products/leave/types/{booking_type_id}/allowance": {
       "put": {
         "tags": [
           "plugin:products"
         ],
-        "summary": "Put Counts",
-        "description": "Whether a leave type counts against the vacation quota.",
-        "operationId": "products_put_counts",
+        "summary": "Put Type Allowance",
+        "description": "What a leave type counts against, from this leave year on; the answer says what that does to the leave\nbooked. With `dry_run` nothing is stored, so it can be said first.",
+        "operationId": "products_put_type_allowance",
         "parameters": [
           {
             "name": "booking_type_id",
@@ -1893,6 +1893,16 @@
               "format": "uuid",
               "title": "Booking Type Id"
             }
+          },
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Dry Run"
+            }
           }
         ],
         "requestBody": {
@@ -1900,7 +1910,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CountsIn"
+                "$ref": "#/components/schemas/TypeAllowanceIn"
               }
             }
           }
@@ -1911,7 +1921,89 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BookingTypeOut"
+                  "$ref": "#/components/schemas/CountsAgainstOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/leave/year": {
+      "put": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Put Year",
+        "description": "The leave year, one for all allowances; answers those that changed.",
+        "operationId": "products_put_year",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveYearIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowancePage"
                 }
               }
             }
@@ -5866,6 +5958,22 @@
         ],
         "title": "AllocationOut"
       },
+      "AllowancePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuotaOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AllowancePage"
+      },
       "AllowedUsersRuleIn": {
         "properties": {
           "kind": {
@@ -6568,6 +6676,40 @@
         "title": "CalendarExceptionIn",
         "description": "Dated working hours, `start_date` to `end_date` (both included); `hours: []` means closed."
       },
+      "CarryOverIn": {
+        "properties": {
+          "max": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 99999999.9999,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "expires_after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires After"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CarryOverIn",
+        "description": "What's left at a period's end, carried into the next as a grant (M8 spec §4.2): at most `max` (null: all of\nit), valid for `expires_after` (an ISO 8601 period of years, months, weeks or days, at least a day; null: without\nend). Needs a `period` other than `none`."
+      },
       "CatalogueImportIn": {
         "properties": {
           "parts": {
@@ -6874,19 +7016,152 @@
         "title": "ConcurrentRuleIn",
         "description": "At most `max` resources of a scope busy at once with bookings of the counted types (M8 spec §2.4): `workspace`,\n`group` (the resource's group in the tree: its parent's subtree; at the top level, the top-level resources), or a\nfield (`{\"field\": key}`). `booking_type_ids`: the types counted (empty: this type); checked on this type's\nbookings, for the time a change adds. A rejecting one serializes the workspace's booking writes."
       },
-      "CountsIn": {
+      "CountedOut": {
         "properties": {
-          "counts": {
-            "type": "boolean",
-            "title": "Counts"
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Amount"
+          },
+          "people": {
+            "type": "integer",
+            "title": "People"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "unit",
+          "since",
+          "amount",
+          "people"
+        ],
+        "title": "CountedOut",
+        "description": "What a change counts, or no longer counts, against an allowance: `amount` (in its `unit`) of the leave booked\nfrom `since` on, of so many `people`."
+      },
+      "CountsAgainst": {
+        "properties": {
+          "quota_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Id"
+          },
+          "own": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnAllowanceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
         "type": "object",
+        "title": "CountsAgainst",
+        "description": "What a leave type counts against: the allowance `quota_id`, a new one of its `own`, or (both null) none."
+      },
+      "CountsAgainstOut": {
+        "properties": {
+          "joins": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CountedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leaves": {
+            "items": {
+              "$ref": "#/components/schemas/CountedOut"
+            },
+            "type": "array",
+            "title": "Leaves"
+          },
+          "over": {
+            "items": {
+              "$ref": "#/components/schemas/OverOut"
+            },
+            "type": "array",
+            "title": "Over"
+          },
+          "deletes": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedOut"
+            },
+            "type": "array",
+            "title": "Deletes"
+          }
+        },
+        "type": "object",
         "required": [
-          "counts"
+          "joins",
+          "leaves",
+          "over",
+          "deletes"
         ],
-        "title": "CountsIn"
+        "title": "CountsAgainstOut",
+        "description": "What the change does to leave that is booked, and to the allowances."
+      },
+      "DeletedOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "personal": {
+            "type": "integer",
+            "title": "Personal"
+          },
+          "adjustments": {
+            "type": "integer",
+            "title": "Adjustments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "personal",
+          "adjustments"
+        ],
+        "title": "DeletedOut",
+        "description": "An allowance that is deleted, as no type counts against it any more: how many people have one of their own set\nby hand (`personal`), and how many adjustments by hand go with it."
       },
       "DirectoryOut": {
         "properties": {
@@ -7773,10 +8048,15 @@
             "minLength": 1,
             "title": "Name"
           },
-          "counts": {
-            "type": "boolean",
-            "title": "Counts",
-            "default": false
+          "allowance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CountsAgainst"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "approval": {
             "type": "boolean",
@@ -7799,7 +8079,38 @@
         "required": [
           "name"
         ],
-        "title": "LeaveTypeIn"
+        "title": "LeaveTypeIn",
+        "description": "`allowance`: what the type counts against (null: nothing)."
+      },
+      "LeaveYearIn": {
+        "properties": {
+          "year_start_month": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Year Start Month"
+          },
+          "part_time_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 7.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Time Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "year_start_month"
+        ],
+        "title": "LeaveYearIn",
+        "description": "The first month of every allowance's leave year, and how many days a week full-time work is (null: as it is)."
       },
       "LinkIn": {
         "properties": {
@@ -8453,6 +8764,64 @@
         ],
         "title": "OutagePage"
       },
+      "OverOut": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "name",
+          "since",
+          "until",
+          "amount"
+        ],
+        "title": "OverOut",
+        "description": "A person who then has `amount` more booked than they have, in the leave year from `since` to `until`."
+      },
       "OverlapRuleIn": {
         "properties": {
           "kind": {
@@ -8496,6 +8865,40 @@
         ],
         "title": "OverlapRuleIn",
         "description": "None of the booking's resources has another booking of these types (empty: this type) at the same time."
+      },
+      "OwnAllowanceIn": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "carry_over": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CarryOverIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "title": "OwnAllowanceIn",
+        "description": "A new allowance: `amount` days a year for full-time work, which every location starts with, and what carries\nover (null: nothing). The rest is as for the vacation allowance: the leave year, and how it's pro-rated."
       },
       "OwnHoursOut": {
         "properties": {
@@ -9226,6 +9629,73 @@
         ],
         "title": "PluginRuleIn",
         "description": "A rule of an active plugin's kind (M4 spec §8). `name`: the kind's, `<plugin>.<kind>`, as `GET /v1/plugins`\nlists them; `params`: its settings, checked against the kind's model (`rules.<i>.params.<param>`) and stored as\nthe model gives them. Without the plugin, a type keeps its plugin rules: they read as stored, sending one back\nunchanged keeps it, and its bookings get `rule.unavailable`, which `override_rules` can override."
+      },
+      "ProRateIn": {
+        "properties": {
+          "start_field": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Field"
+          },
+          "end_field": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Field"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "full_months",
+              "months_15",
+              "days"
+            ],
+            "title": "By",
+            "default": "full_months"
+          },
+          "part_time_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 7.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Time Days"
+          },
+          "round": {
+            "type": "string",
+            "enum": [
+              "none",
+              "up_half_day",
+              "half_up_half_day",
+              "half_or_more_up",
+              "up_day"
+            ],
+            "title": "Round",
+            "default": "half_or_more_up"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProRateIn",
+        "description": "How a `per: resource` quota pro-rates its allowance (M8 spec §4.3): by the resource's date fields `start_field`\nand `end_field` (the first and last day employed; at least one), the employed share counted `by` whole months,\nmonths of 15 days or more, or days, times the part-time share (the days a week the resource's calendar works over\n`part_time_days`; null: none), rounded by `round`."
       },
       "Problem": {
         "description": "An error response. `errors` comes with 422, `conflicts` with 409 `booking.conflict`, `occurrences` with 409\n`series.rejected`: each rejected occurrence with the problem a single booking at its times would have got.",
@@ -9989,6 +10459,189 @@
         "title": "QualificationsLeft",
         "description": "`future_bookings`: how many of the person's bookings still ahead now lack a valid qualification. They stay."
       },
+      "QuotaOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "booking_type_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Booking Type Ids"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "days",
+              "hours",
+              "working_hours",
+              "bookings"
+            ],
+            "title": "Unit"
+          },
+          "per": {
+            "type": "string",
+            "enum": [
+              "resource",
+              "user",
+              "workspace"
+            ],
+            "title": "Per"
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "year",
+              "quarter",
+              "month",
+              "week",
+              "day",
+              "none"
+            ],
+            "title": "Period"
+          },
+          "year_start_month": {
+            "type": "integer",
+            "title": "Year Start Month"
+          },
+          "allowance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowance"
+          },
+          "on_exceed": {
+            "type": "string",
+            "enum": [
+              "reject",
+              "warn"
+            ],
+            "title": "On Exceed"
+          },
+          "carry_over": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CarryOverIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pro_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProRateIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weight": {
+            "type": "string",
+            "enum": [
+              "time",
+              "share"
+            ],
+            "title": "Weight",
+            "default": "time"
+          },
+          "balances": {
+            "type": "string",
+            "enum": [
+              "everyone",
+              "own"
+            ],
+            "title": "Balances",
+            "default": "everyone"
+          },
+          "prototype": {
+            "type": "boolean",
+            "title": "Prototype",
+            "description": "The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no bookings and shows no balances; managers of the kind copy it.",
+            "default": false
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "name",
+          "booking_type_ids",
+          "unit",
+          "per",
+          "period",
+          "year_start_month",
+          "allowance",
+          "on_exceed",
+          "description",
+          "metadata",
+          "external_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "QuotaOut"
+      },
       "RejectedOccurrence": {
         "properties": {
           "recurrence_id": {
@@ -10484,6 +11137,41 @@
         ],
         "title": "SwapSplitOut",
         "description": "An allocation of the role that crossed the period's edges and keeps the part before (or after) it. `new_ids`:\nthe person's new allocation for the part inside, then, when it crossed both edges, the role's for the part\nafter."
+      },
+      "TypeAllowanceIn": {
+        "properties": {
+          "quota_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Id"
+          },
+          "own": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnAllowanceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delete_unused": {
+            "type": "boolean",
+            "title": "Delete Unused",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TypeAllowanceIn",
+        "description": "`delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it."
       },
       "WarningOut": {
         "properties": {

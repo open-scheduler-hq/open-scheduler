@@ -25,6 +25,7 @@ from open_scheduler.service import SchedulerSession
 from ..directory import Basics, ensure_directory, lock_directory
 from ..models import LeaveAllowanceRow, LeaveDefaultRow, LeaveReminderRow
 from .allowances import seed_defaults, sync_allowances
+from .counting import QUOTA_ID
 from .presets import PRESET_REFS, leave_type_names, preset_for
 from .types import add_leave_type, leave_types, match_leave_types
 
@@ -53,7 +54,6 @@ TYPE_IDS: Final = {
     "unpaid": "products.leave.unpaid",
     "training": "products.leave.training",
 }
-QUOTA_ID: Final = "products.leave.vacation_days"
 NAME: Final = {"en": "Leave", "de": "Urlaub"}
 
 

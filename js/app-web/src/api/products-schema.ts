@@ -338,7 +338,7 @@ export interface paths {
     put?: never;
     /**
      * Post Type
-     * @description A new leave type, in the overlap and max-away rules, counting against the vacation quota when `counts`.
+     * @description A new leave type, in the overlap and max-away rules, and what it counts against.
      */
     post: operations['products_post_type'];
     delete?: never;
@@ -347,7 +347,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/v1/plugins/products/leave/types/{booking_type_id}/counts': {
+  '/v1/plugins/products/leave/types/{booking_type_id}/allowance': {
     parameters: {
       query?: never;
       header?: never;
@@ -356,10 +356,31 @@ export interface paths {
     };
     get?: never;
     /**
-     * Put Counts
-     * @description Whether a leave type counts against the vacation quota.
+     * Put Type Allowance
+     * @description What a leave type counts against, from this leave year on; the answer says what that does to the leave
+     *     booked. With `dry_run` nothing is stored, so it can be said first.
      */
-    put: operations['products_put_counts'];
+    put: operations['products_put_type_allowance'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/leave/year': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Put Year
+     * @description The leave year, one for all allowances; answers those that changed.
+     */
+    put: operations['products_put_year'];
     post?: never;
     delete?: never;
     options?: never;
@@ -1102,6 +1123,11 @@ export interface components {
       /** Amount */
       amount: number | null;
     };
+    /** AllowancePage */
+    AllowancePage: {
+      /** Items */
+      items: components['schemas']['QuotaOut'][];
+    };
     /**
      * AllowedUsersRuleIn
      * @description The booking's user (whom it's for, else its creator) must be named, as a user or through one of their groups,
@@ -1434,6 +1460,18 @@ export interface components {
       day_value?: number;
     };
     /**
+     * CarryOverIn
+     * @description What's left at a period's end, carried into the next as a grant (M8 spec §4.2): at most `max` (null: all of
+     *     it), valid for `expires_after` (an ISO 8601 period of years, months, weeks or days, at least a day; null: without
+     *     end). Needs a `period` other than `none`.
+     */
+    CarryOverIn: {
+      /** Max */
+      max?: number | null;
+      /** Expires After */
+      expires_after?: string | null;
+    };
+    /**
      * CatalogueImportIn
      * @description `parts`: each category once; `dry_run`: check everything, keep nothing.
      */
@@ -1576,10 +1614,57 @@ export interface components {
        */
       resource_ids?: string[];
     };
-    /** CountsIn */
-    CountsIn: {
-      /** Counts */
-      counts: boolean;
+    /**
+     * CountedOut
+     * @description What a change counts, or no longer counts, against an allowance: `amount` (in its `unit`) of the leave booked
+     *     from `since` on, of so many `people`.
+     */
+    CountedOut: {
+      /** Name */
+      name: string;
+      /** Unit */
+      unit: string;
+      /** Since */
+      since: string | null;
+      /** Amount */
+      amount: number;
+      /** People */
+      people: number;
+    };
+    /**
+     * CountsAgainst
+     * @description What a leave type counts against: the allowance `quota_id`, a new one of its `own`, or (both null) none.
+     */
+    CountsAgainst: {
+      /** Quota Id */
+      quota_id?: string | null;
+      own?: components['schemas']['OwnAllowanceIn'] | null;
+    };
+    /**
+     * CountsAgainstOut
+     * @description What the change does to leave that is booked, and to the allowances.
+     */
+    CountsAgainstOut: {
+      joins: components['schemas']['CountedOut'] | null;
+      /** Leaves */
+      leaves: components['schemas']['CountedOut'][];
+      /** Over */
+      over: components['schemas']['OverOut'][];
+      /** Deletes */
+      deletes: components['schemas']['DeletedOut'][];
+    };
+    /**
+     * DeletedOut
+     * @description An allowance that is deleted, as no type counts against it any more: how many people have one of their own set
+     *     by hand (`personal`), and how many adjustments by hand go with it.
+     */
+    DeletedOut: {
+      /** Name */
+      name: string;
+      /** Personal */
+      personal: number;
+      /** Adjustments */
+      adjustments: number;
     };
     /**
      * DirectoryOut
@@ -1950,15 +2035,14 @@ export interface components {
       /** Items */
       items: components['schemas']['LeaveDefaultOut'][];
     };
-    /** LeaveTypeIn */
+    /**
+     * LeaveTypeIn
+     * @description `allowance`: what the type counts against (null: nothing).
+     */
     LeaveTypeIn: {
       /** Name */
       name: string;
-      /**
-       * Counts
-       * @default false
-       */
-      counts?: boolean;
+      allowance?: components['schemas']['CountsAgainst'] | null;
       /**
        * Approval
        * @default true
@@ -1974,6 +2058,16 @@ export interface components {
        * @default false
        */
       private?: boolean;
+    };
+    /**
+     * LeaveYearIn
+     * @description The first month of every allowance's leave year, and how many days a week full-time work is (null: as it is).
+     */
+    LeaveYearIn: {
+      /** Year Start Month */
+      year_start_month: number;
+      /** Part Time Days */
+      part_time_days?: number | null;
     };
     /** LinkIn */
     LinkIn: {
@@ -2191,6 +2285,25 @@ export interface components {
       next_cursor?: string | null;
     };
     /**
+     * OverOut
+     * @description A person who then has `amount` more booked than they have, in the leave year from `since` to `until`.
+     */
+    OverOut: {
+      /**
+       * Person Id
+       * Format: uuid
+       */
+      person_id: string;
+      /** Name */
+      name: string;
+      /** Since */
+      since: string | null;
+      /** Until */
+      until: string | null;
+      /** Amount */
+      amount: number;
+    };
+    /**
      * OverlapRuleIn
      * @description None of the booking's resources has another booking of these types (empty: this type) at the same time.
      */
@@ -2213,6 +2326,16 @@ export interface components {
        * @description Only for these resources, replacing the type's rule of this kind for them (M10 spec §3.7); empty: every resource the type's limited rules of this kind don't cover. Two limited rules of a kind (a plugin's: of a name) may not share a resource.
        */
       resource_ids?: string[];
+    };
+    /**
+     * OwnAllowanceIn
+     * @description A new allowance: `amount` days a year for full-time work, which every location starts with, and what carries
+     *     over (null: nothing). The rest is as for the vacation allowance: the leave year, and how it's pro-rated.
+     */
+    OwnAllowanceIn: {
+      /** Amount */
+      amount: number | string;
+      carry_over?: components['schemas']['CarryOverIn'] | null;
     };
     /**
      * OwnHoursOut
@@ -2488,6 +2611,33 @@ export interface components {
       resource_ids?: string[];
     };
     /**
+     * ProRateIn
+     * @description How a `per: resource` quota pro-rates its allowance (M8 spec §4.3): by the resource's date fields `start_field`
+     *     and `end_field` (the first and last day employed; at least one), the employed share counted `by` whole months,
+     *     months of 15 days or more, or days, times the part-time share (the days a week the resource's calendar works over
+     *     `part_time_days`; null: none), rounded by `round`.
+     */
+    ProRateIn: {
+      /** Start Field */
+      start_field?: string | null;
+      /** End Field */
+      end_field?: string | null;
+      /**
+       * By
+       * @default full_months
+       * @enum {string}
+       */
+      by?: 'full_months' | 'months_15' | 'days';
+      /** Part Time Days */
+      part_time_days?: number | null;
+      /**
+       * Round
+       * @default half_or_more_up
+       * @enum {string}
+       */
+      round?: 'none' | 'up_half_day' | 'half_up_half_day' | 'half_or_more_up' | 'up_day';
+    };
+    /**
      * Problem
      * @description An error response. `errors` comes with 422, `conflicts` with 409 `booking.conflict`, `occurrences` with 409
      *     `series.rejected`: each rejected occurrence with the problem a single booking at its times would have got.
@@ -2751,6 +2901,85 @@ export interface components {
       /** Future Bookings */
       future_bookings: number;
     };
+    /** QuotaOut */
+    QuotaOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Workspace Id
+       * Format: uuid
+       */
+      workspace_id: string;
+      /** Name */
+      name: string;
+      /** Booking Type Ids */
+      booking_type_ids: string[];
+      /**
+       * Unit
+       * @enum {string}
+       */
+      unit: 'days' | 'hours' | 'working_hours' | 'bookings';
+      /**
+       * Per
+       * @enum {string}
+       */
+      per: 'resource' | 'user' | 'workspace';
+      /**
+       * Period
+       * @enum {string}
+       */
+      period: 'year' | 'quarter' | 'month' | 'week' | 'day' | 'none';
+      /** Year Start Month */
+      year_start_month: number;
+      /** Allowance */
+      allowance: number | null;
+      /**
+       * On Exceed
+       * @enum {string}
+       */
+      on_exceed: 'reject' | 'warn';
+      carry_over?: components['schemas']['CarryOverIn'] | null;
+      pro_rate?: components['schemas']['ProRateIn'] | null;
+      /**
+       * Weight
+       * @default time
+       * @enum {string}
+       */
+      weight?: 'time' | 'share';
+      /**
+       * Balances
+       * @default everyone
+       * @enum {string}
+       */
+      balances?: 'everyone' | 'own';
+      /**
+       * Prototype
+       * @description The prototype of its booking type's kind (M10 spec §3.6): counts exactly one prototype booking type, counts no bookings and shows no balances; managers of the kind copy it.
+       * @default false
+       */
+      prototype?: boolean;
+      /** Description */
+      description: string | null;
+      /** Metadata */
+      metadata: {
+        [key: string]: unknown;
+      };
+      /** External Id */
+      external_id: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
     /** RejectedOccurrence */
     RejectedOccurrence: {
       /**
@@ -2964,6 +3193,20 @@ export interface components {
       booking_id: string;
       /** New Ids */
       new_ids: string[];
+    };
+    /**
+     * TypeAllowanceIn
+     * @description `delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it.
+     */
+    TypeAllowanceIn: {
+      /** Quota Id */
+      quota_id?: string | null;
+      own?: components['schemas']['OwnAllowanceIn'] | null;
+      /**
+       * Delete Unused
+       * @default false
+       */
+      delete_unused?: boolean;
     };
     /**
      * WarningOut
@@ -4552,9 +4795,11 @@ export interface operations {
       };
     };
   };
-  products_put_counts: {
+  products_put_type_allowance: {
     parameters: {
-      query?: never;
+      query?: {
+        dry_run?: boolean;
+      };
       header?: never;
       path: {
         booking_type_id: string;
@@ -4563,7 +4808,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['CountsIn'];
+        'application/json': components['schemas']['TypeAllowanceIn'];
       };
     };
     responses: {
@@ -4573,7 +4818,76 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['BookingTypeOut'];
+          'application/json': components['schemas']['CountsAgainstOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_put_year: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LeaveYearIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AllowancePage'];
         };
       };
       /** @description Unauthorized */

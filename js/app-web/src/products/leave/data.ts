@@ -45,6 +45,12 @@ export interface LeaveData {
 export const sickType = (types: readonly BookingTypeOut[]): BookingTypeOut | null =>
   openTypes(types).find((type) => type.external_id === 'products.leave.sick') ?? null;
 
+export const VACATION_DAYS = 'products.leave.vacation_days';
+
+/** The allowance Leave comes with; null when Advanced deleted it. */
+export const vacationQuota = (data: LeaveData): QuotaOut | null =>
+  data.quotas.find((quota) => quota.external_id === VACATION_DAYS) ?? null;
+
 /** What every section of Leave's Settings is given. */
 export interface SectionProps {
   workspace: string;

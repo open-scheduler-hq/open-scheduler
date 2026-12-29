@@ -24,8 +24,8 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.equipment_no_people": "Equipment & rooms books items, never people.",
         "products.person_field_kept": "This field is one of People’s own: it can’t be removed or given another type.",
         "products.leave_not_active": "Leave management isn’t added to this organization.",
-        "products.leave_last_counted_type": "At least one leave type has to count against the allowance.",
-        "products.leave_quota_gone": "The vacation allowance was deleted, so no leave type can count against it.",
+        "products.leave_last_counted_type": "At least one leave type has to count against the vacation allowance.",
+        "products.leave_allowance_unused": "No leave type would count against “{name}” any more: it would be deleted.",
         "products.not_a_leave_type": "There’s no such leave type.",
         "products.not_a_leave_quota": "There’s no such allowance.",
         "products.not_a_location": "There’s no such location.",
@@ -282,8 +282,10 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.person_field_kept": "Dieses Feld gehört zum Personenverzeichnis: Es kann nicht entfernt werden und "
         "keinen anderen Typ bekommen.",
         "products.leave_not_active": "Die Urlaubsverwaltung ist in dieser Organisation nicht hinzugefügt.",
-        "products.leave_last_counted_type": "Mindestens eine Abwesenheitsart muss auf den Anspruch zählen.",
-        "products.leave_quota_gone": "Der Urlaubsanspruch wurde gelöscht: Es kann keine Abwesenheitsart darauf zählen.",
+        "products.leave_last_counted_type": "Mindestens eine Abwesenheitsart muss auf den Urlaubsanspruch zählen.",
+        "products.leave_allowance_unused": (
+            "Auf „{name}“ würde keine Abwesenheitsart mehr zählen: Der Anspruch würde gelöscht."
+        ),
         "products.not_a_leave_type": "Diese Abwesenheitsart gibt es nicht.",
         "products.not_a_leave_quota": "Diesen Anspruch gibt es nicht.",
         "products.not_a_location": "Diesen Standort gibt es nicht.",
