@@ -56,22 +56,26 @@ export function withPeriod(visible: Range, period: Range): Range {
   };
 }
 
+/** The most days after the one that matters that a week or a month shows with it: what is coming matters more. */
+const DAYS_ON = 7;
+
 /**
- * The first day to show of `period` where only `fits` whole days are on screen: its start, or as far on as it takes for
- * the last of `days` to be on screen, and further for the ones before it where they fit beside it. Days outside the
- * period don't count.
+ * The first day to show of `period` where only `fits` whole days are on screen: its start where the whole period fits,
+ * or as far on as it takes for the last of `days` and the week after it to be on screen, also past the period's end;
+ * where less fits, the days after it get two thirds of the others. The days before it stay on screen where they fit
+ * beside it. Days outside the period don't count.
  */
 export function opensAt(period: Range, days: readonly Date[], fits: number): Date {
-  let start = period.start;
-  if (fits < 1) return start; // not laid out
-  for (const date of days) {
-    const day = startOfDay(date);
-    if (day < period.start || day >= period.end) continue;
-    const earliest = addDays(day, 1 - fits);
-    if (day < start) start = period.start;
-    if (earliest > start) start = earliest;
-  }
-  return start;
+  const { start, end } = period;
+  if (fits < 1 || addDays(start, fits) >= end) return start; // not laid out, or all of it on screen
+  const inside = days.map(startOfDay).filter((day) => day >= start && day < end);
+  const last = inside.at(-1);
+  if (!last) return start;
+  const together = inside.filter((day) => day < addDays(last, fits) && last < addDays(day, fits));
+  const times = together.map((day) => day.getTime());
+  const after = Math.min(DAYS_ON, Math.ceil(((fits - 1) * 2) / 3));
+  const wanted = addDays(new Date(Math.max(...times)), after + 1 - fits);
+  return new Date(Math.max(start.getTime(), Math.min(wanted.getTime(), ...times)));
 }
 
 /** The hours after the one that matters that a day shows with it, where they fit: about a working day. */

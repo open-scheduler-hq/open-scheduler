@@ -88,32 +88,32 @@ test('an hour of a wide week is moved, made longer and drawn by the hour', async
   }
 });
 
-test('a wide week opens as far on as today needs, or the day it’s asked for, and scrolls to the rest', async ({
+test('a wide week opens on today and the days after it, or on the day it’s asked for, and scrolls to the rest', async ({
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z')); // a Friday
   await dressedFrom(page, WIDE);
   await open(page, 'locale=en&view=week');
   await showsAllOf(page, '2026-12-18');
-  await opensOn(page, '2026-12-16 00:00'); // three days fit
+  await opensOn(page, '2026-12-18 00:00'); // three days fit
   await control(page, 'forward').click();
   await opensOn(page, '2026-12-20 00:00');
   await control(page, 'back').click();
   await opensOn(page, '2026-12-13 00:00');
   await control(page, 'today').click();
-  await opensOn(page, '2026-12-16 00:00');
+  await opensOn(page, '2026-12-18 00:00');
   await page.goto('/?locale=en&view=week&date=2026-12-24');
   await expect(treeRows(page).first()).toBeVisible();
   await showsAllOf(page, '2026-12-24');
-  await opensOn(page, '2026-12-22 00:00');
+  await opensOn(page, '2026-12-24 00:00');
   // The rest of the week, and the next, are a scroll away.
   await axis(page).evaluate((node) => {
     node.scrollLeft += 4 * 288;
   });
-  await opensOn(page, '2026-12-26 00:00');
+  await opensOn(page, '2026-12-28 00:00');
   // The user scrolled on: another width leaves them there.
   await page.setViewportSize({ width: 1000, height: 800 });
-  await opensOn(page, '2026-12-26 00:00');
+  await opensOn(page, '2026-12-28 00:00');
 });
 
 test('on a phone, whose rows have less room than a day, a wide week opens on today and keeps it as it’s turned', async ({

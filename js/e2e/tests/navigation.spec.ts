@@ -473,7 +473,7 @@ async function showsTheMonthFrom(page: Page, first: string): Promise<void> {
 
 test('a month made while the element is hidden opens as any other once itâ€™s shown', async ({ page }) => {
   for (const [today, first] of [
-    ['2026-12-30', '2026-12-04'],
+    ['2026-12-30', '2026-12-11'],
     ['2026-12-10', '2026-12-01'],
   ] as const) {
     await page.clock.setFixedTime(new Date(`${today}T10:00:00Z`));
@@ -492,7 +492,7 @@ test('a month the page moves to while the element is hidden shows today once itâ
   await moveTo('month');
   await page.waitForTimeout(300);
   await show();
-  await showsTheMonthFrom(page, '2026-12-04');
+  await showsTheMonthFrom(page, '2026-12-11');
   // The same for one that was on the page before.
   await moveTo('week');
   await opensOn(page, '2026-12-27');
@@ -500,7 +500,7 @@ test('a month the page moves to while the element is hidden shows today once itâ
   await moveTo('month');
   await page.waitForTimeout(300);
   await show();
-  await showsTheMonthFrom(page, '2026-12-04');
+  await showsTheMonthFrom(page, '2026-12-11');
 });
 
 test('hidden and shown again, every view keeps the place the user scrolled to', async ({ page }) => {
@@ -643,7 +643,7 @@ test('a week and a month in a narrow element show today, though only a few days 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.setFixedTime(new Date('2026-12-17T10:00:00Z')); // a Thursday
   await open(page, 'locale=en&view=week');
-  await opensOn(page, '2026-12-16'); // two days fit
+  await opensOn(page, '2026-12-17'); // two days fit: today first
   await page.locator('os-timeline .os-toolbar-more').click();
   await control(page, 'view').selectOption('month');
   await showsAllOf(page, '2026-12-17');
@@ -654,23 +654,23 @@ test('a week and a month in a narrow element show today, though only a few days 
   await page.setViewportSize({ width: 1400, height: 800 });
   await opensOn(page, '2026-12-13');
   await page.setViewportSize({ width: 390, height: 844 });
-  await opensOn(page, '2026-12-16');
+  await opensOn(page, '2026-12-17');
   // Not once the user scrolled on: they keep what they were looking at, which the week it opened on doesn't hold.
   await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
     node.scrollLeft += 1500;
   });
-  await opensOn(page, '2026-12-31');
+  await opensOn(page, '2027-01-01');
   await page.setViewportSize({ width: 1400, height: 800 });
-  await showsAllOf(page, '2026-12-31');
+  await showsAllOf(page, '2027-01-01');
 });
 
 test('a move the element is hidden in the middle of lands once itâ€™s shown', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
   await open(page, 'locale=en&view=month');
-  await opensOn(page, '2026-12-04');
+  await opensOn(page, '2026-12-11');
   for (const [view, first] of [
     ['week', '2026-12-27'],
-    ['month', '2026-12-04'],
+    ['month', '2026-12-11'],
   ] as const) {
     await control(page, 'view').selectOption(view);
     const show = await hide(page);
@@ -825,4 +825,25 @@ test('without a date, a timeline left open stays where the user went once anothe
   await page.locator('os-timeline').evaluate((element) => element.setAttribute('live', 'off'));
   await page.waitForTimeout(500); // nothing is to come
   await expect(title(page)).toHaveText('January 2028');
+});
+
+test('a month opens with the week after today on screen, past its end too, and on a phone with most of it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z'));
+  await open(page, 'locale=en&view=month');
+  await showsAllOf(page, '2026-12-18');
+  await showsAllOf(page, '2026-12-25');
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  await page.goto('/?locale=en&view=month');
+  await expect(title(page)).toHaveText('December 2026');
+  await showsAllOf(page, '2026-12-30');
+  await showsAllOf(page, '2027-01-06');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await opensOn(page, '2026-12-29'); // six days fit
+  await expect(title(page)).toHaveText('December 2026');
+  await page.reload();
+  await expect(title(page)).toHaveText('December 2026');
+  await opensOn(page, '2026-12-29');
 });

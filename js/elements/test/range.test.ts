@@ -35,23 +35,47 @@ describe('visibleRange', () => {
 describe('opensAt', () => {
   const december = { start: day(2026, 12, 1), end: day(2027, 1, 1) };
 
-  it('is the period’s start while the day fits on screen', () => {
-    expect(opensAt(december, [day(2026, 12, 23, 15)], 23)).toEqual(day(2026, 12, 1));
-    expect(opensAt(december, [day(2026, 12, 31)], 31)).toEqual(day(2026, 12, 1));
+  it('is the period’s start while the day and the week after it fit on screen', () => {
+    expect(opensAt(december, [day(2026, 12, 16, 15)], 23)).toEqual(day(2026, 12, 1));
+    expect(opensAt(december, [day(2026, 12, 24)], 30)).toEqual(day(2026, 12, 2));
   });
 
-  it('is as far on as the day needs to be the last one on screen', () => {
-    expect(opensAt(december, [day(2026, 12, 24, 15)], 23)).toEqual(day(2026, 12, 2));
-    expect(opensAt(december, [day(2026, 12, 31, 23)], 23)).toEqual(day(2026, 12, 9));
+  it('is the period’s start where the whole period fits', () => {
+    expect(opensAt(december, [day(2026, 12, 31)], 31)).toEqual(day(2026, 12, 1));
     const week = { start: day(2026, 12, 14), end: day(2026, 12, 21) };
-    expect(opensAt(week, [day(2026, 12, 17)], 2)).toEqual(day(2026, 12, 16));
+    expect(opensAt(week, [day(2026, 12, 20)], 7)).toEqual(day(2026, 12, 14));
+    const march = { start: day(2026, 3, 23), end: day(2026, 3, 30) }; // an hour shorter, in Berlin
+    expect(opensAt(march, [day(2026, 3, 29)], 7)).toEqual(day(2026, 3, 23));
+  });
+
+  it('is as far on as the day and the week after it need, also past the period’s end', () => {
+    expect(opensAt(december, [day(2026, 12, 17, 15)], 23)).toEqual(day(2026, 12, 2));
+    expect(opensAt(december, [day(2026, 12, 31, 23)], 23)).toEqual(day(2026, 12, 16));
+  });
+
+  it('gives the days after it two thirds of the others where less fits, and puts it first where two or three do', () => {
+    expect(opensAt(december, [day(2026, 12, 16)], 9)).toEqual(day(2026, 12, 14));
+    expect(opensAt(december, [day(2026, 12, 16)], 6)).toEqual(day(2026, 12, 15));
+    expect(opensAt(december, [day(2026, 12, 16)], 3)).toEqual(day(2026, 12, 16));
+    const week = { start: day(2026, 12, 14), end: day(2026, 12, 21) };
+    expect(opensAt(week, [day(2026, 12, 17)], 2)).toEqual(day(2026, 12, 17));
+    expect(opensAt(week, [day(2026, 12, 15)], 6)).toEqual(day(2026, 12, 14)); // Monday beside Tuesday
   });
 
   it('shows every day given where they fit together, else the last one, from the start where that will do', () => {
-    expect(opensAt(december, [day(2026, 12, 28), day(2026, 12, 10)], 23)).toEqual(day(2026, 12, 6));
+    expect(opensAt(december, [day(2026, 12, 28), day(2026, 12, 15)], 23)).toEqual(day(2026, 12, 13));
+    expect(opensAt(december, [day(2026, 12, 28), day(2026, 12, 10)], 23)).toEqual(day(2026, 12, 10));
     expect(opensAt(december, [day(2026, 12, 28), day(2026, 12, 3)], 23)).toEqual(day(2026, 12, 1));
-    expect(opensAt(december, [day(2026, 12, 31), day(2026, 12, 12)], 10)).toEqual(day(2026, 12, 3));
-    expect(opensAt(december, [day(2026, 12, 3), day(2026, 12, 28)], 23)).toEqual(day(2026, 12, 6));
+    expect(opensAt(december, [day(2026, 12, 31), day(2026, 12, 12)], 10)).toEqual(day(2026, 12, 9));
+    expect(opensAt(december, [day(2026, 12, 3), day(2026, 12, 28)], 23)).toEqual(day(2026, 12, 13));
+  });
+
+  it('is the same again when asked for the day it answered, as a page that keeps it in its address does', () => {
+    for (const fits of [1, 2, 6, 11, 23, 27]) {
+      const today = day(2026, 12, 30);
+      const opened = opensAt(december, [today, today], fits);
+      expect(opensAt(december, [today, opened], fits)).toEqual(opened);
+    }
   });
 
   it('leaves out days of other periods, and a width that isn’t known yet', () => {
@@ -62,7 +86,7 @@ describe('opensAt', () => {
 
   it('counts calendar days across a clock change', () => {
     const march = { start: day(2026, 3, 1), end: day(2026, 4, 1) }; // Berlin and New York both change in March
-    expect(opensAt(march, [day(2026, 3, 31, 12)], 25)).toEqual(day(2026, 3, 7));
+    expect(opensAt(march, [day(2026, 3, 31, 12)], 25)).toEqual(day(2026, 3, 14));
   });
 });
 

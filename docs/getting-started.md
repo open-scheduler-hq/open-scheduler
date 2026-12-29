@@ -3476,7 +3476,7 @@ leaves its parts as they are.
 | `--os-bar-reach` | none | On the timeline, the least width a bar answers the pointer over, in pixels (`24px`): an hour is 4 px of a week, unless `--os-day-width` widens it. The ground beside a narrower bar is then the bar's too, up to half way to the next one; the bar itself stays as wide as its time, and is drawn in its type's full color, as one exactly that wide is, so keep it to `24px` or less: wider bars have room for a name |
 | `--os-bar-name-position` | `static` | `sticky` keeps a bar's name in view on the timeline when the bar's start is scrolled away |
 | `--os-day-step` | off-time at its hours | `1` draws the timeline's off-time in whole days in a month and a year, where an hour is a pixel or two: weekends, holidays and other days without a working hour, from line to line. Blocked periods keep their times |
-| `--os-day-width` | 100 px in a week, 40 px in a month | On the timeline, the least width of a day in a week and a month, in pixels (`288px` draws an hour 12 px wide). The days that don't fit are a scroll away: the view opens far enough on for today, or for the day in `date`. Read as a view opens, so a change shows with the next one |
+| `--os-day-width` | 100 px in a week, 40 px in a month | On the timeline, the least width of a day in a week and a month, in pixels (`288px` draws an hour 12 px wide). The days that don't fit are a scroll away: the view opens far enough on for today, or for the day in `date`, and for the week after it. Read as a view opens, so a change shows with the next one |
 | `--os-form-head` | `flex` | `none` leaves out the title in `<os-booking-form>`, for a dialog of yours that has one |
 
 ```css
