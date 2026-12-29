@@ -361,6 +361,11 @@ export class TimelineController {
     return toSchedulerData(this.#merged(timeline), { ...this.#mapping, ...grouping(options), zone: this.#shownZone() });
   }
 
+  /** The load on its way no longer matters, since the view is back at what it has: the controller keeps that too. */
+  dropLoad(): void {
+    this.#loads++;
+  }
+
   /** The rows of the last read for another grouping, without asking the server again; undefined before a read. */
   rows(groupBy: GroupBy, noValue: (label: string) => string): ResourceRow[] | undefined {
     const read = this.timeline;

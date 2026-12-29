@@ -394,8 +394,11 @@ export class OsTimeline extends HTMLElement {
   #images: ImageCache | undefined;
   /** The window the stores hold, and the latest range Bryntum showed. */
   #loaded: Range | undefined;
-  /** The load on its way, and its window: a range inside it waits for it instead of asking again. */
-  #loading: { window: Range; done: Promise<boolean> } | undefined;
+  /**
+   * The load on its way, and its window: a range inside it waits for it instead of asking again. `due`: it's a reload,
+   * or came in the place of one, so it isn't let go (`#letGo`).
+   */
+  #loading: { window: Range; due: boolean; done: Promise<boolean> } | undefined;
   #visible: Range | undefined;
   #loadToken = 0;
   /** Counts the moves to a period, so only the latest one scrolls again (`#scrollTo`). */
@@ -1325,7 +1328,7 @@ export class OsTimeline extends HTMLElement {
     const options = this.#options;
     const visible = this.#visible;
     if (!options || !visible) return false;
-    if (kind === 'range' && covers(this.#loaded, visible)) {
+    if (kind === 'range' && covers(this.#loaded, visible) && this.#letGo(visible)) {
       this.#syncUtilization(); // reads only if its step or week start changed
       this.#messages.back();
       return true;
@@ -1333,13 +1336,29 @@ export class OsTimeline extends HTMLElement {
     // The view settles while its first load is on its way, which a slow answer turned into a second load of it all.
     if (kind === 'range' && this.#loading && covers(this.#loading.window, visible)) return this.#loading.done;
     const window = loadWindow(this.#view, visible); // the view shown, which the user may have picked
-    const loading = { window, done: this.#load(window, visible) };
+    const due = kind === 'reload' || this.#loading?.due === true;
+    const loading = { window, due, done: this.#load(window, visible) };
     this.#loading = loading;
     try {
       return await loading.done;
     } finally {
       if (this.#loading === loading) this.#loading = undefined;
     }
+  }
+
+  /**
+   * The reader is back at what the view has. A read on its way for other days is let go: its answer would take the
+   * place of what's shown, and its failure be told of it. False when it stands for one that is due wherever the reader
+   * is.
+   */
+  #letGo(visible: Range): boolean {
+    const stray = this.#loading;
+    if (!stray || covers(stray.window, visible)) return true;
+    if (stray.due) return false;
+    this.#loading = undefined;
+    this.#loadToken++;
+    this.#controller?.dropLoad();
+    return true;
   }
 
   /**

@@ -167,6 +167,8 @@ export class OsList extends HTMLElement {
   #window: ListWindow | undefined;
   /** What the rows hold: the window's dates, or `inbox`; undefined until a read put them there. */
   #loaded: string | undefined;
+  /** What the read on its way is of. `due`: it's a reload, or came in the place of one: it isn't let go (`#letGo`). */
+  #loading: { wanted: string; due: boolean } | undefined;
   /** Whether the inbox has read its requests: it then shows them at any date, and its plugins get no range. */
   #inboxRead = false;
   /** Whether the inbox has requests past its limit. */
@@ -384,6 +386,7 @@ export class OsList extends HTMLElement {
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
     this.#toolbar.render([], this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
     this.#loadToken++;
+    this.#loading = undefined;
     this.#session.stopLive();
     this.#panel.close();
     this.#messages.clear();
@@ -885,11 +888,34 @@ export class OsList extends HTMLElement {
     if (kind === 'reload') this.#plugins.retry();
     const wanted = this.#wanted();
     if (!wanted || !this.#options) return false;
-    if (kind === 'range' && this.#loaded === wanted) {
+    if (kind === 'range' && this.#loaded === wanted && this.#letGo(wanted)) {
       this.#messages.back();
       return true;
     }
-    return this.#load(wanted);
+    // The inbox reads in steps, and the first has taken the controller's bookings: only another read brings those back.
+    const due = kind === 'reload' || this.#isInbox() || this.#loading?.due === true;
+    const loading = { wanted, due };
+    this.#loading = loading;
+    try {
+      return await this.#load(wanted);
+    } finally {
+      if (this.#loading === loading) this.#loading = undefined;
+    }
+  }
+
+  /**
+   * The reader is back at what the view has. A read on its way for anything else is let go: its answer would take the
+   * place of what's shown, and its failure be told of it. False when it stands for one that is due wherever the reader
+   * is.
+   */
+  #letGo(wanted: string): boolean {
+    const stray = this.#loading;
+    if (!stray || stray.wanted === wanted) return true;
+    if (stray.due) return false;
+    this.#loading = undefined;
+    this.#loadToken++;
+    this.#controller?.dropLoad();
+    return true;
   }
 
   /** Whether the rows hold what's wanted now: false when the read failed, or a newer read or a teardown won. */

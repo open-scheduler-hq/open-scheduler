@@ -31,6 +31,21 @@ describe('TimelineController', () => {
     expect(controller.known(B1)?.version).toBe(3);
   });
 
+  it('keeps what it has when a load on its way is dropped', async () => {
+    const other = timeline();
+    const answers = [timeline(), { ...other, bookings: [] }, { ...other, bookings: [] }];
+    const server = fakeFetch(() => jsonResponse(answers.shift()));
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'UTC' });
+    await controller.load(FROM, TO);
+    const dropped = controller.load(TO, new Date('2026-12-16T00:00:00Z'));
+    controller.dropLoad();
+    await dropped;
+    expect(controller.known(B1)?.version).toBe(3);
+    await controller.load(TO, new Date('2026-12-16T00:00:00Z'));
+    expect(controller.known(B1)).toBeUndefined();
+  });
+
   it('knows the workspace as the last load gave it', async () => {
     const server = fakeFetch(() => jsonResponse(timeline()));
     const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });

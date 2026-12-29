@@ -181,6 +181,8 @@ export class OsCalendar extends HTMLElement {
   /** The window the stores hold, and the range Calendar shows (a month's six weeks). */
   #loaded: Range | undefined;
   #visible: Range | undefined;
+  /** The window of the load on its way. `due`: a reload, or in the place of one, so it isn't let go (`#letGo`). */
+  #loading: { window: Range; due: boolean } | undefined;
   #loadToken = 0;
   #rangeTimer: ReturnType<typeof setTimeout> | undefined;
   #scheduled = false;
@@ -388,6 +390,7 @@ export class OsCalendar extends HTMLElement {
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
     this.#toolbar.render([], this.#t('ui.toolbar'), this.#t('ui.toolbar.more'));
     this.#loadToken++;
+    this.#loading = undefined;
     this.#session.stopLive();
     clearTimeout(this.#rangeTimer);
     clearTimeout(this.#viewTimer);
@@ -912,17 +915,38 @@ export class OsCalendar extends HTMLElement {
     const visible = this.#visible ?? this.#calendarRange();
     if (!this.#options || !visible) return false;
     this.#visible = visible;
-    if (kind === 'range' && covers(this.#loaded, visible)) {
+    if (kind === 'range' && covers(this.#loaded, visible) && this.#letGo(visible)) {
       this.#messages.back();
       return true;
     }
-    return this.#load(loadWindow(this.#view, visible), visible);
+    const loading = { window: loadWindow(this.#view, visible), due: kind === 'reload' || this.#loading?.due === true };
+    this.#loading = loading;
+    try {
+      return await this.#load(loading.window, visible);
+    } finally {
+      if (this.#loading === loading) this.#loading = undefined;
+    }
   }
 
   /** The range Calendar shows now, before it told us. */
   #calendarRange(): Range | undefined {
     const view = (this.#calendar as unknown as { activeView?: { startDate?: Date; endDate?: Date } })?.activeView;
     return view?.startDate && view.endDate ? { start: view.startDate, end: view.endDate } : undefined;
+  }
+
+  /**
+   * The reader is back at what the view has. A read on its way for other days is let go: its answer would take the
+   * place of what's shown, and its failure be told of it. False when it stands for one that is due wherever the reader
+   * is.
+   */
+  #letGo(visible: Range): boolean {
+    const stray = this.#loading;
+    if (!stray || covers(stray.window, visible)) return true;
+    if (stray.due) return false;
+    this.#loading = undefined;
+    this.#loadToken++;
+    this.#controller?.dropLoad();
+    return true;
   }
 
   /**
