@@ -1,7 +1,8 @@
 /**
  * The leave types in Leave's Settings (M10 spec §5.2, §5.3): each with what holds for it, added and edited in a dialog,
- * archived and restored; a new one in one request. An edit may be two (the type, then whether it counts): when the
- * second is refused, the dialog says so, and saving again sends only what isn't stored yet. Turning "Needs approval" off
+ * archived and restored; a new one in one request. An edit may be two (the type, then what it counts against, once the
+ * reader knows what that does): when the second is refused, the dialog says so, and saving again sends only what isn't
+ * stored yet. Turning "Needs approval" off
  * leaves the type's waiting requests waiting: the dialog says how many, and so does "Saved.".
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
@@ -22,16 +23,22 @@ import { useFocusRow } from '../../ui/focus-row';
 import { FormDialog } from '../../ui/form-dialog';
 import { Hint } from '../../ui/hint';
 import { Notice } from '../../ui/notice';
+import { useAsk } from '../parts/ask';
 import { Section, useStatus } from '../parts/section';
-import type { LeaveData, SectionProps } from './data';
+import type { SectionProps } from './data';
 import { EntryName } from './parts';
+import {
+  type CountsAgainst,
+  CountsField,
+  countsFact,
+  countsTyped,
+  matters,
+  namedAfter,
+  whatItDoes,
+} from './settings-counts';
 
 type Stages = NonNullable<BookingTypePatch['approval_stages']>;
 type Translate = (code: string, params?: Record<string, unknown>) => string;
-
-/** The allowance "counts" is about: the product's own (`PUT …/counts` changes that one). */
-export const vacationQuota = (data: LeaveData) =>
-  data.quotas.find((quota) => quota.external_id === 'products.leave.vacation_days') ?? null;
 
 /** How many requests in Leave wait that `keep` takes, a series once. */
 export async function countWaiting(
@@ -104,7 +111,6 @@ function typeChanges(
 
 function Switches(props: {
   type: BookingTypeOut | null;
-  counts: boolean | null;
   /** The type's requests waiting now; null when unknown. */
   waiting?: number | null;
 }) {
@@ -128,9 +134,6 @@ function Switches(props: {
             : null}
         </Hint>
       </div>
-      {props.counts !== null && (
-        <CheckboxField name="counts" label={t('app.leave.settings.fact.counts')} defaultChecked={props.counts} />
-      )}
       <CheckboxField
         name="half_days"
         label={t('app.leave.settings.fact.half')}
@@ -158,14 +161,14 @@ function TypeDialog(
     onClose(): void;
   },
 ) {
-  const { t } = useI18n();
+  const { t, tag } = useI18n();
   const { library, products } = useClients();
   const { data, workspace } = props;
+  const [ask, question] = useAsk();
   // Gone from the list meanwhile, it is still the type this is about: saving says that it is gone.
   const known = useRef(props.type);
   if (props.type) known.current = props.type;
   const type = known.current;
-  const quota = vacationQuota(data);
   // The type's requests that wait, when it needs approval: they stay waiting if that's turned off.
   const asked = type?.approval === 'required' ? type.id : null;
   const waiting = useApi(
@@ -178,11 +181,12 @@ function TypeDialog(
   const count = waiting.loading ? null : (waiting.data ?? null);
 
   const add = async (form: FormData) => {
+    const allowance = countsTyped(form, data, null);
     const made = await unwrap(
       products.POST('/v1/plugins/products/leave/types', {
         body: {
           name: String(form.get('name') ?? '').trim(),
-          counts: on(form, 'counts'),
+          allowance,
           approval: on(form, 'approval'),
           half_days: on(form, 'half_days'),
           private: on(form, 'private'),
@@ -192,54 +196,79 @@ function TypeDialog(
     props.onSaved(made.id, t('app.admin.saved'));
   };
 
+  const countAgainst = (id: string, body: CountsAgainst, more: { dry_run?: boolean; delete_unused?: boolean }) =>
+    unwrap(
+      products.PUT('/v1/plugins/products/leave/types/{booking_type_id}/allowance', {
+        params: { path: { booking_type_id: id }, query: more.dry_run ? { dry_run: true } : {} },
+        body: { ...body, delete_unused: more.delete_unused ?? false },
+      }),
+    );
+
   const save = async (before: BookingTypeOut, form: FormData) => {
     const changes = typeChanges(form, before, data.types, t);
+    const allowance = countsTyped(form, data, before);
+    let deletes = false;
+    if (allowance) {
+      const does = await countAgainst(before.id, allowance, { dry_run: true });
+      deletes = does.deletes.length > 0;
+      if (matters(does)) {
+        const yes = await ask({
+          title: t('app.leave.settings.countsTitle', { name: before.name }),
+          text: whatItDoes(does, t, tag),
+          confirm: t('app.leave.settings.countsConfirm'),
+        });
+        if (!yes) return false;
+      }
+    }
     if (Object.keys(changes).length > 0) await patchType(library, before, changes);
-    if (quota && on(form, 'counts') !== quota.booking_type_ids.includes(before.id)) {
-      try {
+    const own = namedAfter(data, before);
+    try {
+      if (allowance) await countAgainst(before.id, allowance, { delete_unused: deletes });
+      else if (own && changes.name) {
+        // The server renames it too, a moment later than the page reads it again.
         await unwrap(
-          products.PUT('/v1/plugins/products/leave/types/{booking_type_id}/counts', {
-            params: { path: { booking_type_id: before.id } },
-            body: { counts: on(form, 'counts') },
+          library.PATCH('/v1/quotas/{quota_id}', {
+            params: { path: { quota_id: own.id } },
+            body: { name: changes.name },
           }),
         );
-      } catch (error) {
-        props.reload(); // the rest is stored
-        throw error;
       }
+    } catch (error) {
+      props.reload(); // the rest is stored
+      throw error;
     }
     const left = changes.approval === 'none' ? count : null;
     props.onSaved(before.id, left ? t('app.leave.settings.savedWaiting', { count: left }) : t('app.admin.saved'));
   };
 
   return (
-    <FormDialog
-      title={type ? t('app.leave.settings.editType', { name: type.name }) : t('app.leave.settings.add')}
-      submit={t(type ? 'app.save' : 'app.leave.settings.addButton')}
-      onSubmit={(form) => (type ? save(type, form) : add(form))}
-      onClose={props.onClose}
-    >
-      <Field
-        name="name"
-        label={t('app.leave.settings.name')}
-        defaultValue={type?.name ?? ''}
-        required
-        maxLength={200}
-      />
-      {type && (
+    <>
+      <FormDialog
+        title={type ? t('app.leave.settings.editType', { name: type.name }) : t('app.leave.settings.add')}
+        submit={t(type ? 'app.save' : 'app.leave.settings.addButton')}
+        onSubmit={(form) => (type ? save(type, form) : add(form))}
+        onClose={props.onClose}
+      >
         <Field
-          name="color"
-          type="color"
-          label={t('app.leave.settings.color')}
-          defaultValue={type.color.toLowerCase()}
+          name="name"
+          label={t('app.leave.settings.name')}
+          defaultValue={type?.name ?? ''}
+          required
+          maxLength={200}
         />
-      )}
-      <Switches
-        type={type}
-        counts={quota ? type !== null && quota.booking_type_ids.includes(type.id) : null}
-        waiting={count}
-      />
-    </FormDialog>
+        {type && (
+          <Field
+            name="color"
+            type="color"
+            label={t('app.leave.settings.color')}
+            defaultValue={type.color.toLowerCase()}
+          />
+        )}
+        <Switches type={type} waiting={count} />
+        <CountsField data={data} type={type} />
+      </FormDialog>
+      {question}
+    </>
   );
 }
 
@@ -249,13 +278,12 @@ const patchType = (library: ApiClient, type: BookingTypeOut, body: BookingTypePa
   );
 
 export function TypesSection(props: SectionProps) {
-  const { t, translator } = useI18n();
+  const { t, tag, translator } = useI18n();
   const { library } = useClients();
   const { data, reload } = props;
   const status = useStatus();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [refusal, setRefusal] = useState<{ id: string; problem: Problem } | null>(null);
-  const quota = vacationQuota(data);
   const focusRow = useFocusRow(data, status.line);
   const alert = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -279,18 +307,19 @@ export function TypesSection(props: SectionProps) {
     }
   };
 
-  const facts = (type: BookingTypeOut) =>
-    [
-      type.archived && 'archived',
-      type.approval === 'required' && 'approval',
-      quota?.booking_type_ids.includes(type.id) && 'counts',
-      type.granularity === 'half_day' && 'half',
-      type.privacy === 'private' && 'private',
-      type.privacy === 'private' && type.approval === 'required' && 'onlyHr',
+  const facts = (type: BookingTypeOut) => {
+    const fact = (holds: boolean | undefined, name: string) => (holds ? t(`app.leave.settings.fact.${name}`) : null);
+    return [
+      fact(type.archived, 'archived'),
+      fact(type.approval === 'required', 'approval'),
+      countsFact(data, type, t, tag),
+      fact(type.granularity === 'half_day', 'half'),
+      fact(type.privacy === 'private', 'private'),
+      fact(type.privacy === 'private' && type.approval === 'required', 'onlyHr'),
     ]
-      .filter((fact) => typeof fact === 'string')
-      .map((fact) => t(`app.leave.settings.fact.${fact}`))
+      .filter((text) => text !== null)
       .join(' · ');
+  };
 
   return (
     <Section title={t('app.leave.settings.types')} status={status}>

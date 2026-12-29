@@ -1,10 +1,9 @@
 """Leave's routes under `/v1/plugins/products/leave/` (M10 spec §5.2): the default allowances per location, a person's
-allowances, and leave types with whether they count. Setting them is `products.leave_settings` in the Leave workspace
-(its admins: HR); a person reads their own allowances. Names, colors, approval and privacy of a type use the core
-API."""
+allowances, leave types with what they count against, and the leave year. Setting them is `products.leave_settings` in
+the Leave workspace (its admins: HR); a person reads their own allowances. Names, colors, approval and privacy of a type
+use the core API."""
 
 import uuid
-from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Response
@@ -12,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from open_scheduler.plugins import Session
-from open_scheduler.schemas import BookingTypeOut, Number, QuotaDate, ResourceOut
+from open_scheduler.schemas import BookingTypeOut, Number, QuotaDate, QuotaOut, ResourceOut, YearStartMonth
 from open_scheduler.service import SchedulerSession
 
 from ..directory import directory, locked_directory
@@ -26,13 +25,13 @@ from .allowances import (
     set_default,
     set_personal,
 )
-from .types import NotALeaveType, add_leave_type, leave_types, set_counts
+from .counting import Amount, CountsAgainst, CountsAgainstOut, count_against, set_leave_year
+from .types import NotALeaveType, add_leave_type, leave_types
 
 __all__ = ["SETTINGS", "add_leave_routes"]
 
 SETTINGS = "products.leave_settings"
 OWN = "products.leave_allowances_read"
-Amount = Annotated[Decimal, Field(ge=0, le=1000, max_digits=12, decimal_places=4)]
 
 
 class _In(BaseModel):
@@ -65,15 +64,30 @@ class PersonAllowancePage(BaseModel):
 
 
 class LeaveTypeIn(_In):
+    """`allowance`: what the type counts against (null: nothing)."""
+
     name: Annotated[str, Field(min_length=1, max_length=200)]
-    counts: bool = False
+    allowance: CountsAgainst | None = None
     approval: bool = True
     half_days: bool = True
     private: bool = False
 
 
-class CountsIn(_In):
-    counts: bool
+class TypeAllowanceIn(CountsAgainst):
+    """`delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it."""
+
+    delete_unused: bool = False
+
+
+class LeaveYearIn(_In):
+    """The first month of every allowance's leave year, and how many days a week full-time work is (null: as it is)."""
+
+    year_start_month: YearStartMonth
+    part_time_days: Annotated[int, Field(strict=True, ge=1, le=7)] | None = None
+
+
+class AllowancePage(BaseModel):
+    items: list[QuotaOut]
 
 
 def _settings(session: SchedulerSession) -> uuid.UUID:
@@ -153,21 +167,37 @@ def add_leave_routes(found: APIRouter) -> None:
 
     @found.post("/leave/types", status_code=201)
     def post_type(session: Session, body: LeaveTypeIn) -> BookingTypeOut:
-        """A new leave type, in the overlap and max-away rules, counting against the vacation quota when `counts`."""
+        """A new leave type, in the overlap and max-away rules, and what it counts against."""
         with session.write():
             workspace = _settings(session)
             with session.as_plugin():
-                return add_leave_type(
-                    session, workspace, body.name, counts=body.counts, approval=body.approval,
-                    half_days=body.half_days, private=body.private,
+                made = add_leave_type(
+                    session, workspace, body.name, approval=body.approval, half_days=body.half_days,
+                    private=body.private,
+                )  # fmt: skip
+                if body.allowance is not None:
+                    count_against(session, workspace, made, body.allowance)
+                return made
+
+    @found.put("/leave/types/{booking_type_id}/allowance")
+    def put_type_allowance(
+        session: Session, booking_type_id: uuid.UUID, body: TypeAllowanceIn, dry_run: bool = False
+    ) -> CountsAgainstOut:
+        """What a leave type counts against, from this leave year on; the answer says what that does to the leave
+        booked. With `dry_run` nothing is stored, so it can be said first."""
+        with session.write():
+            workspace = _settings(session)
+            with session.as_plugin():
+                chosen = _leave_type(session, workspace, booking_type_id)
+                return count_against(
+                    session, workspace, chosen, body, delete_unused=body.delete_unused, dry_run=dry_run
                 )  # fmt: skip
 
-    @found.put("/leave/types/{booking_type_id}/counts")
-    def put_counts(session: Session, booking_type_id: uuid.UUID, body: CountsIn) -> BookingTypeOut:
-        """Whether a leave type counts against the vacation quota."""
+    @found.put("/leave/year")
+    def put_year(session: Session, body: LeaveYearIn) -> AllowancePage:
+        """The leave year, one for all allowances; answers those that changed."""
         with session.write():
             workspace = _settings(session)
             with session.as_plugin():
-                _leave_type(session, workspace, booking_type_id)
-                set_counts(session, workspace, booking_type_id, body.counts)
-                return session.booking_types.get(booking_type_id)
+                changed = set_leave_year(session, workspace, body.year_start_month, body.part_time_days)
+                return AllowancePage(items=changed)

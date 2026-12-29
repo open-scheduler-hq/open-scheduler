@@ -19,6 +19,7 @@ from .equipment.categories import delete_item_rows
 from .equipment.hours import delete_own_calendar
 from .equipment.limits import prune_item
 from .leave.allowances import LEAVE, drop_quota, hold_allowances, leave_quotas, seed_defaults, sync_allowances
+from .leave.counting import follow_type_name
 from .linking import link_people
 from .models import DirectoryRow, PersonCapacityRow
 from .planning.access import PLANNING
@@ -113,7 +114,7 @@ QUOTA_KEYS: Final = frozenset({"booking_type_ids", "per", "prototype", "year_sta
 def _leave_settings_changed(handling: Handling) -> None:
     """A Leave quota added (its defaults: its allowance at every location), deleted (its rows go), or changed in what
     makes it a leave quota, or a type's kind changed: the allowances follow (M10 spec §5.2). Any other change (a name,
-    a color, carry-over) leaves them be."""
+    a color, carry-over) leaves them be; an allowance named after its only type is renamed with it."""
     event, session = handling.event, handling.session
     leave = session.products.workspace_ids().get(LEAVE)
     if leave is None or str(event.workspace_id) != str(leave):
@@ -130,8 +131,11 @@ def _leave_settings_changed(handling: Handling) -> None:
         sync_allowances(session, quota_ids=[event.subject_id])
     elif event.type == "quota.updated" and changed & QUOTA_KEYS:
         sync_allowances(session, quota_ids=[event.subject_id])
-    elif event.type == "booking_type.updated" and "kind" in changed:
-        sync_allowances(session)
+    elif event.type == "booking_type.updated":
+        if "name" in changed:
+            follow_type_name(session, event.subject_id, (event.changes or {})["name"], event.data.get("name"))
+        if "kind" in changed:
+            sync_allowances(session)
 
 
 def _run_check(running: Running) -> None:

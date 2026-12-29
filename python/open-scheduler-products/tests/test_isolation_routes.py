@@ -118,10 +118,11 @@ def test_a_leave_type_added_is_the_callers_organizations_alone(place: Place) -> 
     place.run_jobs()
     globex(place, "POST", f"{LEAVE_API}/types", {"name": "Sabbatical"}, status=201)
     before = _leave_state(place, workspace)
-    made = place.call("POST", f"{LEAVE_API}/types", {"name": "Sabbatical", "counts": True}, status=201)  # only theirs
+    body = {"name": "Sabbatical", "allowance": {"own": {"amount": 5}}}
+    made = place.call("POST", f"{LEAVE_API}/types", body, status=201)  # only theirs
     assert made["workspace_id"] != workspace
-    [quota] = place.call("GET", "/quotas", status=200, params={"workspace_id": made["workspace_id"]})["items"]
-    assert made["id"] in quota["booking_type_ids"]
+    quotas = place.call("GET", "/quotas", status=200, params={"workspace_id": made["workspace_id"]})["items"]
+    assert [made["id"]] in [quota["booking_type_ids"] for quota in quotas]
     assert _leave_state(place, workspace) == before
     missing = place.call("POST", f"{LEAVE_API}/types", {"name": "X"}, status=409, tenant="initech")
     assert missing["code"] == "products.leave_not_active"
@@ -185,6 +186,7 @@ ELSEWHERE: dict[tuple[str, str], str] = {
     ("POST", "/people/import"): "test_people_isolation::test_lists_reports_and_imports_never_cross",
     ("GET", "/locations"): "test_people_isolation::test_lists_reports_and_imports_never_cross",
     ("GET", "/leave/defaults"): "test_leave_isolation::test_leave_isolation",
+    ("PUT", "/leave/year"): "test_leave_isolation::test_the_leave_year_is_the_callers_organizations_alone",
     ("GET", "/equipment"): "test_equipment_isolation::test_lists_and_settings_never_cross",
     ("GET", "/equipment/find"): "test_equipment_isolation::test_equipment_isolation",
     ("POST", "/equipment/categories"): "test_equipment_isolation::test_lists_and_settings_never_cross",

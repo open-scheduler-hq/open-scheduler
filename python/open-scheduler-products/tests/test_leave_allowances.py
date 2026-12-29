@@ -318,13 +318,15 @@ def test_purging_the_tenant_removes_leave_rows(world: World, db: Database) -> No
 
 
 def test_a_new_leave_type_through_the_route_counts_when_asked(world: World) -> None:
+    allowance = {"quota_id": world.quota["id"]}
     made = world.place.call(
         "POST", f"{LEAVE_API}/types",
-        {"name": "Parental", "counts": True, "approval": True, "half_days": False, "private": False}, status=201,
+        {"name": "Parental", "allowance": allowance, "approval": True, "half_days": False, "private": False},
+        status=201,
     )  # fmt: skip
     quota = world.place.call("GET", f"/quotas/{world.quota['id']}", status=200)
     assert made["id"] in quota["booking_type_ids"] and made["granularity"] == "day"
-    world.place.call("PUT", f"{LEAVE_API}/types/{made['id']}/counts", {"counts": False}, status=200)
+    world.place.call("PUT", f"{LEAVE_API}/types/{made['id']}/allowance", {}, status=200)
     quota = world.place.call("GET", f"/quotas/{world.quota['id']}", status=200)
     assert made["id"] not in quota["booking_type_ids"]
 
@@ -335,7 +337,7 @@ def test_a_new_leave_type_through_the_route_counts_when_asked(world: World) -> N
 def test_uncounting_the_only_counted_type_is_refused(world: World) -> None:
     types = world.place.call("GET", "/booking-types", status=200, params={"workspace_id": world.workspace})["items"]
     vacation = next(t["id"] for t in types if t["external_id"] == "products.leave.vacation")
-    refused = world.place.call("PUT", f"{LEAVE_API}/types/{vacation}/counts", {"counts": False}, status=409)
+    refused = world.place.call("PUT", f"{LEAVE_API}/types/{vacation}/allowance", {}, status=409)
     assert refused["code"] == "products.leave_last_counted_type"
 
 
@@ -422,7 +424,9 @@ ROLE_ROUTES = [
     ("PUT", "/people/{person}/allowances/{quota}", {"amount": 1}),
     ("DELETE", "/people/{person}/allowances/{quota}", None),
     ("POST", "/types", {"name": "Parental"}),
-    ("PUT", "/types/{type}/counts", {"counts": True}),
+    ("PUT", "/types/{type}/allowance", {}),
+    ("PUT", "/types/{type}/allowance?dry_run=true", {}),
+    ("PUT", "/year", {"year_start_month": 4}),
 ]
 
 
@@ -448,8 +452,14 @@ def test_removing_leave_keeps_another_tenants_rows(world: World, db: Database) -
         assert s.scalar(select(func.count()).select_from(LeaveDefaultRow)) == 1
 
 
-def test_counting_a_type_without_the_vacation_quota_is_409(world: World) -> None:
+def test_a_type_gets_an_allowance_of_its_own_without_the_vacations(world: World) -> None:
+    """Advanced can delete the vacation allowance: nothing can count against it, and a new one starts from scratch."""
     types = world.place.call("GET", "/booking-types", status=200, params={"workspace_id": world.workspace})["items"]
     world.place.call("DELETE", f"/quotas/{world.quota['id']}", status=204)
-    refused = world.place.call("PUT", f"{LEAVE_API}/types/{types[0]['id']}/counts", {"counts": True}, status=409)
-    assert refused["code"] == "products.leave_quota_gone"
+    path = f"{LEAVE_API}/types/{types[0]['id']}/allowance"
+    refused = world.place.call("PUT", path, {"quota_id": world.quota["id"]}, status=404)
+    assert refused["code"] == "products.not_a_leave_quota"
+    world.place.call("PUT", path, {"own": {"amount": 20}}, status=200)
+    (made,) = world.place.call("GET", "/quotas", status=200, params={"workspace_id": world.workspace})["items"]
+    alike = ("unit", "per", "period", "year_start_month", "on_exceed", "balances", "pro_rate")
+    assert {key: made[key] for key in alike} == {key: world.quota[key] for key in alike}

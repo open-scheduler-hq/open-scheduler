@@ -33,21 +33,23 @@ export function AllowancesSection(props: { data: LeaveData }) {
   const { products } = useClients();
   const { quotas } = props.data;
   const status = useStatus();
+  /** What this form saved since the read. */
+  const saved = useRef(new Map<string, number>());
   const read = useApi(
     async (signal) => {
       const [defaults, locations] = await Promise.all([
         unwrap(products.GET('/v1/plugins/products/leave/defaults', { signal })),
         unwrap(products.GET('/v1/plugins/products/locations', { signal })),
       ]);
+      saved.current = new Map();
       return {
         amounts: new Map(defaults.items.map((item) => [`${item.quota_id}.${item.location_id}`, item.amount])),
         locations: [...locations.items].sort((a, b) => a.position - b.position),
       };
     },
-    [products],
+    // A leave type's new allowance has the days it was given at every location already.
+    [products, quotas.map((quota) => quota.id).join()],
   );
-  /** What this form saved since the read. */
-  const saved = useRef(new Map<string, number>());
   const stored = (name: string) => saved.current.get(name) ?? read.data?.amounts.get(name);
 
   const save = async (form: FormData) => {

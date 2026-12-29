@@ -51,6 +51,7 @@ __all__ = [
     "hold_allowances",
     "leave_quotas",
     "leave_workspace_id",
+    "lock_quotas",
     "next_period_start",
     "period_start",
     "person_allowances",
@@ -245,7 +246,7 @@ def sync_allowances(
             return 0
         defaults = _defaults(s)
         # booking writes lock quotas, then resources: every quota this may write, now, before any of them
-        _lock(s, {q.id for q in quotas} & {quota for quota, _ in defaults})
+        lock_quotas(s, {q.id for q in quotas} & {quota for quota, _ in defaults})
         if person_ids is None:
             found = people(session, directory.person_type_id)
         else:
@@ -291,10 +292,10 @@ def hold_allowances(session: SchedulerSession) -> None:
         if lock_directory(s) is None:
             return
         defaulted = select(LeaveDefaultRow.quota_id)
-        _lock(s, set(s.scalars(select(Quota.id).where(Quota.workspace_id == leave, Quota.id.in_(defaulted)))))
+        lock_quotas(s, set(s.scalars(select(Quota.id).where(Quota.workspace_id == leave, Quota.id.in_(defaulted)))))
 
 
-def _lock(s: Session, quotas: Collection[uuid.UUID]) -> None:
+def lock_quotas(s: Session, quotas: Collection[uuid.UUID]) -> None:
     """Hold the quotas (PostgreSQL: `FOR UPDATE`, in id order; SQLite's write lock holds them already), as the core's
     allowance writes and booking writes lock them."""
     if quotas:

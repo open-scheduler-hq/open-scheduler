@@ -7,7 +7,8 @@ import { Dialog } from '../../ui/dialog';
 
 interface Question {
   title: string;
-  text: string;
+  /** A paragraph, or several. */
+  text: string | readonly string[];
   confirm: string;
 }
 
@@ -25,7 +26,9 @@ export function useAsk(): [(question: Question) => Promise<boolean>, ReactNode] 
   };
   const dialog = asked && (
     <Dialog title={asked.title} onClose={() => answer(false)}>
-      <p>{asked.text}</p>
+      {[asked.text].flat().map((paragraph) => (
+        <p key={paragraph}>{paragraph}</p>
+      ))}
       <Actions>
         <Button variant="contained" color="error" onClick={() => answer(true)}>
           {asked.confirm}

@@ -14,8 +14,8 @@ import { Form } from '../../ui/form';
 import { Notice } from '../../ui/notice';
 import { useAsk } from '../parts/ask';
 import { Section, useStatus } from '../parts/section';
-import type { SectionProps } from './data';
-import { countWaiting, hrStageOf, vacationQuota } from './settings-types';
+import { type SectionProps, vacationQuota } from './data';
+import { countWaiting, hrStageOf } from './settings-types';
 
 type Stage = NonNullable<BookingTypeOut['approval_stages']>[number];
 type Rule = BookingTypeOut['rules'][number];
