@@ -56,24 +56,36 @@ const focusInDialog = (page: Page) =>
   page.evaluate(() => document.activeElement?.closest('[role="dialog"], .dialog') !== null);
 
 /**
- * Notes, picture by picture from now on, how many dialogs there are and how dark the page behind them is; the function
- * it gives reads the notes.
+ * Notes from now on, at each picture and at each change of the page, how many dialogs there are and how dark the page
+ * behind them is; the function it gives reads the notes. The pictures show a fade. The changes show one dialog going
+ * and another coming, which a slow machine has no picture of.
  */
 async function watchDialogs(page: Page) {
   await page.evaluate(() => {
     const seen: [dialogs: number, behind: number][] = [];
     Object.assign(window, { __osSeen: seen });
-    const look = () => {
+    const note = () => {
       const behind = [...document.querySelectorAll('.dialog .MuiBackdrop-root')].map((one) =>
         Number(getComputedStyle(one).opacity),
       );
       seen.push([document.querySelectorAll('[role="dialog"]').length, Math.max(0, ...behind)]);
-      requestAnimationFrame(look);
     };
-    look();
+    const eachPicture = () => {
+      note();
+      requestAnimationFrame(eachPicture);
+    };
+    eachPicture();
+    const changes = { childList: true, subtree: true, attributeFilter: ['class', 'style'] };
+    new MutationObserver(note).observe(document.body, changes);
   });
   return () => page.evaluate(() => (window as unknown as { __osSeen: [number, number][] }).__osSeen);
 }
+
+/** Until the browser has drawn `count` more pictures, however long a slow machine takes for them. */
+const pictures = (page: Page, count: number) =>
+  page.evaluate(async (more) => {
+    for (let drawn = 0; drawn < more; drawn += 1) await new Promise(requestAnimationFrame);
+  }, count);
 
 test('a booking pressed before its script is here opens at once, once, and nothing blinks', async ({ page }, info) => {
   let arrive = () => {};
@@ -94,14 +106,15 @@ test('a booking pressed before its script is here opens at once, once, and nothi
   expect(await focusInDialog(page)).toBe(true);
   // Wholly there before the rest comes.
   await expect.poll(async () => (await seen()).at(-1)).toEqual([1, 1]);
+  await pictures(page, 3);
   arrive();
   await expect(dialog(page)).toContainText('Point 1 of the agenda');
   await expect(dialog(page)).toHaveAccessibleName('Ada');
   await expect(dialog(page)).toHaveCount(1);
   expect(await focusInDialog(page)).toBe(true);
+  await pictures(page, 3);
   const all = await seen();
   const there = all.slice(all.findIndex(([dialogs, behind]) => dialogs === 1 && behind === 1));
-  expect(there.length).toBeGreaterThan(3);
   expect(there.filter(([dialogs, behind]) => dialogs !== 1 || behind < 1)).toEqual([]);
 
   await page.keyboard.press('Escape');
