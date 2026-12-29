@@ -366,12 +366,13 @@ class SchedulerSession:
 
     @contextmanager
     def as_plugin(self) -> Generator[None]:
-        """Inside `write()`, after `authorize()` allowed one of your plugin's own actions in it: write as the plugin
-        (M10 spec §3.3). Checks inside the block answer as for your plugin's jobs, so the services return what they
-        return to your jobs, private values included: don't hand it to the user as it is. Records and events keep the
-        user, and the events name your plugin as `via`, so its event handlers don't hear them. For keeping derived
-        records in step, never for skipping a check the user should face. `RuntimeError` outside a plugin route's
-        session, outside a write of this session, before that authorize, or inside another `as_plugin()`."""
+        """Inside `write()` or `read()`, after `authorize()` allowed one of your plugin's own actions in it: write, or
+        read, as the plugin (M10 spec §3.3). Checks inside the block answer as for your plugin's jobs, so the services
+        return what they return to your jobs, private values included: don't hand it to the user as it is. Records and
+        events keep the user, and the events name your plugin as `via`, so its event handlers don't hear them. For
+        keeping derived records in step, never for skipping a check the user should face. `RuntimeError` outside a
+        plugin route's session, outside a read or write of this session, before that authorize, or inside another
+        `as_plugin()`."""
         with self._ctx.as_plugin():
             yield
 

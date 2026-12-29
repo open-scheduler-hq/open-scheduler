@@ -4,7 +4,7 @@ import base64
 import binascii
 import uuid
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -322,26 +322,27 @@ class Context:
     @contextmanager
     def as_plugin(self) -> Generator[None]:
         """Checks inside the block answer yes, as a plugin's job's do (M4 spec §4.1), and its events name the plugin as
-        `via` (M10 spec §3.3). Only inside this context's write, after an allowed `authorize` of one of the plugin's
-        own actions in that write; the block is a savepoint of it, so one that raises leaves nothing. What the
-        operation keeps about permissions is dropped before and after, so no answer crosses the block's edges.
+        `via` (M10 spec §3.3). Only inside this context's read or write, after an allowed `authorize` of one of the
+        plugin's own actions in it; in a write, the block is a savepoint of it, so one that raises leaves nothing. What
+        the operation keeps about permissions is dropped before and after, so no answer crosses the block's edges.
         `RuntimeError` otherwise."""
         plugin = self.plugin
         if plugin is None:
             raise RuntimeError("as_plugin() is for a session that serves a plugin's route")
-        s = self._own(write=True)
+        s = self._own(write=False)
         if s is None:
-            raise RuntimeError("as_plugin() runs inside this session's write(), in the same thread")
+            raise RuntimeError("as_plugin() runs inside this session's read() or write(), in the same thread")
         if s.info.get(events.AS_PLUGIN_KEY) is not None:
             raise RuntimeError("as_plugin() doesn't nest")
         if plugin not in s.info.get(PLUGIN_CHECKED_KEY, ()):
             raise RuntimeError(
-                f"as_plugin() follows an allowed session.authorize() of one of {plugin!r}'s own actions in this write"
+                f"as_plugin() follows an allowed session.authorize() of one of {plugin!r}'s own actions in this "
+                "read or write"
             )
         _forget(s)
         s.info[events.AS_PLUGIN_KEY] = plugin
         try:
-            with self._savepoint(s, keep=True):
+            with self._savepoint(s, keep=True) if s.info.get(WRITE_KEY) else nullcontext():
                 yield
         finally:
             del s.info[events.AS_PLUGIN_KEY]

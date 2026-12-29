@@ -2073,7 +2073,8 @@ changed inside them.
 **Writing as your plugin.** A plugin's route acts as the signed-in user, so a write the user may not make is refused
 even when the plugin decided they may: a plugin that lets someone tag their bookings may still need to change a record
 they can't. `session.as_plugin()` writes as the plugin, in the caller's `session.write()`, after `authorize()`
-allowed one of the plugin's own actions in that write: checks inside the block answer as for the plugin's jobs. It
+allowed one of the plugin's own actions in that write: checks inside the block answer as for the plugin's jobs. A
+route that only reads does the same in its `session.read()`, and so waits for nobody's write. It
 works only on a session that serves the plugin's own route, not inside another `as_plugin()`, and is a `RuntimeError`
 otherwise. Inside it, the services return what they return to the plugin's jobs, private values included, so don't
 hand that to the user as it is. Records and events keep the user as their actor, and the events name the plugin in

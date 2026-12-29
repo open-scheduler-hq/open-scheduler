@@ -101,8 +101,8 @@ def _settings(session: SchedulerSession) -> uuid.UUID:
 
 def _person(session: SchedulerSession, person_id: uuid.UUID, *, own: bool = False) -> ResourceOut:
     """The person, once the caller may change their allowances (HR, in the write that locks the directory); with `own`,
-    read them (also the person): the directory row unlocked (`as_plugin()` still needs a write)."""
-    with session.write() as s:
+    read them (also the person): in a read, the directory row unlocked."""
+    with session.read() if own else session.write() as s:
         row = directory(s) if own else locked_directory(s)
         workspace = leave_workspace_id(session)
         person = person_of(session, row, person_id)
@@ -142,7 +142,7 @@ def add_leave_routes(found: APIRouter) -> None:
     @found.get("/leave/people/{person_id}/allowances")
     def get_allowances(session: Session, person_id: uuid.UUID) -> PersonAllowancePage:
         """A person's allowances in each leave quota (HR, or the person themself)."""
-        with session.write():
+        with session.read():
             person = _person(session, person_id, own=True)
             with session.as_plugin():
                 return PersonAllowancePage(items=person_allowances(session, person))

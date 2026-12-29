@@ -1,6 +1,7 @@
 """Leave's allowances (M10 spec §5.2, decision 13): a default per location and leave quota, written into each person's
 allowance by the plugin; the first from this leave year, a change from the next; a personal one always wins."""
 
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import date
@@ -12,6 +13,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from sqlalchemy import func, select
 
+import open_scheduler.storage.db as storage
 from open_scheduler.storage import Database
 from open_scheduler_products.leave.allowances import (
     AllowanceRow,
@@ -463,3 +465,19 @@ def test_a_type_gets_an_allowance_of_its_own_without_the_vacations(world: World)
     (made,) = world.place.call("GET", "/quotas", status=200, params={"workspace_id": world.workspace})["items"]
     alike = ("unit", "per", "period", "year_start_month", "on_exceed", "balances", "pro_rate")
     assert {key: made[key] for key in alike} == {key: world.quota[key] for key in alike}
+
+
+def test_reading_allowances_waits_for_no_write(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """While a large import holds SQLite's one write lock, HR and the person themself still see them."""
+    anna = linked(world.place, "Anna", "u-anna", location=world.berlin)
+    before = world.allowances(anna)
+    assert before["items"]
+    db = world.place.scheduler.db
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 1500)
+    with db.system_write():
+        started = time.monotonic()
+        assert world.allowances(anna) == before
+        assert world.allowances(anna, user="u-anna") == before
+        assert time.monotonic() - started < 1

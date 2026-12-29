@@ -141,20 +141,42 @@ def test_as_plugin_writes_what_the_user_may_not(db: Database, lab: Lab) -> None:
     assert "Tagged" in names(db)
 
 
-def test_as_plugin_refuses_outside_a_write(db: Database, lab: Lab) -> None:
+def test_as_plugin_reads_in_a_read_what_the_user_may_not(db: Database, lab: Lab) -> None:
+    """A route that only reads needs no write for it, which on SQLite would wait for everybody else's."""
+    s = open_session(db)
+    assert "badge" not in s.resources.get(lab.res.id).fields
+    with s.read():
+        with pytest.raises(RuntimeError, match="own actions"), s.as_plugin():
+            pass
+        s.authorize("keeper.tag")
+        with s.as_plugin():
+            assert s.resources.get(lab.res.id).fields["badge"] == "B-1"
+        assert "badge" not in s.resources.get(lab.res.id).fields  # the user's own checks again
+        with pytest.raises(RuntimeError, match="write can't start inside a read"), s.as_plugin():
+            s.resources.update(lab.res.id, ResourcePatch(name="Tagged"))
+    assert "Tagged" not in names(db)
+
+
+def test_as_plugin_refuses_outside_an_operation(db: Database, lab: Lab) -> None:
     s = open_session(db)
     s.authorize("keeper.tag")
-    with pytest.raises(RuntimeError, match="inside this session's write"), s.as_plugin():
+    with pytest.raises(RuntimeError, match=r"inside this session's read\(\) or write\(\)"), s.as_plugin():
         s.resources.update(lab.res.id, ResourcePatch(name="Tagged"))
     assert "Tagged" not in names(db)
 
 
-def test_as_plugin_refuses_in_a_read(db: Database, lab: Lab) -> None:
-    s = open_session(db)
+def test_as_plugin_in_a_read_refuses_after_a_refused_authorize(db: Database, lab: Lab) -> None:
+    s = open_session(db, NED)
     with s.read():
-        s.authorize("keeper.tag")
-        with pytest.raises(RuntimeError), s.as_plugin():
-            pass
+        with pytest.raises(Forbidden):
+            s.authorize("keeper.tag")
+        with pytest.raises(RuntimeError, match="follows an allowed"), s.as_plugin():
+            s.resources.get(lab.res.id)
+    mia = open_session(db)
+    with mia.read():
+        mia.authorize("keeper.tag")
+    with mia.read(), pytest.raises(RuntimeError, match="follows an allowed"), mia.as_plugin():  # another read's
+        mia.resources.get(lab.res.id)
 
 
 def test_as_plugin_refuses_before_the_plugins_authorize(db: Database, lab: Lab) -> None:
