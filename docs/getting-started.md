@@ -1318,8 +1318,8 @@ It dispatches DOM events that bubble out of its shadow root:
 |---|---|
 | `os-booking-saved` | `{ booking, warnings, created }`: the server saved it; `warnings` holds e.g. `booking.over_capacity` |
 | `os-booking-deleted` | `{ id }` |
-| `os-booking-rejected` | `{ problem, message }`: the server (or the element) refused a change, and the bar went back |
-| `os-error` | `{ problem, message }`: something else failed, such as loading the timeline, or the stream of changes stopped for good (section 11) |
+| `os-booking-rejected` | `{ problem, message }`: the server (or the element) refused a change, and the bar went back. A page that says it itself calls `event.preventDefault()`: the element then shows no message of its own |
+| `os-error` | `{ problem, message }`: something else failed, such as loading the timeline, or the stream of changes stopped for good (section 11). `event.preventDefault()` as for `os-booking-rejected` |
 | `os-view-change` | `{ view, date, start, end, visibleStart, visibleEnd, groupBy, utilization }`: the user (or the page) moved or scrolled the view, grouped the rows another way, or turned the utilization strip on or off; `utilization` is `off`, `percent` or `left` (section 16) |
 | `os-filter-change` | `{ filter }`: the user changed the filter, or another workspace dropped parts it doesn't have (section 16) |
 | `os-new-booking` | `{ resources, start, end }` (`Date`s; the same twice for a double click): the user drew a new booking and the form is about to open. A page with a form of its own calls `event.preventDefault()`: the element then opens nothing and takes the drawn bar off. `<os-calendar>` sends it too |

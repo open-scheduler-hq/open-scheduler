@@ -51,14 +51,14 @@ export class ViewMessages {
   }
 
   /**
-   * The server refused an edit of a booking of `type`, or it failed: the message and `os-booking-rejected` (the view
-   * reloads if it says).
+   * The server refused an edit of a booking of `type`, or it failed: `os-booking-rejected`, and the message where the
+   * page doesn't say it (the view reloads if it says).
    */
   refused(failure: Failure, type?: string): void {
     this.#fail('os-booking-rejected', failure.problem, type);
   }
 
-  /** Something else failed, e.g. a load or the stream: the message and `os-error`. */
+  /** Something else failed, e.g. a load or the stream: `os-error`, and the message where the page doesn't say it. */
   failed(problem: Problem): void {
     this.#fail('os-error', problem);
   }
@@ -81,7 +81,7 @@ export class ViewMessages {
 
   #fail(event: 'os-booking-rejected' | 'os-error', problem: Problem, type?: string): void {
     const message = this.#translator(type).formatProblem(problem);
-    this.#toasts.show(message, { kind: 'error', closeLabel: this.#t('ui.close') });
-    emit(this.#element, event, { problem, message });
+    const { defaultPrevented } = emit(this.#element, event, { problem, message }, { cancelable: true });
+    if (!defaultPrevented) this.#toasts.show(message, { kind: 'error', closeLabel: this.#t('ui.close') });
   }
 }

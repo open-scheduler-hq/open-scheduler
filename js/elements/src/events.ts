@@ -27,7 +27,10 @@ export interface OsTimelineEventMap {
   'os-series-saved': { series: SeriesWrite; created: boolean };
   /** The user deleted a series: its occurrences that hadn't started went with it. */
   'os-series-deleted': { id: string };
-  /** The server (or the element itself) refused an edit; the bar went back. */
+  /**
+   * The server (or the element itself) refused an edit; the bar went back. A page that says it itself calls
+   * `preventDefault()`: the element then shows no message of its own. So it is with `os-error`.
+   */
   'os-booking-rejected': { problem: Problem; message: string };
   /** Something else failed, e.g. loading the timeline. */
   'os-error': { problem: Problem; message: string };
