@@ -2,8 +2,9 @@
  * The leave types in Leave's Settings (M10 spec §5.2, §5.3): each with what holds for it, added and edited in a dialog,
  * archived and restored; a new one in one request. An edit may be two (the type, then what it counts against, once the
  * reader knows what that does): when the second is refused, the dialog says so, and saving again sends only what isn't
- * stored yet. Turning "Needs approval" off
- * leaves the type's waiting requests waiting: the dialog says how many, and so does "Saved.".
+ * stored yet. What the reader agreed to is sent along, and when the change does something else by then (leave was booked
+ * meanwhile), nothing of it is stored and they are asked again. Turning "Needs approval" off leaves the type's waiting
+ * requests waiting: the dialog says how many, and so does "Saved.".
  */
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import Box from '@mui/material/Box';
@@ -29,6 +30,7 @@ import type { SectionProps } from './data';
 import { EntryName } from './parts';
 import {
   type CountsAgainst,
+  type CountsAgainstOut,
   CountsField,
   countsFact,
   countsTyped,
@@ -153,6 +155,11 @@ function Switches(props: {
   );
 }
 
+/** The change does something else by now than the reader agreed to. */
+const CHANGED = 'products.leave_counts_changed';
+/** A name another allowance has: the type's own takes the type's. */
+const NAME_TAKEN = { 'products.leave_allowance_name_taken': 'name' } as const;
+
 /** A leave type in a dialog; none for a new one. */
 function TypeDialog(
   props: SectionProps & {
@@ -196,35 +203,54 @@ function TypeDialog(
     props.onSaved(made.id, t('app.admin.saved'));
   };
 
-  const countAgainst = (id: string, body: CountsAgainst, more: { dry_run?: boolean; delete_unused?: boolean }) =>
+  /** What the change does; stored when that is what the reader `agreed` to. */
+  const countAgainst = (id: string, body: CountsAgainst, agreed: CountsAgainstOut | null) =>
     unwrap(
       products.PUT('/v1/plugins/products/leave/types/{booking_type_id}/allowance', {
-        params: { path: { booking_type_id: id }, query: more.dry_run ? { dry_run: true } : {} },
-        body: { ...body, delete_unused: more.delete_unused ?? false },
+        params: { path: { booking_type_id: id }, query: agreed ? {} : { dry_run: true } },
+        body: { ...body, delete_unused: false, expect: agreed?.expect ?? null },
       }),
     );
+
+  /** What the change does, once the reader agreed to it; null when they don't. `again`: it did something else before. */
+  const agreed = async (before: BookingTypeOut, allowance: CountsAgainst, again: boolean) => {
+    const does = await countAgainst(before.id, allowance, null);
+    if (!matters(does)) return does;
+    const yes = await ask({
+      title: t('app.leave.settings.countsTitle', { name: before.name }),
+      text: [...(again ? [t('app.leave.settings.countsChanged')] : []), ...whatItDoes(does, t, tag)],
+      confirm: t('app.leave.settings.countsConfirm'),
+    });
+    return yes ? does : null;
+  };
+
+  /** Stores what the type counts against as the reader agreed to it, asking again as often as that changed meanwhile. */
+  const countAsAgreed = async (before: BookingTypeOut, allowance: CountsAgainst, first: CountsAgainstOut) => {
+    for (let does: CountsAgainstOut | null = first; does; does = await agreed(before, allowance, true)) {
+      try {
+        await countAgainst(before.id, allowance, does);
+        return true;
+      } catch (error) {
+        if (problemOf(error).problem.code !== CHANGED) throw error;
+      }
+    }
+    return false;
+  };
 
   const save = async (before: BookingTypeOut, form: FormData) => {
     const changes = typeChanges(form, before, data.types, t);
     const allowance = countsTyped(form, data, before);
-    let deletes = false;
-    if (allowance) {
-      const does = await countAgainst(before.id, allowance, { dry_run: true });
-      deletes = does.deletes.length > 0;
-      if (matters(does)) {
-        const yes = await ask({
-          title: t('app.leave.settings.countsTitle', { name: before.name }),
-          text: whatItDoes(does, t, tag),
-          confirm: t('app.leave.settings.countsConfirm'),
-        });
-        if (!yes) return false;
-      }
-    }
+    const does = allowance && (await agreed(before, allowance, false));
+    if (allowance && !does) return false;
     if (Object.keys(changes).length > 0) await patchType(library, before, changes);
     const own = namedAfter(data, before);
     try {
-      if (allowance) await countAgainst(before.id, allowance, { delete_unused: deletes });
-      else if (own && changes.name) {
+      if (allowance && does) {
+        if (!(await countAsAgreed(before, allowance, does))) {
+          props.reload(); // the rest is stored
+          return false;
+        }
+      } else if (own && changes.name) {
         // The server renames it too, a moment later than the page reads it again.
         await unwrap(
           library.PATCH('/v1/quotas/{quota_id}', {
@@ -248,6 +274,8 @@ function TypeDialog(
         submit={t(type ? 'app.save' : 'app.leave.settings.addButton')}
         onSubmit={(form) => (type ? save(type, form) : add(form))}
         onClose={props.onClose}
+        codeFields={NAME_TAKEN}
+        notes={{ forbidden: t('app.leave.settings.privateRefused') }}
       >
         <Field
           name="name"

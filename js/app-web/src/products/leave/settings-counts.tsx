@@ -62,7 +62,9 @@ export function countsTyped(form: FormData, data: LeaveData, type: BookingTypeOu
   if (amount === null) problems.push({ path: ['own_amount'], code: 'app.leave.settings.amountInvalid' });
   const carryOver = carryOverTyped(form, null, problems);
   if (problems.length > 0) throw formProblem(problems);
-  return { quota_id: null, own: { amount: amount ?? 0, carry_over: carryOver } };
+  // The type's name as it is typed: the type gets it in the same save, after the question.
+  const name = (type && String(form.get('name') ?? '').trim()) || null;
+  return { quota_id: null, own: { name, amount: amount ?? 0, carry_over: carryOver } };
 }
 
 /** "Counts against", with what a new allowance needs. */
@@ -152,6 +154,7 @@ export function whatItDoes(does: CountsAgainstOut, t: Translate, tag: string): s
       ? [t('app.leave.settings.overAll', { people: who.join(', '), more: over.length - who.length })]
       : []),
     ...(joins || does.leaves.length > 0 ? [t('app.leave.settings.yearsBefore')] : []),
-    ...does.deletes.map((item) => t('app.leave.settings.deletes', { ...item })),
+    ...does.deletes.map((item) => t('app.leave.settings.deletes', { ...item, days: amount(item.carried, item.unit) })),
+    ...(does.deletes.length > 0 ? [t('app.leave.settings.deletesHint')] : []),
   ];
 }

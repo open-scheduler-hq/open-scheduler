@@ -26,8 +26,9 @@ export function useAsk(): [(question: Question) => Promise<boolean>, ReactNode] 
   };
   const dialog = asked && (
     <Dialog title={asked.title} onClose={() => answer(false)}>
-      {[asked.text].flat().map((paragraph) => (
-        <p key={paragraph}>{paragraph}</p>
+      {[asked.text].flat().map((paragraph, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: two may read alike, and they never move
+        <p key={index}>{paragraph}</p>
       ))}
       <Actions>
         <Button variant="contained" color="error" onClick={() => answer(true)}>

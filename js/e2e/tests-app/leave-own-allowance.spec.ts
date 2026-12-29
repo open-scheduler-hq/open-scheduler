@@ -2,8 +2,9 @@
  * An allowance of its own for a leave type (M10 spec §5.2, §5.3), in English on a desktop and in German on a phone, in
  * an organization of its own. Alice has three days of Training booked, which counts against nothing. She gives it an
  * allowance of five days: Settings says first what that does; then the types' list, the allowances, My leave, the
- * request form and Reports have both. Moved to the vacation allowance, the days count there, and Training's own is
- * deleted, which Settings says before it happens.
+ * request form and Reports have both. No other allowance's name is taken for it. Moved to the vacation allowance, the
+ * days count there, and Training's own is deleted, which Settings says before it happens, and once more when a day is
+ * booked while she reads it.
  */
 import type { Page } from '@playwright/test';
 import { addDays, asPerson, every, PEOPLE } from './api';
@@ -28,8 +29,8 @@ const ZONE = 'Europe/Berlin';
 const ENGINE = /workspace|resource|booking|quota|arbeitsbereich|ressource|buchung|kontingent/i;
 
 const WORDS = {
-  en: { days: '3 days', left: '1 day' },
-  de: { days: '3 Tage', left: '1 Tag' },
+  en: { days: '3 days', more: '4 days', left: '1 day' },
+  de: { days: '3 Tage', more: '4 Tage', left: '1 Tag' },
 } as const;
 
 async function typeDialog(page: Page, t: T, name: string) {
@@ -65,17 +66,19 @@ for (const run of RUNS) {
       const [vacationDays] = await every<{ name: string }>(alice, `/quotas?workspace_id=${leave}`, organization);
       if (!person || !training || !vacationDays) throw new Error('Leave isn’t as it was made');
       const monday = await workingMonday(alice, { organization, calendar: person.calendar_id });
-      const booked = await alice.library<{ id: string }>(
-        'POST',
-        '/bookings',
-        {
-          booking_type_id: training.id,
-          start: startOfDay(monday, ZONE),
-          end: startOfDay(addDays(monday, 3), ZONE),
-          resources: [{ resource_id: person.id }],
-        },
-        organization,
-      );
+      const book = (from: string, days: number) =>
+        alice.library<{ id: string }>(
+          'POST',
+          '/bookings',
+          {
+            booking_type_id: training.id,
+            start: startOfDay(from, ZONE),
+            end: startOfDay(addDays(from, days), ZONE),
+            resources: [{ resource_id: person.id }],
+          },
+          organization,
+        );
+      const booked = await book(monday, 3);
       const row = page.locator(`[data-row="${training.id}"]`);
       const counts = (dialog: ReturnType<Page['getByRole']>) =>
         dialog.getByLabel(t('app.leave.settings.counts'), { exact: true });
@@ -124,13 +127,26 @@ for (const run of RUNS) {
       await expect(page.getByRole('row').filter({ hasText: training.name })).toHaveCount(1);
       await expect(page.getByRole('row').filter({ hasText: vacationDays.name })).toHaveCount(1);
 
-      // To the vacation allowance: Training's own goes, which is said first; the leave stays and counts there.
+      // Its allowance is renamed with it, so it can't have the vacation allowance's name.
       await page.goto(`${base}/leave/settings`);
       dialog = await typeDialog(page, t, training.name);
+      const name = dialog.getByLabel(t('app.leave.settings.name'), { exact: true });
+      await name.fill(vacationDays.name);
+      await dialog.getByRole('button', { name: t('app.save'), exact: true }).click();
+      await expect(name).toHaveAttribute('aria-invalid', 'true');
+      await expectNoWords(page, ENGINE);
+      await name.fill(training.name);
+
+      // To the vacation allowance: Training's own goes, which is said first; the leave stays and counts there.
       await choose(counts(dialog), vacationDays.name);
       await dialog.getByRole('button', { name: t('app.save'), exact: true }).click();
       await expect(question).toContainText(words.days);
       await expect(question).toContainText(`${lead(t, 'app.leave.settings.deletes')}${training.name}`);
+      await expect(question).toContainText(t('app.leave.settings.deletesHint'));
+      await book(addDays(monday, 3), 1);
+      await question.getByRole('button', { name: t('app.leave.settings.countsConfirm'), exact: true }).click();
+      await expect(question).toContainText(t('app.leave.settings.countsChanged'));
+      await expect(question).toContainText(words.more);
       await question.getByRole('button', { name: t('app.leave.settings.countsConfirm'), exact: true }).click();
       await expect(row).toContainText(t('app.leave.settings.fact.counts', { names: vacationDays.name }));
       await expect(perLocation).toHaveCount(0);
@@ -146,7 +162,7 @@ for (const run of RUNS) {
         undefined,
         organization,
       );
-      expect(items[0]?.used).toBe(3);
+      expect(items[0]?.used).toBe(4);
       await alice.library('GET', `/bookings/${booked.id}`, undefined, organization);
 
       // The vacation allowance keeps a type: Training may leave it, then Vacation may not.

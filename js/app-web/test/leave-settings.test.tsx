@@ -59,7 +59,7 @@ const box = (scope: ReturnType<typeof within>, name: string | RegExp) =>
 
 const COUNTS = 'PUT /api/v1/plugins/products/leave/types/{booking_type_id}/allowance';
 /** What the server answers when a change does nothing to leave that is booked. */
-const NOTHING = { joins: null, leaves: [], over: [], deletes: [] };
+const NOTHING = { joins: null, leaves: [], over: [], deletes: [], expect: 'nothing' };
 const TRAINING = { ...UNPAID, id: 't-training', name: 'Training' };
 const TRAINING_DAYS = {
   ...VACATION_DAYS,
@@ -158,8 +158,8 @@ describe('Leave types', () => {
     expect(await screen.findByText('Saved.')).toBeTruthy();
     expect(stored(api).map(([method, , body]) => [method, body])).toEqual([
       ['PATCH', { name: 'Holiday' }],
-      ['PUT', { quota_id: null, own: null, delete_unused: false }],
-      ['PUT', { quota_id: null, own: null, delete_unused: false }],
+      ['PUT', { quota_id: null, own: null, delete_unused: false, expect: 'nothing' }],
+      ['PUT', { quota_id: null, own: null, delete_unused: false, expect: 'nothing' }],
     ]);
   });
 
@@ -391,7 +391,7 @@ describe('What a leave type counts against', () => {
     against(again, 'Vacation days');
     press(again, 'Save');
     await waitFor(() => expect(stored(api)).toHaveLength(1));
-    expect(stored(api)[0]?.[2]).toEqual({ quota_id: 'q-vacation', own: null, delete_unused: false });
+    expect(stored(api)[0]?.[2]).toEqual({ quota_id: 'q-vacation', own: null, delete_unused: false, expect: 'nothing' });
   });
 
   it('gives a type an allowance of its own, with a carry-over only when asked for', async () => {
@@ -408,10 +408,14 @@ describe('What a leave type counts against', () => {
     expect(box(form, 'Carry over what is left to the next year').checked).toBe(false);
     press(form, 'Save');
     await screen.findByText('Saved.');
-    const body = { quota_id: null, own: { amount: 5, carry_over: null }, delete_unused: false };
+    const own = { name: 'Unpaid leave', amount: 5, carry_over: null };
+    const body = { quota_id: null, own, delete_unused: false };
     // Nothing is booked for it, so nothing is asked.
-    expect(sent(api).map(([, , sentBody]) => sentBody)).toEqual([body, body]);
-    expect(stored(api)).toEqual([['PUT', '/plugins/products/leave/types/t-unpaid/allowance', body]]);
+    expect(sent(api).map(([, , sentBody]) => sentBody)).toEqual([
+      { ...body, expect: null },
+      { ...body, expect: 'nothing' },
+    ]);
+    expect(stored(api)[0]?.[1]).toBe('/plugins/products/leave/types/t-unpaid/allowance');
   });
 
   it('sends the cap and the expiry of a new type’s own allowance with it', async () => {
@@ -432,7 +436,7 @@ describe('What a leave type counts against', () => {
     await screen.findByText('Saved.');
     expect(sent(api)[0]?.[2]).toEqual({
       name: 'Training',
-      allowance: { quota_id: null, own: { amount: 5, carry_over: { max: 2, expires_after: 'P3M' } } },
+      allowance: { quota_id: null, own: { name: null, amount: 5, carry_over: { max: 2, expires_after: 'P3M' } } },
       approval: true,
       half_days: true,
       private: false,
@@ -447,7 +451,8 @@ describe('What a leave type counts against', () => {
         { person_id: 'p-ben', name: 'Ben', since: '2027-01-01', until: '2027-12-31', amount: 1 },
         { person_id: 'p-ben', name: 'Ben', since: '2028-01-01', until: '2028-12-31', amount: 2 },
       ],
-      deletes: [{ name: 'Training', personal: 1, adjustments: 2 }],
+      deletes: [{ name: 'Training', unit: 'days', personal: 1, adjustments: 2, carried: 3.5 }],
+      expect: 'all this',
     };
     const api = world({
       types,
@@ -467,9 +472,10 @@ describe('What a leave type counts against', () => {
     const said = [
       '“Vacation days” then counts 9.5 days more, for 2 people: what is booked or taken from Jan 1, 2027 on.',
       'More booked then than there is: Ben (1 day), Ben (2 days, leave year from Jan 1, 2028).',
-      'Earlier leave years stay as they are.',
+      'Earlier leave years stay as they are, unless such leave is changed later.',
       'No leave type then counts against “Training”, so it is deleted, also for earlier leave years. The leave itself ' +
-        'stays. One person’s own allowance goes with it. 2 adjustments go with it.',
+        'stays. One person’s own allowance goes with it. 2 adjustments go with it. 3.5 days carried over go with it.',
+      'To keep its numbers, archive the leave type instead.',
     ];
     for (const text of said) expect(question.getByText(text)).toBeTruthy();
     expectLeaveWords(document.body);
@@ -486,9 +492,89 @@ describe('What a leave type counts against', () => {
       [
         'PUT',
         '/plugins/products/leave/types/t-training/allowance',
-        { quota_id: 'q-vacation', own: null, delete_unused: true },
+        { quota_id: 'q-vacation', own: null, delete_unused: false, expect: 'all this' },
       ],
     ]);
+  });
+
+  it('asks again when the change does something else by the time it is saved', async () => {
+    const joins = { name: 'Vacation days', unit: 'days', since: '2027-01-01', amount: 2, people: 1 };
+    let amount = 2;
+    const does = () => ({ ...NOTHING, joins: { ...joins, amount }, expect: `${amount} days` });
+    const api = world({
+      types,
+      quotas,
+      more: {
+        [COUNTS]: (request) => {
+          if (isDryRun(request)) return json(does());
+          if (amount < 4) {
+            amount += 1; // somebody asks for a day more
+            return refused(409, 'products.leave_counts_changed');
+          }
+          return json(does());
+        },
+        'PATCH /api/v1/booking-types/{booking_type_id}': () => json({ ...UNPAID, name: 'Unpaid' }),
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const form = await edit('Unpaid leave');
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Unpaid' } });
+    against(form, 'Vacation days');
+    press(form, 'Save');
+    const asked = async (days: number) => {
+      const line = await screen.findByText(new RegExp(`counts ${days} days more`));
+      return within(line.closest('[role="dialog"]') as HTMLElement);
+    };
+    const meanwhile = 'Something changed in the meantime. This is what the change does now:';
+    const first = await asked(2);
+    expect(first.queryByText(meanwhile)).toBeNull();
+    press(first, 'Yes, change it');
+    const second = await asked(3);
+    expect(second.getByText(meanwhile)).toBeTruthy();
+    press(second, 'Cancel');
+    await waitFor(() => expect(form.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false));
+    expect(screen.queryByText('Saved.')).toBeNull();
+    expect(picked(form)).toBe('Vacation days');
+    press(form, 'Save');
+    press(await asked(3), 'Yes, change it');
+    press(await asked(4), 'Yes, change it');
+    await screen.findByText('Saved.');
+    const puts = stored(api).filter(([method]) => method === 'PUT');
+    expect(puts.map(([, , body]) => (body as { expect: string }).expect)).toEqual(['2 days', '3 days', '4 days']);
+  });
+
+  it('says at the name that another allowance has it', async () => {
+    const taken = () => refused(409, 'products.leave_allowance_name_taken', { params: { name: 'Training' } });
+    renderApp('/o/a/leave/settings', world({ types, quotas, more: { [COUNTS]: taken } }));
+    const form = await edit('Unpaid leave');
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Training' } });
+    against(form, 'A new allowance of its own');
+    fireEvent.change(form.getByLabelText('Days a year'), { target: { value: '5' } });
+    press(form, 'Save');
+    await waitFor(() => expect(form.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true'));
+    expect(form.getByLabelText('Days a year').getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('says who changes what private leave counts against', async () => {
+    renderApp('/o/a/leave/settings', world({ types, quotas, more: { [COUNTS]: () => refused(403, 'forbidden') } }));
+    const form = await edit('Sick leave');
+    against(form, 'Vacation days');
+    press(form, 'Save');
+    expect((await form.findByRole('alert')).textContent).toContain(
+      'For private leave, that takes somebody who may see it, such as HR.',
+    );
+  });
+
+  it('says a line twice when two allowances give the same back', async () => {
+    const complaints = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const gives = { name: 'Vacation days', unit: 'days', since: '2027-01-01', amount: 1, people: 1 };
+    renderApp('/o/a/leave/settings', world({ more: { [COUNTS]: () => json({ ...NOTHING, leaves: [gives, gives] }) } }));
+    const form = await edit('Vacation');
+    against(form, 'No allowance');
+    press(form, 'Save');
+    expect(await screen.findAllByText(/^“Vacation days” then counts 1 day less/)).toHaveLength(2);
+    expect(complaints.mock.calls.filter(([text]) => String(text).includes('same key'))).toEqual([]);
+    complaints.mockRestore();
   });
 
   it('names five people who have too much booked, and how many more', async () => {
@@ -531,7 +617,7 @@ describe('What a leave type counts against', () => {
     const joins = { name: 'Urlaubstage', unit: 'days', since: '2027-01-01', amount: 1, people: 1 };
     const leaves = [{ name: 'Fortbildung', unit: 'days', since: null, amount: 3, people: 2 }];
     const over = [{ person_id: 'p-ben', name: 'Ben', since: '2027-01-01', until: '2027-12-31', amount: 1 }];
-    const deletes = [{ name: 'Kurse', personal: 0, adjustments: 1 }];
+    const deletes = [{ name: 'Kurse', unit: 'days', personal: 0, adjustments: 1, carried: 1 }];
     renderApp(
       '/o/a/leave/settings',
       world({ language: 'de', more: { [COUNTS]: () => json({ joins, leaves, over, deletes }) } }),
@@ -549,9 +635,10 @@ describe('What a leave type counts against', () => {
         'genommen ist.',
       '„Fortbildung“ zählt dann 3 Tage weniger, bei 2 Personen: Das ist dort wieder übrig.',
       'Dann mehr eingetragen als vorhanden: Ben (1 Tag).',
-      'Frühere Urlaubsjahre bleiben, wie sie sind.',
+      'Frühere Urlaubsjahre bleiben, wie sie sind, außer eine solche Abwesenheit wird später noch geändert.',
       'Auf „Kurse“ zählt dann keine Abwesenheitsart mehr, daher wird der Anspruch gelöscht, auch für frühere ' +
-        'Urlaubsjahre. Die Abwesenheiten selbst bleiben. Eine Anpassung fällt damit weg.',
+        'Urlaubsjahre. Die Abwesenheiten selbst bleiben. Eine Anpassung fällt damit weg. 1 Tag Übertrag fällt damit weg.',
+      'Sollen die Zahlen erhalten bleiben, archivieren Sie stattdessen die Abwesenheitsart.',
     ]) {
       expect(question.getByText(text)).toBeTruthy();
     }
