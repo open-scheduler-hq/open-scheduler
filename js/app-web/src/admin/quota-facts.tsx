@@ -4,7 +4,8 @@ import type { BookingTypeOut, QuotaOut, ResourceTypeOut } from '../api/types';
 import { useI18n } from '../i18n/provider';
 import { Facts } from '../reads/describe';
 import { formatAmount } from './numbers';
-import { carryOverOf, countsTime, dateFields, proRateOf, simpleExpiry, yearly } from './quota-settings';
+import { balancesText, carryOverOf, countsTime, dateFields, proRateOf, simpleExpiry, yearly } from './quota-settings';
+import type { Subjects } from './quota-subjects';
 
 const LENGTHS = { D: 'day', W: 'week', M: 'month', Y: 'year' } as const;
 
@@ -25,6 +26,8 @@ export function QuotaFacts(props: {
   quota: QuotaOut;
   types: readonly BookingTypeOut[];
   resourceTypes: readonly ResourceTypeOut[];
+  /** Names the groups of a quota per group; null until they are read, without any where the reader may not. */
+  subjects: Subjects | null;
 }) {
   const { t, tag } = useI18n();
   const { quota } = props;
@@ -62,6 +65,7 @@ export function QuotaFacts(props: {
     ];
   };
 
+  const groups = quota.per === 'group' ? (props.subjects?.options ?? []).map((group) => group.label) : [];
   const month = new Date(Date.UTC(2026, quota.year_start_month - 1, 1));
   return (
     <Facts>
@@ -71,6 +75,7 @@ export function QuotaFacts(props: {
         <Fact name={t('app.quotas.weight')}>{t(`app.quotas.weight.${quota.weight ?? 'time'}`)}</Fact>
       )}
       <Fact name={t('app.quotas.per')}>{t(`app.quotas.per.${quota.per}`)}</Fact>
+      {groups.length > 0 && <Fact name={t('app.quotas.groups')}>{groups.join(', ')}</Fact>}
       <Fact name={t('app.quotas.period')}>{t(`app.quotas.period.${quota.period}`)}</Fact>
       {yearly(quota.period) && (
         <Fact name={t('app.quotas.yearStart')}>
@@ -83,9 +88,7 @@ export function QuotaFacts(props: {
       <Fact name={t('app.quotas.onExceed')}>{t(`app.quotas.onExceed.${quota.on_exceed}`)}</Fact>
       <Fact name={t('app.quotas.carryOver')}>{carryOver()}</Fact>
       {quota.per === 'resource' && <Fact name={t('app.quotas.proRate')}>{proRate()}</Fact>}
-      <Fact name={t('app.quotas.balancesVisible')}>
-        {t(`app.quotas.balancesVisible.${quota.balances ?? 'everyone'}`)}
-      </Fact>
+      <Fact name={t('app.quotas.balancesVisible')}>{t(balancesText(quota.balances ?? 'everyone', quota.per))}</Fact>
       {quota.description && <Fact name={t('app.quotas.description')}>{quota.description}</Fact>}
     </Facts>
   );
