@@ -7,6 +7,7 @@
  * An approver decides on what a link brings, whatever the category's own bookings need, unless the admin takes that
  * away: where the category needs approval, or no email confirms who asks, nobody can.
  */
+import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
 import DownloadOutlined from '@mui/icons-material/DownloadOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -403,12 +404,18 @@ export function BookingLinksSection() {
         ) : (
           <Rows>
             {items.map((link) => (
-              <li key={link.id}>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }}>
+              <Box component="li" key={link.id} sx={{ position: 'relative' }}>
+                <Box sx={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                  {/* The whole row is its link's to press. */}
                   <MuiLink
                     component={RouterLink}
                     {...dialog.link(keyOf(link))}
-                    sx={{ fontWeight: 600, color: 'text.primary', textAlign: 'start', overflowWrap: 'anywhere' }}
+                    sx={{
+                      fontWeight: 600,
+                      color: 'text.primary',
+                      overflowWrap: 'anywhere',
+                      '&::after': { content: '""', position: 'absolute', inset: 0 },
+                    }}
                   >
                     {link.name}
                   </MuiLink>
@@ -417,7 +424,8 @@ export function BookingLinksSection() {
                   </Typography>
                   <LinkTags link={link} />
                 </Box>
-              </li>
+                <ChevronRightOutlined aria-hidden fontSize="small" sx={{ color: 'text.secondary' }} />
+              </Box>
             ))}
           </Rows>
         )}

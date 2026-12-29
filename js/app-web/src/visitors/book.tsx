@@ -26,7 +26,7 @@ import { PageLinks } from '../ui/page-links';
 import { formatWhen } from '../ui/when';
 import { useAddressCode } from './codes';
 import { lengthText } from './lengths';
-import { ContactFields, contactOf, Kept, Small, Stretches, TimeFields, VisitorPicture } from './parts';
+import { type Contact, ContactFields, contactOf, Kept, Small, Stretches, TimeFields, VisitorPicture } from './parts';
 import { firstTimes, fits, inStretch, type LinkShown, pickedSpan } from './times';
 import { issueLines, plainly, VisitorWords } from './words';
 
@@ -89,19 +89,39 @@ function Opened(props: { code: string }) {
   );
 }
 
+/** What was asked for, kept while the page is open: a mistyped address is changed, not all of it entered again. */
+interface Asked {
+  contact: Contact;
+  times: Times;
+  amount: string;
+}
+
 function Asking(props: { code: string; link: LinkShown }) {
   const { code, link } = props;
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  if (sentTo !== null) return <CheckEmail to={sentTo} onAgain={() => setSentTo(null)} />;
+  const [asked, setAsked] = useState<Asked | undefined>();
+  const [sent, setSent] = useState(false);
+  if (sent && asked) return <CheckEmail to={asked.contact.email} onAgain={() => setSent(false)} />;
   const Body = link.item_id === null ? CategoryBody : ItemBody;
-  return <Body code={code} link={link} onSent={setSentTo} />;
+  return (
+    <Body
+      code={code}
+      link={link}
+      before={asked}
+      onSent={(now) => {
+        setAsked(now);
+        setSent(true);
+      }}
+    />
+  );
 }
 
 interface BodyProps {
   code: string;
   link: LinkShown;
-  /** An email went to this address. */
-  onSent(to: string): void;
+  /** What was asked for before, when it is changed. */
+  before: Asked | undefined;
+  /** An email went out. */
+  onSent(asked: Asked): void;
 }
 
 /** A link was sent: the same words whoever's address it is, and whether or not an email went. */
@@ -177,7 +197,7 @@ function useFree(code: string, start: string | null, end: string | null, amount:
 }
 
 /** Sends what the form asks for, and goes on to where the visitor finds it. */
-function useAsk(code: string, onSent: (to: string) => void) {
+function useAsk(code: string, onSent: (contact: Contact) => void) {
   const { visitors } = useClients();
   const { language, tag } = useI18n();
   const navigate = useNavigate();
@@ -188,9 +208,9 @@ function useAsk(code: string, onSent: (to: string) => void) {
     data: FormData,
   ): Promise<void> => {
     const contact = contactOf(data);
-    let asked: components['schemas']['Asked'];
+    let answer: components['schemas']['Asked'];
     try {
-      asked = await unwrap(
+      answer = await unwrap(
         visitors.POST('/v1/plugins/products/visitors/ask', {
           body: { link: code, item_id: item, ...span, amount, ...contact, locale: language },
         }),
@@ -198,8 +218,8 @@ function useAsk(code: string, onSent: (to: string) => void) {
     } catch (error) {
       throw plainly(error, tag);
     }
-    if (asked.next === 'visit' && asked.visit) navigate(`/${asked.visit}`);
-    else onSent(contact.email);
+    if (answer.next === 'visit' && answer.visit) navigate(`/${answer.visit}`);
+    else onSent(contact);
   };
 }
 
@@ -263,11 +283,11 @@ function FreeLine(props: { free: ReturnType<typeof useFree>; valid: boolean }) {
 function ItemBody(props: BodyProps) {
   const { t } = useI18n();
   const { visitors } = useClients();
-  const { code, link } = props;
+  const { code, link, before } = props;
   const item = link.item_id ?? '';
   const capacity = Number(link.capacity ?? 1);
-  const [times, setTimes] = useState<Times>(() => firstTimes(link, Date.now()));
-  const [amount, setAmount] = useState('1');
+  const [times, setTimes] = useState<Times>(() => before?.times ?? firstTimes(link, Date.now()));
+  const [amount, setAmount] = useState(before?.amount ?? '1');
   const many = capacity > 1 ? Math.max(1, Math.trunc(Number(amount)) || 1) : null;
   const { start, end, errors } = pickedSpan(link, times, Date.now());
   const valid = start !== null && end !== null && !errors.start && !errors.end;
@@ -288,7 +308,7 @@ function ItemBody(props: BodyProps) {
     [visitors, code, item, day, many],
   );
   // The page opens on a time that can be booked, when that day has one; from then on the times are the visitor's.
-  const opening = useRef(true);
+  const opening = useRef(before === undefined);
   const change = (next: Times) => {
     opening.current = false;
     setTimes(next);
@@ -300,7 +320,7 @@ function ItemBody(props: BodyProps) {
     const [first] = spans;
     if (first) setTimes((now) => (fits(link, spans, now) ? now : inStretch(link, first, now)));
   }, [spans, link]);
-  const ask = useAsk(code, props.onSent);
+  const ask = useAsk(code, (contact) => props.onSent({ contact, times, amount }));
 
   return (
     <Page
@@ -346,7 +366,7 @@ function ItemBody(props: BodyProps) {
           />
         )}
         <Limits link={link} />
-        <ContactFields link={link} />
+        <ContactFields link={link} before={before?.contact} />
         <Decides link={link} />
         <Kept link={link} />
       </Form>
@@ -373,8 +393,8 @@ function SignInInstead(props: { link: LinkShown }) {
 
 function CategoryBody(props: BodyProps) {
   const { t } = useI18n();
-  const { code, link } = props;
-  const [times, setTimes] = useState<Times>(() => firstTimes(link, Date.now()));
+  const { code, link, before } = props;
+  const [times, setTimes] = useState<Times>(() => before?.times ?? firstTimes(link, Date.now()));
   const [picked, setPicked] = useState<FreeItem | null>(null);
   const { start, end, errors } = pickedSpan(link, times, Date.now());
   const valid = start !== null && end !== null && !errors.start && !errors.end;
@@ -402,7 +422,8 @@ function CategoryBody(props: BodyProps) {
           link={link}
           item={picked}
           span={{ start, end }}
-          onSent={props.onSent}
+          before={before?.contact}
+          onSent={(contact) => props.onSent({ contact, times, amount: '1' })}
           onRefused={free.reload}
           onClose={() => setPicked(null)}
         />
@@ -454,7 +475,8 @@ function AskDialog(props: {
   link: LinkShown;
   item: FreeItem;
   span: { start: string; end: string };
-  onSent(to: string): void;
+  before: Contact | undefined;
+  onSent(contact: Contact): void;
   onRefused(): void;
   onClose(): void;
 }) {
@@ -491,7 +513,7 @@ function AskDialog(props: {
           onChange={setAmount}
         />
       )}
-      <ContactFields link={link} />
+      <ContactFields link={link} before={props.before} />
       <Decides link={link} />
       <Kept link={link} />
     </FormDialog>

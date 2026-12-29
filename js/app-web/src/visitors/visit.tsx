@@ -4,12 +4,13 @@
  * says what is kept of the visitor and until when, with the way to delete it. Opening the page changes nothing: a mail
  * program that looks into links books nothing.
  */
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import { dateFormat, type Problem } from '@open-scheduler/core';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { unwrap } from '../api/problems';
 import type { components } from '../api/products-schema';
@@ -139,6 +140,14 @@ function Shown(props: { visit: VisitShown; busy: Act | null; problem: Problem | 
   const { t, translator, tag } = useI18n();
   const { visit, busy, problem, onAct } = props;
   const { organization, state } = visit;
+  const stands = useRef<HTMLDivElement>(null);
+  // The button that was pressed went with what it did, and the focus with it: it goes on where that is said.
+  const before = useRef(state);
+  useEffect(() => {
+    if (before.current === state) return;
+    before.current = state;
+    if (document.activeElement === document.body) stands.current?.focus();
+  }, [state]);
   const when = formatWhen(visit.start, visit.end, tag, visit.time_zone);
   // Nothing was emailed, so nothing but this address leads back.
   const onlyHere = state !== 'unconfirmed' && !visit.email_confirmed;
@@ -159,9 +168,9 @@ function Shown(props: { visit: VisitShown; busy: Act | null; problem: Problem | 
         )}
         <PlaceLine path={visit.place} />
       </div>
-      <div role="status">
+      <Box ref={stands} role="status" tabIndex={-1} sx={{ outline: 'none' }}>
         <Stands visit={visit} />
-      </div>
+      </Box>
       {problem && (
         <Notice kind="error">
           {translator.formatProblem(problem)}
@@ -193,8 +202,12 @@ function Shown(props: { visit: VisitShown; busy: Act | null; problem: Problem | 
       )}
       {onlyHere && (
         <Notice kind="warning">
-          <Typography sx={{ mb: 1.5 }}>{t('app.visitor.visit.onlyHere')}</Typography>
-          <CopyField label={t('app.visitor.visit.address')} value={window.location.href} />
+          <Box sx={{ display: 'grid', gap: 1.5 }}>
+            {t('app.visitor.visit.onlyHere')}
+            <div>
+              <CopyField label={t('app.visitor.visit.address')} value={window.location.href} />
+            </div>
+          </Box>
         </Notice>
       )}
       <KeptOfYou visit={visit} busy={busy !== null} onForget={() => onAct('forget')} />

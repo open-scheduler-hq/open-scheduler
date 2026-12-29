@@ -27,8 +27,11 @@ describe('a visitor’s page', () => {
     expect(screen.getByText('Nothing is booked yet. Confirm by Mar 16, 2027, 9:00 AM.')).toBeTruthy();
     expect(screen.queryByText(/only way back/)).toBeNull();
     expect(sentTo(api.requests, ROUTES.confirm)).toEqual([]);
+    screen.getByRole('button', { name: 'Confirm' }).focus();
     press('Confirm');
-    expect(await screen.findByText('Acme decides. You’ll get an email.')).toBeTruthy();
+    const said = await screen.findByText('Acme decides. You’ll get an email.');
+    // The button is gone: whoever has only the keyboard goes on where it says what became of it.
+    await waitFor(() => expect(document.activeElement).toBe(said));
     expect(sentTo(api.requests, ROUTES.confirm).map((request) => request.body)).toEqual([{ visit: VISIT }]);
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
     for (const request of api.requests) expect(`${request.path}?${request.query}`).not.toContain(VISIT);

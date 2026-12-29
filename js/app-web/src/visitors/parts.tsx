@@ -170,13 +170,20 @@ export function Stretches(props: {
   );
 }
 
-/** Who asks, and a word to whoever decides. */
-export function ContactFields(props: { link: LinkShown }) {
+/** Who asks, and a word to whoever decides; `before`: what was entered for a request that is changed. */
+export function ContactFields(props: { link: LinkShown; before: Contact | undefined }) {
   const { t } = useI18n();
-  const { link } = props;
+  const { link, before } = props;
   return (
     <>
-      <Field name="name" label={t('app.visitor.contact.name')} autoComplete="name" required maxLength={200} />
+      <Field
+        name="name"
+        label={t('app.visitor.contact.name')}
+        autoComplete="name"
+        required
+        maxLength={200}
+        defaultValue={before?.name ?? ''}
+      />
       <Field
         name="email"
         type="email"
@@ -189,8 +196,15 @@ export function ContactFields(props: { link: LinkShown }) {
         autoComplete="email"
         required
         maxLength={254}
+        defaultValue={before?.email ?? ''}
       />
-      <TextAreaField name="note" label={t('app.visitor.contact.note')} rows={2} maxLength={MAX_NOTE} />
+      <TextAreaField
+        name="note"
+        label={t('app.visitor.contact.note')}
+        rows={2}
+        maxLength={MAX_NOTE}
+        defaultValue={before?.note ?? ''}
+      />
     </>
   );
 }
@@ -223,8 +237,10 @@ export function Small(props: { children: ReactNode }) {
   );
 }
 
+export type Contact = Pick<components['schemas']['AskIn'], 'name' | 'email' | 'note'>;
+
 /** What the form's contact fields say, for the request. */
-export function contactOf(data: FormData): Pick<components['schemas']['AskIn'], 'name' | 'email' | 'note'> {
+export function contactOf(data: FormData): Contact {
   const text = (name: string) => String(data.get(name) ?? '').trim();
   return { name: text('name'), email: text('email'), note: text('note') || null };
 }

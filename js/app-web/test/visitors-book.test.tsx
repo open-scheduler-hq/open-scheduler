@@ -72,6 +72,32 @@ describe('a link to one item', () => {
     });
   });
 
+  it('keeps what was entered for whoever mistyped their address', async () => {
+    let spans = [stretch('11:00', '12:00'), stretch('14:00', '16:00')];
+    const api = visiting(linkShown(), { [ROUTES.times]: () => json({ spans }) });
+    renderApp(PAGE, api);
+    fireEvent.click(await screen.findByRole('button', { name: /3:00.*5:00/ }));
+    expect(await screen.findByText('It’s free then.')).toBeTruthy();
+    fill('Vera', 'vera@y.example', 'For the fair');
+    press('Request');
+    // The time is the visitor's own by now: it stays theirs, whatever is free meanwhile.
+    spans = [stretch('11:00', '12:00')];
+    fireEvent.click(await screen.findByRole('button', { name: 'Change the request' }));
+    const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+    expect([value('Your name'), value('Your email address'), value('Note (optional)')]).toEqual([
+      'Vera',
+      'vera@y.example',
+      'For the fair',
+    ]);
+    fireEvent.change(screen.getByLabelText('Your email address'), { target: { value: 'vera@x.example' } });
+    await screen.findByRole('group', { name: 'Free on the start day' });
+    expect(dayOf(screen.getByLabelText('Start time'))).toBe('15:00');
+    press('Request');
+    expect(await screen.findByText(/A link is on its way to vera@x.example/)).toBeTruthy();
+    const [first, second] = sentTo(api.requests, ROUTES.ask).map((request) => request.body);
+    expect(second).toEqual({ ...(first as object), email: 'vera@x.example' });
+  });
+
   it('sends the code in bodies alone, and nothing of the session', async () => {
     const api = visiting(linkShown(), {}, true);
     renderApp(PAGE, api);
