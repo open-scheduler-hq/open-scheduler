@@ -644,7 +644,8 @@ test('without a date, opening on today is no change of view for the page, and a 
     await held;
     await route.continue();
   });
-  await page.goto(`${CALENDAR}?locale=en&view=day`);
+  // `resources` given: without it the demo page reads the timeline itself before it adds the element.
+  await page.goto(`${CALENDAR}?locale=en&view=day&resources=`);
   await expect(period(page)).toHaveText('Tuesday, December 14, 2027');
   await name('2027-12-14');
   const read = page.waitForResponse((response) => response.url().includes('/timeline?'));
