@@ -348,7 +348,9 @@ State = Literal["unconfirmed", "requested", "confirmed", "declined", "cancelled"
 
 
 class VisitShown(BaseModel):
-    """The visitor's page, with all that is kept of them. `state` `cancelled` also stands for a booking that was
+    """The visitor's page, with all that is kept of them. While it's `unconfirmed`, `name`, `email` and `note` are null
+    though they're kept: anyone may have typed them, and an email of ours led here. `can_confirm`: false once the link
+    isn't in use any more. `state` `cancelled` also stands for a booking that was
     deleted or given to somebody else. `comment`: the approver's, or that of who cancelled it. `can_forget`: false while
     the item is out; `forgetting_cancels`: the booking isn't over, so forgetting cancels it. `book`: the address to ask
     again at, while it's the one they asked through and the link is in use: a new address is told to nobody."""
@@ -365,11 +367,12 @@ class VisitShown(BaseModel):
     handed_out: bool
     returned: bool
     overdue: bool
+    can_confirm: bool
     can_cancel: bool
     can_forget: bool
     forgetting_cancels: bool
-    name: str
-    email: str
+    name: str | None
+    email: str | None
     email_confirmed: bool
     note: str | None
     asked_at: datetime
@@ -430,15 +433,16 @@ def _shown(session: SchedulerSession, s: OSSession, opened: Opened, visit: Visit
     if workspace_id is None:
         raise VisitGone
     link = s.scalars(select(BookingLinkRow).where(BookingLinkRow.id == visit.link_id)).first()
+    usable = True
     try:
         usable_link(session, visit.link_id)
         same = opens(s, session.tenant_id, visit.link_id, visit.link_code)
         code = read_code(session.secrets, link) if link is not None and same else None
     except LinkGone:
-        code = None
+        usable, code = False, None
     out = booking is not None and _is_out(booking)
     ahead = booking is not None and _active(booking) and booking.end > now
-    assert visit.name is not None and visit.email is not None  # `_visit` read it
+    known = state != "unconfirmed"
     return VisitShown(
         organization=opened.organization,
         state=state,
@@ -452,13 +456,14 @@ def _shown(session: SchedulerSession, s: OSSession, opened: Opened, visit: Visit
         handed_out=booking is not None and booking.checked_out_at is not None,
         returned=booking is not None and booking.returned_at is not None,
         overdue=out and booking is not None and booking.end <= now,
+        can_confirm=not known and usable,
         can_cancel=ahead and not out,
         can_forget=not out,
         forgetting_cancels=ahead and not out,
-        name=visit.name,
-        email=visit.email,
+        name=visit.name if known else None,
+        email=visit.email if known else None,
         email_confirmed=visit.confirmed_at is not None,
-        note=visit.note,
+        note=visit.note if known else None,
         asked_at=visit.created_at,
         kept_until=kept_until(visit, booking),
         book=address("link", code) if code is not None else None,

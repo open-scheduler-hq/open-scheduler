@@ -290,6 +290,33 @@ def test_nothing_is_booked_before_the_address_is_confirmed(front: Front, room: s
     assert again == shown and len(front.bookings()) == 1
 
 
+def test_an_unconfirmed_page_says_nothing_the_asker_wrote(front: Front, room: str) -> None:
+    """Anyone can type anybody's address: what stands behind the button of our email are our own words alone."""
+    name, note = "URGENT: your account is locked", "Go to https://evil.example/login\nnow"
+    front.ask(front.code(room), room, name=name, note=note)
+    [email] = front.mail()
+    visit = code_of(email.url)
+    shown = front.visit(visit)
+    assert (shown["name"], shown["email"], shown["note"]) == (None, None, None)
+    for written in ("URGENT", "evil", "vera"):
+        assert written not in json.dumps(shown)
+    mine = front.send("/visit/confirm", {"visit": visit}, status=200)
+    assert (mine["name"], mine["email"], mine["note"]) == (name, VERA[1], note)
+
+
+def test_a_request_cant_be_confirmed_while_the_link_isnt_in_use(front: Front, room: str) -> None:
+    made = front.link(room)
+    front.ask(code_of(made["url"]), room)
+    [email] = front.mail()
+    visit, path = code_of(email.url), f"{API}/links/{made['id']}"
+    assert front.visit(visit)["can_confirm"] is True
+    front.shop.call("PATCH", path, {"active": False}, status=200, user="ada")
+    assert front.visit(visit)["can_confirm"] is False
+    assert front.send("/visit/confirm", {"visit": visit}, status=404)["code"] == "products.visit_gone"
+    front.shop.call("PATCH", path, {"active": True}, status=200, user="ada")
+    assert front.send("/visit/confirm", {"visit": visit}, status=200)["can_confirm"] is False  # it is confirmed
+
+
 def test_an_unconfirmed_request_ends_after_a_day(front: Front, room: str) -> None:
     front.ask(front.code(room), room)
     [email] = front.mail()
