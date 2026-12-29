@@ -334,10 +334,47 @@ Its routes, under `/v1/plugins/products/equipment`:
 | `GET /find?start&end&category&site&free&amount` | members | Find & book: each item's units left then and what a booking of it would draw, 50 a page |
 | `GET /items/{id}` | members | an item for its page: its category, whether the caller is qualified, what of it is out of service |
 | `GET /out-of-service?booking_id=…` | members | of up to 50 bookings the caller may see, those whose item is out of service in their time |
+| `GET`, `POST /links`, `PATCH`, `DELETE /links/{id}`, `POST /links/{id}/new-address` | equipment admins | the booking links of items and categories: one each, 500 in all (409 `products.link_exists`, `products.links_full`), none where a qualification is needed (409 `products.link_qualified`); `offered: false` and 501 `products.visitors_unsupported` on a host that takes no visitors |
+| `GET /visitors?booking_id=…` | who may approve the booking, desk staff, equipment admins | of up to 50 bookings, those made through a link: the visitor's name, email and note |
+| `DELETE /visitors/{booking_id}` | equipment admins | deletes them, and cancels the booking unless it's over (409 `products.visit_out` while the item is out) |
+
+The pages of a link are for people without an account, so their routes, `POST /v1/plugins/products/visitors/…`, are
+public. Each takes its code in the body: `link`, `items`, `times`, `picture` and `ask` a link's, `visit`,
+`visit/confirm`, `visit/cancel` and `visit/forget` a visitor's own. A code that opens nothing, for whatever reason,
+answers 404 `products.link_gone` or `products.visit_gone`.
 
 A category's `{id}` is its resource type's. A category's `image` and `responsible` fields can't be removed or retyped
 (409 `products.field_kept`). Items' other changes, the tree's moves and a booking type's other fields use the core
 API.
+
+### Visitors without an account
+
+Equipment lets people without an account book through a **booking link** (spec
+[§6.5](../specs/2026-12-18-m10-products.md#65-booking-links)). Two parts of the library make it possible, for a plugin
+of yours too; both are experimental:
+
+- **A guest** is somebody a plugin books for and the host doesn't know. `guest_user_id(uuid)` makes the id for
+  `booked_for`; `is_guest(user_id)` tells one. Who they are is the plugin's to keep: `get_user` is never asked about a
+  guest, and no notice goes to one. Rules and quotas count a guest as they count anyone. Only a plugin's own session
+  books for a guest: anyone else gets 403 `plugin.only`. A page shows such an id as "Visitor".
+- **`VisitorHost`** is an optional group of host hooks. A public route asks it through `scheduler.visitor_host`, a job
+  or a signed-in route through `session.visitor_host`; None: this host takes no visitors, so offer nothing.
+
+| Hook | Answers |
+|---|---|
+| `visitor_organization(tenant_id, product)` | the tenant's name while visitors may use the product there, else None |
+| `visitor_address(request)` | who the client is, for limits: a keyed hash of its address, by the host's own way of knowing it behind a proxy, never by a header alone |
+| `visitor_url(path)` | the full address of a page below the host's |
+| `visitor_email_ready()` | whether the host can send email now |
+| `email_visitor(tenant_id, email)` | sends a `VisitorEmail` (`to`, `locale`, `title`, `lines`, `action`, `url`) later, with retries |
+
+A public route has no user and no tenant. Find the tenant by the hash of a secret in a table of your own
+(`SystemTable`), then work in `scheduler.plugin_session(tenant_id, plugin)`: a session as the plugin itself, which no
+permission stops. So check there what the visitor may ask for, and answer with models of your own.
+
+The app answers these hooks. An embedded host has to answer them itself and give `create_app` a `secret_key`, since a
+link's code is kept sealed; without either, Equipment offers no links and its public routes answer 404. The headless
+engine takes no visitors.
 
 ## A third example: Resource planning
 
