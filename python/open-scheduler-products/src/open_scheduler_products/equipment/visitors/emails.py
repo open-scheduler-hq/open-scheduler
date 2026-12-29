@@ -3,6 +3,7 @@ An email has only our own words, the item, the organization, the times and the m
 note a visitor typed, so nobody can send a text of theirs to an address through a booking link. Only an address
 somebody confirmed gets any but the first."""
 
+import logging
 import uuid
 from collections.abc import Mapping
 from datetime import datetime
@@ -23,6 +24,7 @@ from .visits import CONFIRM
 
 __all__ = ["event_handlers", "job_kinds"]
 
+log = logging.getLogger(__name__)
 HANDLER: Final = "products.visitors"
 _HEARD: Final = ("approved", "declined", "cancelled", "updated", "deleted", "overdue")
 
@@ -35,12 +37,14 @@ def _send(
     booking: Mapping[str, Any] | None = None,
     comment: str | None = None,
 ) -> None:
-    """`booking`: as the event had it. The host is asked outside the read."""
+    """`booking`: as the event had it. The host is asked outside the read. After the host's key changed without the old
+    one, nothing knows the visitor's address any more: the email goes without its button, but not one to confirm, which
+    is nothing else."""
     host = session.visitor_host
     workspace_id = session.products.workspace_ids().get(EQUIPMENT)
     if host is None or workspace_id is None:
         return
-    organization = host.visitor_organization(session.tenant_id, EQUIPMENT)
+    organization = host.visitor_organization(session.tenant_id)
     if organization is None:
         return
     with session.read() as s:
@@ -49,7 +53,9 @@ def _send(
             return  # forgotten since
         code = read_code(session.secrets, row)
         if code is None:
-            return
+            log.warning("a visitor's address can't be read with the host's key: the email (%s) goes without it", what)
+            if what == "confirm":
+                return
         when, items = (row.start_at, row.end_at), [row.resource_id]
         if booking is not None:
             when = _time(booking["start"]), _time(booking["end"])
@@ -65,6 +71,7 @@ def _send(
     key = f"products.visitor.{what}"
     texts = render(key, MESSAGES, values, when, locale, time_zone)
     words = MESSAGES["de" if locale == "de" else "en"]
+    action = "products.visitor.confirm.action" if what == "confirm" else "products.visitor.open"
     host.email_visitor(
         session.tenant_id,
         VisitorEmail(
@@ -72,20 +79,29 @@ def _send(
             locale=locale,
             title=texts.title,
             lines=texts.lines,
-            action=words["products.visitor.confirm.action" if what == "confirm" else "products.visitor.open"],
-            url=host.visitor_url(address("visit", code)),
+            about=str(visit_id),
+            action=words[action] if code is not None else None,
+            url=host.visitor_url(address("visit", code)) if code is not None else None,
         ),
     )
+    with session.read() as s:  # forgotten while the host took it
+        still = s.scalars(select(VisitRow.id).where(VisitRow.id == visit_id, VisitRow.email.is_not(None))).first()
+    if still is None:
+        host.withdraw_visitor_emails(session.tenant_id, [str(visit_id)])
 
 
 def _confirm(running: Running) -> None:
-    """The email that asks to confirm, when one is due: an address that had several within the hour gets none."""
-    visit_id = uuid.UUID(str(running.job.payload["visit_id"]))
-    with running.session.read() as s:
+    """The email that asks to confirm, when one is due: an address that had several within the hour gets none, and none
+    goes once Equipment is switched off."""
+    visit_id, session = uuid.UUID(str(running.job.payload["visit_id"])), running.session
+    host = session.visitor_host
+    if host is None or not host.visitors_welcome(session.tenant_id, EQUIPMENT):
+        return
+    with session.read() as s:
         row = s.scalars(select(VisitRow).where(VisitRow.id == visit_id)).first()
         due = row is not None and row.emailed and row.booking_id is None
     if due:
-        _send(running.session, visit_id, "confirm")
+        _send(session, visit_id, "confirm")
 
 
 def _tell(handling: Handling) -> None:

@@ -266,17 +266,21 @@ class AppHooks:
 
     # --- visitors without an account (M10 spec §6.5) ------------------------------------------------------------------
 
-    def visitor_organization(self, tenant_id: str, product: str) -> str | None:
-        """The organization's name while it has the product and hasn't switched it off."""
+    def visitor_organization(self, tenant_id: str) -> str | None:
         organization = _organization(tenant_id)
         if organization is None:
             return None
         with reading(self._database) as s:
-            return s.scalars(
-                select(OrganizationRow.name)
-                .join(ProductRow, ProductRow.organization_id == OrganizationRow.id)
-                .where(OrganizationRow.id == organization, ProductRow.product_id == product, ProductRow.enabled)
-            ).first()
+            return s.scalars(select(OrganizationRow.name).where(OrganizationRow.id == organization)).first()
+
+    def visitors_welcome(self, tenant_id: str, product: str) -> bool:
+        """While the organization has the product and hasn't switched it off."""
+        organization = _organization(tenant_id)
+        if organization is None:
+            return False
+        has = ProductRow.organization_id == organization, ProductRow.product_id == product, ProductRow.enabled
+        with reading(self._database) as s:
+            return s.scalars(select(ProductRow.product_id).where(*has)).first() is not None
 
     def visitor_address(self, request: Request) -> str:
         """The address the sign-in limits go by, which only a trusted proxy may name, under the app's key."""
@@ -293,10 +297,16 @@ class AppHooks:
     def email_visitor(self, tenant_id: str, email: VisitorEmail) -> None:
         """Through the app's outbox, sealed until it's sent. It doesn't count towards the address's own emails (the
         `mail` limit), or a stranger could use up somebody's password resets."""
-        values = {"title": email.title, "lines": "\n".join(email.lines), "action": email.action, "link": email.url}
+        values = {"title": email.title, "lines": "\n".join(email.lines)}
+        if email.url is not None:
+            values |= {"action": email.action or email.url, "link": email.url}
+        organization = _organization(tenant_id)
         self._attached().outbox.send(
-            OutgoingEmail("visitor", email.to, values, email.locale, organization_id=_organization(tenant_id))
+            OutgoingEmail("visitor", email.to, values, email.locale, organization_id=organization, about=email.about)
         )
+
+    def withdraw_visitor_emails(self, tenant_id: str, about: Collection[str]) -> None:
+        self._attached().outbox.withdraw("visitor", about, organization_id=_organization(tenant_id))
 
     def _attached(self) -> "AppState":
         if self._state is None:

@@ -61,6 +61,7 @@ def upgrade() -> None:
         sa.Column("confirmed_at", _UTC(timezone=True), nullable=True),
         sa.Column("guest_id", sa.Uuid(), nullable=True),
         sa.Column("booking_id", sa.Uuid(), nullable=True),
+        sa.Column("leaving", sa.Boolean(), nullable=False),
         sa.Column("client", sa.String(length=64), nullable=True),
         sa.Column("created_at", _UTC(timezone=True), nullable=False),
         sa.Column("updated_at", _UTC(timezone=True), nullable=False),

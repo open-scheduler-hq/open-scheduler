@@ -3,6 +3,7 @@ ids, so the rules and quotas count them as any person, no host is asked about th
 the public routes that do it work as the plugin, through `Scheduler.plugin_session`."""
 
 import uuid
+from collections.abc import Collection
 from datetime import datetime
 
 import pytest
@@ -72,8 +73,11 @@ class Host:
 class Welcoming(Host):
     """The same, and it takes visitors."""
 
-    def visitor_organization(self, tenant_id: str, product: str) -> str | None:
-        return "Acme" if (tenant_id, product) == ("acme", "equipment") else None
+    def visitor_organization(self, tenant_id: str) -> str | None:
+        return "Acme" if tenant_id == "acme" else None
+
+    def visitors_welcome(self, tenant_id: str, product: str) -> bool:
+        return (tenant_id, product) == ("acme", "equipment")
 
     def visitor_address(self, request: Request) -> str:
         return "somewhere"
@@ -85,6 +89,9 @@ class Welcoming(Host):
         return True
 
     def email_visitor(self, tenant_id: str, email: VisitorEmail) -> None:
+        return None
+
+    def withdraw_visitor_emails(self, tenant_id: str, about: Collection[str]) -> None:
         return None
 
 
@@ -265,7 +272,13 @@ def test_a_host_takes_visitors_only_with_every_method(db: Database, scheduler: S
 
 def test_an_email_to_a_visitor_shows_neither_address_nor_link_in_a_log() -> None:
     email = VisitorEmail(
-        to="mia@x.example", locale="en", title="Confirm", lines=("Blue room",), action="Open", url="https://a/#code=s3"
+        to="mia@x.example",
+        locale="en",
+        title="Confirm",
+        lines=("Blue room",),
+        about="visit-1",
+        action="Open",
+        url="https://a/#code=s3",
     )
     assert "mia" not in repr(email) and "s3" not in repr(email)
 

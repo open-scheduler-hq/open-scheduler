@@ -7,7 +7,7 @@ note are kept.
 overridden. What the engine refuses comes back as the codes of `shown.plain_issue`."""
 
 import uuid
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -44,6 +44,7 @@ __all__ = [
     "CONFIRM",
     "AskIn",
     "Asked",
+    "Forgotten",
     "VisitShown",
     "VisitorOut",
     "ask",
@@ -117,7 +118,7 @@ class TooManyAhead(SchedulerError):
 
 
 class StillOut(SchedulerError):
-    """A loan that was handed out: it isn't cancelled, and its person isn't forgotten, before it's back."""
+    """A loan that was handed out: it isn't cancelled before it's back."""
 
     status = 409
     default_code = "products.visit_out"
@@ -338,7 +339,7 @@ def _ahead(session: SchedulerSession, s: OSSession, guest_id: uuid.UUID) -> int:
         select(VisitRow.booking_id).where(VisitRow.guest_id == guest_id, VisitRow.booking_id.is_not(None))
     )
     found = session.bookings.get_many([id for id in booked if id is not None])
-    return sum(_active(booking) and booking.end > session.now() for booking in found.values())
+    return sum(_is_ahead(booking, session.now()) for booking in found.values())
 
 
 # --- the visitor's own page -------------------------------------------------------------------------------------------
@@ -347,13 +348,31 @@ def _ahead(session: SchedulerSession, s: OSSession, guest_id: uuid.UUID) -> int:
 State = Literal["unconfirmed", "requested", "confirmed", "declined", "cancelled"]
 
 
+class Forgetting(BaseModel):
+    """What deleting a visitor's data does now. It's about the person: all that was asked for with their address, once
+    they confirmed it; else, since anyone may have typed it, about this one ask or booking. `now`: how many of them go
+    at once; `cancels`: how many of those are bookings ahead, which are cancelled; `later`: loans that are out, whose
+    data goes once they're back."""
+
+    now: int
+    cancels: int
+    later: int
+
+
+class Forgotten(BaseModel):
+    """`stays`: this page is there until its loan is back. `later`: how many loans' data goes only then."""
+
+    stays: bool
+    later: int
+
+
 class VisitShown(BaseModel):
     """The visitor's page, with all that is kept of them. While it's `unconfirmed`, `name`, `email` and `note` are null
     though they're kept: anyone may have typed them, and an email of ours led here. `can_confirm`: false once the link
-    isn't in use any more. `state` `cancelled` also stands for a booking that was
-    deleted or given to somebody else. `comment`: the approver's, or that of who cancelled it. `can_forget`: false while
-    the item is out; `forgetting_cancels`: the booking isn't over, so forgetting cancels it. `book`: the address to ask
-    again at, while it's the one they asked through and the link is in use: a new address is told to nobody."""
+    isn't in use any more. `state` `cancelled` also stands for a booking that was deleted or given to somebody else.
+    `comment`: the approver's, or that of who cancelled it. `leaving`: the visitor had their data deleted, and this goes
+    once the item is back. `book`: the address to ask again at, while it's the one they asked through and the link is in
+    use: a new address is told to nobody."""
 
     organization: str
     state: State
@@ -369,8 +388,8 @@ class VisitShown(BaseModel):
     overdue: bool
     can_confirm: bool
     can_cancel: bool
-    can_forget: bool
-    forgetting_cancels: bool
+    forgetting: Forgetting
+    leaving: bool
     name: str | None
     email: str | None
     email_confirmed: bool
@@ -389,19 +408,33 @@ def _is_out(booking: BookingOut) -> bool:
     return booking.checked_out_at is not None and booking.returned_at is None
 
 
+def _is_ahead(booking: BookingOut, now: datetime) -> bool:
+    """Whether there is something to cancel: a booking that isn't over, nor used and back before its end."""
+    return _active(booking) and booking.end > now and booking.returned_at is None
+
+
+def _bookings_of(session: SchedulerSession, visits: Iterable[VisitRow]) -> dict[uuid.UUID, BookingOut]:
+    """By their visits' ids, the bookings that are the visitors' now: not one deleted, nor one a member made somebody
+    else's since."""
+    made = {v.booking_id: v for v in visits if v.booking_id is not None and v.guest_id is not None}
+    return {
+        made[id].id: booking
+        for id, booking in session.bookings.get_many(made).items()
+        if (guest := made[id].guest_id) is not None and booking.booked_for == guest_user_id(guest)
+    }
+
+
 def booking_of(session: SchedulerSession, visit: VisitRow) -> BookingOut | None:
-    """The visit's booking while it is the visitor's: not one deleted, nor one a member made somebody else's since."""
-    if visit.booking_id is None or visit.guest_id is None:
-        return None
-    booking = session.bookings.get_many([visit.booking_id]).get(visit.booking_id)
-    return booking if booking is not None and booking.booked_for == guest_user_id(visit.guest_id) else None
+    return _bookings_of(session, [visit]).get(visit.id)
 
 
 def kept_until(visit: VisitRow, booking: BookingOut | None) -> datetime:
     """When the visitor's data goes: a day after asking unless they confirmed; else 30 days after the booking ends, or
-    after it was called off when that came first."""
+    after it was called off when that came first; at once when they had it deleted and the item is back."""
     if visit.booking_id is None:
         return visit.created_at + UNCONFIRMED
+    if visit.leaving and (booking is None or not _is_out(booking)):
+        return visit.created_at
     if booking is None:
         return visit.end_at + KEPT
     return (booking.end if _active(booking) else min(booking.end, booking.updated_at)) + KEPT
@@ -435,13 +468,14 @@ def _shown(session: SchedulerSession, s: OSSession, opened: Opened, visit: Visit
     link = s.scalars(select(BookingLinkRow).where(BookingLinkRow.id == visit.link_id)).first()
     usable = True
     try:
+        if not opened.welcome:
+            raise LinkGone
         usable_link(session, visit.link_id)
         same = opens(s, session.tenant_id, visit.link_id, visit.link_code)
         code = read_code(session.secrets, link) if link is not None and same else None
     except LinkGone:
         usable, code = False, None
     out = booking is not None and _is_out(booking)
-    ahead = booking is not None and _active(booking) and booking.end > now
     known = state != "unconfirmed"
     return VisitShown(
         organization=opened.organization,
@@ -457,9 +491,9 @@ def _shown(session: SchedulerSession, s: OSSession, opened: Opened, visit: Visit
         returned=booking is not None and booking.returned_at is not None,
         overdue=out and booking is not None and booking.end <= now,
         can_confirm=not known and usable,
-        can_cancel=ahead and not out,
-        can_forget=not out,
-        forgetting_cancels=ahead and not out,
+        can_cancel=booking is not None and not out and _is_ahead(booking, now),
+        forgetting=_forgetting(session, s, [visit])[visit.id],
+        leaving=visit.leaving,
         name=visit.name if known else None,
         email=visit.email if known else None,
         email_confirmed=visit.confirmed_at is not None,
@@ -486,6 +520,8 @@ def confirm(scheduler: Scheduler, opened: Opened) -> VisitShown:
             visit = _visit(session, s, opened.row_id, lock=True)
             if visit.booking_id is None:
                 now = session.now()
+                if not opened.welcome:
+                    raise VisitGone
                 try:
                     usable = usable_link(session, visit.link_id)
                 except LinkGone:
@@ -507,7 +543,7 @@ def cancel(scheduler: Scheduler, opened: Opened) -> VisitShown:
             booking = booking_of(session, visit)
             if booking is not None and _is_out(booking):
                 raise StillOut
-            if booking is None or not _active(booking) or booking.end <= session.now():
+            if booking is None or not _is_ahead(booking, session.now()):
                 raise NothingAhead
             _call_off(session, booking.id)
         with session.read() as s:
@@ -521,26 +557,73 @@ def _call_off(session: SchedulerSession, booking_id: uuid.UUID) -> None:
         raise (StillOut if refused.code == "booking.checked_out" else NothingAhead) from None
 
 
-def forget(scheduler: Scheduler, opened: Opened) -> None:
-    """Cancel the booking unless it's over, and delete the visitor's name, email and note, with this page."""
+# --- "Delete my data" -------------------------------------------------------------------------------------------------
+
+
+def _same_person(visit: VisitRow) -> ColumnElement[bool]:
+    """All that is kept of the visit's visitor: everything with their address once they confirmed it, wherever somebody
+    typed it. An address nobody confirmed may be anyone's, so then it's this visit alone."""
+    if visit.confirmed_at is None or visit.email_key is None:
+        return VisitRow.id == visit.id
+    return VisitRow.email_key == visit.email_key
+
+
+def _forgetting(session: SchedulerSession, s: OSSession, visits: Sequence[VisitRow]) -> dict[uuid.UUID, Forgetting]:
+    """By their ids, what deleting the data of each one's visitor does now."""
+    keys = {visit.email_key for visit in visits if visit.confirmed_at is not None and visit.email_key is not None}
+    found = {visit.id: visit for visit in visits}
+    if keys:
+        same = select(VisitRow).where(VisitRow.email_key.in_(keys), VisitRow.name.is_not(None))
+        found |= {row.id: row for row in s.scalars(same)}
+    bookings, now = _bookings_of(session, found.values()), session.now()
+    answer: dict[uuid.UUID, Forgetting] = {}
+    for visit in visits:
+        alone = visit.confirmed_at is None or visit.email_key is None
+        theirs = [visit] if alone else [row for row in found.values() if row.email_key == visit.email_key]
+        out = sum((booking := bookings.get(row.id)) is not None and _is_out(booking) for row in theirs)
+        ahead = sum(
+            (booking := bookings.get(row.id)) is not None and not _is_out(booking) and _is_ahead(booking, now)
+            for row in theirs
+        )
+        answer[visit.id] = Forgetting(now=len(theirs) - out, cancels=ahead, later=out)
+    return answer
+
+
+def forget(scheduler: Scheduler, opened: Opened) -> Forgotten:
+    """Delete all that is kept of the visitor, and cancel their bookings ahead; a loan that is out keeps its person
+    until it's back. The emails to them that still wait don't go."""
     with scheduler.plugin_session(opened.tenant_id, PLUGIN) as session, session.write() as s:
-        _forget(session, s, _visit(session, s, opened.row_id, lock=True))
+        done, gone = _forget(session, s, _visit(session, s, opened.row_id))
+    opened.host.withdraw_visitor_emails(opened.tenant_id, gone)
+    return done
 
 
-def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> None:
-    booking = booking_of(session, visit)
-    if booking is not None and _is_out(booking):
-        raise StillOut
-    if booking is not None and _active(booking) and booking.end > session.now():
-        _call_off(session, booking.id)
-    wipe(s, session.tenant_id, [visit])
+def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> tuple[Forgotten, list[str]]:
+    """In the write that is running, with the ids of the visits whose data is gone. The rows are taken in one order, so
+    that two of one person at once wait for each other."""
+    kept = select(VisitRow).where(_same_person(visit), VisitRow.name.is_not(None)).order_by(VisitRow.id)
+    rows = list(s.scalars(kept.with_for_update().execution_options(populate_existing=True)))
+    if visit not in rows:
+        raise VisitGone  # forgotten meanwhile
+    bookings, gone = _bookings_of(session, rows), list[VisitRow]()
+    for row in rows:
+        booking = bookings.get(row.id)
+        if booking is not None and _is_out(booking):
+            row.leaving = True
+            continue
+        if booking is not None and _is_ahead(booking, session.now()):
+            _call_off(session, booking.id)
+        gone.append(row)
+    wipe(s, session.tenant_id, gone)
+    return Forgotten(stays=visit not in gone, later=len(rows) - len(gone)), [str(row.id) for row in gone]
 
 
 # --- for the organization's people ------------------------------------------------------------------------------------
 
 
 class VisitorOut(BaseModel):
-    """Who a visitor's booking is for. `can_forget`: the caller may delete the visitor's data (Equipment's admins)."""
+    """Who a visitor's booking is for. `forgetting`: what deleting the visitor's data does now, for those who may
+    (Equipment's admins), else null; `leaving`: it was deleted, and this goes once the item is back."""
 
     booking_id: uuid.UUID
     name: str
@@ -549,7 +632,8 @@ class VisitorOut(BaseModel):
     note: str | None
     asked_at: datetime
     kept_until: datetime
-    can_forget: bool
+    forgetting: Forgetting | None
+    leaving: bool
 
 
 def _may(session: SchedulerSession, action: str, target: object | None, workspace_id: uuid.UUID | None) -> bool:
@@ -570,7 +654,9 @@ def visitors_of(session: SchedulerSession, booking_ids: Sequence[uuid.UUID]) -> 
         keeps = _may(session, CATALOGUE, None, None)
         reads = keeps or _may(session, OUTAGE, None, workspace_id)
         seen = session.bookings.get_many(booking_ids)
-        rows = s.scalars(select(VisitRow).where(VisitRow.booking_id.in_(list(seen)), VisitRow.name.is_not(None)))
+        kept = VisitRow.booking_id.in_(list(seen)), VisitRow.name.is_not(None)
+        rows = list(s.scalars(select(VisitRow).where(*kept)))
+        forgetting = _forgetting(session, s, rows) if keeps else {}
         found: list[VisitorOut] = []
         for row in rows:
             booking = booking_of(session, row)
@@ -587,7 +673,8 @@ def visitors_of(session: SchedulerSession, booking_ids: Sequence[uuid.UUID]) -> 
                     note=row.note,
                     asked_at=row.created_at,
                     kept_until=kept_until(row, booking),
-                    can_forget=keeps,
+                    forgetting=forgetting.get(row.id),
+                    leaving=row.leaving,
                 )
             )
         return sorted(found, key=lambda v: str(v.booking_id))
@@ -597,10 +684,11 @@ class NotAVisit(NotFound):
     default_code = "products.not_a_visit"
 
 
-def forget_by_admin(session: SchedulerSession, booking_id: uuid.UUID) -> None:
-    """In the write that is running, as the plugin, once the caller may keep the catalogue."""
+def forget_by_admin(session: SchedulerSession, booking_id: uuid.UUID) -> tuple[Forgotten, list[str]]:
+    """What the visitor's own "Delete my data" does, in the write that is running, as the plugin, once the caller may
+    keep the catalogue. The emails about the visits given back are to be withdrawn after it."""
     with session.write() as s:
-        row = s.scalars(select(VisitRow).where(VisitRow.booking_id == booking_id).with_for_update()).first()
+        row = s.scalars(select(VisitRow).where(VisitRow.booking_id == booking_id)).first()
         if row is None or row.name is None:
             raise NotAVisit("no visitor's data is kept for this booking")
-        _forget(session, s, row)
+        return _forget(session, s, row)

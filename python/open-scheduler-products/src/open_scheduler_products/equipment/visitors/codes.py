@@ -118,18 +118,20 @@ def _of(row: BookingLinkRow | VisitRow) -> tuple[CodeKind, EncryptedColumn]:
 @dataclass(frozen=True, slots=True)
 class Opened:
     """What a code opened: its row's id, the tenant, whose name is `organization`, and the host that takes visitors.
-    `code_hash`: the code's, to see later whether it still opens it (`opens`)."""
+    `welcome`: whether visitors may ask for something there now. `code_hash`: the code's, to see later whether it still
+    opens it (`opens`)."""
 
     host: VisitorHost
     tenant_id: str
     row_id: uuid.UUID
     organization: str
+    welcome: bool
     code_hash: str
 
 
 def opened_link(scheduler: Scheduler, code: str) -> Opened:
     found = _opened(scheduler, "link", code)
-    if found is None:
+    if found is None or not found.welcome:
         raise LinkGone
     return found
 
@@ -142,8 +144,7 @@ def opened_visit(scheduler: Scheduler, code: str) -> Opened:
 
 
 def _opened(scheduler: Scheduler, kind: CodeKind, code: str) -> Opened | None:
-    """None for a code that opens nothing of this kind, for a host that takes no visitors, and for an organization where
-    Equipment is switched off."""
+    """None for a code that opens nothing of this kind, and for a host that takes no visitors."""
     host = scheduler.visitor_host
     if host is None:
         return None
@@ -153,5 +154,7 @@ def _opened(scheduler: Scheduler, kind: CodeKind, code: str) -> Opened | None:
         found = (row.tenant_id, row.row_id) if row is not None and row.kind == kind else None
     if found is None:
         return None
-    organization = host.visitor_organization(found[0], EQUIPMENT)
-    return Opened(host, *found, organization, code_hash) if organization is not None else None
+    organization = host.visitor_organization(found[0])
+    if organization is None:
+        return None
+    return Opened(host, *found, organization, host.visitors_welcome(found[0], EQUIPMENT), code_hash)

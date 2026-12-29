@@ -108,7 +108,7 @@ def render(message: OutgoingEmail, *, instance_name: str, fallback_locale: str |
         subject = clean_header_text(_fill(kind, "{title}", values))
         title = values["title"]
         paragraphs = [line for line in values.get("lines", "").split("\n") if line]
-        action = text("notice.action") if kind == "notice" else _fill(kind, "{action}", values)
+        action = text("notice.action") if kind == "notice" else _fill(kind, "{action}", {"action": "", **values})
         settings_link = values["settings_link"] if kind == "notice" else None
     else:
         subject = clean_header_text(text(f"{kind}.subject"))

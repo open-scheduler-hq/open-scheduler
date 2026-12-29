@@ -1,12 +1,13 @@
 """What goes with time (M10 spec §6.5), every hour: asks nobody confirmed within a day; the client's hash a day after
 the ask; a visitor's name, email and note 30 days after their booking ended, or was called off; and links whose item or
-category is gone. A loan that is out keeps its person until it's back."""
+category is gone. A loan that is out keeps its person until it's back; one who had their data deleted meanwhile goes
+then."""
 
 import uuid
 from datetime import timedelta
 from typing import Final
 
-from sqlalchemy import delete, select, union, update
+from sqlalchemy import delete, or_, select, union, update
 from sqlalchemy.engine import Engine
 
 from open_scheduler.plugins import JobKind, Running, Schedule
@@ -14,7 +15,7 @@ from open_scheduler.service import SchedulerSession
 from open_scheduler.storage.models import Resource
 
 from ...models import BookingLinkRow, EquipmentCategoryRow, VisitRow
-from .codes import drop_codes
+from .codes import drop_codes, wipe
 from .links import drop_links
 from .visits import booking_of, kept_until
 
@@ -41,7 +42,8 @@ def clean(session: SchedulerSession) -> None:
     after = None
     while True:
         with session.read() as s:
-            old = select(VisitRow).where(VisitRow.created_at <= now - DAY).order_by(VisitRow.id).limit(_CHUNK)
+            due = or_(VisitRow.created_at <= now - DAY, VisitRow.leaving.is_(True))
+            old = select(VisitRow).where(due).order_by(VisitRow.id).limit(_CHUNK)
             rows = list(s.scalars(old if after is None else old.where(VisitRow.id > after)))
             gone: list[uuid.UUID] = []
             for row in rows:
@@ -51,7 +53,10 @@ def clean(session: SchedulerSession) -> None:
                     gone.append(row.id)
         if gone:
             with session.write() as s:
-                s.execute(delete(VisitRow).where(VisitRow.id.in_(gone)).execution_options(synchronize_session=False))
+                left = list(s.scalars(select(VisitRow).where(VisitRow.id.in_(gone), VisitRow.created_at > now - DAY)))
+                wipe(s, session.tenant_id, left)  # the row itself stays a day, for the limits
+                old = VisitRow.id.in_(gone), VisitRow.created_at <= now - DAY
+                s.execute(delete(VisitRow).where(*old).execution_options(synchronize_session=False))
                 drop_codes(s, session.tenant_id, gone)
         if len(rows) < _CHUNK:
             return

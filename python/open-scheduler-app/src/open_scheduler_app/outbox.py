@@ -8,14 +8,14 @@ import contextlib
 import json
 import logging
 import uuid
-from collections.abc import Generator, Mapping
+from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, get_args
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
-from .secrets import EMAIL_MESSAGE
+from .secrets import EMAIL_MESSAGE, SecretError
 from .storage import EmailRow, writing
 
 if TYPE_CHECKING:
@@ -67,7 +67,8 @@ def masked_email(address: str) -> str:
 class OutgoingEmail:
     """An email to send: its `kind`, the stored address `to`, the `values` it fills in (links with codes among them),
     the recipient's locale and display name, and the organization it's about, whose language it's in when the
-    recipient chose none. Its `repr` shows neither the address nor a value."""
+    recipient chose none. `about`: a name to withdraw it by while it waits (`Outbox.withdraw`). Its
+    `repr` shows neither the address nor a value."""
 
     kind: Kind
     to: str
@@ -75,6 +76,7 @@ class OutgoingEmail:
     locale: str | None = None
     to_name: str | None = None
     organization_id: uuid.UUID | None = None
+    about: str | None = None
 
     def __repr__(self) -> str:
         return f"OutgoingEmail(kind={self.kind!r}, to={masked_email(self.to)!r}, values={sorted(self.values)})"
@@ -83,12 +85,19 @@ class OutgoingEmail:
 class Outbox(Protocol):
     def send(self, message: OutgoingEmail) -> None: ...
 
+    def withdraw(self, kind: Kind, about: Collection[str], *, organization_id: uuid.UUID | None) -> None:
+        """Don't send the organization's emails of this kind that still wait and are about one of `about`."""
+        ...
+
 
 class LoggingOutbox:
     """The outbox without SMTP."""
 
     def send(self, message: OutgoingEmail) -> None:
         _log.info("email not sent (no SMTP): %s to %s", message.kind, masked_email(message.to))
+
+    def withdraw(self, kind: Kind, about: Collection[str], *, organization_id: uuid.UUID | None) -> None:
+        """Nothing waits here."""
 
 
 _NOT_SENT: Final = LoggingOutbox()
@@ -103,6 +112,7 @@ def sealed_form(message: OutgoingEmail) -> bytes:
         "locale": message.locale,
         "to_name": message.to_name,
         "organization_id": str(message.organization_id) if message.organization_id is not None else None,
+        "about": message.about,
     }
     return json.dumps(found, ensure_ascii=False).encode()
 
@@ -123,6 +133,7 @@ def unsealed(data: bytes) -> OutgoingEmail:
             locale=found["locale"],
             to_name=found["to_name"],
             organization_id=uuid.UUID(organization) if organization is not None else None,
+            about=found.get("about"),  # one queued by an earlier version has none
         )
     except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as error:
         raise ValueError(f"a queued email that doesn't read ({type(error).__name__})") from None
@@ -158,6 +169,24 @@ class JobOutbox:
             _log.exception("an email (%s) couldn't be queued", message.kind)
             with contextlib.suppress(Exception), writing(state.database) as s:  # housekeeping deletes it otherwise
                 s.execute(delete(EmailRow).where(EmailRow.id == email_id))
+
+    def withdraw(self, kind: Kind, about: Collection[str], *, organization_id: uuid.UUID | None) -> None:
+        """What an email is about is sealed with it, so those that wait are opened. The job of one that is gone does
+        nothing. A failure is logged and raises nothing, as `send`'s: what was forgotten stays forgotten."""
+        state = self._state
+        if state is None or not about:
+            return
+        try:
+            with writing(state.database) as s:
+                for row in s.scalars(select(EmailRow).where(EmailRow.kind == kind)).all():
+                    try:
+                        found = unsealed(state.box.open(row.message, where=EMAIL_MESSAGE, row_id=row.id))
+                    except (SecretError, ValueError):
+                        continue  # its job gives it up
+                    if found.about in about and found.organization_id == organization_id:
+                        s.delete(row)
+        except Exception:
+            _log.exception("the emails (%s) that wait couldn't be withdrawn", kind)
 
     def _store(self, message: OutgoingEmail) -> uuid.UUID:
         state = self._attached()

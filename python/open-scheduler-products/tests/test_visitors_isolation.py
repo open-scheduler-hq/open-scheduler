@@ -87,8 +87,21 @@ def test_a_code_opens_its_own_organization_alone(front: Front) -> None:
     assert [item["name"] for item in listed] == ["Our room"]
     front.hooks.off.add("globex")  # theirs is switched off: ours isn't
     front.send("/link", {"link": ours}, status=200)
-    front.visit(ids["visit"], status=404)
+    front.send("/link", {"link": ids["code"]}, status=404)
     front.hooks.off.clear()
+    assert _state(front) == before
+
+
+def test_deleting_ones_data_here_leaves_what_another_organization_keeps(front: Front) -> None:
+    """The same address there: each organization keeps its own."""
+    ids = _theirs(front)
+    before = _state(front)
+    room = front.shop.item("Our room", "room")
+    ours = front.confirmed(front.code(room), room)
+    assert front.visit(ours)["email"] == front.visit(ids["visit"])["email"]
+    assert front.visit(ours)["forgetting"]["now"] == 1
+    front.send("/visit/forget", {"visit": ours}, status=200)
+    front.visit(ours, status=404)
     assert _state(front) == before
 
 

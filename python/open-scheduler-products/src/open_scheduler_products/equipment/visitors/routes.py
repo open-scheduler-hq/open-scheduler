@@ -40,6 +40,7 @@ from .visits import (
     CATALOGUE,
     Asked,
     AskIn,
+    Forgotten,
     VisitorOut,
     VisitShown,
     ask,
@@ -122,15 +123,19 @@ def add_link_routes(found: APIRouter) -> None:
         read this of, is left out."""
         return VisitorList(items=visitors_of(session, booking_id))
 
-    @found.delete("/equipment/visitors/{booking_id}", status_code=204)
-    def delete_visitor(session: Session, booking_id: uuid.UUID) -> Response:
-        """Delete the visitor's name, email and note, and cancel the booking unless it's over (Equipment's admins); 404
-        `products.not_a_visit`, 409 `products.visit_out` while the item is out."""
+    @found.delete("/equipment/visitors/{booking_id}")
+    def delete_visitor(session: Session, booking_id: uuid.UUID) -> Forgotten:
+        """Delete all that is kept of the booking's visitor, as their own "Delete my data" does (Equipment's admins):
+        the name, email and note of everything asked for with their address, once they confirmed it, else of this
+        booking; what is ahead is cancelled, and a loan that is out goes once it's back. 404 `products.not_a_visit`."""
         with session.write():
             _keeper(session)
             with session.as_plugin():
-                forget_by_admin(session, booking_id)
-        return Response(status_code=204)
+                done, gone = forget_by_admin(session, booking_id)
+        host = session.visitor_host
+        if host is not None:
+            host.withdraw_visitor_emails(session.tenant_id, gone)
+        return done
 
 
 # --- public -----------------------------------------------------------------------------------------------------------
@@ -237,11 +242,11 @@ def visitor_routes() -> APIRouter:
         response.headers.update(_NO_STORE)
         return cancel(scheduler, opened_visit(scheduler, body.visit))
 
-    @found.post("/visitors/visit/forget", status_code=204)
-    def post_forget(scheduler: Public, body: VisitCode) -> Response:
-        """Delete all that is kept of the visitor, and cancel the booking unless it's over; 409 `products.visit_out`
-        while the item is out."""
-        forget(scheduler, opened_visit(scheduler, body.visit))
-        return Response(status_code=204, headers=_NO_STORE)
+    @found.post("/visitors/visit/forget")
+    def post_forget(scheduler: Public, body: VisitCode, response: Response) -> Forgotten:
+        """Delete all that is kept of the visitor, their other bookings' too once their address is confirmed, and cancel
+        what is ahead. A loan that is out keeps its person, and its page, until it's back."""
+        response.headers.update(_NO_STORE)
+        return forget(scheduler, opened_visit(scheduler, body.visit))
 
     return found

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from sqlalchemy import func, select, update
 
-from open_scheduler.hooks import is_guest
+from open_scheduler.hooks import VisitorEmail, is_guest
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Booking, Event, Job
 from open_scheduler_products.equipment.visitors.codes import LinkGone, opened_link
@@ -103,7 +103,7 @@ def test_a_new_address_ends_what_was_asked_through_the_old_one_and_not_confirmed
     # What was confirmed stays the visitor's, and never tells them the new address.
     assert (front.visit(booked)["state"], front.visit(booked)["book"]) == ("requested", None)
     assert front.send("/visit/cancel", {"visit": booked}, status=200)["book"] is None
-    front.send("/visit/forget", {"visit": booked}, status=204)
+    front.send("/visit/forget", {"visit": booked}, status=200)
     new = code_of(renewed["url"])
     assert front.visit(front.confirmed(new, room))["book"] == f"book#link={new}"
 
@@ -258,6 +258,28 @@ def test_every_link_that_isnt_in_use_answers_the_same(front: Front, room: str) -
     assert gone() == wrong
 
 
+def test_with_equipment_off_a_visitor_still_sees_cancels_and_deletes(front: Front, room: str) -> None:
+    link = front.code(room)
+    mine = front.confirmed(link, room)
+    front.ask(link, room, ELEVEN, NOON)
+    [email] = front.mail()
+    waiting = code_of(email.url)
+    front.ask(link, room, ELEVEN, NOON, email="max@visitor.example")  # its email isn't sent yet
+    front.hooks.off.add("acme")
+    assert front.mail() == []
+    shown = front.visit(mine)
+    assert (shown["organization"], shown["state"], shown["book"]) == ("Acme", "requested", None)
+    assert front.visit(waiting)["can_confirm"] is False
+    assert front.send("/visit/confirm", {"visit": waiting}, status=404)["code"] == "products.visit_gone"
+    assert front.send("/visit/confirm", {"visit": mine}, status=200)["state"] == "requested"  # it was, before
+    [booking] = front.bookings()
+    front.shop.call("POST", f"/bookings/{booking['id']}/approve", status=200, user="ada")
+    assert [e.title for e in front.mail()] == ["Booking approved: Blue room"]
+    assert front.send("/visit/cancel", {"visit": mine}, status=200)["state"] == "cancelled"
+    front.send("/visit/forget", {"visit": mine}, status=200)
+    front.visit(mine, status=404)
+
+
 def test_the_link_of_an_item_that_is_deleted_goes_with_it(front: Front, room: str) -> None:
     link = front.code(room)
     front.shop.call("DELETE", f"/resources/{room}", status=204)
@@ -275,7 +297,7 @@ def test_nothing_is_booked_before_the_address_is_confirmed(front: Front, room: s
     assert front.bookings() == []
     [email] = front.mail()
     assert (email.to, email.locale) == (VERA[1], "en")
-    assert email.url.startswith(f"{SITE}visit#visit=")
+    assert email.url is not None and email.url.startswith(f"{SITE}visit#visit=")
     assert "Blue room" in email.title and "Acme" in " ".join(email.lines)
     assert "Vera" not in repr((email.title, email.lines)) and "chairs" not in repr((email.title, email.lines))
     visit = code_of(email.url)
@@ -451,6 +473,22 @@ def test_the_visitor_hears_what_was_decided_with_the_comment(front: Front, room:
     assert front.visit(visit)["comment"] == "Burst pipe"
 
 
+def test_after_the_key_changed_the_emails_go_without_their_button(
+    front: Front, room: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    link = front.code(room)
+    visit = front.confirmed(link, room)
+    front.ask(link, room, ELEVEN, NOON)
+    [booking] = front.bookings()
+    with front.shop.place.session() as session, session.write() as s:
+        s.execute(update(VisitRow).values(code_sealed="sealed with a key that is gone"))
+    front.shop.call("POST", f"/bookings/{booking['id']}/approve", status=200, user="ada")
+    [email] = front.mail()  # and none to confirm: without its button it would say nothing
+    assert (email.title, email.url, email.action) == ("Booking approved: Blue room", None, None)
+    assert "can't be read" in caplog.text and visit not in caplog.text
+    assert front.visit(visit)["state"] == "confirmed"  # the address they have still opens
+
+
 def test_a_change_the_visitor_doesnt_see_sends_nothing(front: Front, room: str) -> None:
     front.confirmed(front.code(room), room)
     [booking] = front.bookings()
@@ -477,7 +515,7 @@ def test_a_deleted_booking_and_one_given_away_are_no_longer_the_visitors(front: 
     for visit in (first, second):
         assert front.visit(visit)["state"] == "cancelled"
         assert front.send("/visit/cancel", {"visit": visit}, status=409)["code"] == "products.visit_over"
-    front.send("/visit/forget", {"visit": second}, status=204)
+    front.send("/visit/forget", {"visit": second}, status=200)
     assert [b["status"] for b in front.bookings()] == ["requested"]  # Mia's: not touched
 
 
@@ -488,38 +526,168 @@ def test_the_visitor_cancels_their_booking_once(front: Front, room: str) -> None
     assert front.mail() == []  # they did it themselves
 
 
-def test_a_loan_that_is_out_isnt_cancelled_nor_its_person_forgotten(front: Front) -> None:
-    camera = front.shop.item("Camera", "loan")
-    visit = front.confirmed(front.code(camera, needs_approval=False), camera)
-    [booking] = front.bookings()
+def handed_out(front: Front, visit: str) -> str:
+    """The visit's booking, whose item the desk hands out on its day: its id."""
+    start = front.visit(visit)["start"]
+    [booking] = [b for b in front.bookings() if b["start"] == start]
     front.clock.at = front.clock.at.replace(day=15, hour=9)
     front.shop.call("POST", f"/bookings/{booking['id']}/check-out", status=200, user="desk")
-    for path in ("/visit/cancel", "/visit/forget"):
-        assert front.send(path, {"visit": visit}, status=409)["code"] == "products.visit_out"
+    return booking["id"]
+
+
+def test_a_loan_that_is_out_is_neither_cancelled_nor_forgotten_by_time(front: Front) -> None:
+    camera = front.shop.item("Camera", "loan")
+    visit = front.confirmed(front.code(camera, needs_approval=False), camera)
+    booking = handed_out(front, visit)
+    assert front.send("/visit/cancel", {"visit": visit}, status=409)["code"] == "products.visit_out"
     shown = front.visit(visit)
-    assert (shown["handed_out"], shown["can_cancel"], shown["can_forget"]) == (True, False, False)
-    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=409, user="ada")
+    assert (shown["handed_out"], shown["can_cancel"]) == (True, False)
     front.clock.on(days=40)
     front.shop.place.run_jobs()
     [email] = [e for e in front.mail() if "Overdue" in e.title]
     assert email.title.startswith("Overdue: Camera was due back")
     assert front.visit(visit)["overdue"] is True  # kept while it's out
-    # Nor is its person forgotten once it's late.
-    assert front.send("/visit/forget", {"visit": visit}, status=409)["code"] == "products.visit_out"
-    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=409, user="ada")
-    front.shop.call("POST", f"/bookings/{booking['id']}/return", status=200, user="desk")
-    front.send("/visit/forget", {"visit": visit}, status=204)
-
-
-def test_forgetting_cancels_what_is_ahead_and_leaves_no_personal_data(front: Front, room: str) -> None:
-    visit = front.confirmed(front.code(room), room, note="Call me")
-    assert front.visit(visit)["forgetting_cancels"] is True
-    front.send("/visit/forget", {"visit": visit}, status=204)
+    front.shop.call("POST", f"/bookings/{booking}/return", status=200, user="desk")
+    front.send("/visit/forget", {"visit": visit}, status=200)
     front.visit(visit, status=404)
-    assert [b["status"] for b in front.bookings()] == ["cancelled"]
+
+
+def test_a_loan_that_came_back_early_is_over(front: Front) -> None:
+    camera = front.shop.item("Camera", "loan")
+    visit = front.confirmed(front.code(camera, needs_approval=False), camera)
+    booking = handed_out(front, visit)
+    front.shop.call("POST", f"/bookings/{booking}/return", status=200, user="desk")
+    shown = front.visit(visit)
+    assert (shown["returned"], shown["can_cancel"], shown["forgetting"]["cancels"]) == (True, False, 0)
+    assert front.send("/visit/cancel", {"visit": visit}, status=409)["code"] == "products.visit_over"
+    front.send("/visit/forget", {"visit": visit}, status=200)
+    assert [b["status"] for b in front.bookings()] == ["confirmed"]
+
+
+# --- "Delete my data" -------------------------------------------------------------------------------------------------
+
+
+def names(front: Front) -> list[str]:
+    """Whose names are kept."""
     with front.shop.place.session() as session, session.read() as s:
-        [row] = s.scalars(select(VisitRow))
-        assert (row.name, row.email, row.email_key, row.note, row.code_sealed) == (None,) * 5
+        return sorted(name for name in s.scalars(select(VisitRow.name)) if name is not None)
+
+
+def test_deleting_ones_data_is_about_the_person(front: Front, room: str) -> None:
+    link = front.code(room)
+    first = front.confirmed(link, room, note="Call me")
+    second = front.confirmed(link, room, ELEVEN, NOON, email="VERA@visitor.example")
+    front.ask(link, room, NOON, "2027-03-15T12:00:00Z")
+    [email] = front.mail()
+    front.confirmed(link, room, NOON, "2027-03-15T12:00:00Z", email="max@visitor.example", name="Max")
+    assert front.visit(first)["forgetting"] == {"now": 3, "cancels": 2, "later": 0}
+    assert front.send("/visit/forget", {"visit": first}, status=200) == {"stays": False, "later": 0}
+    for visit in (first, second, code_of(email.url)):
+        front.visit(visit, status=404)
+    assert names(front) == ["Max"]
+    assert sorted(b["status"] for b in front.bookings()) == ["cancelled", "cancelled", "requested"]
+    with front.shop.place.session() as session, session.read() as s:
+        for row in s.scalars(select(VisitRow).where(VisitRow.name.is_(None))):
+            assert (row.email, row.email_key, row.note, row.code_sealed) == (None,) * 4
+
+
+def test_deleting_a_request_nobody_confirmed_is_about_that_request(front: Front, room: str) -> None:
+    link = front.code(room)
+    mine = front.confirmed(link, room)
+    front.ask(link, room, ELEVEN, NOON)
+    [email] = front.mail()
+    visit = code_of(email.url)
+    assert front.visit(visit)["forgetting"] == {"now": 1, "cancels": 0, "later": 0}
+    front.send("/visit/forget", {"visit": visit}, status=200)
+    assert front.visit(mine)["state"] == "requested"
+
+
+def test_an_address_nobody_confirmed_deletes_its_own_booking_alone(front: Front, room: str) -> None:
+    """Without an email server anyone may type Vera's address: that mustn't let them delete what is hers."""
+    link = front.code(room)
+    hers = front.confirmed(link, room)
+    front.hooks.email = False
+    theirs = code_of(front.ask(link, room, ELEVEN, NOON)["visit"])
+    assert front.visit(theirs)["forgetting"] == {"now": 1, "cancels": 1, "later": 0}
+    front.send("/visit/forget", {"visit": theirs}, status=200)
+    assert front.visit(hers)["state"] == "requested"
+    another = code_of(front.ask(link, room, ELEVEN, NOON)["visit"])
+    front.send("/visit/forget", {"visit": hers}, status=200)  # whose address it is may delete it wherever it stands
+    front.visit(another, status=404)
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_a_loan_that_is_out_goes_once_its_back(front: Front, own: bool) -> None:
+    camera = front.shop.item("Camera", "loan")
+    link = front.code(camera, needs_approval=False)
+    out = front.confirmed(link, camera)
+    ahead = front.confirmed(link, camera, ELEVEN, NOON)
+    booking = handed_out(front, out)
+    assert front.visit(out)["forgetting"] == {"now": 1, "cancels": 1, "later": 1}
+    forgotten = front.send("/visit/forget", {"visit": out if own else ahead}, status=200)
+    assert forgotten == {"stays": own, "later": 1}
+    front.visit(ahead, status=404)
+    left = front.visit(out)
+    assert (left["leaving"], left["name"], left["handed_out"]) == (True, VERA[0], True)
+    assert left["forgetting"] == {"now": 0, "cancels": 0, "later": 1}
+    [seen] = front.shop.call("GET", f"{API}/visitors?booking_id={booking}", status=200, user="ada")["items"]
+    assert (seen["name"], seen["leaving"]) == (VERA[0], True)
+    front.clock.on(hours=2)
+    assert [e.title.partition(":")[0] for e in front.mail()] == ["Overdue"]  # they have it, so they hear of it
+    assert names(front) == [VERA[0]]
+    front.shop.call("POST", f"/bookings/{booking}/return", status=200, user="desk")
+    front.clock.on(hours=1)
+    front.shop.place.run_jobs()
+    assert names(front) == [] and len(front.bookings()) == 2
+    front.visit(out, status=404)
+
+
+def test_an_admin_deletes_the_same_as_the_visitor(front: Front, room: str) -> None:
+    link = front.code(room)
+    front.confirmed(link, room)
+    other = front.confirmed(link, room, ELEVEN, NOON)
+    first, _ = front.bookings()
+    asked = f"{API}/visitors?booking_id={first['id']}"
+    assert front.shop.call("GET", asked, status=200, user="desk")["items"][0]["forgetting"] is None
+    [found] = front.shop.call("GET", asked, status=200, user="ada")["items"]
+    assert (found["forgetting"], found["leaving"]) == ({"now": 2, "cancels": 2, "later": 0}, False)
+    path = f"{API}/visitors/{first['id']}"
+    front.shop.call("DELETE", path, status=403, user="desk")
+    assert front.shop.call("DELETE", path, status=200, user="ada") == {"stays": False, "later": 0}
+    assert front.shop.call("GET", asked, status=200, user="ada")["items"] == []
+    front.shop.call("DELETE", path, status=404, user="ada")
+    front.visit(other, status=404)
+
+
+def test_no_email_goes_to_whoever_was_forgotten(front: Front, room: str) -> None:
+    link = front.code(room)
+    visit = front.confirmed(link, room)
+    front.confirmed(link, room, ELEVEN, NOON)
+    front.confirmed(link, room, NOON, "2027-03-15T12:00:00Z", email="max@visitor.example")
+    first, second, third = (b["id"] for b in front.bookings())
+    front.shop.call("POST", f"/bookings/{first}/approve", status=200, user="ada")
+    front.shop.place.run_jobs()  # at the host, not sent yet
+    assert len(front.hooks.sent) == 1
+    for id in (second, third):  # not handed to the host yet
+        front.shop.call("POST", f"/bookings/{id}/approve", status=200, user="ada")
+    front.send("/visit/forget", {"visit": visit}, status=200)
+    assert [email.to for email in front.mail()] == ["max@visitor.example"]
+
+
+def test_an_email_handed_over_while_its_reader_is_forgotten_is_taken_back(
+    front: Front, room: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    visit = front.confirmed(front.code(room), room)
+    [booking] = front.bookings()
+    front.shop.call("POST", f"/bookings/{booking['id']}/approve", status=200, user="ada")
+    send = front.hooks.email_visitor
+
+    def late(tenant_id: str, email: VisitorEmail) -> None:
+        front.send("/visit/forget", {"visit": visit}, status=200)
+        send(tenant_id, email)
+
+    monkeypatch.setattr(front.hooks, "email_visitor", late)
+    assert front.mail() == []
 
 
 # --- who reads the name -----------------------------------------------------------------------------------------------
@@ -535,12 +703,8 @@ def test_approvers_the_desk_and_admins_read_who_it_is_and_nobody_else(front: Fro
     for user in ("ada", "desk"):
         [found] = front.shop.call("GET", asked, status=200, user=user)["items"]
         assert (found["name"], found["email"], found["note"]) == (*VERA, "With 8 chairs")
-        assert (found["email_confirmed"], found["can_forget"]) == (True, user == "ada")
+        assert found["email_confirmed"] is True
     assert front.shop.call("GET", asked, status=200, user="mia")["items"] == []
-    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=403, user="desk")
-    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=204, user="ada")
-    assert front.shop.call("GET", asked, status=200, user="ada")["items"] == []
-    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=404, user="ada")
 
 
 def test_the_visitors_data_is_in_no_booking_event_job_or_notice(front: Front, room: str) -> None:
@@ -658,7 +822,7 @@ def test_forgetting_and_asking_again_passes_no_limit(front: Front, room: str) ->
     link = front.code(room)
     for _ in range(10):
         visit = code_of(front.ask(link, room)["visit"])
-        front.send("/visit/forget", {"visit": visit}, status=204)
+        front.send("/visit/forget", {"visit": visit}, status=200)
     assert front.ask(link, room, status=429)["params"] == {"of": "client"}
 
 

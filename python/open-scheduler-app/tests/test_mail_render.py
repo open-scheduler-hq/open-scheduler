@@ -77,6 +77,13 @@ def test_every_kind_renders_in_both_languages(kind: str, locale: str) -> None:
     assert found.html.lstrip().startswith("<!DOCTYPE html>") and f'lang="{locale}"' in found.html
 
 
+def test_a_visitors_email_without_a_link_has_no_button() -> None:
+    values = {name: text for name, text in VALUES["visitor"].items() if name not in ("action", "link")}
+    found = render(OutgoingEmail("visitor", "a@example.test", values), instance_name="X", fallback_locale=None)
+    assert "Key at the desk" in found.text
+    assert "href=" not in found.html and "http" not in found.text
+
+
 def test_the_language_is_the_recipients_else_the_fallback_else_english() -> None:
     english = rendered("verify_email", None).subject
     german = rendered("verify_email", "de").subject

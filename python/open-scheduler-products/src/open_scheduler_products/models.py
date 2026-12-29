@@ -237,6 +237,7 @@ class VisitRow(Record, Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(timezone=True), nullable=True)
     guest_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # whom the booking is for, once made
     booking_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    leaving: Mapped[bool] = mapped_column(Boolean, default=False)  # to be forgotten once the item is back
     client: Mapped[str | None] = mapped_column(String(64), nullable=True)  # a keyed hash from the host, for a day
 
 

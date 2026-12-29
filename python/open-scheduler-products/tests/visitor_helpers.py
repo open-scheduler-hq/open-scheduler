@@ -3,7 +3,7 @@ and a visitor who follows a link, reads their mail and presses the buttons of th
 
 import struct
 import zlib
-from collections.abc import Generator
+from collections.abc import Collection, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -34,9 +34,12 @@ class VisitorHooks(PeopleHooks):
         self.off: set[str] = set()
         self.client = "phone"
 
-    def visitor_organization(self, tenant_id: str, product: str) -> str | None:
-        assert product == "products.equipment"
-        return None if tenant_id in self.off else tenant_id.title()
+    def visitor_organization(self, tenant_id: str) -> str | None:
+        return tenant_id.title()
+
+    def visitors_welcome(self, tenant_id: str, product: str) -> bool:
+        assert product == EQUIPMENT
+        return tenant_id not in self.off
 
     def visitor_address(self, request: Request) -> str:
         return self.client
@@ -49,6 +52,9 @@ class VisitorHooks(PeopleHooks):
 
     def email_visitor(self, tenant_id: str, email: VisitorEmail) -> None:
         self.sent.append((tenant_id, email))
+
+    def withdraw_visitor_emails(self, tenant_id: str, about: Collection[str]) -> None:
+        self.sent = [(tenant, email) for tenant, email in self.sent if tenant != tenant_id or email.about not in about]
 
 
 @dataclass
@@ -130,7 +136,8 @@ class Front:
         return self.shop.place.call("GET", "/bookings", status=200, params=params, tenant=tenant)["items"]
 
 
-def code_of(url: str) -> str:
+def code_of(url: str | None) -> str:
+    assert url is not None
     return url.rpartition("=")[2]
 
 

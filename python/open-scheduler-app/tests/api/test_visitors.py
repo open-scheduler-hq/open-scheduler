@@ -3,12 +3,16 @@ organization has it on, known by the address a trusted proxy gives; their emails
 account's own; and a link's QR code is drawn without its code standing in an address."""
 
 import re
+from datetime import timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy import select
 
 from open_scheduler.hooks import VisitorHost
 from open_scheduler_app.hooks import AppHooks
+from open_scheduler_app.outbox import OutgoingEmail
+from open_scheduler_app.storage import EmailRow, reading
 from open_scheduler_app.totp import qr_svg
 
 from ..helpers import PASSWORD
@@ -20,6 +24,7 @@ EQUIPMENT = "products.equipment"
 P = "/plugins/products"
 PUBLIC = "/api/v1/plugins/products/visitors"
 QR = "/api/app/v1/qr.svg"
+TEXTS = {"title": "Booking approved: Red room", "lines": "At: Acme"}
 WHEN = {"start": "2026-12-15T09:00:00Z", "end": "2026-12-15T10:00:00Z"}
 
 
@@ -103,6 +108,18 @@ def test_what_is_stored_of_a_client_tells_no_address(world: World) -> None:
     assert box.keyed_hash("visitor|192.0.2.7") != SecretBox(b"k" * 32).keyed_hash("visitor|192.0.2.7")
 
 
+def test_a_visitor_still_sees_cancels_and_deletes_while_equipment_is_off(world: World) -> None:
+    acme = Reception(world)
+    visit = {"visit": acme.secret(acme.ask().json()["visit"])}
+    acme.app("PATCH", f"/products/{EQUIPMENT}", {"enabled": False}, expect=200)
+    shown = acme.visitor("/visit", visit)
+    assert (shown.status_code, shown.json()["organization"], shown.json()["book"]) == (200, "Acme", None), shown.text
+    assert acme.visitor("/visit/cancel", visit).json()["state"] == "cancelled"
+    problem(acme.ask(), 404, "products.link_gone")
+    assert acme.visitor("/visit/forget", visit).status_code == 200
+    problem(acme.visitor("/visit", visit), 404, "products.visit_gone")
+
+
 def visit_code(acme: Reception, smtp: SmtpServer) -> tuple[str, str]:
     """The code of the last email's address, and the email's text."""
     text = email_text(smtp.received[-1].data)
@@ -131,6 +148,36 @@ def test_a_visitor_confirms_by_email_and_hears_the_decision(mail_world: World, s
         scheduler.run_due_jobs()
     found = [text for r in smtp.received if "Booking approved: Blue room" in (text := email_text(r.data))]
     assert len(found) == 1 and "Key at the desk" in found[0]
+
+
+def test_an_email_still_waiting_goes_with_the_visitors_data(mail_world: World, smtp: SmtpServer) -> None:
+    acme = Reception(mail_world)
+    scheduler = mail_world.state.scheduler
+    codes: dict[str, str] = {}
+    for name in ("vera", "max"):
+        acme.ask(f"{name}@visitor.example")
+        for _ in range(3):
+            scheduler.run_due_jobs()
+        codes[name], _ = visit_code(acme, smtp)
+    assert acme.visitor("/visit/confirm", {"visit": codes["vera"]}).status_code == 200
+    [booking] = acme.bookings()
+    before = len(smtp.received)
+    smtp.behavior.rcpt_reply = "451 4.3.0 try again later"
+    acme.lib("POST", f"/bookings/{booking['id']}/approve", expect=200)
+    mail_world.state.outbox.send(OutgoingEmail("visitor", "max@visitor.example", TEXTS, "en", about="max"))
+    scheduler.run_due_jobs()
+
+    def waiting() -> int:
+        with reading(mail_world.database) as s:
+            return len(s.scalars(select(EmailRow).where(EmailRow.kind == "visitor")).all())
+
+    assert waiting() == 2
+    assert acme.visitor("/visit/forget", {"visit": codes["vera"]}).status_code == 200
+    assert waiting() == 1  # somebody else's stays
+    smtp.behavior.rcpt_reply = None
+    mail_world.clock.advance(timedelta(minutes=2))
+    scheduler.run_due_jobs()
+    assert [received.rcpt_to for received in smtp.received[before:]] == [("max@visitor.example",)]
 
 
 def test_a_strangers_asks_use_up_nobodys_password_reset(mail_world: World, smtp: SmtpServer) -> None:

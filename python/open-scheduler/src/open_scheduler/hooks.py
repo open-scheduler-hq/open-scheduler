@@ -341,15 +341,16 @@ class VerifiedMemberLookup(Protocol):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VisitorEmail:
     """An email to a visitor (`VisitorHost.email_visitor`), written: the address, the language it's in, its title and
-    lines, and a button with the words `action` that opens `url`. The `repr` shows neither the address nor the `url`,
-    which may hold a code."""
+    lines, and a button with the words `action` that opens `url`, or none. `about`: the plugin's own name for what it's
+    about, to withdraw it by. The `repr` shows neither the address nor the `url`, which may hold a code."""
 
     to: str = field(repr=False)
     locale: str
     title: str
     lines: tuple[str, ...]
-    action: str
-    url: str = field(repr=False)
+    about: str
+    action: str | None = None
+    url: str | None = field(default=None, repr=False)
 
 
 @runtime_checkable
@@ -358,16 +359,21 @@ class VisitorHost(Protocol):
     public routes. A host without them takes no visitors, and such a plugin offers nothing and answers as if nothing
     were offered. Asked outside operations, so they may read the host's own tables.
 
-    - `visitor_organization`: the tenant's name, to tell a visitor whose page it is, when visitors may use the product
-      `product` there now; None when they may not (it's switched off, or the tenant is gone).
+    - `visitor_organization`: the tenant's name, to tell a visitor whose page it is; None when the tenant is gone.
+    - `visitors_welcome`: whether visitors may ask for something of the product `product` there now: not while it's
+      switched off. What they asked for before stays theirs to see, cancel and have forgotten.
     - `visitor_address`: names the client a request comes from, for limits: the same for two requests of one client,
       by the host's own way of knowing it behind a proxy, never by a header alone. It mustn't tell the address, since
       it's stored for a day: a hash with a key of the host's.
     - `visitor_url`: the full address of `path` (`book#link=…`) on the host's pages.
     - `visitor_email_ready`: whether the host can send email now.
-    - `email_visitor`: send one email, later and with retries. It raises nothing for an email that can't go."""
+    - `email_visitor`: send one email, later and with retries. It raises nothing for an email that can't go.
+    - `withdraw_visitor_emails`: don't send those of the tenant's emails that still wait and are about one of `about`
+      (`VisitorEmail.about`): their reader was forgotten."""
 
-    def visitor_organization(self, tenant_id: str, product: str) -> str | None: ...
+    def visitor_organization(self, tenant_id: str) -> str | None: ...
+
+    def visitors_welcome(self, tenant_id: str, product: str) -> bool: ...
 
     def visitor_address(self, request: Request) -> str: ...
 
@@ -376,6 +382,8 @@ class VisitorHost(Protocol):
     def visitor_email_ready(self) -> bool: ...
 
     def email_visitor(self, tenant_id: str, email: VisitorEmail) -> None: ...
+
+    def withdraw_visitor_emails(self, tenant_id: str, about: Collection[str]) -> None: ...
 
 
 @runtime_checkable

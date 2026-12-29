@@ -5,7 +5,7 @@ import hashlib
 import re
 import secrets
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import timedelta
 from pathlib import Path
 
@@ -90,6 +90,10 @@ class RecordingOutbox:
             for value in message.values.values():
                 for code in re.findall(r"#code=([^\s&]+)", str(value)):
                     self.on_code(code)
+
+    def withdraw(self, kind: str, about: Collection[str], *, organization_id: uuid.UUID | None) -> None:
+        self.sent = [m for m in self.sent if (m.kind, m.organization_id) != (kind, organization_id)
+                     or m.about not in about]  # fmt: skip
 
     def last(self, kind: str) -> OutgoingEmail:
         found = [message for message in self.sent if message.kind == kind]
