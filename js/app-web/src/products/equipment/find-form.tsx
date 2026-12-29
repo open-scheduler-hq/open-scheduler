@@ -21,6 +21,7 @@ import { useI18n } from '../../i18n/provider';
 import { DayField, TimeField } from '../../ui/day-field';
 import { Field, SelectField } from '../../ui/field';
 import { FLOATING } from '../../ui/floating';
+import { NARROWEST } from '../../ui/plan-page';
 import type { EquipmentData } from './data';
 import { NameField } from './name-field';
 import { CategoryIcon } from './parts';
@@ -144,7 +145,15 @@ function NarrowForm(props: FindFormProps) {
         <Typography id={title} variant="h2">
           {t('app.equipment.find.search')}
         </Typography>
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 11fr) minmax(0, 9fr)', gap: 2 }}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 11fr) minmax(0, 9fr)',
+            gap: 2,
+            // On the narrowest phones a day would be cut beside its time: each has its own line.
+            [`@media ${NARROWEST}`]: { gridTemplateColumns: 'minmax(0, 1fr)' },
+          }}
+        >
           <Times {...props} />
         </Box>
         <SiteField {...props} />

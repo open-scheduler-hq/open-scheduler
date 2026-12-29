@@ -3571,7 +3571,8 @@ in this order: the plugins' buttons, all of them, then, on a timeline, "Expand a
 "Utilization". They come back as the element gets wider. The other controls stay. Where they're still too long, "Group by"
 is no longer written before its field, though screen readers read it, a long choice in it is cut short, and the title
 may take more than one line. Below about 700 px, they may still take more than one row; a calendar's and a list's take one
-or two on a phone 360 px wide or more, and on a small one a third while something is picked or filtered.
+or two on a phone, and on a small one a third while something is picked or filtered. In an element narrower than 330 px,
+the buttons of such rows and their text are smaller.
 
 What a narrow element does:
 

@@ -32,6 +32,8 @@ export const Fold = styled('div')(({ theme }) => ({
 const LINE = 75;
 export const ONE_LINE = `@media (min-width: ${LINE}em)`;
 const NO_LINE = `@media (max-width: ${LINE - 0.01}em)`;
+/** The narrowest phones: what stands side by side on the others is cut there, or takes a row more. */
+export const NARROWEST = '(max-width: 359.95px)';
 /** From 1440 px on, that line has room for every button in every language; before, they are in a menu. */
 const ROOM = 90;
 const FULL_LINE = `@media (min-width: ${LINE}em) and (max-width: ${ROOM - 0.01}em)`;

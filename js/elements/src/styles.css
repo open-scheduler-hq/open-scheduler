@@ -920,6 +920,11 @@
   padding-inline: 8px;
 }
 
+.os-toolbar-small .os-toolbar-button {
+  padding-inline: 5px;
+  font-size: 0.875em;
+}
+
 .os-toolbar-tight .os-grouping select {
   max-width: 9rem;
   text-overflow: ellipsis;
@@ -1123,6 +1128,18 @@
 
 .os-toolbar-tight :is(.os-toolbar-controls, .os-controls, .os-nav, .os-grouping):not([hidden]) {
   display: contents;
+}
+
+/* On the narrowest phones, two rows instead of three. The choice of view keeps its text's size: Safari on an iPhone
+   zooms into one whose text is smaller than 16 px. */
+.os-toolbar-small {
+  gap: 4px;
+}
+
+.os-toolbar-small .os-period {
+  flex-basis: 6em;
+  min-width: 6em;
+  font-size: 0.875em;
 }
 
 .os-toolbar-tight .os-grouping label > span {

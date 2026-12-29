@@ -405,3 +405,74 @@ test('nobody who is off is cut off beside the Team calendar’s title, and namin
     expect.soft((await measured(page)).across, `${size?.width} px`).toBeLessThanOrEqual(0);
   }
 });
+
+for (const language of ['en', 'de'] as const) {
+  test.describe(`on the narrowest phones, in ${language}`, () => {
+    test.use({ locale: language === 'de' ? 'de-DE' : 'en-US' });
+
+    test('a calendar’s and a list’s controls take two rows, and each page of Equipment’s its own', async ({
+      page,
+    }, info) => {
+      test.skip((page.viewportSize()?.width ?? 1400) >= 600, 'a phone’s');
+      const t = textsOf(language);
+      await signIn(page, PEOPLE.alice, t);
+      const name = `Narrowest ${tagOf(language, info)}`;
+      const { organization, workspace } = await company(page, name, language);
+      const pages = [
+        [`w/${workspace}?view=calendar`, t('ui.toolbar')],
+        [`w/${workspace}?view=list`, t('ui.toolbar')],
+        ['equipment/calendar?show=calendar', t('app.equipment.plan.period')],
+        ['equipment/calendar?show=timeline', t('app.equipment.plan.period')],
+        ['equipment/all', t('app.equipment.plan.period')],
+      ] as const;
+      for (const width of [340, 320]) {
+        await page.setViewportSize({ width, height: 740 });
+        for (const [path, group] of pages) {
+          await page.goto(`/o/${organization}/${path}`);
+          const plan = await measured(page);
+          expect.soft(plan.across, `${path} at ${width}`).toBeLessThanOrEqual(0);
+          const first = page.getByRole('group', { name: group, exact: true });
+          // The elements' own bar is the group; the pages' is what holds the group of the moves.
+          const bar = path.startsWith('w/') ? first : first.locator('..');
+          const parts = await bar.locator('button:visible, select:visible, h2:visible').evaluateAll((all) =>
+            all.map((part) => {
+              const { top, height } = part.getBoundingClientRect();
+              return Math.round(top + height / 2);
+            }),
+          );
+          const said = `${path} at ${width}: ${parts}`;
+          expect.soft(parts.length, said).toBeGreaterThan(3);
+          expect.soft(new Set(parts.map((middle) => Math.round(middle / 10))).size, said).toBeLessThanOrEqual(2);
+        }
+      }
+    });
+
+    test('Find & book’s sheet cuts no day and no time', async ({ page }, info) => {
+      const viewport = page.viewportSize() ?? { width: 1400, height: 900 };
+      test.skip(viewport.width >= 600, 'a phone’s');
+      const t = textsOf(language);
+      await signIn(page, PEOPLE.alice, t);
+      const { organization } = await company(page, `Sheet ${tagOf(language, info)}`, language);
+      await page.goto(`/o/${organization}/equipment`);
+      await page.getByRole('button', { name: t('app.equipment.find.filters'), exact: true }).click();
+      const sheet = page.getByRole('dialog', { name: t('app.equipment.find.search'), exact: true });
+      const fields = sheet.locator('input[type="date"], input[type="time"]');
+      await expect(fields).toHaveCount(4);
+      for (const width of [360, 340, 320]) {
+        await page.setViewportSize({ width, height: viewport.height });
+        // How much more each would take than it has, laid out as wide as its text and its picker's button.
+        const missing = await fields.evaluateAll((all) =>
+          all.map((field) => {
+            const whole = field.cloneNode(true) as HTMLInputElement;
+            Object.assign(whole.style, { position: 'absolute', width: 'max-content', visibility: 'hidden' });
+            field.after(whole);
+            const more = whole.offsetWidth - (field as HTMLInputElement).offsetWidth;
+            whole.remove();
+            return more;
+          }),
+        );
+        expect.soft(Math.max(...missing), `${width}: ${missing}`).toBeLessThanOrEqual(0);
+      }
+    });
+  });
+}

@@ -464,6 +464,24 @@ describe('Toolbar', () => {
       expect(tight()).toBe(false);
     });
 
+    it('has smaller buttons where it wraps on the narrowest phones, and only there', () => {
+      const { items } = wideToolbar();
+      for (const name of ['Resources', 'Filter', 'Year']) {
+        const stays = document.createElement('button');
+        stays.textContent = name;
+        toolbar.controls.append(stays);
+      }
+      const small = (width: number) => {
+        room = width;
+        toolbar.render(items, 'Actions', 'More');
+        return bar().classList.contains('os-toolbar-small');
+      };
+      expect([296, 316, 336, 390].map(small)).toEqual([true, true, false, false]); // 320, 340, 360 and 414 px phones
+      room = 296;
+      toolbar.narrow = true;
+      expect(small(296)).toBe(false);
+    });
+
     it('keeps the focus on the ⋯ button as the element gets narrow and wide again', () => {
       room = 450;
       wideToolbar();

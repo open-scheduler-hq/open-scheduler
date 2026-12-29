@@ -28,6 +28,9 @@ function inPanel(target: Element | null): boolean {
   return Boolean(target?.closest?.('[role="dialog"]'));
 }
 
+/** An element narrower than this, on a phone 340 px wide or less, gets smaller buttons where its row wraps. */
+const SMALL_PX = 330;
+
 export class Toolbar {
   readonly #bar: HTMLElement;
   readonly #menu: HTMLElement;
@@ -170,7 +173,7 @@ export class Toolbar {
   #fold(): void {
     const marked = [...this.#controls.querySelectorAll<HTMLElement>('[data-fold]')];
     for (const element of [this.#actions, ...marked]) element.classList.remove('os-folded');
-    this.#bar.classList.remove('os-toolbar-tight');
+    this.#bar.classList.remove('os-toolbar-tight', 'os-toolbar-small');
     const folded: HTMLElement[] = [];
     if (!this.#narrow && !this.#bar.hidden) {
       this.#bar.classList.add('os-toolbar-measured');
@@ -190,7 +193,9 @@ export class Toolbar {
         if (button.previousElementSibling !== this.#menu) this.#menu.after(button); // moved, it would lose the focus
         button.hidden = false;
       }
-      this.#bar.classList.toggle('os-toolbar-tight', !this.#fits(folded.length > 0));
+      const tight = !this.#fits(folded.length > 0);
+      this.#bar.classList.toggle('os-toolbar-tight', tight);
+      this.#bar.classList.toggle('os-toolbar-small', tight && this.#bar.clientWidth < SMALL_PX);
       this.#bar.classList.remove('os-toolbar-measured');
       if (this.#more && folded.length === 0) this.#more.hidden = true;
     }

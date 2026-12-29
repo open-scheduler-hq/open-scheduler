@@ -11,10 +11,11 @@ import { styled } from '@mui/material/styles';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/provider';
 import { Hint } from '../../ui/hint';
-import { FREE_ROOM, ONE_LINE } from '../../ui/plan-page';
+import { FREE_ROOM, NARROWEST, ONE_LINE } from '../../ui/plan-page';
 import { movedBy, type PlanView, periodTitle } from './plan-times';
 
 /** What the page has to say of the last booking, over the plan. */
@@ -38,6 +39,7 @@ export function PlanBar<View extends PlanView>(props: {
 }) {
   const { t, tag } = useI18n();
   const { view, date, onGo } = props;
+  const narrowest = useMediaQuery(NARROWEST, { noSsr: true });
   return (
     <Box
       sx={{
@@ -49,6 +51,8 @@ export function PlanBar<View extends PlanView>(props: {
         py: 0.75,
         borderBottom: '1px solid',
         borderColor: 'divider',
+        // Two lines there too: the words keep their size and get closer to their buttons' edges.
+        [`@media ${NARROWEST}`]: { gap: 0.75, '& .MuiButton-root, & .MuiToggleButton-root': { px: 1.125 } },
       }}
     >
       <Box
@@ -84,10 +88,11 @@ export function PlanBar<View extends PlanView>(props: {
           minWidth: 0,
           order: { xs: props.views.length > 2 ? 0 : 1, sm: 0 },
           fontSize: { xs: '0.875rem', sm: '1rem' },
+          [`@media ${NARROWEST}`]: { flexBasis: '5.5rem' },
           ...(props.hint ? { [ONE_LINE]: { flex: '0 0 17rem' } } : {}),
         }}
       >
-        {periodTitle(view, date, tag)}
+        {periodTitle(view, date, tag, narrowest)}
       </Typography>
       {props.hint && (
         <Box

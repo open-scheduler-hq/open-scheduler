@@ -19,6 +19,8 @@ describe('a period', () => {
     expect(periodTitle('week', '2027-03-17', 'en')).toMatch(/^Mar 14\s*–\s*20, 2027$/);
     expect(periodTitle('week', '2027-03-17', 'de')).toMatch(/^15\.\s*–\s*21\. März 2027$/);
     expect(periodTitle('month', '2027-03-31', 'en')).toBe('March 2027');
+    expect(periodTitle('day', '2027-03-15', 'en', true)).toBe('Mon, Mar 15, 2027');
+    expect(periodTitle('day', '2027-12-15', 'de', true)).toMatch(/^Mi\., 15\. Dez\. 2027$/);
     expect(periodTitle('month', '2027-03-01', 'de')).toBe('März 2027');
   });
 

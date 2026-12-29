@@ -36,11 +36,12 @@ function daysOf(view: PlanView, day: string, tag: string): [first: string, after
   return [first, addDays(first, 7)];
 }
 
-/** The day's full date, a week's first and last day, or the month. */
-export function periodTitle(view: PlanView, day: string, tag: string): string {
+/** The day's full date, a week's first and last day, or the month; `short`: a day's names of three letters or so. */
+export function periodTitle(view: PlanView, day: string, tag: string, short = false): string {
   const format = (options: Intl.DateTimeFormatOptions) =>
     dateFormat(tag, { timeZone: 'UTC', year: 'numeric', ...options });
-  if (view === 'day') return format({ weekday: 'long', month: 'long', day: 'numeric' }).format(utc(day));
+  const names = short ? 'short' : 'long';
+  if (view === 'day') return format({ weekday: names, month: names, day: 'numeric' }).format(utc(day));
   if (view === 'month') return format({ month: 'long' }).format(utc(day));
   const [first, after] = daysOf(view, day, tag);
   return format({ month: 'short', day: 'numeric' }).formatRange(utc(first), utc(addDays(after, -1)));
