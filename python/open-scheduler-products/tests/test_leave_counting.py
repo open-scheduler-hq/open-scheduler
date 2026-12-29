@@ -479,8 +479,9 @@ def _numbers(leave: Counting, person: Any, day: str, user: str, *, status: int) 
     return leave.place.call("GET", path, status=status, user=user, params={"subject": person["id"], "date": day})
 
 
-def test_only_the_years_private_leave_counted_in_stay_hidden(leave: Counting, boss: str) -> None:
-    """With the year that holds what was left of them."""
+def test_the_years_private_leave_counted_in_stay_hidden_and_with_carry_over_the_later_ones_too(
+    leave: Counting, boss: str
+) -> None:
     anna = leave.person("Anna")
     _numbers(leave, anna, "2026-07-01", boss, status=200)  # vacation is no secret
     both = [leave.types[name]["id"] for name in ("Vacation", "Sick leave")]
@@ -491,11 +492,17 @@ def test_only_the_years_private_leave_counted_in_stay_hidden(leave: Counting, bo
     said = leave.against("Sick leave", {})
     assert said["leaves"][0]["amount"] == 2
     assert leave.balance("Vacation days", anna, "2026-07-01")["used"] == 5  # last year stays, for who may see it
-    _numbers(leave, anna, "2026-07-01", boss, status=403)
-    _numbers(leave, anna, "2027-03-10", boss, status=200)
-    path = f"/quotas/{leave.quota['id']}"
+    path, days = f"/quotas/{leave.quota['id']}", ("2026-07-01", "2027-03-10", "2028-03-10")
+    for day in days:
+        _numbers(leave, anna, day, boss, status=403)
+    without = {"carry_over": None}
+    leave.place.call("PATCH", path, without, status=200)
+    for day, status in zip(days, (403, 200, 200), strict=True):
+        _numbers(leave, anna, day, boss, status=status)
+    leave.place.call("PATCH", path, {"carry_over": leave.quota["carry_over"]}, status=200)
     leave.place.call("POST", f"{path}/carry-over", {"force": True}, status=200)  # as the hourly schedule does
-    for day, status in (("2026-07-01", 403), ("2027-03-10", 403), ("2028-03-10", 200)):
+    leave.place.call("PATCH", path, without, status=200)
+    for day, status in zip(days, (403, 403, 200), strict=True):
         _numbers(leave, anna, day, boss, status=status)
     grant = {"subject": anna["id"], "amount": 1, "valid_from": "2027-01-01"}
     leave.place.call("POST", f"{path}/grants", grant, status=201)
@@ -525,16 +532,16 @@ def test_what_a_change_does_to_private_leave_is_said_to_who_may_see_it(leave: Co
 def test_a_change_from_this_year_on_says_nothing_of_the_private_leave_of_earlier_ones(
     leave: Counting, boss: str
 ) -> None:
-    """Unless days carried over from then: who has too much booked would tell of them."""
+    """Unless days carry over from them: who has too much booked would tell of them."""
     leave.person("Anna")
     both = [leave.types[name]["id"] for name in ("Vacation", "Sick leave")]
     leave.place.call("PATCH", f"/quotas/{leave.quota['id']}", {"booking_type_ids": both}, status=200)
     leave.against("Sick leave", {})
     path = f"{LEAVE_API}/types/{leave.types['Training']['id']}/allowance"
     dry = {"dry_run": "true"}
-    leave.place.call("PUT", path, leave.vacation(), status=200, user=boss, params=dry)
-    leave.place.call("POST", f"/quotas/{leave.quota['id']}/carry-over", {"force": True}, status=200)
     leave.place.call("PUT", path, leave.vacation(), status=403, user=boss, params=dry)
+    leave.place.call("PATCH", f"/quotas/{leave.quota['id']}", {"carry_over": None}, status=200)
+    leave.place.call("PUT", path, leave.vacation(), status=200, user=boss, params=dry)
 
 
 def test_a_change_tells_of_private_leave_that_counts_from_a_later_year_on(leave: Counting, boss: str) -> None:

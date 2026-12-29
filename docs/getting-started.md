@@ -1609,7 +1609,8 @@ for a planner or an admin, who may book for anyone. Answers to writes are redact
 grants, allowances, dry-run usage and quota findings show only to the subject and to users allowed
 `quota.view_private`. A refused booking still tells a planner that the subject has no room left, without the
 numbers. When a plugin has a private type join or leave a quota as of a day (`counted_days`), that holds for the periods
-with such days and for those that hold what was left of them; the others show.
+with such days. With carry-over it holds for every later period too, since what is left goes on from each to the next;
+without it, the later ones show.
 
 **Publishing** asks for more. Making a private type public, making a private field public, or removing a private
 field (whose stored values would show if a public field took its key) asks `workspace.view_private` as well as

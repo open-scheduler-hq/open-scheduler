@@ -396,11 +396,18 @@ that.
 its types' privacy as it is now, and its grants. No booking is looked at, so hiding a number doesn't tell whether there
 was a private booking.
 - **A period's numbers** (its balance, a finding, a line of a dry run) tell when a private type counts on one of its
-  days. So do those of a later period that holds what was left of such a day: a grant valid in it was carried over from
-  that period, or was valid on that day already. A rest that runs out with its period is carried on with that period's
-  own rest, so the next one tells too. One that ran out before is not in it, and the next one shows.
-- **A grant** tells when a private type counts on a day it's valid on. A carry-over also tells when one counts in the
-  period it comes from, or when it holds a rest that tells.
+  days.
+- **With carry-over, every later period's numbers tell too.** What was carried over is used first. So the more was left
+  of one period, the more is left of the next one's own days, even when the carried part itself has long run out, and
+  so on from period to period. A later period also tells when nothing was carried into it: if it showed, it would say
+  that nothing was left. That holds for the whole quota, whoever has something carried over, since that depends on
+  what they booked.
+- **Without carry-over, the later periods show.** If the quota used to carry over, they show after the last period in
+  which something carried over is valid.
+- **A grant that somebody entered** can be valid in more than one period, and then holds a rest as well: when it's
+  valid in a period that tells, the later ones it's valid in tell too.
+- **A grant itself** tells when a private type counts on a day it's valid on. A carry-over also tells when the period it
+  comes from does.
 - **An own allowance** tells when a private type counts in the current period or later. It says nothing of what was
   used.
 - **Lists** leave out the grants that tell. Naming a subject whose allowance may not be seen is 403.

@@ -1,8 +1,12 @@
 """Which of a quota's numbers tell about private bookings (M3 spec §4.5). A private booking type counts in it on some
 days, always or from or until a day (M2 spec §6.1), and every number that says something of such a day tells:
 
-- a period's, when it has such a day, and also when a grant valid in it holds what was left of one: carried over from
-  its period, or valid on it too. A rest is carried on with the period it runs out with, and tells on in the next one;
+- a period's, when it has such a day, and also when it holds what was left of an earlier period that tells. What is left
+  goes on from period to period: more of a period's own days is left where the rest it began with was larger, and that
+  depends on the private bookings before. So while the quota carries over, every period after the first one with such a
+  day tells, also one that nothing was carried into: if it showed, it would say that nothing was left. Once it carries
+  nothing over any more, they tell for as long as something carried over is valid. A grant that somebody entered holds
+  a rest too, when it's valid in more than one period;
 - a grant's: of the days it's valid on, and for a carry-over of the period it comes from;
 - an own allowance's: of the current period and those to come. It says nothing of what was used, and may hold for years.
 
@@ -16,7 +20,7 @@ from datetime import date, timedelta
 from functools import cached_property, partial
 from typing import NamedTuple
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from ..engine.counted_days import ALWAYS, Span, Spans, overlap, union, within
 from ..engine.quotas import QuotaPeriod, period_of
@@ -92,44 +96,42 @@ class PrivateDays:
 
     def period(self, days: Span) -> bool:
         """Whether the numbers of a period, or of several in a row, tell."""
-        first, last = days
-        if self.count(days):
-            return True
-        if first is None or not self.count((None, first - _DAY)):
-            return False  # no private day, or only later ones, which no earlier balance knows of
-        return any(
-            overlap([(grant.valid_from, grant.valid_until)], (first, last))
-            and (self._carried_on(grant) or self.count((grant.reach[0], first - _DAY)))
-            for grant in self._grants
-        )
+        return overlap(self._told, days)
 
     def grant(self, grant: GrantDays) -> bool:
-        return self.count(grant.reach) or (bool(self._days) and self._carried_on(grant))
+        if self.count(grant.reach):
+            return True
+        return grant.carried_from is not None and self.period((grant.carried_from, grant.valid_from - _DAY))
 
-    def _carried_on(self, grant: GrantDays) -> bool:
-        """Whether it was carried over from a period with which a grant that tells ran out: with its rest."""
-        return grant.carried_from is not None and grant.valid_from - _DAY in self._ends
-
-    @cached_property
-    def _grants(self) -> list[GrantDays]:
-        """The days of every grant that can hold a rest, a deduction doesn't; oldest first, and those alike once."""
-        columns = (QuotaGrant.carried_from, QuotaGrant.valid_from, QuotaGrant.valid_until)
-        rows = self._s.execute(
-            select(*columns)
-            .where(
-                QuotaGrant.quota_id == self._quota.id, or_(QuotaGrant.carried_from.is_not(None), QuotaGrant.amount > 0)
-            )
-            .distinct()
-            .order_by(QuotaGrant.valid_from)
-        )
-        return [GrantDays(*row) for row in rows]
+    def _whole(self, days: Span) -> Span:
+        """The periods that `days` are in."""
+        period, start_month = QuotaPeriod(self._quota.period), self._quota.year_start_month
+        first, last = (None if day is None else period_of(day, period, start_month) for day in days)
+        return first and first[0], last and last[1]
 
     @cached_property
-    def _ends(self) -> set[date]:
-        """The last days of the grants that tell. A carry-over starts after the grants whose rest it holds end."""
-        found: set[date] = set()
-        for grant in self._grants:
-            on = grant.carried_from is not None and grant.valid_from - _DAY in found
-            if grant.valid_until is not None and (on or self.count(grant.reach)):
-                found.add(grant.valid_until)
-        return found
+    def _told(self) -> Spans:
+        """The days of the periods whose numbers tell."""
+        told = union(self._whole(days) for days in self._days)
+        if not told or told[0][1] is None:
+            return told
+        since = told[0][0]
+        if self._quota.carry_over is not None:
+            return ((since, None),)
+        grants = select(QuotaGrant.valid_until).where(QuotaGrant.quota_id == self._quota.id).distinct()
+        ends = self._s.scalars(grants.where(QuotaGrant.carried_from.is_not(None)))
+        carried = [self._whole((since, end)) for end in ends if end is None or since is None or end >= since]
+        told = union([*told, *carried])
+        entered = select(QuotaGrant.valid_from, QuotaGrant.valid_until).where(QuotaGrant.quota_id == self._quota.id)
+        entered = entered.where(QuotaGrant.carried_from.is_(None), QuotaGrant.amount > 0)  # a deduction holds no rest
+        for first, last in self._s.execute(entered.distinct().order_by(QuotaGrant.valid_from)):
+            since = _first_day(told, first, last)
+            if since is not None:
+                told = union([*told, self._whole((since, last))])
+        return told
+
+
+def _first_day(spans: Spans, first: date, last: date | None) -> date | None:
+    """The first day from `first` to `last` that is in `spans`."""
+    found = (max(first, start or first) for start, end in spans if overlap([(start, end)], (first, last)))
+    return next(found, None)

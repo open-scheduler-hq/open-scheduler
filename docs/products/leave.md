@@ -264,8 +264,9 @@ current leave year, so in December it counts the whole year that is ending again
 - **When leave is booked while you read the question**, nothing is changed, and Settings asks again with the new
   numbers.
 - **Private leave** takes someone who may see it, such as HR: what the change does tells who was away. The leave years
-  in which private leave counted against an allowance keep their numbers for the person and for those who may see it. So
-  does a later year with days carried over from them. The other years show as any allowance's do.
+  in which private leave counted against an allowance keep their numbers for the person and for those who may see it.
+  **The years after them** depend on carry-over. Without it, they show as any allowance's do. With it, they stay hidden
+  as well: how many days carry over depends on how much private leave there was, and that goes on from year to year.
 
 ## Notices and emails
 

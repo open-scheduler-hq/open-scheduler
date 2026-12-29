@@ -1,6 +1,6 @@
 """Whose numbers of a quota show when a private type counted in it on some days only (M3 spec §4.5): a period with such
-days is hidden, and so is one that holds what was left of them; the others show. Frank administers the workspace but may
-not see private data, Alice may see it."""
+days is hidden, and with carry-over every later one too, since what is left goes on from each to the next; without it
+the later ones show. Frank administers the workspace but may not see private data, Alice may see it."""
 
 import uuid
 from collections.abc import Callable, Iterator
@@ -15,6 +15,7 @@ from sqlalchemy import event, select
 from open_scheduler.errors import Forbidden, ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.schemas import (
+    BalanceOut,
     BookingIn,
     BookingTypePatch,
     CarryOverIn,
@@ -26,6 +27,7 @@ from open_scheduler.schemas import (
     QuotaOut,
     QuotaPatch,
     QuotaRecomputeIn,
+    ResourceOut,
 )
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
@@ -79,20 +81,37 @@ def without_sick(s: SchedulerSession, clinic: Clinic, quota: QuotaOut, since: da
     s.quotas.update(quota.id, QuotaPatch(booking_type_ids=[clinic.leave.id]), counts_from=since)
 
 
-def off(s: SchedulerSession, clinic: Clinic, first: date, days: int = 1, *, sick: bool = False) -> None:
-    """Whole days, UTC, for Bob."""
+def off(
+    s: SchedulerSession,
+    clinic: Clinic,
+    first: date,
+    days: int = 1,
+    *,
+    sick: bool = False,
+    who: ResourceOut | None = None,
+) -> None:
+    """Whole days, UTC, for Bob unless `who` says otherwise."""
     start = datetime(first.year, first.month, first.day, tzinfo=UTC)
-    book(s, clinic.sick if sick else clinic.leave, start, start + timedelta(days=days), clinic.bob)
+    book(s, clinic.sick if sick else clinic.leave, start, start + timedelta(days=days), who or clinic.bob)
 
 
-def years(s: SchedulerSession, quota: QuotaOut) -> list[int]:
-    """The years whose balances of Bob the user is shown."""
-    days = (Y2025, Y2026, Y2027, Y2028)
-    return [d.year for d in days if [b.subject for b in s.quotas.balances(quota.id, day=d).items] == ["bob"]]
+def shown(s: SchedulerSession, quota: QuotaOut, day: date) -> dict[str, BalanceOut]:
+    """The balances the user is shown for the year of `day`, by subject."""
+    return {balance.subject: balance for balance in s.quotas.balances(quota.id, day=day).items}
+
+
+def years(s: SchedulerSession, quota: QuotaOut, subject: str = "bob") -> list[int]:
+    """The years whose balances of the subject the user is shown."""
+    return [day.year for day in (Y2025, Y2026, Y2027, Y2028) if subject in shown(s, quota, day)]
+
+
+def stop_carrying(s: SchedulerSession, quota: QuotaOut) -> None:
+    """What was carried over stays."""
+    s.quotas.update(quota.id, QuotaPatch(carry_over=None))
 
 
 def carry(s: SchedulerSession, quota: QuotaOut, period: date) -> None:
-    assert s.quotas.carry_over(quota.id, CarryOverRunIn(period=period, force=True)).created == 1
+    assert s.quotas.carry_over(quota.id, CarryOverRunIn(period=period, force=True)).created
 
 
 # --- balances -------------------------------------------------------------------------------------------------------
@@ -120,68 +139,103 @@ def test_a_private_type_that_joins_as_of_a_day_hides_what_follows(
     assert years(as_("frank"), quota) == [2025, 2026]
 
 
-@pytest.mark.parametrize(("expires", "shown"), [("P3M", [2028]), ("P1Y", [2028]), ("P13M", []), (None, [])])
-def test_a_year_that_holds_what_was_carried_over_from_private_days_is_hidden(
-    setup: SchedulerSession, clinic: Clinic, as_: Users, expires: str | None, shown: list[int]
+def test_with_carry_over_every_later_year_is_hidden_too(setup: SchedulerSession, clinic: Clinic, as_: Users) -> None:
+    """Its numbers hold what was left of the year before, and that depends on the private leave. A year before the
+    private leave holds nothing of it."""
+    quota = absences(setup, clinic, booking_type_ids=[clinic.leave.id], carry_over=SPRING)
+    off(setup, clinic, Y2028)
+    both = QuotaPatch(booking_type_ids=[clinic.leave.id, clinic.sick.id])
+    setup.quotas.update(quota.id, both, counts_from=date(2026, 1, 1))
+    without_sick(setup, clinic, quota)
+    frank = as_("frank")
+    assert (years(frank, quota), years(as_("alice"), quota)) == ([2025], [2025, 2026, 2027, 2028])
+    with pytest.raises(Forbidden, match=REFUSED):
+        frank.quotas.balances(quota.id, day=Y2028, subjects=["bob"])
+
+
+@pytest.mark.parametrize(("expires", "later"), [("P3M", [2028]), ("P1Y", [2028]), ("P13M", []), (None, [])])
+def test_what_was_carried_over_hides_its_years_also_once_the_quota_carries_nothing_over_any_more(
+    setup: SchedulerSession, clinic: Clinic, as_: Users, expires: str | None, later: list[int]
 ) -> None:
     """The rest of 2026 tells how many sick days there were."""
     quota = absences(setup, clinic, carry_over=CarryOverIn(expires_after=expires))
     off(setup, clinic, Y2026, 3, sick=True)
     off(setup, clinic, Y2027)
     without_sick(setup, clinic, quota)
-    assert years(as_("frank"), quota) == [2027, 2028]  # nothing is carried over yet
     carry(setup, quota, Y2026)
-    assert setup.quotas.balances(quota.id, day=Y2027, subjects=["bob"]).items[0].carried_over == 7
-    assert years(as_("frank"), quota) == shown
-    setup.quotas.update(quota.id, QuotaPatch(carry_over=None))  # what was carried over stays
-    assert years(as_("frank"), quota) == shown
+    assert shown(setup, quota, Y2027)["bob"].carried_over == 7
+    assert years(as_("frank"), quota) == []
+    stop_carrying(setup, quota)
+    assert years(as_("frank"), quota) == later
+    assert as_("frank").quota_grants.list(quota.id).items == []
 
 
-@pytest.mark.parametrize(("expires", "carried", "shown"), [("P3M", 9, [2027, 2028]), ("P1Y", 16, [2028])])
-def test_a_rest_that_is_carried_on_stays_hidden_and_one_that_ran_out_does_not(
-    setup: SchedulerSession, clinic: Clinic, as_: Users, expires: str, carried: int, shown: list[int]
+def test_what_is_carried_on_tells_of_the_private_leave_of_years_before(
+    setup: SchedulerSession, clinic: Clinic, as_: Users, db: Database
 ) -> None:
-    """Sick leave counted in 2025. 2027 holds the rest of 2026: with what was left of 2025, if that hadn't run out."""
-    quota = absences(setup, clinic, carry_over=CarryOverIn(expires_after=expires))
+    """Bob and Chris took the same leave, but Bob was ill in 2025. The rest of 2025 is used before the days of 2026, so
+    more of these is left where that rest was larger, though it ran out long before the year did."""
+    quota = absences(setup, clinic, carry_over=SPRING)
+    people = (clinic.bob, clinic.chris)
+    for who in people:
+        off(setup, clinic, date(2025, 3, 3), who=who)
     off(setup, clinic, Y2025, 3, sick=True)
-    off(setup, clinic, Y2026)
     without_sick(setup, clinic, quota, date(2026, 1, 1))
     carry(setup, quota, Y2025)
+    for who in people:
+        off(setup, clinic, date(2026, 2, 2), 8, who=who)
     carry(setup, quota, Y2026)
-    assert setup.quotas.balances(quota.id, day=Y2027, subjects=["bob"]).items[0].carried_over == carried
-    assert years(as_("frank"), quota) == shown
-    grants = as_("frank").quota_grants.list(quota.id).items
-    assert [int(grant.amount) for grant in grants] == ([carried] if 2027 in shown else [])
+    rests = {name: int(balance.carried_over) for name, balance in shown(as_("alice"), quota, Y2027).items()}
+    assert (rests["bob"], rests["chris"]) == (8, 10)
+    for later in ([], [2028]):
+        frank = as_("frank")
+        assert (years(frank, quota), years(frank, quota, "chris")) == (later, later)
+        assert frank.quota_grants.list(quota.id).items == []
+        stop_carrying(setup, quota)
+    with db.session("acme") as s:
+        rows = s.scalars(select(Event).where(Event.subject_kind == "quota_grant"))
+        assert {(row.facts or {})["counts_private"] for row in rows} == {True}
 
 
-def test_a_rest_stays_hidden_for_as_many_years_as_it_is_carried_on(
+def test_a_year_nothing_was_carried_into_does_not_show_that_nothing_was_left(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
-    quota = absences(setup, clinic, carry_over=CarryOverIn(expires_after="P1Y"))
-    off(setup, clinic, date(2024, 6, 3), 3, sick=True)
-    for year in (Y2025, Y2026):
-        off(setup, clinic, year)
-    without_sick(setup, clinic, quota, date(2025, 1, 1))
-    for period in (date(2024, 6, 1), Y2025, Y2026):
-        carry(setup, quota, period)
-    assert setup.quotas.balances(quota.id, day=Y2027, subjects=["bob"]).items[0].carried_over == 7 + 9 + 9
-    assert years(as_("frank"), quota) == [2028]
+    """Six of the ten days were sick days. If the next year showed, it would say that all ten were used."""
+    quota = absences(setup, clinic, per="workspace", carry_over=SPRING)
+    off(setup, clinic, Y2026, 4)
+    off(setup, clinic, date(2026, 7, 1), 6, sick=True)
+    without_sick(setup, clinic, quota)
+    assert setup.quotas.carry_over(quota.id, CarryOverRunIn(period=Y2026)).created == 0
+    assert (years(as_("frank"), quota, ""), years(as_("alice"), quota, "")) == ([], [2025, 2026, 2027, 2028])
 
 
-def test_a_grant_that_private_leave_could_use_hides_the_later_year_it_lasts_into(
+def test_a_grant_that_private_leave_could_use_hides_the_later_years_it_lasts_into(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:
-    """What is left of it in 2027 depends on the sick days of 2026. A deduction holds nothing that could be left."""
+    """What is left of it in 2027 depends on the sick days of 2026, and what is then left of a grant that lasts from
+    2027 into 2028 depends on that. A deduction holds nothing that could be left."""
     quota = absences(setup, clinic)
     off(setup, clinic, Y2027)
     without_sick(setup, clinic, quota)
-    less = QuotaGrantIn(subject="bob", amount=Decimal(-2), valid_from=Y2026)
-    setup.quota_grants.create(quota.id, less)
-    later = QuotaGrantIn(subject="bob", amount=Decimal(2), valid_from=NEW_YEAR)
-    setup.quota_grants.create(quota.id, later)
+
+    def enter(amount: int, first: date, last: date | None = None) -> None:
+        grant = QuotaGrantIn(subject="bob", amount=Decimal(amount), valid_from=first, valid_until=last)
+        setup.quota_grants.create(quota.id, grant)
+
+    enter(-2, Y2026)
+    enter(2, Y2026, date(2026, 12, 31))
+    enter(2, NEW_YEAR)
     assert years(as_("frank"), quota) == [2027, 2028]
-    bonus = QuotaGrantIn(subject="bob", amount=Decimal(2), valid_from=Y2026, valid_until=date(2027, 1, 31))
-    setup.quota_grants.create(quota.id, bonus)
+    enter(2, Y2026, date(2027, 1, 31))
+    assert years(as_("frank"), quota) == []
+
+
+def test_a_grant_hides_no_year_after_it_has_run_out(setup: SchedulerSession, clinic: Clinic, as_: Users) -> None:
+    quota = absences(setup, clinic)
+    off(setup, clinic, Y2028)
+    without_sick(setup, clinic, quota, date(2026, 1, 1))
+    grant = QuotaGrantIn(subject="bob", amount=Decimal(2), valid_from=Y2025, valid_until=date(2027, 1, 31))
+    setup.quota_grants.create(quota.id, grant)
     assert years(as_("frank"), quota) == [2028]
 
 
@@ -205,7 +259,7 @@ def test_it_goes_by_what_is_private_now(setup: SchedulerSession, clinic: Clinic,
 
 
 def test_it_looks_at_no_booking(setup: SchedulerSession, clinic: Clinic, db: Database) -> None:
-    quota = absences(setup, clinic, carry_over=SPRING)
+    quota = absences(setup, clinic)
     without_sick(setup, clinic, quota)
     ran: list[str] = []
 
