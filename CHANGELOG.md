@@ -50,8 +50,9 @@ differently there too: see the end of Changed, and Fixed.
   `GET /equipment/find`.
 - **Equipment & rooms: booking links.** People without an account book an item or a room, or ask for it, from a link
   or a QR code. They confirm by email, and see or cancel the booking on a page of their own, where they can also delete
-  their data; for another time they ask again. Without an email server every such booking needs approval. Products
-  migration 0006.
+  their data; for another time they ask again. Without an email server every such booking needs approval. Settings →
+  "Booking links" lists every link and says why one doesn't work: it's off, it has ended, its category is archived, or
+  the item needs a qualification. Products migration 0006.
 - **Equipment & rooms: move over from Snipe-IT.** "Import a CSV file" in the Catalogue takes Snipe-IT's own export of its
   assets as it is, sorts them into categories and places, and leaves out archived ones and everything about people.
 - **Equipment & rooms: a CSV file can hold items of several categories**; categories and places that are missing are
@@ -515,8 +516,9 @@ differently there too: see the end of Changed, and Fixed.
   calendar feeds, service mode and an assistant's reading tools; one whose proposal can't be kept is told when to try
   again. An email or webhook sent meanwhile isn't sent twice, a reminder or another background job runs a minute later
   instead of being lost, and an AI answer you paid for is kept: a described booking still opens, and a workspace's setup
-  finishes once the import ends. On PostgreSQL bookings go on during an import, and adding a category doesn't wait for
-  the check of one.
+  finishes once the import ends. "Delete my data" on a visitor's page says that the server is busy, not that it's done,
+  while an email to them could still go. On PostgreSQL bookings go on during an import, and adding a category doesn't
+  wait for the check of one.
 - **On PostgreSQL, a booking of several items no longer fails, or ends an import**, when the import changes the same
   items. Two imports into the same category or type take turns.
 - On PostgreSQL, adding, editing or importing people no longer fails when at that moment somebody asks for leave under a
