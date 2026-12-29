@@ -269,7 +269,8 @@ current leave year, so in December it counts the whole year that is ending again
   **The years after them** depend on carry-over. Without it, they show as any allowance's do. With it, they stay hidden
   as well: how many days carry over depends on how much private leave there was, and that goes on from year to year.
   Turning carry-over off then takes someone who may see private leave too, and a year in which days carried over still
-  count stays hidden.
+  count stays hidden. A grant added in Advanced that lasts from a year with private leave into later ones hides
+  those for its person, also without carry-over.
 
 ## Notices and emails
 
