@@ -143,7 +143,7 @@ describe('the Catalogue’s views', () => {
   ])('draws the view of %j, the page’s heading its name', async (search, english, german) => {
     const en = renderApp(`/o/a/equipment/catalogue${search}`, adminWorld());
     expect(await screen.findByRole('heading', { level: 1, name: english })).toBeTruthy();
-    expect(document.title).toBe(`${english} · Open Scheduler`);
+    await waitFor(() => expect(document.title).toBe(`${english} · Open Scheduler`));
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
     expect(screen.queryByRole('heading', { level: 2, name: english })).toBeNull();
     en.unmount();

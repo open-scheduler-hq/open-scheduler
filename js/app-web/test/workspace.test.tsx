@@ -257,7 +257,7 @@ describe('a workspace', () => {
     await screen.findByRole('alert');
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading.textContent).toBe('Workspace');
-    expect(document.title).not.toContain('Loading');
+    await waitFor(() => expect(document.title).toBe('Workspace · Open Scheduler')); // it follows the heading
   });
 
   it('opens the booking form in a dialog, which Escape and the form close', async () => {
