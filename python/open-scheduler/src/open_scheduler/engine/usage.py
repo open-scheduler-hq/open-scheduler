@@ -11,6 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from .calendars import Calendar, HolidayLookup, valued_working_time
+from .counted_days import ALWAYS, holds
 from .holidays import holiday_names
 from .intervals import Interval, intersect, normalize, subtract
 from .localtime import MINUTES_PER_DAY, at, local_date
@@ -37,10 +38,11 @@ def booking_usage(
 ) -> dict[str, dict[date, Decimal]]:
     """What `booking` uses of `quota`, per subject and local date in `tz`; dates that use nothing are left out.
 
-    Only active bookings of the quota's types use it. Subjects: each resource, on its own calendar (`per: resource`);
-    the user it's for (`per: user`, none for nobody), each of that user's `groups` the quota covers (`per: group`: the
-    booking counts whole in every one) or `""` (`per: workspace`), working when any of the booking's resources works.
-    A resource without a calendar, or missing from `calendars`, works all the time.
+    Only active bookings of the quota's types use it, on the days their type counts (`QuotaSpec.days_of`). Subjects:
+    each resource, on its own calendar (`per: resource`); the user it's for (`per: user`, none for nobody), each of that
+    user's `groups` the quota covers (`per: group`: the booking counts whole in every one) or `""` (`per: workspace`),
+    working when any of the booking's resources works. A resource without a calendar, or missing from `calendars`, works
+    all the time.
 
     `groups`: the groups of the user it's for. Only a quota `per: group` reads them, and it raises without them: a
     caller that didn't look them up must not let a booking past its limit.
@@ -50,7 +52,8 @@ def booking_usage(
     whole), and the user's, a group's or the workspace's usage adds up each resource's share instead of counting the
     time once.
     """
-    if not booking.active or booking.booking_type_id not in quota.booking_type_ids:
+    counts_on = quota.days_of(booking.booking_type_id)
+    if not booking.active or not counts_on:
         return {}
     resources = list(dict.fromkeys(allocation.resource_id for allocation in booking.allocations))
     counted: dict[str, list[Calendar | None]]
@@ -79,7 +82,10 @@ def booking_usage(
         distinct = list({id(calendar): calendar for calendar in group}.values())
         key = tuple(id(calendar) for calendar in distinct)
         if key not in measured:
-            measured[key] = _measure(quota.unit, booking.start, booking.end, distinct, tz, holidays)
+            days = _measure(quota.unit, booking.start, booking.end, distinct, tz, holidays)
+            if counts_on != ALWAYS:
+                days = {day: amount for day, amount in days.items() if holds(counts_on, day)}
+            measured[key] = days
         return measured[key]
 
     if quota.weight == "share" and quota.unit in (QuotaUnit.HOURS, QuotaUnit.WORKING_HOURS):

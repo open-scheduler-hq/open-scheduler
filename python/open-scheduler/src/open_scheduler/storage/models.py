@@ -455,6 +455,9 @@ class Quota(MainEntity, Base):
 
     `booking_type_ids` is a JSON list of id strings, `group_ids` one of the host's group ids: the groups a quota
     `per: group` covers (M8 spec §14.9). It's empty for every other quota, and for one whose groups were all deleted.
+    `counted_days` holds the days a type counts on, for one that doesn't always (`engine.counted_days`): by its id, a
+    list of `[first day, last day]`, null for no bound. A type that's in it but no longer in `booking_type_ids` left the
+    quota on a day, and counts before that.
     """
 
     __tablename__ = "os_quota"
@@ -474,6 +477,7 @@ class Quota(MainEntity, Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     name: Mapped[str] = mapped_column(String(200))
     booking_type_ids: Mapped[list[str]] = mapped_column(JSONType, default=list)
+    counted_days: Mapped[dict[str, list[list[str | None]]]] = mapped_column(JSONType, default=dict, server_default="{}")
     unit: Mapped[str] = mapped_column(String(16))
     per: Mapped[str] = mapped_column(String(16))
     group_ids: Mapped[list[str]] = mapped_column(JSONType, default=list, server_default="[]")
@@ -486,6 +490,11 @@ class Quota(MainEntity, Base):
     weight: Mapped[str] = mapped_column(String(16), default="time", server_default="time")  # M8 spec §4.4
     balances: Mapped[str] = mapped_column(String(16), default="everyone", server_default="everyone")  # M8 spec §4.5
     prototype: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # M10 spec §3.6
+
+    @property
+    def counted_type_ids(self) -> list[str]:
+        """The types it counts on some day: `booking_type_ids`, then those that left it as of a day."""
+        return list(dict.fromkeys([*self.booking_type_ids, *sorted(self.counted_days)]))
 
 
 class QuotaAllowance(Record, Base):

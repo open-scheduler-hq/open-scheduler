@@ -7,12 +7,13 @@ service stores it and passes it back in here.
 import heapq
 from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
+from .counted_days import ALWAYS, Spans
 from .prorate import Employment, ProRate, pro_rated
 from .rules import OnViolation
 
@@ -90,7 +91,8 @@ class QuotaSpec:
     """A quota as the engine sees it (spec §6.1; M8 spec §4.2–§4.5). `allowance` None: each subject has only what
     grants give. `pro_rate`: how a resource's allowance shrinks with its employment; `weight`: whether hours count a
     booking's share of each resource's capacity; `carry_over`: what's left of a period that moves into the next;
-    `balances`: who may read a subject's balance; `group_ids`: the groups a quota `per: group` covers."""
+    `balances`: who may read a subject's balance; `group_ids`: the groups a quota `per: group` covers; `counted_days`:
+    the days a type counts on, for one that doesn't always, also of types that are no longer in `booking_type_ids`."""
 
     id: str
     name: str
@@ -106,6 +108,12 @@ class QuotaSpec:
     carry_over: CarryOver | None = None
     balances: Literal["everyone", "own"] = "everyone"
     group_ids: frozenset[str] = frozenset()
+    counted_days: Mapping[str, Spans] = field(default_factory=dict[str, Spans])
+
+    def days_of(self, booking_type_id: str) -> Spans:
+        """The days on which bookings of the type count; none for a type the quota never counted."""
+        always = ALWAYS if booking_type_id in self.booking_type_ids else ()
+        return self.counted_days.get(booking_type_id, always)
 
 
 def period_of(day: date, period: QuotaPeriod, year_start_month: int = 1) -> Period | None:
