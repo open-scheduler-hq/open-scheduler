@@ -37,6 +37,7 @@ from open_scheduler.schemas import AllocationIn, Amount, BookingIn, BookingOut, 
 from open_scheduler.secrets import SecretStore
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import database_busy
+from open_scheduler.storage.models import Booking
 from open_scheduler.storage.tenant import OSSession
 
 from ...models import BookingLinkRow, VisitRow
@@ -671,11 +672,15 @@ def _alike(visit: VisitRow) -> Select[VisitRow]:
 
 def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> tuple[Forgotten, list[str]]:
     """In the write that is running, with the ids of the visits it empties (for `take_back_late`). The rows are taken in
-    one order, so that two of one person at once wait for each other."""
+    one order, so that two of one person at once wait for each other; then all their bookings, before the first is
+    called off. What staff does with one of them is over then, and this goes by what came of it."""
     held = list(s.scalars(_alike(visit).with_for_update().execution_options(populate_existing=True)))
     rows = [row for row in held if _one_person(visit, row)]
     if visit not in rows:
         raise VisitGone  # forgotten meanwhile
+    theirs = [row.booking_id for row in rows if row.booking_id is not None]
+    ordered = select(Booking).where(Booking.id.in_(theirs)).order_by(Booking.id)
+    s.scalars(ordered.with_for_update(key_share=True).execution_options(populate_existing=True)).all()
     bookings, gone = _bookings_of(session, rows), list[VisitRow]()
     for row in rows:
         booking = bookings.get(row.id)

@@ -131,6 +131,87 @@ def test_a_request_confirmed_while_its_person_deletes_their_data_leaves_nothing(
     assert kept(front) == 0 and {b["status"] for b in front.bookings()} == {"cancelled"}
 
 
+def staff(front: Front, booking: str, action: str) -> tuple[int, Any]:
+    answer = front.shop.place.client.post(
+        f"/v1/bookings/{booking}/{action}", json={}, headers={"X-User": "ada", "X-Tenant": "acme"}
+    )
+    return answer.status_code, answer.json()
+
+
+def two_loans(front: Front, limited: bool) -> tuple[str, list[str]]:
+    """A visitor's page, and the ids of the two bookings they made, the first one first; with `limited`, a limit that
+    counts both."""
+    if limited:
+        limit = {"workspace_id": front.shop.workspace, "unit": "hours", "per": "workspace", "period": "week"}
+        counted = {"booking_type_ids": [front.shop.booking_types["loan"]], "name": "Loans", "allowance": 100}
+        front.shop.call("POST", "/quotas", {**limit, **counted}, status=201)
+    camera = front.shop.item("Camera", "loan")
+    link = front.code(camera, needs_approval=False)
+    visit = front.confirmed(link, camera)
+    front.confirmed(link, camera, ELEVEN, NOON)
+    return visit, [b["id"] for b in sorted(front.bookings(), key=lambda b: str(b["start"]))]
+
+
+@pytest.mark.parametrize("limited", [True, False], ids=["a limit counts them", "no limit"])
+def test_a_booking_cancelled_by_staff_while_its_visitor_deletes_their_data(
+    front: Front, db: Database, monkeypatch: pytest.MonkeyPatch, limited: bool
+) -> None:
+    """The deletion has called off the first of two when staff cancels the second: staff waits, then hears that it's
+    cancelled. When the deletion came to its bookings one by one, staff held the second and waited for the limit,
+    and the visitor got an error."""
+    if db.dialect_name != "postgresql":
+        pytest.skip("PostgreSQL only: SQLite runs one write at a time")
+    visit, [_, second] = two_loans(front, limited)
+    there, done, waited = threading.Event(), threading.Event(), list[bool]()
+    real = visits._call_off  # pyright: ignore[reportPrivateUsage]
+
+    def gated(session: SchedulerSession, booking_id: uuid.UUID) -> None:
+        real(session, booking_id)
+        if not waited:
+            with session.write() as s:
+                waited.append(holds_up(db, s, there, done))
+
+    def cancelling() -> Any:
+        there.wait(10)
+        try:
+            return staff(front, second, "cancel")
+        finally:
+            done.set()
+
+    monkeypatch.setattr(visits, "_call_off", gated)
+    outcomes = at_once(forgetting(front, visit), cancelling)
+    assert refusals(outcomes) == []
+    [(status, answer)] = [outcome for outcome in outcomes if isinstance(outcome, tuple)]
+    assert (waited, status, answer["code"]) == ([True], 409, "booking.invalid_transition")
+    assert kept(front) == 0 and [b["status"] for b in front.bookings()] == ["cancelled"] * 2
+
+
+@pytest.mark.parametrize("action", ["cancel", "check-out"])
+def test_deleting_ones_data_waits_for_what_staff_does_with_a_booking(front: Front, db: Database, action: str) -> None:
+    """It goes by what it finds then: a booking staff has cancelled is nothing in its way, and one they have handed out
+    keeps its person until it's back. It answered "nothing to cancel" instead, and deleted nothing."""
+    if db.dialect_name != "postgresql":
+        pytest.skip("PostgreSQL only: SQLite runs one write at a time")
+    visit, [first, _] = two_loans(front, True)
+    front.clock.at = front.clock.at.replace(day=15, hour=8)  # an hour before the first
+    there, outcomes = threading.Event(), list[Any]()
+
+    def work() -> None:
+        outcomes.extend(at_once(forgetting(front, visit)))
+
+    deleting = threading.Thread(target=work)
+    with front.shop.place.session() as session, session.write() as s:
+        acts = {"cancel": session.bookings.cancel, "check-out": session.handover.check_out}
+        acts[action](uuid.UUID(first))
+        deleting.start()
+        assert holds_up(db, s, there)
+    deleting.join(20)
+    out = action == "check-out"
+    assert outcomes == [visits.Forgotten(stays=out, later=int(out))]
+    assert kept(front) == int(out)
+    assert sorted(b["status"] for b in front.bookings()) == ["cancelled", "confirmed" if out else "cancelled"]
+
+
 def links_are_held(front: Front) -> bool:
     """Whether some transaction holds the links' rows now."""
     held = select(BookingLinkRow.id).with_for_update(nowait=True)
