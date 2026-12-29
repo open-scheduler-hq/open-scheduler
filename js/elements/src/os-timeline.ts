@@ -430,6 +430,8 @@ export class OsTimeline extends HTMLElement {
   #axisWas: number | undefined;
   /** The time axis when the user took hold of a bar (`#daysMoved`). */
   #heldAt: AxisPlace | undefined;
+  /** The axis got another width while a bar was held: the period is opened for it once it's let go. */
+  #refitLater = false;
   /** How wide the rows' scrollbar was when it last showed. */
   #scrollbar: number | undefined;
   #rangeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1163,6 +1165,11 @@ export class OsTimeline extends HTMLElement {
       eventDragStart: this.#holdAxis,
       eventResizeStart: this.#holdAxis,
       dragCreateStart: this.#holdAxis,
+      afterEventDrop: this.#barLetGo,
+      eventDragAbort: this.#barLetGo,
+      eventDragReset: this.#barLetGo,
+      eventResizeEnd: this.#barLetGo,
+      afterDragCreate: this.#barLetGo,
     });
     // What a row shows depends on the bars it holds: a change to them applies the filter again (M5 spec §8.1).
     scheduler.eventStore.on('change', this.#refilterSoon);
@@ -1648,6 +1655,12 @@ export class OsTimeline extends HTMLElement {
     window.addEventListener('pointermove', this.#pointerMoved, true);
   };
 
+  /** A drag, a resize or a drawing ended, also one that was taken back. */
+  #barLetGo = (): void => {
+    // Once Bryntum, which says so in the midst of it, is done with the bar.
+    if (this.#refitLater) setTimeout(() => this.#refit());
+  };
+
   #pointerMoved = (): void => {
     if (this.#scheduler && gestureOn(this.#scheduler)) this.#checkHeld(this.#scheduler);
     else window.removeEventListener('pointermove', this.#pointerMoved, true);
@@ -1655,11 +1668,13 @@ export class OsTimeline extends HTMLElement {
 
   /**
    * Opens the period again for the axis's width now, unless the user scrolled on: then a week whose days get another
-   * width keeps the first one on screen. Not while the user holds a bar over the days.
+   * width keeps the first one on screen. While the user holds a bar over the days, only once they let go of it.
    */
   #refit(): void {
     const scheduler = this.#scheduler;
-    if (!scheduler || !this.#roomy(scheduler) || gestureOn(scheduler)) return;
+    if (!scheduler || !this.#roomy(scheduler)) return;
+    this.#refitLater = gestureOn(scheduler) !== undefined;
+    if (this.#refitLater) return;
     const opened = this.#unmoved();
     // The width may change again on the way there: a window dragged by its edge does with every step.
     const first = this.#moving ? this.#heading : this.#visible?.start;

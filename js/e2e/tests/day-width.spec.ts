@@ -303,7 +303,9 @@ test('Bryntum’s own days share the axis too', async ({ page }) => {
   expect(wide).toBeGreaterThanOrEqual(75);
 });
 
-test('a bar held as the window gets narrower keeps its days until it’s let go', async ({ page }) => {
+test('a bar held as the window gets narrower keeps its days until it’s let go; then the week shares the axis', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 2600, height: 800 });
   await dressedFrom(page, WIDE);
   await open(page, 'locale=en&view=week&date=2027-01-12');
@@ -318,24 +320,40 @@ test('a bar held as the window gets narrower keeps its days until it’s let go'
   await page.reload();
   const target = await bar(page, made, RESOURCE);
   await expect(target).toBeVisible();
-  await settles(page);
-  try {
-    const from = await stillCenter(page, target);
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(from.x + 144, from.y, { steps: 8 });
-    await page.mouse.move(from.x + 288, from.y, { steps: 8 });
+  const [, , narrow] = await (async () => {
     await resized(page, 2150);
-    expect((await days(page))[2]).toBe(288);
-    const written = nextWrite(page, 'PATCH');
-    await page.mouse.up();
-    const { start } = (await (await written).json()) as Booking;
-    expect(new Date(start).toISOString()).toBe('2027-01-13T09:00:00.000Z');
-    // The bar just dropped stays in sight; the next new width shares the axis.
-    await settles(page);
-    expect((await days(page))[2]).toBe(288);
-    await resized(page, 2140);
-    expect((await days(page)).slice(0, 2)).toEqual(['2027-01-10', '2027-01-17']);
+    return days(page);
+  })();
+  expect(narrow).toBeLessThan(288);
+  try {
+    // Moved by a day, then made a day longer; Escape lets go of a bar too.
+    for (const gesture of ['move', 'resize', 'escape'] as const) {
+      await resized(page, 2600);
+      expect((await days(page))[2], gesture).toBe(288);
+      const from = await stillCenter(page, target);
+      const { x, width } = await box(target);
+      const at = gesture === 'resize' ? x + width - 4 : from.x;
+      await page.mouse.move(at, from.y);
+      await page.mouse.down();
+      await page.mouse.move(at + 144, from.y, { steps: 8 });
+      await page.mouse.move(at + 288, from.y, { steps: 8 });
+      await resized(page, 2150);
+      expect((await days(page))[2], gesture).toBe(288);
+      if (gesture === 'escape') {
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+      } else {
+        const written = nextWrite(page, 'PATCH');
+        await page.mouse.up();
+        const { start, end } = (await (await written).json()) as Booking;
+        expect([start, end].map((moment) => new Date(moment).toISOString().slice(0, 13))).toEqual(
+          gesture === 'move' ? ['2027-01-13T09', '2027-01-13T12'] : ['2027-01-13T09', '2027-01-14T12'],
+        );
+      }
+      await settles(page);
+      expect(await days(page), gesture).toEqual(['2027-01-10', '2027-01-17', narrow]);
+      await expect(target).toBeInViewport();
+    }
   } finally {
     expect((await page.request.delete(`/scheduler/v1/bookings/${made.id}`)).status()).toBe(204);
   }
