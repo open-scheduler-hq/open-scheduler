@@ -315,6 +315,74 @@ describe('a link that leads nowhere', () => {
   });
 });
 
+describe('a link that ends while its page is open', () => {
+  /** The link as it stands: `end` switches it off, or gives it a new address. */
+  function ending(link = linkShown(), routes: Record<string, Handler> = {}) {
+    let ended = false;
+    const gone = () => refused(404, 'products.link_gone');
+    const live =
+      (answer: Handler): Handler =>
+      (request) =>
+        ended ? gone() : answer(request);
+    const api = visiting(link, {
+      [ROUTES.link]: live(() => json(link)),
+      [ROUTES.times]: live(() => json({ spans: [stretch('08:30', '12:00')] })),
+      [ROUTES.items]: live(() => json(freeItems())),
+      [ROUTES.ask]: gone,
+      ...routes,
+    });
+    return { api, end: () => (ended = true) };
+  }
+  /** The page says so, and a keyboard goes on from there. */
+  async function nowhere() {
+    const heading = await screen.findByRole('heading', { level: 1, name: 'This booking link isn’t in use' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  }
+
+  it('says so when the visitor asks', async () => {
+    const { api, end } = ending();
+    renderApp(PAGE, api);
+    await screen.findByText('It’s free then.');
+    fill('Vera', 'vera@x.example', '');
+    end();
+    press('Request');
+    await nowhere();
+    expect(screen.queryByLabelText('Your name')).toBeNull();
+  });
+
+  it('says so when they look at another day', async () => {
+    const { api, end } = ending();
+    renderApp(PAGE, api);
+    await screen.findByText('It’s free then.');
+    end();
+    await setDay(screen.getByLabelText('Start day'), '2027-03-16');
+    await nowhere();
+  });
+
+  it('says so in place of a category’s dialog', async () => {
+    const { api, end } = ending(linkShown({ kind: 'category', name: 'Cameras', item_id: null }));
+    renderApp(PAGE, api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Book Camera' }));
+    await screen.findByRole('dialog');
+    fill('Vera', 'vera@x.example', '');
+    end();
+    press('Request');
+    await nowhere();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps the page when only the item isn’t the link’s any more', async () => {
+    const { api } = ending();
+    renderApp(PAGE, api);
+    await screen.findByText('It’s free then.');
+    fill('Vera', 'vera@x.example', '');
+    press('Request');
+    await waitFor(() => expect(sentTo(api.requests, ROUTES.link)).toHaveLength(2));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect((screen.getByLabelText('Your name') as HTMLInputElement).value).toBe('Vera');
+  });
+});
+
 describe('a link to a category', () => {
   const category = linkShown({
     kind: 'category',

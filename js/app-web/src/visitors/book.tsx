@@ -10,7 +10,7 @@ import Typography from '@mui/material/Typography';
 import { browserZone, type Problem } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { unwrap } from '../api/problems';
+import { problemOf, unwrap } from '../api/problems';
 import type { components } from '../api/products-schema';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
@@ -71,6 +71,17 @@ export function Waiting(props: { title: string; loading: boolean; problem: Probl
   );
 }
 
+/** The link was switched off, ended or replaced, or this item isn't one of its any more. */
+const isGone = (problem: Problem | null) => problem?.code === 'products.link_gone';
+
+/** Calls `onGone` when the server says so of a link whose page is open. */
+function useGone(problem: Problem | null, onGone: () => void) {
+  const gone = isGone(problem);
+  useEffect(() => {
+    if (gone) onGone();
+  }, [gone, onGone]);
+}
+
 function Opened(props: { code: string }) {
   const { code } = props;
   const { visitors } = useClients();
@@ -78,13 +89,11 @@ function Opened(props: { code: string }) {
     (signal) => unwrap(visitors.POST('/v1/plugins/products/visitors/link', { body: { link: code }, signal })),
     [visitors, code],
   );
-  if (link.problem?.code === 'products.link_gone') {
-    return <NoPage title="app.visitor.book.gone" text="app.visitor.book.goneText" />;
-  }
+  if (isGone(link.problem)) return <NoPage title="app.visitor.book.gone" text="app.visitor.book.goneText" />;
   if (!link.data) return <Waiting title="app.visitor.book.loading" {...link} />;
   return (
     <VisitorWords zone={link.data.time_zone}>
-      <Asking code={code} link={link.data} />
+      <Asking code={code} link={link.data} onGone={link.reload} />
     </VisitorWords>
   );
 }
@@ -96,8 +105,8 @@ interface Asked {
   amount: string;
 }
 
-function Asking(props: { code: string; link: LinkShown }) {
-  const { code, link } = props;
+function Asking(props: { code: string; link: LinkShown; onGone(): void }) {
+  const { code, link, onGone } = props;
   const [asked, setAsked] = useState<Asked | undefined>();
   const [sent, setSent] = useState(false);
   if (sent && asked) return <CheckEmail to={asked.contact.email} onAgain={() => setSent(false)} />;
@@ -107,6 +116,7 @@ function Asking(props: { code: string; link: LinkShown }) {
       code={code}
       link={link}
       before={asked}
+      onGone={onGone}
       onSent={(now) => {
         setAsked(now);
         setSent(true);
@@ -122,6 +132,8 @@ interface BodyProps {
   before: Asked | undefined;
   /** An email went out. */
   onSent(asked: Asked): void;
+  /** The server says that the link isn't in use: read again, it says so itself, or that it still is. */
+  onGone(): void;
 }
 
 /** A link was sent: the same words whoever's address it is, and whether or not an email went. */
@@ -151,7 +163,7 @@ function useSettled(value: string): string {
 }
 
 /** What of the link is free from `start` to `end`; undefined until it's known for just that time. */
-function useFree(code: string, start: string | null, end: string | null, amount: number | null) {
+function useFree(code: string, start: string | null, end: string | null, amount: number | null, onGone: () => void) {
   const { visitors } = useClients();
   const wanted = JSON.stringify([start, end, amount]);
   const asked = useSettled(wanted);
@@ -170,6 +182,7 @@ function useFree(code: string, start: string | null, end: string | null, amount:
     async (signal) => (asked.startsWith('[null') || start === null || end === null ? null : read(null, signal)),
     [visitors, code, asked],
   );
+  useGone(found.problem, onGone);
   const current = asked === wanted && !found.loading;
   const added = more?.asked === asked ? more : null;
   async function next() {
@@ -179,8 +192,8 @@ function useFree(code: string, start: string | null, end: string | null, amount:
     try {
       const page = await read(cursor);
       setMore({ asked, items: [...(added?.items ?? []), ...page.items], cursor: page.next_cursor });
-    } catch {
-      // the button stays for another try
+    } catch (error) {
+      if (isGone(problemOf(error).problem)) onGone(); // else the button stays for another try
     } finally {
       setAdding(false);
     }
@@ -197,7 +210,7 @@ function useFree(code: string, start: string | null, end: string | null, amount:
 }
 
 /** Sends what the form asks for, and goes on to where the visitor finds it. */
-function useAsk(code: string, onSent: (contact: Contact) => void) {
+function useAsk(code: string, onSent: (contact: Contact) => void, onGone: () => void) {
   const { visitors } = useClients();
   const { language, tag } = useI18n();
   const navigate = useNavigate();
@@ -216,7 +229,9 @@ function useAsk(code: string, onSent: (contact: Contact) => void) {
         }),
       );
     } catch (error) {
-      throw plainly(error, tag);
+      const refused = plainly(error, tag);
+      if (isGone(refused.problem)) onGone();
+      throw refused;
     }
     if (answer.next === 'visit' && answer.visit) navigate(`/${answer.visit}`);
     else onSent(contact);
@@ -283,7 +298,7 @@ function FreeLine(props: { free: ReturnType<typeof useFree>; valid: boolean }) {
 function ItemBody(props: BodyProps) {
   const { t } = useI18n();
   const { visitors } = useClients();
-  const { code, link, before } = props;
+  const { code, link, before, onGone } = props;
   const item = link.item_id ?? '';
   const capacity = Number(link.capacity ?? 1);
   const [times, setTimes] = useState<Times>(() => before?.times ?? firstTimes(link, Date.now()));
@@ -306,6 +321,7 @@ function ItemBody(props: BodyProps) {
           ).spans,
     [visitors, code, item, day, many],
   );
+  useGone(stretches.problem, onGone);
   // The page opens on a time that can be booked, today or within the week: after closing time today has none any more.
   // From then on the times are the visitor's.
   const [opening, setOpening] = useState(before === undefined && !link.whole_days);
@@ -326,8 +342,8 @@ function ItemBody(props: BodyProps) {
     if (first || !next) setOpening(false);
   }, [spans, link]);
   const looking = opening && !stretches.problem;
-  const free = useFree(code, valid && !looking ? start : null, valid && !looking ? end : null, many);
-  const ask = useAsk(code, (contact) => props.onSent({ contact, times, amount }));
+  const free = useFree(code, valid && !looking ? start : null, valid && !looking ? end : null, many, onGone);
+  const ask = useAsk(code, (contact) => props.onSent({ contact, times, amount }), onGone);
 
   return (
     <Page
@@ -400,12 +416,12 @@ function SignInInstead(props: { link: LinkShown }) {
 
 function CategoryBody(props: BodyProps) {
   const { t } = useI18n();
-  const { code, link, before } = props;
+  const { code, link, before, onGone } = props;
   const [times, setTimes] = useState<Times>(() => before?.times ?? firstTimes(link, Date.now()));
   const [picked, setPicked] = useState<FreeItem | null>(null);
   const { start, end, errors } = pickedSpan(link, times, Date.now());
   const valid = start !== null && end !== null && !errors.start && !errors.end;
-  const free = useFree(code, valid ? start : null, valid ? end : null, null);
+  const free = useFree(code, valid ? start : null, valid ? end : null, null, onGone);
   const issues = free.answer?.issues ?? [];
   return (
     <Page
@@ -431,6 +447,7 @@ function CategoryBody(props: BodyProps) {
           span={{ start, end }}
           before={before?.contact}
           onSent={(contact) => props.onSent({ contact, times, amount: '1' })}
+          onGone={onGone}
           onRefused={free.reload}
           onClose={() => setPicked(null)}
         />
@@ -484,6 +501,7 @@ function AskDialog(props: {
   span: { start: string; end: string };
   before: Contact | undefined;
   onSent(contact: Contact): void;
+  onGone(): void;
   onRefused(): void;
   onClose(): void;
 }) {
@@ -491,7 +509,7 @@ function AskDialog(props: {
   const { link, item, span } = props;
   const [amount, setAmount] = useState('1');
   const several = Number(item.capacity) > 1;
-  const ask = useAsk(props.code, props.onSent);
+  const ask = useAsk(props.code, props.onSent, props.onGone);
   return (
     <FormDialog
       title={t('app.visitor.book.title', { name: item.name })}
