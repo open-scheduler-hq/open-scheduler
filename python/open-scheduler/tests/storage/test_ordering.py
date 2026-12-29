@@ -3,14 +3,16 @@
 import string
 import unicodedata
 import uuid
+from collections.abc import Callable
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from sqlalchemy import select
 
-from open_scheduler.storage import Database, by_name, name_key
+from open_scheduler.storage import Database, OSSession, by_name, lowercase, name_key
 from open_scheduler.storage.models import ResourceType
 
 LATIN = {*string.ascii_lowercase, *"đðħıłøŧæœþ"}
@@ -73,3 +75,14 @@ def test_a_number_or_nothing_is_passed_on(db: Database) -> None:
     with db.session(str(uuid.uuid4())) as s:
         assert s.scalar(select(by_name(s)(None))) is None
         assert s.scalar(select(by_name(s)(5))) == 5
+
+
+@pytest.mark.parametrize("function", [by_name, lowercase])
+def test_it_is_asked_for_again_while_a_result_is_read(db: Database, function: Callable[[OSSession], Any]) -> None:
+    """SQLite takes no function of a name it has while a statement of the connection still runs."""
+    with db.session("a") as s:
+        s.add_all(ResourceType(name=name, capacity_unit="unit", default_capacity=Decimal(1)) for name in "abc")
+        s.commit()
+        names = select(ResourceType.name).order_by(ResourceType.name)
+        for name in s.scalars(names.execution_options(yield_per=1)):
+            assert s.scalars(select(ResourceType.name).where(function(s)(ResourceType.name) == name)).all() == [name]

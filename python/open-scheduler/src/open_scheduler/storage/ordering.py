@@ -1,7 +1,6 @@
 """Names in a list's order: where a reader looks for one, whatever its case and accents."""
 
 import re
-import sqlite3
 import unicodedata
 from collections.abc import Callable
 from typing import Any, Final
@@ -9,9 +8,10 @@ from typing import Any, Final
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from .db import sqlite_function
+
 __all__ = ["by_name", "name_key"]
 
-_BY_NAME: Final = "os_name_key"
 # Unicode takes "ö" apart into its letter and an accent, but not these. They stand with the letter they resemble, as in
 # PostgreSQL's usual collations.
 _LETTERS: Final = str.maketrans(
@@ -35,12 +35,6 @@ def _key(value: str | bytes | int | float | None) -> str | bytes | int | float |
 
 
 def by_name(s: Session) -> Callable[[Any], Any]:
-    """The SQL function a query orders names by. On SQLite, whose own order puts "Ö" after "Z", it is `name_key`, which
-    the session's connection gets as `os_name_key`; on PostgreSQL `lower`, sorted as the database's collation says. Call
-    it in the read or write that runs the query, as `lowercase`."""
-    if s.get_bind().dialect.name != "sqlite":
-        return func.lower
-    driver = s.connection().connection.driver_connection
-    assert isinstance(driver, sqlite3.Connection)
-    driver.create_function(_BY_NAME, 1, _key, deterministic=True)
-    return getattr(func, _BY_NAME)
+    """The SQL function a query orders names by. On SQLite, whose own order puts "Ö" after "Z", it is `name_key`, as
+    `os_name_key` (`sqlite_function`); on PostgreSQL `lower`, sorted as the database's collation says."""
+    return func.lower if s.get_bind().dialect.name != "sqlite" else sqlite_function(s, "os_name_key", _key)

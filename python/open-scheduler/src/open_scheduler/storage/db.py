@@ -68,24 +68,27 @@ def read_notice(payload: str) -> tuple[str, int] | None:
     return tenant, seq
 
 
-_LOWER: Final = "os_lower"
-
-
 def _lower(value: str | bytes | int | float | None) -> str | bytes | int | float | None:
     return value.lower() if isinstance(value, str) else value
 
 
+def sqlite_function(s: Session, name: str, function: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """`function` as a SQL function of the SQLite connection `s` runs on, given to each connection once: SQLite takes
+    none of a name it has while a statement of the connection still runs, such as one whose rows are being read. Call it
+    in the read or write that runs the query: the session keeps that connection until its transaction ends."""
+    connection = s.connection().connection
+    if name not in connection.info:
+        assert isinstance(connection.driver_connection, sqlite3.Connection)
+        connection.driver_connection.create_function(name, 1, function, deterministic=True)
+        connection.info[name] = True
+    return getattr(func, name)
+
+
 def lowercase(s: Session) -> Callable[[Any], Any]:
     """SQL's `lower()` for comparing text in any case alike on both databases, with the query's own text in Python's
-    `str.lower`: PostgreSQL's folds every letter, SQLite's A to Z only, so on SQLite the session's connection gets
-    Python's `str.lower` as `os_lower`. Call it in the read or write that runs the
-    query: the session keeps that connection until its transaction ends."""
-    if s.get_bind().dialect.name != "sqlite":
-        return func.lower
-    driver = s.connection().connection.driver_connection
-    assert isinstance(driver, sqlite3.Connection)
-    driver.create_function(_LOWER, 1, _lower, deterministic=True)
-    return getattr(func, _LOWER)
+    `str.lower`: PostgreSQL's folds every letter, SQLite's A to Z only, so there it's Python's `str.lower`, as
+    `os_lower` (`sqlite_function`)."""
+    return func.lower if s.get_bind().dialect.name != "sqlite" else sqlite_function(s, "os_lower", _lower)
 
 
 def database_busy(error: BaseException) -> bool:
