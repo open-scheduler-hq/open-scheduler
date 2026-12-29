@@ -48,6 +48,7 @@ MAX_DAYS: Final = 3650
 
 Kind = Literal["item", "category"]
 Closed = Literal["archived", "prototype"]
+Ended = Literal["link", "item"]
 
 
 class LinkExists(SchedulerError):
@@ -130,7 +131,7 @@ class BookingLinkOut(BaseModel):
     name: str  # the item's, or the category's
     url: str | None  # null: the host's key no longer opens it; a new address can be made
     active: bool
-    ended: bool  # its last day is over, or its item's
+    ended: Ended | None  # whose last day is over: its own, or its item's, which another day of its own can't undo
     closed: Closed | None  # why its category takes no bookings, as long as it doesn't
     needs_approval: bool
     category_needs_approval: bool  # then its visitors' bookings do, whatever `needs_approval` says
@@ -191,6 +192,12 @@ def _closed(booking_type: BookingType | None) -> Closed | None:
     return "archived" if booking_type.archived else "prototype" if booking_type.prototype else None
 
 
+def _ended(own: date | None, items: date | None, today: date) -> Ended | None:
+    if items is not None and items < today:
+        return "item"
+    return "link" if own is not None and own < today else None
+
+
 def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorHost) -> list[BookingLinkOut]:
     """By name. A link whose item or category is gone since is left out: the clean-up deletes it."""
     today = session.now().astimezone(zone(session.workspaces.get(equipment_workspace_id(session)).time_zone)).date()
@@ -227,7 +234,7 @@ def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorH
                     name=name if row.kind == "item" else names.get(category.resource_type_id, ""),
                     url=host.visitor_url(address("link", code)) if code is not None else None,
                     active=row.active,
-                    ended=any(day is not None and day < today for day in (row.last_day, last)),
+                    ended=_ended(row.last_day, last, today),
                     closed=_closed(booking_type),
                     needs_approval=row.needs_approval,
                     category_needs_approval=booking_type is None or booking_type.approval != "none",

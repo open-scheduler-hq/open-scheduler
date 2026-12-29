@@ -319,7 +319,9 @@ in. It's an address you send or put on a website, and a QR code for a poster at 
 - **Making one.** Press "Booking link" in an item's details, or in the "Actions" menu of an item or a category in the
   Catalogue, then "Make the link". The dialog then shows the address with "Copy", and the QR code with "Save the QR
   code". A category's link offers all its items. An item or category has one link; Settings → "Booking links" lists all,
-  and says why one doesn't work: it's off, it has ended, its category is archived, or a qualification is needed.
+  and says why one doesn't work: it's off, it has ended, its category is archived or takes no bookings, or a
+  qualification is needed. The dialog says the same, and whether the link's own last day is over or its item is no
+  longer offered.
 - **Who can use it: anyone who has the address.** They see the item's name, description, picture, place and free times,
   never who booked it or why it isn't free. An item that needs a qualification can't be booked through a link.
 - **Approval** is on at first, also where the category's own bookings need none: the equipment admins decide those.

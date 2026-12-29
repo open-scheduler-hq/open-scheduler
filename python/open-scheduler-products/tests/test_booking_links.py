@@ -225,7 +225,7 @@ def test_an_item_has_no_free_times_after_its_last_day_and_no_link_leads_to_it_th
     assert (answer["items"], [issue["code"] for issue in answer["issues"]]) == ([], ["products.visit_taken"])
     front.ask(own, room, *friday)
     [email] = front.mail()
-    assert not front.shop.call("GET", f"{API}/links", status=200)["items"][0]["ended"]
+    assert front.shop.call("GET", f"{API}/links", status=200)["items"][0]["ended"] is None
     front.clock.on(days=3)  # the 13th
     front.send("/link", {"link": own}, status=404)
     for path, body in (("/times", {"day": "2027-03-15"}), ("/picture", {})):
@@ -233,9 +233,27 @@ def test_an_item_has_no_free_times_after_its_last_day_and_no_link_leads_to_it_th
     front.ask(category, room, status=404)
     front.send("/visit/confirm", {"visit": code_of(email.url)}, status=404)
     listed = {link["id"]: link["ended"] for link in front.shop.call("GET", f"{API}/links", status=200)["items"]}
-    assert listed.pop(made["id"]) is True and list(listed.values()) == [False]
+    assert listed.pop(made["id"]) == "item" and list(listed.values()) == [None]
     front.send("/link", {"link": category}, status=200)
     front.ask(category, other)
+
+
+def test_the_list_says_whose_last_day_is_over_the_links_or_its_items(front: Front) -> None:
+    lasting = front.shop.item("Blue room", "room")
+    going = front.shop.item("Red room", "room", active_until="2027-03-15")
+    front.link(lasting, last_day="2027-03-12")
+    front.link(going, last_day="2027-03-12")
+
+    def ended() -> dict[str, str | None]:
+        links = front.shop.call("GET", f"{API}/links", status=200)["items"]
+        return {link["name"]: link["ended"] for link in links}
+
+    assert ended() == {"Blue room": None, "Red room": None}
+    front.clock.on(days=3)  # the 13th
+    assert ended() == {"Blue room": "link", "Red room": "link"}
+    # Another last day of the link's own wouldn't bring it back now.
+    front.clock.on(days=3)
+    assert ended() == {"Blue room": "link", "Red room": "item"}
 
 
 @pytest.mark.parametrize("why", ["archived", "prototype"])

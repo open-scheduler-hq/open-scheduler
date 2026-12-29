@@ -37,7 +37,7 @@ function linkOut(more: Partial<Link> = {}): Link {
     name: 'Laptop',
     url: addressOf('A'),
     active: true,
-    ended: false,
+    ended: null,
     closed: null,
     needs_approval: true,
     category_needs_approval: false,
@@ -272,26 +272,53 @@ describe('a link there is', () => {
   });
 });
 
-describe.each(['en', 'de'] as const)('a link whose category takes no bookings (%s)', (language) => {
+describe.each(['en', 'de'] as const)('a link nobody can book through (%s)', (language) => {
   const en = language === 'en';
-  const why = {
-    archived: en ? 'Category archived' : 'Kategorie archiviert',
-    prototype: en ? 'Category takes no bookings' : 'Kategorie nimmt keine Buchungen an',
-  };
+  /** How it stands, its tag in the list, and what its dialog says; of one switched off, the switch says it. */
+  const states: [Partial<Link>, string, RegExp | null][] = en
+    ? [
+        [{}, '', null],
+        [{ active: false }, 'Off', null],
+        [{ ended: 'link', last_day: '2026-12-01' }, 'Ended', /^The link’s last day is over, so nobody can book/],
+        [{ ended: 'item' }, 'Ended', /^The item is no longer offered, so nobody can book/],
+        [{ closed: 'archived' }, 'Category archived', /^The category is archived, so nobody can book/],
+        [{ closed: 'prototype' }, 'Category takes no bookings', /^The category takes no bookings, so nobody/],
+        [{ qualification_required: true }, 'Needs a qualification', /^It needs a qualification since the link/],
+      ]
+    : [
+        [{}, '', null],
+        [{ active: false }, 'Aus', null],
+        [{ ended: 'link', last_day: '2026-12-01' }, 'Abgelaufen', /^Der letzte Tag des Links ist vorbei\. Über den/],
+        [{ ended: 'item' }, 'Abgelaufen', /^Der Gegenstand wird nicht mehr angeboten\. Über den Link/],
+        [{ closed: 'archived' }, 'Kategorie archiviert', /^Die Kategorie ist archiviert\. Über den Link/],
+        [{ closed: 'prototype' }, 'Kategorie nimmt keine Buchungen an', /^Die Kategorie nimmt keine Buchungen an\. /],
+        [{ qualification_required: true }, 'Einweisung nötig', /^Inzwischen ist eine Einweisung nötig\. Über/],
+      ];
 
-  it('says why in the list', async () => {
-    const links = [
-      linkOut(),
-      linkOut({ id: 'l-2', target_id: 'r-microscope', name: 'Microscope', closed: 'prototype' }),
-      linkOut({ id: 'l-3', kind: 'category', target_id: 'rt-loan', name: 'Loan items', closed: 'archived' }),
-    ];
-    renderApp('/o/a/equipment/settings', world({ links, language }));
+  it.each(states)('says why in the list and in its dialog: %o', async (state, tag, sentence) => {
+    renderApp('/o/a/equipment/settings', world({ links: [linkOut(state)], language }));
     const heading = await screen.findByRole('heading', { level: 2, name: en ? 'Booking links' : 'Buchungslinks' });
     const list = within(heading.closest('section') as HTMLElement);
-    const rows = (await list.findAllByRole('listitem')).map((row) => row.textContent ?? '');
-    const found = rows.map((row) => Object.values(why).filter((tag) => row.includes(tag)));
-    expect(found).toEqual([[], [why.prototype], [why.archived]]);
+    const row = await list.findByRole('listitem');
+    expect(row.textContent).toBe(`Laptop${en ? 'Item' : 'Gegenstand'}${tag}`);
+    fireEvent.click(within(row).getByRole('link', { name: 'Laptop' }));
+    const form = await dialog(en ? 'Booking link: Laptop' : 'Buchungslink: Laptop');
+    const on = (await form.findByRole('checkbox', {
+      name: en ? 'The link is switched on' : 'Der Link ist eingeschaltet',
+    })) as HTMLInputElement;
+    expect(on.checked).toBe(state.active !== false);
+    if (sentence) expect(form.getByText(sentence)).toBeTruthy();
+    const said = en ? /nobody can book through the link\./g : /Über den Link kann deshalb niemand buchen\./g;
+    expect(screen.getByRole('dialog').textContent?.match(said) ?? []).toHaveLength(sentence ? 1 : 0);
     expect(forbiddenIn(pageText(), language)).toEqual([]);
+  });
+
+  it('says every reason there is, each once', async () => {
+    const all = { active: false, ended: 'item', closed: 'archived', qualification_required: true } as const;
+    renderApp(OF_LAPTOP, world({ links: [linkOut(all)], language }));
+    const form = await dialog(en ? 'Booking link: Laptop' : 'Buchungslink: Laptop');
+    const said = await form.findAllByText(en ? /nobody can book through the link\.$/ : /niemand buchen\.$/);
+    expect(said).toHaveLength(3);
   });
 
   it('says so in its dialog, where nothing says that it works', async () => {

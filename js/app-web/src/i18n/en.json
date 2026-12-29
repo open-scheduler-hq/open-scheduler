@@ -3097,6 +3097,8 @@
   "app.equipment.links.delete": "Delete the link",
   "app.equipment.links.deleteQuestion": "The address stops working at once, and requests not confirmed yet end. Bookings made through it stay.",
   "app.equipment.links.deleteYes": "Yes, delete it",
+  "app.equipment.links.endedSince.link": "The link’s last day is over, so nobody can book through the link.",
+  "app.equipment.links.endedSince.item": "The item is no longer offered, so nobody can book through the link.",
   "app.equipment.links.closedSince.archived": "The category is archived, so nobody can book through the link.",
   "app.equipment.links.closedSince.prototype": "The category takes no bookings, so nobody can book through the link.",
   "app.equipment.links.qualificationSince": "It needs a qualification since the link was made, so nobody can book through the link.",

@@ -7530,7 +7530,18 @@
             "title": "Active"
           },
           "ended": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "link",
+                  "item"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Ended"
           },
           "closed": {

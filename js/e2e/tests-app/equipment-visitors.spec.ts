@@ -5,6 +5,7 @@
  * booking and deletes their data. No request of the visitor's carries a code in its address. Until it's confirmed the
  * page the email leads to says nothing of what was entered, and "Have an account? Sign in" leads a member to the item.
  * On the narrowest phone no day or time is cut. A form still open when the link is switched off says so once it's sent.
+ * Once the link's last day is over, or its item's, the list in Settings and the link's dialog say why nobody can book.
  */
 import type { Page } from '@playwright/test';
 import { addDays, every, linkIn, mails, PEOPLE, signedIn } from './api';
@@ -155,6 +156,26 @@ for (const run of RUNS) {
       await library('PATCH', `${PLUGIN}/links/${links[0]?.id}`, { active: false });
       await page.getByRole('button', { name: t('app.equipment.book.request'), exact: true }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.visitor.book.gone'));
+
+      // Its last day is over, then its item's: the list has the tag, and the dialog the sentence, on a small phone too.
+      await desk.setViewportSize({ width: 360, height: 740 });
+      const over = addDays(from, 1);
+      for (const [path, body, why] of [
+        [`${PLUGIN}/links/${links[0]?.id}`, { active: true, last_day: over }, 'link'],
+        [`/resources/${made.id}`, { active_until: over }, 'item'],
+      ] as const) {
+        await library('PATCH', path, body);
+        await desk.goto(`/o/${organization}/equipment/settings`);
+        const listed = desk.getByRole('listitem').filter({ hasText: item });
+        await expect(listed.getByText(t('app.equipment.links.ended'), { exact: true })).toBeVisible();
+        await listed.getByRole('link', { name: item }).click();
+        const reason = form.getByText(t(`app.equipment.links.endedSince.${why}`), { exact: true });
+        await expect(form.getByRole('img')).toBeVisible();
+        await expect(reason).toBeInViewport({ ratio: 1 });
+        await expect(form.getByRole('checkbox', { name: t('app.equipment.links.active') })).toBeChecked();
+        const wide = () => desk.evaluate(() => document.documentElement.scrollWidth);
+        await expect.poll(wide).toBeLessThanOrEqual(360);
+      }
 
       const visitCode = new URL(visit).hash.replace(/^#visit=/, '');
       expect(urls.filter((url) => url.includes(code) || url.includes(visitCode))).toEqual([]);

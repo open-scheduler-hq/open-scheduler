@@ -75,6 +75,33 @@ export function targetOf(
   return name === undefined ? null : { kind, id, name };
 }
 
+/** Why nobody can book through a link: its tag in the list, and the dialog's sentence. */
+interface Shut {
+  tag: string;
+  tone?: 'warning';
+  says: string | null;
+}
+
+/**
+ * Every reason there is, in the order they are said. The list and the dialog both read them here, so that neither says
+ * less than the other. A link switched off has no sentence: the dialog's own switch says it.
+ */
+function whyShut(link: Link): Shut[] {
+  const { active, ended, closed } = link;
+  const found: Shut[] = [];
+  if (!active) found.push({ tag: 'app.equipment.links.off', says: null });
+  if (ended) found.push({ tag: 'app.equipment.links.ended', says: `app.equipment.links.endedSince.${ended}` });
+  if (closed) {
+    const says = `app.equipment.links.closedSince.${closed}`;
+    found.push({ tag: `app.equipment.links.closed.${closed}`, tone: 'warning', says });
+  }
+  if (link.qualification_required) {
+    const says = 'app.equipment.links.qualificationSince';
+    found.push({ tag: 'app.equipment.links.blocked', tone: 'warning', says });
+  }
+  return found;
+}
+
 const WHOLE = /^\d+$/;
 const HOURS = /^\d+(?:[.,]\d{1,2})?$/;
 
@@ -165,6 +192,7 @@ export function BookingLinkDialog(props: {
     return undefined;
   }
 
+  const reasons = link ? whyShut(link).flatMap(({ says }) => says ?? []) : [];
   const path = link ? { params: { path: { link_id: link.id } } } : null;
   return (
     <FormDialog
@@ -199,6 +227,12 @@ export function BookingLinkDialog(props: {
       <Box role="status" sx={{ '&:empty': { display: 'none' } }}>
         {said}
       </Box>
+      {/* Over the address: on a small phone nothing under its code is seen. */}
+      {reasons.map((says) => (
+        <Notice key={says} kind="warning">
+          {t(says)}
+        </Notice>
+      ))}
       {link ? (
         <Address
           key={link.url}
@@ -217,8 +251,6 @@ export function BookingLinkDialog(props: {
       ) : (
         <Hint>{t(target.kind === 'item' ? 'app.equipment.links.introItem' : 'app.equipment.links.introCategory')}</Hint>
       )}
-      {link?.qualification_required && <Notice kind="warning">{t('app.equipment.links.qualificationSince')}</Notice>}
-      {link?.closed && <Notice kind="warning">{t(`app.equipment.links.closedSince.${link.closed}`)}</Notice>}
       <LimitFields key={link?.id ?? 'new'} link={link} fixed={fixed} emails={emails} />
     </FormDialog>
   );
@@ -370,19 +402,17 @@ function AddressCode(props: { url: string; name: string }) {
   );
 }
 
-/**
- * How a link stands, for the list: switched off, over, of a category that takes no bookings or an item that now needs a
- * qualification; waiting requests.
- */
+/** How a link stands, for the list: why nobody can book through it, and the requests that wait. */
 function LinkTags(props: { link: Link }) {
   const { t } = useI18n();
   const { link } = props;
   return (
     <>
-      {!link.active && <Tag>{t('app.equipment.links.off')}</Tag>}
-      {link.ended && <Tag>{t('app.equipment.links.ended')}</Tag>}
-      {link.closed && <Tag tone="warning">{t(`app.equipment.links.closed.${link.closed}`)}</Tag>}
-      {link.qualification_required && <Tag tone="warning">{t('app.equipment.links.blocked')}</Tag>}
+      {whyShut(link).map(({ tag, tone }) => (
+        <Tag key={tag} tone={tone}>
+          {t(tag)}
+        </Tag>
+      ))}
       {link.waiting > 0 && <Tag tone="primary">{t('app.equipment.links.waiting', { count: link.waiting })}</Tag>}
     </>
   );
