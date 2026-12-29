@@ -6,7 +6,7 @@ import MenuItem from '@mui/material/MenuItem';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EntryActions } from '../src/admin/entry-actions';
 import { NARROW_PX } from '../src/shell/narrow';
 import { DayField } from '../src/ui/day-field';
@@ -84,21 +84,40 @@ function Both() {
   );
 }
 
-it('gives the focus to the dialog under it when nothing opened it, not to the page behind both', async () => {
-  // As after a reload: what is hidden under another dialog takes no focus.
-  const focus = HTMLElement.prototype.focus;
-  const hidden = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) {
-    if (!this.closest('[aria-hidden="true"]')) focus.call(this);
+describe('a dialog over another, both opened by the address', () => {
+  // What is hidden under another dialog takes no focus. (The page behind them would, in a browser.)
+  beforeEach(() => {
+    const focus = HTMLElement.prototype.focus;
+    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) {
+      if (!this.closest('.dialog[aria-hidden="true"]')) focus.call(this);
+    });
   });
-  try {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('gives the focus to the one under it when nothing opened it, not to the page behind both', () => {
     renderPart(<Both />);
     const over = screen.getByRole('dialog', { name: 'Over' });
     expect(document.activeElement).toBe(over);
     fireEvent.keyDown(over, { key: 'Escape' });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }));
-  } finally {
-    hidden.mockRestore();
-  }
+  });
+
+  it('does so too where the page behind both had the focus as they came', () => {
+    const page = document.body.appendChild(document.createElement('h1'));
+    page.tabIndex = -1;
+    page.focus();
+    try {
+      renderPart(<Both />);
+      const over = screen.getByRole('dialog', { name: 'Over' });
+      expect(document.activeElement).toBe(over);
+      fireEvent.keyDown(over, { key: 'Escape' });
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }));
+    } finally {
+      page.remove();
+    }
+  });
 });
 
 describe('Dialog', () => {

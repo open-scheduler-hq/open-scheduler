@@ -123,6 +123,38 @@ test('a booking pressed before its script is here opens at once, once, and nothi
   await expect(page).toHaveURL(list);
 });
 
+test('a booking over its room, both opened by the address: Escape closes one and then the other', async ({
+  page,
+}, info) => {
+  let arrive = () => {};
+  const list = await withBooking(page, `Both ${tagOf('en', info)}`);
+  await page.goto(list);
+  const booking = new URL((await entry(page).getAttribute('href')) ?? '', page.url()).searchParams.get('booking');
+  const home = list.replace(/\/bookings$/, '');
+  await page.goto(home);
+  const room = new URL((await entry(page).getAttribute('href')) ?? '', page.url()).searchParams.get('resource');
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route(SHARED, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${home}?resource=${room}&booking=${booking}`);
+  await expect(dialog(page)).toContainText(t('app.loading'));
+  // The page behind them, where the focus went.
+  await expect(heading(page)).toHaveText(t('products.equipment.page.home'));
+  arrive();
+  await expect(dialog(page)).toContainText('Point 1 of the agenda');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(`${home}?resource=${room}`);
+  await expect(dialog(page)).toHaveAccessibleName('Ada');
+  await expect.poll(() => focusInDialog(page)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(home);
+});
+
 test('on a slow line each page says that it is loading, never a text’s internal name', async ({ page }, info) => {
   const list = await withBooking(page, `Slow ${tagOf('en', info)}`);
   await page.route(SCRIPT, async (route) => {
