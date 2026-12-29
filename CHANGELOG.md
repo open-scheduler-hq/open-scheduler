@@ -517,11 +517,14 @@ differently there too: see the end of Changed, and Fixed.
 - A quota's balances are up to date right after its settings are saved.
 - **Earlier years of an allowance keep their numbers** when a leave type stops or starts counting against it: a quota
   remembers from and until which day it counts each booking type, also when old leave is changed or usage is computed
-  again. After a private type such as Sick leave stops counting, only the years it counted in stay hidden from those who
-  may not see it, with the years that hold days carried over from them. In the API, `counted_days` of a quota says the
-  days. Migration 0028.
+  again. After a private type such as Sick leave stops counting, the years it counted in stay hidden from those who may
+  not see it. Without carry-over the later years show; with carry-over they stay hidden too, since what is left goes on
+  from year to year. In the API, `counted_days` of a quota says the days. Migration 0028.
+- **Who booked nothing all year carries over too** in a quota per user: the users of the workspace's resources get what
+  they have left, like everybody else. Leave always did this.
 - An assistant's view of balances follows the same rules of privacy as the app.
-- Deleting an equipment category while somebody books one of its items no longer fails on PostgreSQL.
+- Deleting an equipment category, a resource type or a booking type while somebody books, adds or imports something of
+  it no longer fails on PostgreSQL: it waits, and says that it's in use.
 - **A long description on a resource's page folds to four lines**, with "Show more", so that "Book" stays on a phone's
   first screen.
 - **An invitation's actions are a menu**, as a member's are: at 1440 px they ran out of the table, in German cut off.
