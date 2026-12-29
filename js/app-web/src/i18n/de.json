@@ -344,6 +344,7 @@
   "app.calendars.workingHoursOf": "Arbeitszeiten von {name}",
   "app.cancel": "Abbrechen",
   "app.carryOver.done": "Übertragen: {created} neu, {updated} korrigiert, {unchanged} unverändert.",
+  "app.carryOver.doneUncounted": "Übertragen. Die Zahlen werden nicht angezeigt: Sie würden etwas über private Buchungen verraten.",
   "app.carryOver.force": "Auch später hinzugekommene Personen",
   "app.carryOver.forceHint": "Auch Personen und ein Kontingent, die nach dem Ende des Zeitraums angelegt wurden.",
   "app.carryOver.hint": "Überträgt den Rest eines abgelaufenen Zeitraums in den nächsten, wie es der stündliche Zeitplan tut, und korrigiert bestehende Überträge.",

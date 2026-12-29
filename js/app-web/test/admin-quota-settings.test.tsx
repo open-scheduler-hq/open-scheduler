@@ -365,6 +365,17 @@ describe('a quota’s page', () => {
     });
   });
 
+  it('says that it carried over when the numbers aren’t for the reader', async () => {
+    const fake = api({
+      'POST /api/v1/quotas/{quota_id}/carry-over': () => json({ created: null, updated: null, unchanged: null }),
+    });
+    renderApp(`${BASE}/q-leave`, fake);
+    const section = (await screen.findByRole('heading', { name: 'Carry over now' })).closest('section') as HTMLElement;
+    fireEvent.click(within(section).getByRole('button', { name: 'Carry over' }));
+    const said = 'Carried over. The numbers aren’t shown: they would tell about private bookings.';
+    expect(await within(section).findByText(said)).toBeTruthy();
+  });
+
   it('takes the day of the period key by key with a mouse', async () => {
     mouse();
     const fake = api();

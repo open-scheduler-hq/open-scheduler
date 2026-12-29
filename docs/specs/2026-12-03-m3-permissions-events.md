@@ -411,6 +411,10 @@ was a private booking.
   comes from does.
 - **An own allowance** tells when a private type counts in the current period or later. It says nothing of what was
   used.
+- **Carrying a period over by hand** (M8 §4.2) works for every admin, but its answer has no counts when the period's
+  numbers tell and `workspace.view_private` is refused: a grant is made only for who had something left. The grants and
+  their events are hidden as well. The log's position isn't: `seq` counts every event (§5.1), so `last_seq` moves on by
+  the grants a run wrote, by hand or by the hour.
 - **Lists** leave out the grants that tell. Naming a subject whose allowance may not be seen is 403.
 - **Counting again** for a subject (`recompute`) goes by the days from its `from` on.
 - **An event** keeps what its grant or allowance told when it was written.

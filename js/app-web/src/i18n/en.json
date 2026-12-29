@@ -344,6 +344,7 @@
   "app.calendars.workingHoursOf": "Working hours of {name}",
   "app.cancel": "Cancel",
   "app.carryOver.done": "Carried over: {created} made, {updated} corrected, {unchanged} unchanged.",
+  "app.carryOver.doneUncounted": "Carried over. The numbers aren’t shown: they would tell about private bookings.",
   "app.carryOver.force": "Include people added later",
   "app.carryOver.forceHint": "Also people, and a quota, created after the period ended.",
   "app.carryOver.hint": "Carries what was left of a period that has ended into the next one, as the hourly schedule does, and sets carried grants right.",

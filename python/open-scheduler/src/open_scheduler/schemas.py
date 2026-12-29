@@ -1674,11 +1674,12 @@ class CarryOverRunIn(_In):
 
 
 class CarryOverOut(_Out):
-    """What a carry-over did: grants made, grants changed, and subjects whose grant (or nothing to carry) stood."""
+    """What a carry-over did: grants made, grants changed, and subjects whose grant (or nothing to carry) stood. All
+    null when that would tell about private bookings the caller may not see (M3 spec §4.5); the run did its work."""
 
-    created: int
-    updated: int
-    unchanged: int
+    created: int | None
+    updated: int | None
+    unchanged: int | None
 
 
 # --- bookings -----------------------------------------------------------------------------------------------------

@@ -52,6 +52,20 @@ def test_the_refusals(client: TestClient, hooks: HeaderHooks) -> None:
     problem(client.post(f"/v1/quotas/{quota['id']}/carry-over", json={"period": "2027-06-01"}), 403, "forbidden")
 
 
+def test_the_answer_has_no_counts_when_they_would_tell_about_private_bookings(
+    client: TestClient, hooks: HeaderHooks
+) -> None:
+    team = office(client)
+    quota = annual_leave(client, team, carry_over={"max": 5}, allowance=25)
+    call(client, "PATCH", f"/booking-types/{quota['booking_type_ids'][0]}", {"privacy": "private"}, status=200)
+    hooks.deny = {"workspace.view_private"}
+    path = f"/quotas/{quota['id']}/carry-over"
+    done = call(client, "POST", path, {"period": "2027-06-01"}, status=200)
+    assert done == {"created": None, "updated": None, "unchanged": None}
+    hooks.deny = set()
+    assert call(client, "POST", path, {}, status=200) == {"created": 0, "updated": 0, "unchanged": 1}
+
+
 def test_the_core_schedule_runs_for_the_callers_tenant(client: TestClient) -> None:
     response = client.post("/v1/schedules/quotas.carry_over/run")
     assert response.status_code == 202, response.text

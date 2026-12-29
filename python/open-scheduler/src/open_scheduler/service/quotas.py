@@ -721,7 +721,9 @@ class Quotas(_QuotaAccess):
         """Carry one period of the quota over now: every subject's grant out of the period that
         contains `data.period` (default: the one before the current period) is made, or set right whether or not it
         has expired. `quota.write`. 409 `quota.no_carry_over` for a quota that doesn't carry over; 422
-        `period_not_ended` for a period that hasn't ended in the workspace's zone."""
+        `period_not_ended` for a period that hasn't ended in the workspace's zone. Without `workspace.view_private`,
+        the answer has no counts when the period's numbers tell about private bookings (M3 spec §4.5): who had
+        something left depends on them."""
         from .carry_over import carry_period, note_locale, previous_period  # it imports this module
 
         with self._ctx.read() as s:
@@ -740,8 +742,11 @@ class Quotas(_QuotaAccess):
             assert period is not None  # the period isn't `none`
             if period[1] >= today:
                 raise_issues([Issue("value.invalid", ("period",), {"reason": "period_not_ended"})])
+            tells = Visibility(self._ctx, s).private_days(quota_out(quota)).period(period)
+            counted = not tells or self._ctx.allowed("workspace.view_private", workspace_out(workspace))
         locale = note_locale(self._ctx.hooks, self._ctx.tenant_id, self._ctx.locale)
-        return carry_period(self._ctx, quota.id, period, rerun=True, force=data.force, locale=locale)
+        done = carry_period(self._ctx, quota.id, period, rerun=True, force=data.force, locale=locale)
+        return done if counted else CarryOverOut(created=None, updated=None, unchanged=None)
 
     def balances(
         self,

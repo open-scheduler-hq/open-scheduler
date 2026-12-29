@@ -3202,15 +3202,16 @@ export interface components {
         };
         /**
          * CarryOverOut
-         * @description What a carry-over did: grants made, grants changed, and subjects whose grant (or nothing to carry) stood.
+         * @description What a carry-over did: grants made, grants changed, and subjects whose grant (or nothing to carry) stood. All
+         *     null when that would tell about private bookings the caller may not see (M3 spec §4.5); the run did its work.
          */
         CarryOverOut: {
             /** Created */
-            created: number;
+            created: number | null;
             /** Updated */
-            updated: number;
+            updated: number | null;
             /** Unchanged */
-            unchanged: number;
+            unchanged: number | null;
         };
         /**
          * CarryOverRunIn

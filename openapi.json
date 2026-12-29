@@ -3214,15 +3214,36 @@
       "CarryOverOut": {
         "properties": {
           "created": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Created"
           },
           "updated": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Updated"
           },
           "unchanged": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Unchanged"
           }
         },
@@ -3233,7 +3254,7 @@
           "unchanged"
         ],
         "title": "CarryOverOut",
-        "description": "What a carry-over did: grants made, grants changed, and subjects whose grant (or nothing to carry) stood."
+        "description": "What a carry-over did: grants made, grants changed, and subjects whose grant (or nothing to carry) stood. All\nnull when that would tell about private bookings the caller may not see (M3 spec §4.5); the run did its work."
       },
       "CarryOverRunIn": {
         "properties": {

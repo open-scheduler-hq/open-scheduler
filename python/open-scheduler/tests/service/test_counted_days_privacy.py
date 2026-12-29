@@ -434,6 +434,26 @@ def test_an_event_knows_whether_its_grant_told_of_private_leave(
     assert carried == [True] * 8  # what each of the four people had left of both years
 
 
+def test_a_run_does_not_count_for_whom_the_years_are_hidden_from(
+    setup: SchedulerSession, clinic: Clinic, as_: Users
+) -> None:
+    """How many grants changed tells who had something left. The run itself does its work."""
+    quota = absences(setup, clinic, carry_over=SPRING, booking_type_ids=[clinic.leave.id])
+    both = QuotaPatch(booking_type_ids=[clinic.leave.id, clinic.sick.id])
+    setup.quotas.update(quota.id, both, counts_from=date(2025, 7, 1))
+    without_sick(setup, clinic, quota, date(2026, 1, 1))
+    frank, alice = as_("frank"), as_("alice")
+
+    def run(s: SchedulerSession, year: int) -> tuple[int | None, int | None, int | None]:
+        done = s.quotas.carry_over(quota.id, CarryOverRunIn(period=date(year, 12, 1), force=True))
+        return done.created, done.updated, done.unchanged
+
+    assert run(frank, 2024) == (4, 0, 0)
+    assert run(frank, 2025) == run(frank, 2026) == (None, None, None)
+    assert (run(alice, 2025), run(alice, 2026)) == ((0, 0, 4), (0, 0, 4))
+    assert {grant.carried_from for grant in frank.quota_grants.list(quota.id).items} == {date(2024, 1, 1)}
+
+
 # --- a booking's check, and counting again --------------------------------------------------------------------------
 
 

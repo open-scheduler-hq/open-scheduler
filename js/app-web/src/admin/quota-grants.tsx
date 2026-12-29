@@ -657,7 +657,10 @@ export function CarryOverNow(props: { quota: QuotaOut; disabled: boolean; onChan
         body: { ...(period ? { period } : {}), force: data.get('force') === 'on' },
       }),
     );
-    setDone(t('app.carryOver.done', { created: answer.created, updated: answer.updated, unchanged: answer.unchanged }));
+    const { created, updated, unchanged } = answer;
+    // Null for a reader who may not know them.
+    const counted = created !== null && updated !== null && unchanged !== null;
+    setDone(counted ? t('app.carryOver.done', { created, updated, unchanged }) : t('app.carryOver.doneUncounted'));
     props.onChanged?.();
   };
 
