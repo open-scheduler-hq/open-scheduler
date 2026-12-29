@@ -305,6 +305,20 @@ describe('the timeline', () => {
     expect(screen.getByText(/^(Recorded|Requested) for Cleo\.$/)).toBeTruthy();
   });
 
+  it('says what it refuses once, over it, until a change is saved', async () => {
+    renderApp('/o/a/leave/calendar', world());
+    const shown = await screen.findByTestId('timeline');
+    const detail = { problem: { status: 409, code: 'booking.conflict' }, message: 'Alice is off then already.' };
+    const event = new CustomEvent('os-booking-rejected', { cancelable: true, detail });
+    act(() => void (seen.props.onBookingRejected as (event: Event) => unknown)(event));
+    expect(event.defaultPrevented).toBe(true); // the timeline doesn't say it too
+    const said = await screen.findByRole('alert');
+    expect(said.textContent).toBe('Alice is off then already.');
+    expect(said.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => (seen.props.onBookingSaved as () => void)());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('takes a double click as that one day', async () => {
     renderApp('/o/a/leave/calendar', world());
     await screen.findByTestId('timeline');

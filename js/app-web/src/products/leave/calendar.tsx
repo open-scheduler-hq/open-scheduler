@@ -106,6 +106,7 @@ function Calendar(
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
     async (event: CustomEvent<{ problem: Problem; message: string }>) => {
+      event.preventDefault(); // the page says it: the timeline needn't too
       const { problem, message } = event.detail;
       if ((await connection.answered(problem.status, problem)) !== 'handled') setRefusal(message);
     },

@@ -83,6 +83,8 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const resourceDetails = useResourceDialog();
   const [filter, setFilter] = useState<Filter | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** What an element last refused; it goes with the next change that is saved, or with the view. */
+  const [refusal, setRefusal] = useState<string | null>(null);
   const bookFor = search.get('book');
   const [creating, setCreating] = useState(bookFor !== null);
   const [proposal, setProposal] = useState<Pick<AiProposeOut, 'draft' | 'labels'> | null>(null);
@@ -128,9 +130,9 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
     async (event: Refused) => {
+      event.preventDefault(); // the page says it: the view needn't too
       const { problem, message: text } = event.detail;
-      const answer = await connection.answered(problem.status, problem);
-      if (answer !== 'handled') setMessage(text);
+      if ((await connection.answered(problem.status, problem)) !== 'handled') setRefusal(text);
     },
     [connection],
   );
@@ -194,6 +196,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   const cancelling = found?.kind === 'cancel' && found.workspace_id === id && proposalId === found.id ? found : null;
   const show = (view: WorkspaceView) => {
     setMessage(null);
+    setRefusal(null);
     goTo(writeWorkspaceUrl({ ...url, view, resources: lastPicked.current }), { replace: false });
   };
 
@@ -213,6 +216,8 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
     onFilterChange: (event: CustomEvent<{ filter: Filter }>) => setFilter(event.detail.filter),
     onError: refused,
     onBookingRejected: refused,
+    onBookingSaved: () => setRefusal(null),
+    onBookingDeleted: () => setRefusal(null),
     onLiveChange: changedElsewhere,
   };
   return (
@@ -274,6 +279,11 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
               onError={refused}
             />
           </OwnBalances>
+        )}
+        {refusal && (
+          <Box sx={{ mb: 1.5 }}>
+            <Notice kind="error">{refusal}</Notice>
+          </Box>
         )}
         <Plan>
           {url.view === 'timeline' && (

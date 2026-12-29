@@ -58,8 +58,10 @@ function props(name: string): Record<string, unknown> & { [key: string]: unknown
   return found;
 }
 
-function fire(name: string, handler: string, detail: unknown) {
-  (props(name)[handler] as (event: { detail: unknown }) => void)({ detail });
+function fire(name: string, handler: string, detail: unknown): Event {
+  const event = new CustomEvent('told', { cancelable: true, detail });
+  act(() => void (props(name)[handler] as (event: Event) => unknown)(event));
+  return event;
 }
 
 beforeEach(() => {
@@ -240,14 +242,33 @@ describe('a workspace', () => {
     await waitFor(() => expect(app.location()).toBe('/sign-in?next=%2Fo%2Fa%2Fw%2Fw-1%3Fview%3Dlist'));
   });
 
-  it("shows an element's other problems under the view", async () => {
+  it.each(['timeline', 'calendar', 'list'])(
+    'says what the %s refuses once: over it, until a change is saved',
+    async (view) => {
+      renderApp(`/o/a/w/w-1?view=${view}`, api());
+      const shown = await screen.findByTestId(view);
+      const refused = fire(view, 'onBookingRejected', {
+        problem: { status: 409, title: '', code: 'booking.conflict', detail: '', params: {} },
+        message: 'Someone booked this meanwhile.',
+      });
+      expect(refused.defaultPrevented).toBe(true); // else the element says it too
+      const said = await screen.findByRole('alert');
+      expect(said.textContent).toBe('Someone booked this meanwhile.');
+      expect(said.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      fire(view, 'onBookingSaved', { booking: {}, warnings: [], created: false });
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    },
+  );
+
+  it('forgets a refusal with the view it was of', async () => {
     renderApp('/o/a/w/w-1?view=timeline', api());
     await screen.findByTestId('timeline');
-    fire('timeline', 'onBookingRejected', {
-      problem: { status: 409, title: '', code: 'booking.conflict', detail: '', params: {} },
-      message: 'Someone booked this meanwhile.',
-    });
-    expect((await screen.findByRole('status')).textContent).toBe('Someone booked this meanwhile.');
+    const problem = { status: 409, title: '', code: 'booking.conflict', detail: '', params: {} };
+    fire('timeline', 'onBookingRejected', { problem, message: 'Someone booked this meanwhile.' });
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    await screen.findByTestId('list');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('names no "Loading…" beside the refusal of a workspace the person may not view', async () => {

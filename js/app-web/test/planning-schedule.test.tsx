@@ -174,11 +174,10 @@ describe('the timeline', () => {
     renderApp('/o/a/planning', planningWorld({ held: PLANNER }));
     await screen.findByTestId('timeline');
     const problem = { status: 422, code: 'booking.over_capacity' } as Problem;
-    await act(async () => {
-      await (seen.props.onBookingRejected as (event: unknown) => Promise<void>)(
-        new CustomEvent('os-booking-rejected', { detail: { problem, message: 'Over 100% on those days.' } }),
-      );
-    });
+    const detail = { problem, message: 'Over 100% on those days.' };
+    const event = new CustomEvent('os-booking-rejected', { cancelable: true, detail });
+    act(() => void (seen.props.onBookingRejected as (event: Event) => unknown)(event));
+    expect(event.defaultPrevented).toBe(true); // the timeline doesn't say it too
     expect((await screen.findByRole('alert')).textContent).toBe('Over 100% on those days.');
   });
 });
