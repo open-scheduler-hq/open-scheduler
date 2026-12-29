@@ -2,13 +2,14 @@
 library's tenant filter, so these are plain SQLAlchemy sessions; `writing` takes the database's write lock first,
 as the library's writes do, so two writers on SQLite never deadlock."""
 
+import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from typing import Final
 
 from sqlalchemy.orm import Session
 
-from open_scheduler.storage import Database
-from open_scheduler.storage.db import database_busy
+from open_scheduler.storage import Database, database_busy
 
 from .history import APP_HISTORY, VERSION_TABLE, schema_diff
 from .models import (
@@ -62,6 +63,8 @@ __all__ = [
     "writing",
 ]
 
+_log: Final = logging.getLogger("open_scheduler_app")
+
 
 def open_database(url: str) -> Database:
     """The app's handle on its database: a failed statement's error leaves out the values it was given (a password's
@@ -88,6 +91,7 @@ def noting(database: Database, work: Callable[[Session], int]) -> int:
     except Exception as error:
         if not database_busy(error):
             raise
+        _log.debug("a request's note (its session or token was used) is left out: another write holds the database")
         return 0
 
 

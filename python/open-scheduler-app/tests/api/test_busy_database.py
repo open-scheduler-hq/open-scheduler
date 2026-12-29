@@ -2,6 +2,7 @@
 request notes in passing (that the session or the token was used) waits for nothing. A write is refused with 503
 `database.busy`, by the library's API and by the app's."""
 
+import logging
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -69,7 +70,7 @@ def test_reads_go_on_and_writes_are_refused(world: World) -> None:
     assert seen_at() == world.clock.now()  # noted by the next request
 
 
-def test_a_tokens_reads_go_on_too(world: World) -> None:
+def test_a_tokens_reads_go_on_too(world: World, caplog: pytest.LogCaptureFixture) -> None:
     ada = world.user("ada@x.example", "Ada")
     acme = world.organization("Acme", ada)
     with writing(world.database) as s:
@@ -87,8 +88,11 @@ def test_a_tokens_reads_go_on_too(world: World) -> None:
     asked = {"Authorization": f"Bearer {made.token}"}
     with somebody_writes(world):
         started = time.monotonic()
-        assert world.call("GET", "/api/v1/workspaces", headers=asked).status_code == 200
+        with caplog.at_level(logging.DEBUG, logger="open_scheduler_app"):
+            assert world.call("GET", "/api/v1/workspaces", headers=asked).status_code == 200
         assert time.monotonic() - started < WAIT
+    left_out = [r for r in caplog.records if "another write holds the database" in r.getMessage()]
+    assert [(r.levelno, r.exc_info) for r in left_out] == [(logging.DEBUG, None)]
     with reading(world.database) as s:
         assert s.scalar(select(ApiTokenRow.last_used_at)) is None
     assert world.call("GET", "/api/v1/workspaces", headers=asked).status_code == 200
