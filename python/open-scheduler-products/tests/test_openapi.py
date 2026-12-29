@@ -1,5 +1,6 @@
 """The committed `openapi.json` is the code's: `just gen-client` writes it, and the web app's types come from it."""
 
+from collections import Counter
 from pathlib import Path
 
 from open_scheduler_products.openapi import openapi_document, render_openapi
@@ -9,6 +10,13 @@ COMMITTED = Path(__file__).resolve().parents[1] / "openapi.json"
 
 def test_the_committed_document_is_current() -> None:
     assert COMMITTED.read_text(encoding="utf-8") == render_openapi(), "run `just gen-client`"
+
+
+def test_each_operation_has_a_name_of_its_own() -> None:
+    """Two with one name break the TypeScript client, whose types are keyed by it."""
+    paths = openapi_document()["paths"]
+    names = [operation["operationId"] for path in paths.values() for operation in path.values()]
+    assert [name for name, count in Counter(names).items() if count > 1] == []
 
 
 def test_it_holds_the_plugins_routes_and_what_they_answer() -> None:
@@ -44,6 +52,7 @@ def test_it_holds_the_plugins_routes_and_what_they_answer() -> None:
         "/v1/plugins/products/equipment/items/{resource_id}/rules",
         "/v1/plugins/products/equipment/items/{resource_id}/out-of-service",
         "/v1/plugins/products/equipment/items/import",
+        "/v1/plugins/products/equipment/import",
         "/v1/plugins/products/equipment/groups/{node_id}",
         "/v1/plugins/products/equipment/outages",
         "/v1/plugins/products/equipment/outages/{booking_id}/reopen",

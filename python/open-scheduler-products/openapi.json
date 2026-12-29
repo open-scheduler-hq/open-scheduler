@@ -2660,6 +2660,88 @@
         }
       }
     },
+    "/v1/plugins/products/equipment/import": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Catalogue Import",
+        "description": "Add and update items of several categories in one write, each part as `POST /equipment/items/import` takes\none category's file, and make the categories that aren't there. At most 5,000 rows in all. Every part is kept,\nor none when any row has an error or on a dry run; 409 `products.category_name_taken`.",
+        "operationId": "products_post_catalogue_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogueImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueImportOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins/products/equipment/categories/{resource_type_id}/ids": {
       "post": {
         "tags": [
@@ -6486,6 +6568,53 @@
         "title": "CalendarExceptionIn",
         "description": "Dated working hours, `start_date` to `end_date` (both included); `hours: []` means closed."
       },
+      "CatalogueImportIn": {
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/ImportPartIn"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Parts"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "parts"
+        ],
+        "title": "CatalogueImportIn",
+        "description": "`parts`: each category once; `dry_run`: check everything, keep nothing."
+      },
+      "CatalogueImportOut": {
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "title": "Applied"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/ImportPartOut"
+            },
+            "type": "array",
+            "title": "Parts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "applied",
+          "parts"
+        ],
+        "title": "CatalogueImportOut",
+        "description": "`applied`: whether every part was kept, which is never on a dry run nor when any row has an error; `parts`: in\nthe order asked."
+      },
       "CategoryIn": {
         "properties": {
           "name": {
@@ -7339,6 +7468,74 @@
         ],
         "title": "ImportIssueOut",
         "description": "One problem of a row: its code, the column it's in (None: the row as a whole) and values for the message."
+      },
+      "ImportPartIn": {
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "new_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CategoryIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "csv": {
+            "type": "string",
+            "maxLength": 5000000,
+            "title": "Csv"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "csv"
+        ],
+        "title": "ImportPartIn",
+        "description": "One category's rows. `category_id`: a category that is there, or `new_category`: one to make, exactly one of\nthe two; `csv`: as `ItemsImportIn`'s."
+      },
+      "ImportPartOut": {
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceImportRowOut"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category_id",
+          "rows"
+        ],
+        "title": "ImportPartOut",
+        "description": "A part's answer. `category_id`: null for a category to be made while nothing is kept; `rows`: each row's\noutcome, numbered within its part."
       },
       "ItemIn": {
         "properties": {

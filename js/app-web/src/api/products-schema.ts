@@ -500,6 +500,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/plugins/products/equipment/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Catalogue Import
+     * @description Add and update items of several categories in one write, each part as `POST /equipment/items/import` takes
+     *     one category's file, and make the categories that aren't there. At most 5,000 rows in all. Every part is kept,
+     *     or none when any row has an error or on a dry run; 409 `products.category_name_taken`.
+     */
+    post: operations['products_post_catalogue_import'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/plugins/products/equipment/categories/{resource_type_id}/ids': {
     parameters: {
       query?: never;
@@ -1412,6 +1434,30 @@ export interface components {
       day_value?: number;
     };
     /**
+     * CatalogueImportIn
+     * @description `parts`: each category once; `dry_run`: check everything, keep nothing.
+     */
+    CatalogueImportIn: {
+      /** Parts */
+      parts: components['schemas']['ImportPartIn'][];
+      /**
+       * Dry Run
+       * @default false
+       */
+      dry_run?: boolean;
+    };
+    /**
+     * CatalogueImportOut
+     * @description `applied`: whether every part was kept, which is never on a dry run nor when any row has an error; `parts`: in
+     *     the order asked.
+     */
+    CatalogueImportOut: {
+      /** Applied */
+      applied: boolean;
+      /** Parts */
+      parts: components['schemas']['ImportPartOut'][];
+    };
+    /**
      * CategoryIn
      * @description `preset`: what the new category starts as; everything can be changed afterwards. `language`: of its fields'
      *     names.
@@ -1785,6 +1831,29 @@ export interface components {
       params: {
         [key: string]: unknown;
       };
+    };
+    /**
+     * ImportPartIn
+     * @description One category's rows. `category_id`: a category that is there, or `new_category`: one to make, exactly one of
+     *     the two; `csv`: as `ItemsImportIn`'s.
+     */
+    ImportPartIn: {
+      /** Category Id */
+      category_id?: string | null;
+      new_category?: components['schemas']['CategoryIn'] | null;
+      /** Csv */
+      csv: string;
+    };
+    /**
+     * ImportPartOut
+     * @description A part's answer. `category_id`: null for a category to be made while nothing is kept; `rows`: each row's
+     *     outcome, numbered within its part.
+     */
+    ImportPartOut: {
+      /** Category Id */
+      category_id: string | null;
+      /** Rows */
+      rows: components['schemas']['ResourceImportRowOut'][];
     };
     /**
      * ItemIn
@@ -4988,6 +5057,75 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResourceImportOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_catalogue_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CatalogueImportIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogueImportOut'];
         };
       };
       /** @description Unauthorized */

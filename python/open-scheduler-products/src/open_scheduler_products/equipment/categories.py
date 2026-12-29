@@ -7,8 +7,9 @@ import secrets
 import unicodedata
 import uuid
 from collections.abc import Mapping, Sequence
-from typing import Any, Final
+from typing import Annotated, Any, Final, Literal
 
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -35,6 +36,7 @@ __all__ = [
     "EQUIPMENT",
     "MAINTENANCE_ID",
     "PER_PERSON",
+    "CategoryIn",
     "CategoryInUse",
     "CategoryNameTaken",
     "NotACategory",
@@ -44,6 +46,7 @@ __all__ = [
     "categories",
     "category_external_id",
     "category_row",
+    "category_types",
     "delete_category",
     "delete_item_rows",
     "equipment_workspace_id",
@@ -65,6 +68,18 @@ PER_PERSON: Final = {"en": "{category} per person", "de": "{category} pro Person
 """The name Settings gives a category's limit per person, in each language (the web app's
 `app.equipment.settings.perPersonName`): a limit of that name follows the category's renames."""
 NAME_LENGTH: Final = 200  # the library's, of a quota's name
+_TYPES: Final = "products.equipment_categories"  # where a session keeps `category_types`
+
+
+class CategoryIn(BaseModel):
+    """`preset`: what the new category starts as; everything can be changed afterwards. `language`: of its fields'
+    names."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    preset: Preset = "loan"
+    language: Literal["en", "de"] = "en"
 
 
 class NotACategory(NotFound):
@@ -128,6 +143,16 @@ def categories(s: Session) -> list[EquipmentCategoryRow]:
     )
     ordered = sorted(found, key=lambda pair: (name_order(pair[1]), str(pair[0].resource_type_id)))
     return [row for row, _ in ordered]
+
+
+def category_types(s: Session) -> dict[uuid.UUID, uuid.UUID]:
+    """The categories' resource types, each with its workspace, read once per operation, and again after a category was
+    added: an import adds items to it in the same write."""
+    if _TYPES not in s.info:
+        found = s.execute(select(EquipmentCategoryRow.resource_type_id, EquipmentCategoryRow.workspace_id))
+        s.info[_TYPES] = {kind: workspace for kind, workspace in found}
+    types: dict[uuid.UUID, uuid.UUID] = s.info[_TYPES]
+    return types
 
 
 def name_free(s: Session, name: str, workspace_id: uuid.UUID, own: EquipmentCategoryRow | None = None) -> None:
@@ -232,6 +257,7 @@ def add_category(
     with session.write() as s:
         s.add(row)
         s.flush()
+        s.info.pop(_TYPES, None)
     return row
 
 

@@ -168,8 +168,8 @@ class ProductsPlugin:
 
     @hookimpl
     def api_routes(self) -> PluginRoutes:
-        limits = {("POST", "/people/import"): BODY_LIMIT, ("POST", "/equipment/items/import"): BODY_LIMIT}
-        return PluginRoutes(router=routes(), body_limits=limits)
+        imports = ("/people/import", "/equipment/items/import", "/equipment/import")
+        return PluginRoutes(router=routes(), body_limits={("POST", path): BODY_LIMIT for path in imports})
 
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:

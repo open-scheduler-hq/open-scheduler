@@ -24,7 +24,7 @@ from open_scheduler.schemas import (
 from open_scheduler.storage.models import Resource, ResourceType, Workspace
 
 from ..models import DirectoryRow, EquipmentCategoryRow
-from .categories import EQUIPMENT
+from .categories import EQUIPMENT, category_types
 
 __all__ = [
     "KEPT_FIELDS",
@@ -36,7 +36,6 @@ __all__ = [
     "widens_catalogue",
 ]
 
-_ROWS: Final = "products.equipment_categories"
 KEPT_FIELDS: Final = {"image": "image", "responsible": "principals"}
 """A category's fields the pages read, with their types: its picture, and the Responsible who approves (M10 spec
 §6.1)."""
@@ -64,34 +63,25 @@ class FieldKept(SchedulerError):
     default_code = "products.field_kept"
 
 
-def _rows(read: Session) -> dict[uuid.UUID, uuid.UUID]:
-    """The categories' resource types, each with its workspace, read once per operation."""
-    if _ROWS not in read.info:
-        found = read.execute(select(EquipmentCategoryRow.resource_type_id, EquipmentCategoryRow.workspace_id))
-        read.info[_ROWS] = {kind: workspace for kind, workspace in found}
-    rows: dict[uuid.UUID, uuid.UUID] = read.info[_ROWS]
-    return rows
-
-
 def widens_catalogue(check: AuthCheck, read: Session) -> bool:
     """Whether a holder of `products.catalogue_manage` may do this: write the items of the categories (never a row
     that is, or becomes, an account), change a category's type, arrange the tree, and upload pictures."""
     target = check.target
     if check.action == "file.write":
-        return check.workspace_id is None and bool(_rows(read))
+        return check.workspace_id is None and bool(category_types(read))
     if check.action == "resource.view_private":
-        return isinstance(target, ResourceOut) and _is_item(target, _rows(read))
+        return isinstance(target, ResourceOut) and _is_item(target, category_types(read))
     if not isinstance(target, Write):
         return False
     if check.action == "node.write":
-        return target.workspace_id is not None and target.workspace_id in _rows(read).values()
+        return target.workspace_id is not None and target.workspace_id in category_types(read).values()
     if check.action == "resource_type.write":
         record = target.record
         if target.op != "update" or not isinstance(record, ResourceTypeOut):
             return False
-        return record.id in _rows(read) and "external_id" not in target.changes
+        return record.id in category_types(read) and "external_id" not in target.changes
     if check.action == "resource.write":
-        return _writes_item(target, _rows(read))
+        return _writes_item(target, category_types(read))
     return False
 
 
@@ -134,7 +124,7 @@ def _keep_fields(action: str, write: Write, read: Session) -> None:
     record, body = write.record, write.body
     if action != "resource_type.write" or not isinstance(record, ResourceTypeOut):
         return
-    if not isinstance(body, ResourceTypePatch) or body.field_defs is None or record.id not in _rows(read):
+    if not isinstance(body, ResourceTypePatch) or body.field_defs is None or record.id not in category_types(read):
         return
     before = {d.key: d.type for d in record.field_defs}
     after = {d.key: d.type for d in body.field_defs}

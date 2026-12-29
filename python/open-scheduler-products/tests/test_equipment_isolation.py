@@ -99,6 +99,7 @@ def test_equipment_isolation(place: Place) -> None:
         place.call("POST", f"{API}/qualifications", body, status=422)
     imported = {"category_id": ids["kind"], "csv": "external_id,name\nr9,Room 9\n"}
     place.call("POST", f"{API}/items/import", imported, status=404)
+    place.call("POST", f"{API}/import", {"parts": [imported]}, status=404)
     # an item of their category, or under their group, isn't made
     place.call("POST", f"{API}/items", {"category_id": ids["kind"], "name": "Mine"}, status=404)
     own = next(c["resource_type_id"] for c in place.call("GET", API, status=200)["categories"])

@@ -190,6 +190,7 @@ ELSEWHERE: dict[tuple[str, str], str] = {
     ("POST", "/equipment/categories"): "test_equipment_isolation::test_lists_and_settings_never_cross",
     ("POST", "/equipment/items"): "test_equipment_isolation::test_equipment_isolation",
     ("POST", "/equipment/items/import"): "test_equipment_isolation::test_equipment_isolation",
+    ("POST", "/equipment/import"): "test_equipment_isolation::test_equipment_isolation",
     ("PUT", "/equipment/hours"): "test_equipment_isolation::test_lists_and_settings_never_cross",
     ("GET", "/equipment/qualifications"): "test_equipment_isolation::test_lists_and_settings_never_cross",
     ("POST", "/equipment/qualifications"): "test_equipment_isolation::test_equipment_isolation",
