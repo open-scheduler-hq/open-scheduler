@@ -249,6 +249,7 @@ differently there too: see the end of Changed, and Fixed.
   longer loses the booking types the page had picked.
 - **A timeline made much wider keeps its days.** A month or a week opened in a phone-wide window that was then made as
   wide as a screen, at once, by dragging it or while the timeline was hidden, went to another month and stayed there.
+- **A year wider than its element opens on January 1.** After another view it opened days or months into the year.
 - **The timeline's header names a month or a week where it begins.** The name stood in the middle of it, so the next
   month's was out of sight while its first days were on screen. A week is named in the page's language, "KW 1 · Jan.
   2027" in German; it said "w.01 Dez 2027" there.

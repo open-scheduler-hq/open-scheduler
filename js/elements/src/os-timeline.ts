@@ -1586,8 +1586,9 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * Shows `range` in `view`: a year spans its twelve months without infinite scrolling; the rest scroll to its start,
-   * or on to `around` (`#opensAt`): the day the range was taken around, which a year keeps for the view after it.
+   * Shows `range` in `view`, scrolled to its start, or on to `around` (`#opensAt`): the day the range was taken around,
+   * which a year, opening on its first day, keeps for the view after it. A year spans its twelve months without infinite
+   * scrolling.
    */
   #go(view: View, range: Range, around?: Date): void {
     const scheduler = this.#scheduler;
@@ -1603,7 +1604,7 @@ export class OsTimeline extends HTMLElement {
     this.#moving = false;
     const start = this.#opensAt(range, around);
     if (yearly) scheduler.setTimeSpan(range.start, range.end);
-    else void this.#scrollTo(start);
+    void this.#scrollTo(start); // a year wider than the axis too: it would stand where the view before was scrolled to
     this.#visible = { start, end: range.end };
     const inside = around && around >= range.start && around < range.end; // not after another first day of the week
     const read = covers(this.#loaded, range); // its opening hours are known already

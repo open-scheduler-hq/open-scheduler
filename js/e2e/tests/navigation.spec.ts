@@ -537,6 +537,32 @@ test('hidden and shown again, every view keeps the place the user scrolled to', 
   }
 });
 
+test('a year wider than the screen opens on its first day, whichever view was there before', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  await open(page, 'locale=en&view=year');
+  await opensOn(page, '2026-01-01');
+  for (const view of ['day', 'week', 'month']) {
+    await control(page, 'view').selectOption(view);
+    await page.waitForTimeout(600);
+    await control(page, 'view').selectOption('year');
+    await page.waitForTimeout(600);
+    expect((await onScreen(page))[0], `after the ${view}`).toBe('2026-01-01 00:00');
+  }
+  // Scrolled on, Today and Back open the period anew, as in the other views.
+  for (const [name, first] of [
+    ['today', '2026-01-01'],
+    ['back', '2025-01-01'],
+  ] as const) {
+    await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+      node.scrollLeft += 300;
+    });
+    await page.waitForTimeout(300);
+    await control(page, name).click();
+    await opensOn(page, first);
+  }
+});
+
 /** The week's days are as wide as a week's days are, and all of `day` is on screen. */
 async function aWeekWith(page: Page, day: string): Promise<void> {
   await showsAllOf(page, day);
