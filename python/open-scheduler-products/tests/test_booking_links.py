@@ -4,7 +4,7 @@ import csv
 import io
 import json
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -999,17 +999,20 @@ def test_an_email_handed_over_while_its_reader_is_forgotten_is_taken_back(
 
 
 class Busy:
-    """A host's method while another write holds its database: it refuses `times` times, as SQLite does, and then works
-    again. `after`: what happens between its refusal, or its work, and the caller's next step."""
+    """A host's method while another write holds its database: it refuses the calls `at`, the first alone if nothing is
+    said, as SQLite does, and does the others. `after`: what happens between the first it does and the caller's next
+    step."""
 
-    def __init__(self, front: Front, name: str, times: int = 1, *, after: Callable[[], object] | None = None) -> None:
-        self.work, self.times, self.after = getattr(front.hooks, name), times, after
+    def __init__(
+        self, front: Front, name: str, at: Collection[int] = (1,), *, after: Callable[[], object] | None = None
+    ) -> None:
+        self.work, self.at, self.after = getattr(front.hooks, name), at, after
         self.asked = 0
         setattr(front.hooks, name, self)
 
     def __call__(self, *args: Any) -> None:
         self.asked += 1
-        if self.asked <= self.times:
+        if self.asked in self.at:
             refuse_as_busy()
         self.work(*args)
         if self.after is not None:
@@ -1065,13 +1068,29 @@ def test_nothing_is_deleted_while_the_waiting_emails_cant_be_taken_back(
     assert (names(front), front.hooks.sent) == ([], [])
 
 
-def test_an_email_handed_over_between_taking_back_and_deleting_is_taken_back(front: Front, room: str) -> None:
+@pytest.mark.parametrize("busy", [False, True])
+@pytest.mark.parametrize("by_admin", [False, True])
+def test_an_email_handed_over_between_taking_back_and_deleting_is_taken_back(
+    front: Front, room: str, by_admin: bool, busy: bool
+) -> None:
+    """At once, before the host's own job sends it; by a job of ours when the host is too busy just then. The data is
+    gone, so the answer is the same."""
     visit = front.confirmed(front.code(room), room)
     [booking] = front.bookings()
     front.shop.call("POST", f"/bookings/{booking['id']}/approve", status=200, user="ada")
-    held = Busy(front, "withdraw_visitor_emails", 0, after=front.shop.place.run_jobs)
-    front.send("/visit/forget", {"visit": visit}, status=200)
-    assert held.asked == 1 and len(front.hooks.sent) == 1  # the approval's, which the host got in between
+    handed: list[int] = []
+
+    def between() -> None:
+        front.shop.place.run_jobs()
+        handed.append(len(front.hooks.sent))
+
+    Busy(front, "withdraw_visitor_emails", (2,) if busy else (), after=between)
+    if by_admin:
+        done = front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=200, user="ada")
+    else:
+        done = front.send("/visit/forget", {"visit": visit}, status=200)
+    assert (done, handed) == ({"stays": False, "later": 0}, [1])  # the approval's
+    assert len(front.hooks.sent) == (1 if busy else 0)
     assert front.mail() == []
 
 

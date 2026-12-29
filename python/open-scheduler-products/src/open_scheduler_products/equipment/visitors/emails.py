@@ -112,7 +112,7 @@ def _confirm(running: Running) -> None:
 
 
 def _forget(running: Running) -> None:
-    """An email the host was handed after it took back the others and before the visitor's data was gone."""
+    """An email the host was handed before the visitor's data was gone, and was too busy to take back right after."""
     host = running.session.visitor_host
     if host is not None:
         host.withdraw_visitor_emails(running.session.tenant_id, running.job.payload["visit_ids"])

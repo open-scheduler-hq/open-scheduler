@@ -13,7 +13,9 @@ from sqlalchemy import select
 
 import open_scheduler.storage.db as storage
 from open_scheduler.hooks import VisitorHost
+from open_scheduler.service import jobs
 from open_scheduler_app.hooks import AppHooks
+from open_scheduler_app.mail.plugin import SEND
 from open_scheduler_app.outbox import JobOutbox, OutgoingEmail
 from open_scheduler_app.storage import EmailRow, reading, writing
 from open_scheduler_app.totp import qr_svg
@@ -252,6 +254,48 @@ def test_a_visitors_data_stays_while_their_emails_cant_be_taken_back(
     smtp.behavior.rcpt_reply = None
     before = len(smtp.received)
     mail_world.clock.advance(timedelta(minutes=5))
+    scheduler.run_due_jobs()
+    assert [r for r in smtp.received[before:] if "vera@visitor.example" in r.rcpt_to] == []
+
+
+@pytest.mark.parametrize("by_admin", [False, True])
+def test_an_email_queued_while_the_visitor_is_forgotten_doesnt_reach_them(
+    mail_world: World, smtp: SmtpServer, monkeypatch: pytest.MonkeyPatch, by_admin: bool
+) -> None:
+    """The approval's job queues its email after the others were taken back and before the data is gone. The job that
+    sends it is due before ours that takes it back, so the request does that itself."""
+    acme = Reception(mail_world)
+    scheduler = mail_world.state.scheduler
+    acme.ask()
+    for _ in range(3):
+        scheduler.run_due_jobs()
+    code, _ = visit_code(acme, smtp)
+    assert acme.visitor("/visit/confirm", {"visit": code}).status_code == 200
+    [booking] = acme.bookings()
+    scheduler.run_due_jobs()
+    acme.lib("POST", f"/bookings/{booking['id']}/approve", expect=200)
+    withdraw, queued = JobOutbox.withdraw, list[int]()
+
+    def then_an_email_comes(*args: Any, **options: Any) -> None:
+        withdraw(*args, **options)
+        if queued:
+            return
+        others = {name: kind for name, kind in scheduler.kinds.items() if name != SEND}
+        while claimed := jobs.claim(
+            scheduler.db, scheduler.clock(), limit=1, kinds=others, limits=scheduler.job_limits
+        ):
+            for job in claimed:
+                jobs.run(scheduler, job)
+        queued.append(emails_waiting(mail_world))
+
+    monkeypatch.setattr(JobOutbox, "withdraw", then_an_email_comes)
+    before = len(smtp.received)
+    if by_admin:
+        done = acme.lib("DELETE", f"{P}/equipment/visitors/{booking['id']}", expect=200)
+    else:
+        done = acme.visitor("/visit/forget", {"visit": code}).json()
+    assert (done, queued) == ({"stays": False, "later": 0}, [1])
+    assert emails_waiting(mail_world) == 0
     scheduler.run_due_jobs()
     assert [r for r in smtp.received[before:] if "vera@visitor.example" in r.rcpt_to] == []
 

@@ -6,6 +6,7 @@ note are kept.
 `requested`, unless neither the link nor the category asks for approval and the address was confirmed; no rule is ever
 overridden. What the engine refuses comes back as the codes of `shown.plain_issue`."""
 
+import logging
 import re
 import unicodedata
 import uuid
@@ -30,11 +31,12 @@ from open_scheduler.errors import (
     TooManyRequests,
     ValidationFailed,
 )
-from open_scheduler.hooks import guest_user_id
+from open_scheduler.hooks import VisitorHost, guest_user_id
 from open_scheduler.plugins import queue
 from open_scheduler.schemas import AllocationIn, Amount, BookingIn, BookingOut, FreeIssueOut
 from open_scheduler.secrets import SecretStore
 from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.storage import database_busy
 from open_scheduler.storage.tenant import OSSession
 
 from ...models import BookingLinkRow, VisitRow
@@ -60,9 +62,11 @@ __all__ = [
     "forget_by_admin",
     "kept_until",
     "show_visit",
+    "take_back_late",
     "visitors_of",
 ]
 
+log = logging.getLogger(__name__)
 CONFIRM: Final = "products.visit_confirm"  # the job that emails the address to confirm
 FORGOTTEN: Final = "products.visit_forgotten"  # the job that takes back what still waits for whoever was forgotten
 LINK_ASKS: Final = 30  # an hour, through one link
@@ -633,7 +637,21 @@ def forget(scheduler: Scheduler, opened: Opened) -> Forgotten:
             waiting = _emails_of(session, s, _visit(session, s, opened.row_id))
         opened.host.withdraw_visitor_emails(opened.tenant_id, waiting)
         with session.write() as s:
-            return _forget(session, s, _visit(session, s, opened.row_id))
+            done, gone = _forget(session, s, _visit(session, s, opened.row_id))
+    take_back_late(opened.host, opened.tenant_id, gone)
+    return done
+
+
+def take_back_late(host: VisitorHost, tenant_id: str, gone: list[str]) -> None:
+    """After the deleting write, for the visits it emptied: an email the host was handed since the others were taken
+    back. Here and not only by the job `_forget` queues, because the host's own, which sends that email, is due first.
+    The data is gone whatever comes of this, so nothing is raised: then the job does it."""
+    if not gone:
+        return
+    try:
+        host.withdraw_visitor_emails(tenant_id, gone)
+    except Exception as error:
+        log.warning("the emails to a forgotten visitor are taken back later", exc_info=not database_busy(error))
 
 
 def _emails_of(session: SchedulerSession, s: OSSession, visit: VisitRow) -> list[str]:
@@ -651,9 +669,9 @@ def _alike(visit: VisitRow) -> Select[VisitRow]:
     return select(VisitRow).where(alike, VisitRow.name.is_not(None)).order_by(VisitRow.id)
 
 
-def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> Forgotten:
-    """In the write that is running. The rows are taken in one order, so that two of one person at once wait for each
-    other."""
+def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> tuple[Forgotten, list[str]]:
+    """In the write that is running, with the ids of the visits it empties (for `take_back_late`). The rows are taken in
+    one order, so that two of one person at once wait for each other."""
     held = list(s.scalars(_alike(visit).with_for_update().execution_options(populate_existing=True)))
     rows = [row for row in held if _one_person(visit, row)]
     if visit not in rows:
@@ -668,9 +686,10 @@ def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> Forgott
             _call_off(session, booking.id)
         gone.append(row)
     wipe(s, session.tenant_id, gone)
-    if gone:  # an email the host was handed since the others were taken back
-        queue(s, FORGOTTEN, {"visit_ids": [str(row.id) for row in gone]})
-    return Forgotten(stays=visit not in gone, later=len(rows) - len(gone))
+    ids = [str(row.id) for row in gone]
+    if ids:  # for `take_back_late`, should the host be too busy then
+        queue(s, FORGOTTEN, {"visit_ids": ids})
+    return Forgotten(stays=visit not in gone, later=len(rows) - len(gone)), ids
 
 
 # --- for the organization's people ------------------------------------------------------------------------------------
@@ -752,8 +771,8 @@ def emails_to_take_back(session: SchedulerSession, booking_id: uuid.UUID) -> lis
         return _emails_of(session, s, _visit_of(s, booking_id))
 
 
-def forget_by_admin(session: SchedulerSession, booking_id: uuid.UUID) -> Forgotten:
+def forget_by_admin(session: SchedulerSession, booking_id: uuid.UUID) -> tuple[Forgotten, list[str]]:
     """What the visitor's own "Delete my data" does, in the write that is running, as the plugin, once the caller may
-    keep the catalogue."""
+    keep the catalogue. `take_back_late` is for after it, with the ids given back."""
     with session.write() as s:
         return _forget(session, s, _visit_of(s, booking_id))

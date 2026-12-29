@@ -51,6 +51,7 @@ from .visits import (
     forget,
     forget_by_admin,
     show_visit,
+    take_back_late,
     visitors_of,
 )
 
@@ -140,7 +141,10 @@ def add_link_routes(found: APIRouter) -> None:
         with session.write():
             _keeper(session)
             with session.as_plugin():
-                return forget_by_admin(session, booking_id)
+                done, gone = forget_by_admin(session, booking_id)
+        if host is not None:
+            take_back_late(host, session.tenant_id, gone)
+        return done
 
 
 # --- public -----------------------------------------------------------------------------------------------------------
