@@ -378,6 +378,32 @@ def test_what_isnt_an_address_is_refused_at_its_field(front: Front, room: str, e
     assert refused["errors"][0]["path"] == ["email"]
 
 
+def test_an_address_that_grows_when_it_is_compared_is_refused(front: Front, room: str) -> None:
+    """`ß` is compared as `ss`: there is room for 320 characters, whatever the database."""
+    link, local = front.code(room), "ß" * 63
+    front.ask(link, room, email=f"{local}@{'.'.join(['a' * 60] * 3)}.example")
+    longer = f"{local}@{'.'.join(['ß' * 45] * 4)}.example"
+    assert len(longer) < 256
+    refused = front.ask(link, room, status=422, email=longer[:-5])
+    assert refused["errors"][0]["path"] == ["email"]
+
+
+@pytest.mark.parametrize("day", ["0001-01-01", "9999-12-31"])
+def test_a_day_no_calendar_holds_is_refused_at_its_field(front: Front, room: str, day: str) -> None:
+    link = front.code(room)
+    refused = front.send("/times", {"link": link, "item_id": room, "day": day}, status=422)
+    assert (refused["errors"][0]["path"], codes(refused)) == (["day"], ["value.invalid"])
+    for start, end in ((f"{day}T23:30:00-12:00", ELEVEN), (TEN, f"{day}T23:30:00-12:00")):
+        for refused in (
+            front.send("/items", {"link": link, "start": start, "end": end}, status=422),
+            front.ask(link, room, start, end, status=422),
+        ):
+            assert (refused["errors"][0]["path"], codes(refused)) == (
+                ["start" if start != TEN else "end"],
+                ["value.invalid"],
+            )
+
+
 def test_a_name_with_a_line_break_is_refused(front: Front, room: str) -> None:
     refused = front.ask(front.code(room), room, status=422, name="Vera\nBcc: all@x.example")
     assert refused["errors"][0]["path"] == ["name"]
@@ -785,6 +811,13 @@ def test_an_address_gets_three_emails_an_hour_and_the_answer_never_says_so(front
     front.clock.on(hours=1)
     front.ask(link, room)
     assert len(front.mail()) == 1
+
+
+def test_an_address_written_in_wide_letters_is_the_same(front: Front, room: str) -> None:
+    link = front.code(room)
+    for email in (VERA[1], "ｖｅｒａ@visitor.example", "VERA@Visitor.example", "ｖｅｒａ@ｖｉｓｉｔｏｒ.example"):
+        front.ask(link, room, email=email)
+    assert len(front.mail()) == 3
 
 
 def test_an_address_holds_five_bookings_ahead_and_only_its_owner_hears_it(front: Front, room: str) -> None:

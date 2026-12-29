@@ -6,6 +6,7 @@ note are kept.
 `requested`, unless neither the link nor the category asks for approval and the address was confirmed; no rule is ever
 overridden. What the engine refuses comes back as the codes of `shown.plain_issue`."""
 
+import unicodedata
 import uuid
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
@@ -13,7 +14,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Final, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from pydantic_core import PydanticCustomError
 from sqlalchemy import ColumnElement, func, select
 
@@ -38,7 +39,7 @@ from ...models import BookingLinkRow, VisitRow
 from ..categories import EQUIPMENT
 from .codes import LinkGone, Opened, VisitGone, address, give_code, opens, read_code, wipe
 from .links import lock_links, waiting_of
-from .shown import PLUGIN, TAKEN, Usable, check_times, places, plain_issue, problems, usable_link
+from .shown import PLUGIN, TAKEN, Usable, VisitTime, check_times, places, plain_issue, problems, usable_link
 
 __all__ = [
     "CONFIRM",
@@ -64,6 +65,7 @@ LINK_WAITING: Final = 20  # requests of one link that wait for an approver
 CLIENT_ASKS: Final = 10  # an hour, from one client
 ADDRESS_EMAILS: Final = 3  # an hour, to one address
 ADDRESS_AHEAD: Final = 5  # bookings not over yet, for one address
+KEY_LENGTH: Final = 320  # `osp_products_visit.email_key`
 HOUR: Final = timedelta(hours=1)
 UNCONFIRMED: Final = timedelta(hours=24)
 KEPT: Final = timedelta(days=30)  # after the booking ends
@@ -163,13 +165,19 @@ def _one_line(value: str) -> str:
     return value
 
 
+def _key(email: str) -> str:
+    """The address as it's compared: `Vera@…`, or one in wide letters, is `vera@…`. `vera+1@…` is another, though both
+    may reach one mailbox: who means it always finds one more, so what holds a person is the approver, not a count."""
+    return unicodedata.normalize("NFKC", email.strip()).casefold()
+
+
 def _an_email(value: str) -> str:
     """An address as people write them: what stands before the @ and a domain with a dot, none of them odd enough to add
-    a second recipient or a header."""
+    a second recipient or a header; and one that fits its column as it's compared, which can be longer."""
     local, at, domain = value.rpartition("@")
     odd = any(c.isspace() or not c.isprintable() or c in '<>()[]\\,;:"@' for c in local + domain)
     dots = "." in domain and all(domain.split("."))
-    if not at or not local or len(local) > 64 or odd or not dots:
+    if not at or not local or len(local) > 64 or odd or not dots or len(_key(value)) > KEY_LENGTH:
         raise PydanticCustomError("value.invalid", "not an email address", {"reason": "not_an_email"})
     return value
 
@@ -182,8 +190,8 @@ class AskIn(BaseModel):
 
     link: Annotated[str, Field(min_length=1, max_length=64)]
     item_id: uuid.UUID
-    start: AwareDatetime
-    end: AwareDatetime
+    start: VisitTime
+    end: VisitTime
     amount: Annotated[Decimal | None, Field(gt=0, max_digits=12, decimal_places=4)] = None
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
@@ -208,10 +216,6 @@ class Asked(BaseModel):
 
     next: Literal["email", "visit"]
     visit: str | None = None
-
-
-def _key(email: str) -> str:
-    return email.strip().casefold()
 
 
 def _store(session: SchedulerSession) -> SecretStore:

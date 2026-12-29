@@ -8,9 +8,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, AwareDatetime, BaseModel
+from pydantic_core import PydanticCustomError
 from sqlalchemy import select
 
 from open_scheduler.engine.durations import not_longer, parse_duration
@@ -18,7 +19,14 @@ from open_scheduler.engine.fields import Issue
 from open_scheduler.engine.localtime import to_utc, zone
 from open_scheduler.engine.rules import DurationRule, NoticeRule, OnViolation, applicable
 from open_scheduler.errors import NotFound, ValidationFailed
-from open_scheduler.schemas import Amount, BookingTypeOut, FreeIssueOut, NonNegativeAmount
+from open_scheduler.schemas import (
+    EARLIEST_DATE,
+    LATEST_DATE,
+    Amount,
+    BookingTypeOut,
+    FreeIssueOut,
+    NonNegativeAmount,
+)
 from open_scheduler.service import SchedulerSession
 from open_scheduler.service.booking_types import type_rules
 from open_scheduler.storage.models import BookingType, Resource, WorkspaceNode
@@ -38,6 +46,8 @@ __all__ = [
     "FreeSpans",
     "LinkShown",
     "Usable",
+    "VisitDay",
+    "VisitTime",
     "check_times",
     "free_items",
     "free_spans",
@@ -76,6 +86,22 @@ _PARAMS: Final[dict[str, tuple[str, ...]]] = {
 _NOT_FREE: Final = "products.visit_taken"
 _NOT_BOOKABLE: Final = "products.visit_not_bookable"
 _KEPT: Final = frozenset({*_PARAMS, "booking.outside_working_time", "booking.misaligned", "quota.exceeded"})
+
+
+# --- what is asked ----------------------------------------------------------------------------------------------------
+
+
+def _in_a_calendar(value: date) -> date:
+    """Calendars are read a day past each end, which the years 1 and 9999 can't hold in every zone."""
+    if not EARLIEST_DATE.year <= value.year <= LATEST_DATE.year:
+        raise PydanticCustomError(
+            "value.invalid", "the date is outside the years 2 to 9998", {"reason": "out_of_range"}
+        )
+    return value
+
+
+VisitTime = Annotated[AwareDatetime, AfterValidator(_in_a_calendar)]
+VisitDay = Annotated[date, AfterValidator(_in_a_calendar)]
 
 
 # --- the answers ------------------------------------------------------------------------------------------------------

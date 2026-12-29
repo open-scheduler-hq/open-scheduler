@@ -3,12 +3,11 @@ those who approve them. Public: what the pages `/book` and `/visit` ask, each wi
 no address and no log. A public route answers one 404 for every code that opens nothing, whatever the reason."""
 
 import uuid
-from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from open_scheduler.plugins import Public, Session, public_router
 from open_scheduler.service import SchedulerSession
@@ -31,6 +30,8 @@ from .shown import (
     FreeItems,
     FreeSpans,
     LinkShown,
+    VisitDay,
+    VisitTime,
     free_items,
     free_spans,
     item_picture,
@@ -156,15 +157,15 @@ class VisitCode(_In):
 class ItemsIn(LinkCode):
     """`amount`: how many units; null: the category's default. `cursor`: the answer's before, for the next page."""
 
-    start: AwareDatetime
-    end: AwareDatetime
+    start: VisitTime
+    end: VisitTime
     amount: Annotated[Decimal | None, Field(gt=0, max_digits=12, decimal_places=4)] = None
     cursor: Annotated[str | None, Field(max_length=20)] = None
 
 
 class TimesIn(LinkCode):
     item_id: uuid.UUID
-    day: date
+    day: VisitDay
     amount: Annotated[Decimal | None, Field(gt=0, max_digits=12, decimal_places=4)] = None
 
 
