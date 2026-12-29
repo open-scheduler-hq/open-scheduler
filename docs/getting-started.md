@@ -3636,10 +3636,15 @@ export function Plan({ workspace }: { workspace: string }) {
   render: keep an object prop the same object while it means the same (a constant, state or `useMemo`), or each
   render applies it again. `getHeaders` may be a new function each render; the element gets one that calls the
   latest. A prop that goes away resets the property once; while it's `undefined` or `null`, the element keeps its own.
-- **Events:** `on<Name>` hears `os-<name>`: `onBookingSaved`, `onBookingDeleted`, `onBookingRejected`,
-  `onSeriesSaved`, `onSeriesDeleted`, `onViewChange`, `onFilterChange` and `onError`; `onClose` and `onDraftChange` on
-  `BookingForm`; `onResourcesChange` on `Calendar`. Each gets the `CustomEvent`, with its `detail` typed. A new callback on every
-  render is fine: the element keeps one listener, which calls the latest.
+- **Events:** `on<Name>` hears `os-<name>`. Each gets the `CustomEvent`, with its `detail` typed. A new callback on
+  every render is fine: the element keeps one listener, which calls the latest. Which component has which:
+  - All but `Balances`: `onBookingSaved`, `onBookingDeleted`, `onSeriesSaved`, `onSeriesDeleted` and `onError`.
+  - `Timeline`, `Calendar` and `BookingList`: `onBookingRejected`, `onOpenBooking`, `onViewChange`, `onFilterChange`,
+    `onLiveChange` and `onLoaded`.
+  - `Timeline` and `Calendar`: `onNewBooking`, `onMoveBooking` and `onBookingClick`.
+  - `Timeline` alone: `onOpenResource`. `Calendar` alone: `onResourcesChange`.
+  - `BookingForm` alone: `onClose` and `onDraftChange`.
+  - `Balances`: `onLoaded` and `onError`.
 - **`ref`** gives the element, for its methods and properties. `id`, `className` and `style` go on the element.
 - **Server rendering:** a component renders the bare tag, `<os-timeline></os-timeline>`, on the server and in the
   first render in the browser, so hydration matches. In the browser it then sets the attributes, properties and
