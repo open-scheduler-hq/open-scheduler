@@ -33,28 +33,33 @@ export function AllowancesSection(props: { data: LeaveData }) {
   const { products } = useClients();
   const { quotas } = props.data;
   const status = useStatus();
-  /** What this form saved since the read. */
-  const saved = useRef(new Map<string, number>());
+  /** What this form saved since the read began. */
+  const saved = useRef(new Map<string, { amount: number }>());
   const read = useApi(
     async (signal) => {
+      const earlier = new Set(saved.current.values());
       const [defaults, locations] = await Promise.all([
         unwrap(products.GET('/v1/plugins/products/leave/defaults', { signal })),
         unwrap(products.GET('/v1/plugins/products/locations', { signal })),
       ]);
-      saved.current = new Map();
+      // What was saved while this was read may be missing in it.
+      saved.current = new Map([...saved.current].filter(([, item]) => !earlier.has(item)));
       return {
+        quotas: new Set(quotas.map((quota) => quota.id)),
         amounts: new Map(defaults.items.map((item) => [`${item.quota_id}.${item.location_id}`, item.amount])),
         locations: [...locations.items].sort((a, b) => a.position - b.position),
       };
     },
-    // A leave type's new allowance has the days it was given at every location already.
+    // A leave type's new allowance has its days at every location already.
     [products, quotas.map((quota) => quota.id).join()],
   );
-  const stored = (name: string) => saved.current.get(name) ?? read.data?.amounts.get(name);
+  /** Those whose days were read: a new one comes with its own, and until then a save leaves it alone. */
+  const shown = quotas.filter((quota) => read.data?.quotas.has(quota.id));
+  const stored = (name: string) => saved.current.get(name)?.amount ?? read.data?.amounts.get(name);
 
   const save = async (form: FormData) => {
     status.say(null);
-    const wanted = quotas.flatMap((quota) =>
+    const wanted = shown.flatMap((quota) =>
       (read.data?.locations ?? []).map((location) => {
         const name = `${quota.id}.${location.id}`;
         return { quota, location, name, amount: daysTyped(form.get(name)) };
@@ -81,7 +86,7 @@ export function AllowancesSection(props: { data: LeaveData }) {
       } catch (error) {
         throw error instanceof ApiProblem ? atLocation(error, [quota.id, location.id]) : error;
       }
-      saved.current.set(name, amount ?? 0);
+      saved.current.set(name, { amount: amount ?? 0 });
     }
     status.say(t(changed.length > 0 ? 'app.admin.saved' : 'app.admin.unchanged'));
   };
@@ -91,13 +96,13 @@ export function AllowancesSection(props: { data: LeaveData }) {
       <Box sx={{ mb: 2 }}>
         <Hint>{t('app.leave.settings.allowancesHint')}</Hint>
       </Box>
-      <Loaded loading={read.loading && !read.data} problem={read.problem} reload={read.reload}>
+      <Loaded loading={read.loading} problem={read.problem} reload={read.reload} kept={read.data !== undefined}>
         {read.data &&
           (read.data.locations.length === 0 ? (
             <Empty title={t('app.leave.settings.noLocations')} />
           ) : (
             <Form label={t('app.leave.settings.allowances')} submit={t('app.save')} onSubmit={save}>
-              {quotas.map((quota) => (
+              {shown.map((quota) => (
                 <FieldGroup
                   key={quota.id}
                   name={quota.id}

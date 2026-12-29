@@ -724,13 +724,77 @@ describe('Allowances', () => {
     press(form, 'Save');
     const training = within(await part.findByRole('group', { name: 'Training, per year' }));
     expect((training.getByLabelText('Berlin') as HTMLInputElement).value).toBe('5');
-    await waitFor(() =>
-      expect(api.requests.filter((request) => request.path === DEFAULTS && request.method === 'GET')).toHaveLength(2),
-    );
     const before = sent(api).length;
     fireEvent.click(part.getByRole('button', { name: 'Save' }));
     expect(await part.findByText('Nothing changed.')).toBeTruthy();
     expect(sent(api)).toHaveLength(before);
+  });
+
+  /** An allowance made for Unpaid leave, whose days per location the page is still waiting for. */
+  async function waitingForDays(days: Record<string, number>) {
+    const quotas = [VACATION_DAYS];
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api = world({
+      more: {
+        'GET /api/v1/quotas': () => json({ items: quotas, next_cursor: null }),
+        [`GET ${DEFAULTS}`]: async () => {
+          if (quotas.length === 1) return json({ items: both });
+          await waiting;
+          const made = Object.entries(days).map(([id, amount]) => ({
+            quota_id: 'q-training',
+            location_id: id,
+            amount,
+          }));
+          return json({ items: [...both, ...made] });
+        },
+        [COUNTS]: (request) => {
+          if (!isDryRun(request)) quotas.push({ ...TRAINING_DAYS, booking_type_ids: ['t-unpaid'] });
+          return json(NOTHING);
+        },
+        [PUT]: () => json(both[0]),
+      },
+    });
+    renderApp('/o/a/leave/settings', api);
+    const part = await section('Allowances');
+    const berlin = (await part.findByLabelText('Berlin')) as HTMLInputElement;
+    const form = await edit('Unpaid leave');
+    against(form, 'A new allowance of its own');
+    fireEvent.change(form.getByLabelText('Days a year'), { target: { value: '5' } });
+    press(form, 'Save');
+    const reads = () => api.requests.filter(({ path, method }) => path === DEFAULTS && method === 'GET');
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    const amounts = () => sent(api).filter(([, where]) => String(where).includes('/leave/defaults/'));
+    return { part, berlin, release, amounts };
+  }
+
+  it('saves nothing for a new allowance before it knows its days at each location', async () => {
+    const { part, berlin, release, amounts } = await waitingForDays({ [BERLIN]: 5, [MUNICH]: 7 });
+    fireEvent.click(part.getByRole('button', { name: 'Save' }));
+    expect(await part.findByText('Nothing changed.')).toBeTruthy();
+    expect(amounts()).toEqual([]);
+    fireEvent.change(berlin, { target: { value: '31' } });
+    release();
+    const training = within(await part.findByRole('group', { name: 'Training, per year' }));
+    expect((training.getByLabelText('Munich') as HTMLInputElement).value).toBe('7');
+    expect(berlin.value).toBe('31');
+    fireEvent.click(part.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(amounts()).toEqual([['PUT', path(BERLIN), { amount: 31 }]]));
+  });
+
+  it('knows what was saved while the days were read again', async () => {
+    const { part, berlin, release, amounts } = await waitingForDays({ [BERLIN]: 5, [MUNICH]: 5 });
+    fireEvent.change(berlin, { target: { value: '28' } });
+    fireEvent.click(part.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(amounts()).toHaveLength(1));
+    await part.findByText('Saved.');
+    release(); // answered from before that
+    await part.findByRole('group', { name: 'Training, per year' });
+    fireEvent.change(berlin, { target: { value: '30' } });
+    fireEvent.click(part.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(amounts().map(([, , body]) => body)).toEqual([{ amount: 28 }, { amount: 30 }]));
   });
 
   it('starts a location without one at the allowance’s own, and saves it', async () => {
