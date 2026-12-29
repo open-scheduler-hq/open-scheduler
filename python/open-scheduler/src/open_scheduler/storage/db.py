@@ -41,6 +41,7 @@ _SUPPORTED = ("sqlite", "postgresql")
 # How long a SQLite writer waits for the write lock before "database is locked": the driver's own 5 s is too short
 # behind a slow authorize hook, a big template apply or a worker's job.
 _SQLITE_BUSY_TIMEOUT_MS: Final = 30_000
+_STEP: Final = 0.5  # seconds of that in one call of SQLite's
 # How many of our writes wait that long at once. Each holds one of the server's threads (40), and so does each read:
 # those that come after them wait `_SOONER` seconds only.
 _PATIENT = 20
@@ -115,18 +116,26 @@ def _check_wait(wait: float | None) -> None:
         raise ValueError(f"`wait` is a number of seconds, 0 or more (None: half a minute), not {wait!r}")
 
 
-def _begin_immediate(dbapi: sqlite3.Connection, wait: float | None) -> None:
+def begin_immediate(dbapi: sqlite3.Connection, wait: float | None = None) -> None:
     """BEGIN IMMEDIATE, waiting up to `wait` seconds for another write (None: as long as the connection's own
-    `busy_timeout` says); the connection's later statements wait as before. Nothing inside a transaction."""
+    `busy_timeout` says); the connection's later statements wait as before. Nothing inside a transaction.
+
+    It asks again and again, for a moment each: Python sees to a stop signal only between two calls of SQLite's, and
+    `docker stop` kills after ten seconds."""
     if dbapi.in_transaction:
         return
-    if wait is None:
-        dbapi.execute("BEGIN IMMEDIATE")
-        return
     timeout = int(dbapi.execute("PRAGMA busy_timeout").fetchone()[0])
-    dbapi.execute(f"PRAGMA busy_timeout={round(wait * 1000)}")
+    until = time.monotonic() + (timeout / 1000 if wait is None else wait)
     try:
-        dbapi.execute("BEGIN IMMEDIATE")
+        while True:
+            left = max(0.0, until - time.monotonic())
+            dbapi.execute(f"PRAGMA busy_timeout={round(min(left, _STEP) * 1000)}")
+            try:
+                dbapi.execute("BEGIN IMMEDIATE")
+                return
+            except sqlite3.OperationalError as error:
+                if left <= _STEP or not database_busy(error):
+                    raise
     finally:
         dbapi.execute(f"PRAGMA busy_timeout={timeout}")
 
@@ -430,7 +439,7 @@ class Database:
                     connection.execution_options(isolation_level="READ COMMITTED")
                 open_.enter_context(connection.begin())
                 if self.dialect_name == "sqlite":
-                    _begin_immediate(cast(sqlite3.Connection, connection.connection.dbapi_connection), left)
+                    begin_immediate(cast(sqlite3.Connection, connection.connection.dbapi_connection), left)
             yield connection
 
     def _announce(self, tenant_id: str, last_seq: int) -> None:
@@ -471,7 +480,7 @@ class Database:
             s.connection(execution_options={"isolation_level": "READ COMMITTED"})
             return
         with self._turn(wait) as left:
-            _begin_immediate(cast(sqlite3.Connection, s.connection().connection.dbapi_connection), left)
+            begin_immediate(cast(sqlite3.Connection, s.connection().connection.dbapi_connection), left)
 
     def lock_resources(self, s: OSSession, ids: Collection[uuid.UUID], *, key_share: bool = False) -> None:
         """Lock the resources' rows in id order (no deadlocks). On SQLite, BEGIN IMMEDIATE already serializes.

@@ -1,5 +1,9 @@
 """The write transaction and row locks (spec §3.5)."""
 
+import signal
+import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -22,6 +26,8 @@ from open_scheduler.storage.models import (
     ResourceType,
     Workspace,
 )
+
+from ..timing import quick
 
 
 def make_resource(db: Database) -> Resource:
@@ -380,3 +386,59 @@ def test_a_burst_of_short_writes_all_go_through(tmp_path: Path) -> None:
     with db.engine.connect() as connection:
         assert connection.scalar(text("SELECT count(*) FROM t")) == 60
     db.engine.dispose()
+
+
+WAITS = """
+import sys
+from open_scheduler.stopping import stops_raise
+from open_scheduler.storage import Database, migrate
+db = Database(sys.argv[1])
+try:
+    with stops_raise():
+        print("waiting", flush=True)
+        {write}
+except KeyboardInterrupt:
+    print("stopped", flush=True)
+"""
+
+
+@pytest.mark.parametrize("write", ["migrate(db.engine)", "db.system_write().__enter__()"], ids=["migration", "write"])
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+def test_a_stop_ends_the_wait_for_another_processs_write(stop: signal.Signals, write: str, tmp_path: Path) -> None:
+    """Python sees to a signal only between two steps of its own, so SQLite's wait of half a minute is taken in short
+    ones: `docker stop` waits ten seconds."""
+    path = tmp_path / "held.db"
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("PRAGMA journal_mode=WAL")
+    holder.execute("BEGIN IMMEDIATE")
+    command = [sys.executable, "-c", WAITS.format(write=write), f"sqlite:///{path}"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        try:
+            assert process.stdout is not None and process.stdout.readline() == "waiting\n"
+            time.sleep(1)
+            assert process.poll() is None
+            with quick(3):
+                process.send_signal(stop)
+                said = process.communicate(timeout=60)
+        finally:
+            process.kill()
+    holder.close()
+    assert (process.returncode, said) == (0, ("stopped\n", ""))
+
+
+def test_a_write_waits_its_whole_time_in_the_short_steps(tmp_path: Path) -> None:
+    """And gets the lock once it's free, within a step."""
+    db = Database(f"sqlite:///{tmp_path / 'held.db'}")
+    holder = sqlite3.connect(tmp_path / "held.db", isolation_level=None, check_same_thread=False)
+    holder.execute("BEGIN IMMEDIATE")
+    started = time.monotonic()
+    with pytest.raises(Exception) as raised, db.system_write(wait=1.2):
+        pass
+    assert database_busy(raised.value) and 1.1 < time.monotonic() - started < 2.2
+    threading.Timer(1.2, holder.execute, ["ROLLBACK"]).start()
+    started = time.monotonic()
+    with db.system_write(wait=20) as connection:
+        assert 1.1 < time.monotonic() - started < 5
+        assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar() == 30000
+    db.engine.dispose()
+    holder.close()

@@ -21,6 +21,8 @@ from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError, PendingRollbackError
 
+from .db import begin_immediate
+
 if TYPE_CHECKING:
     from ..plugins import Plugins
 
@@ -170,8 +172,7 @@ def _in_a_transaction(engine: Engine) -> Generator[Connection]:
                 raise RuntimeError("can't turn off SQLite foreign keys to migrate: the connection is in a transaction")
         try:
             with connection.begin():
-                if not dbapi.in_transaction:
-                    dbapi.execute("BEGIN IMMEDIATE")
+                begin_immediate(dbapi)
                 yield connection
                 if was_on and (broken := connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()):
                     raise RuntimeError(f"the migration left foreign keys that point nowhere: {broken[:5]}")
