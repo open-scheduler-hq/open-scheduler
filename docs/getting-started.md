@@ -715,9 +715,9 @@ booking's type:
 - **`None` means someone you know nothing of**, or not any more. A new booking for them is in no group. One they
   already have keeps the groups it counts in when it's changed or counted again.
 - **If your `get_user` gives groups only while they're fresh**, because groups give rights, add
-  `last_known_groups(tenant_id, user_id) -> Collection[str] | None`: the groups you last knew, however old they are. Only
-  this counting asks it, and then doesn't ask `get_user`. A limit takes something away, so old groups are nearer to
-  the truth than none.
+  `last_known_groups(tenant_id, user_id) -> Collection[str] | None`: the groups you last knew, however old they are.
+  Only this counting asks it, and then doesn't ask `get_user`. A limit takes something away, so old groups are nearer
+  to the truth than none.
 - **It's asked before the write begins**, with no transaction of the library open, so it may take its time and may
   read the same database. Two cases ask inside the write: a call inside your own `session.write()`, and someone whose
   booking came in between.

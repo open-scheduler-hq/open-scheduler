@@ -1,9 +1,10 @@
 /**
  * A limit per group (M8 spec §14.9), in English on a desktop and in German on a phone. Alice gives the loan items of
  * Equipment a limit of two hours a week for a group in the category's Settings, found by its name, and another group
- * one of its own in a dialog; both show. One member of the first group has booked those two hours, so the other's booking of another item is refused, in words that name the group,
- * while someone in no group books it. The quota's own page in Advanced says which groups it covers, how much of each
- * one's hours is used, and that computing again uses today's members.
+ * one of its own in a dialog; both show. One member of the first group has booked those two hours, so the other's
+ * booking of another item is refused, in words that name the group, while someone in no group books it. The quota's
+ * own page in Advanced says which groups it covers, how much of each one's hours is used, and that computing again
+ * uses today's members.
  */
 import { asPerson, invite, PEOPLE, person } from './api';
 import { choose, expectNoWords } from './controls';

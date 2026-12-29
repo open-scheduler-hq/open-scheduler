@@ -1,11 +1,11 @@
 /**
- * Whose a quota's balances, grants and allowances are: `per: resource`, any of the
- * organization's resources (named from every page of them, the tree's read one by one past a cut read), marked when
- * it isn't in this workspace's tree, and offered for new grants from the tree; `per: user`, a person, named from the
- * members for the organization's admins (disabled ones too) or else from the people list (active members), and
- * chosen by name; `per: group`, one of the groups it covers, named through the library as in a field for people, by its
- * id where the host has no name for it, and marked once the quota doesn't cover it any more; `per: workspace`, the one subject `""`, the whole workspace. A
- * subject not found says so.
+ * Whose a quota's balances, grants and allowances are: `per: resource`, any of the organization's resources (named
+ * from every page of them, the tree's read one by one past a cut read), marked when it isn't in this workspace's
+ * tree, and offered for new grants from the tree; `per: user`, a person, named from the members for the
+ * organization's admins (disabled ones too) or else from the people list (active members), and chosen by name;
+ * `per: group`, one of the groups it covers, named through the library as in a field for people, by its id where the
+ * host has no name for it, and marked once the quota doesn't cover it any more; `per: workspace`, the one subject
+ * `""`, the whole workspace. A subject not found says so.
  */
 import { ProblemError, principalSource } from '@open-scheduler/core';
 import type { Clients } from '../api/clients';

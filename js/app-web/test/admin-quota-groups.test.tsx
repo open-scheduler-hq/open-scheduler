@@ -322,6 +322,17 @@ describe('the page of a quota per group', () => {
     expect(screen.queryByLabelText('Only')).toBeNull();
   });
 
+  it('still names the groups for an admin who may not see a private type’s grants', async () => {
+    const hidden = () => refused(403, 'forbidden');
+    const more = {
+      'GET /api/v1/quotas/{quota_id}/grants': hidden,
+      'GET /api/v1/quotas/{quota_id}/allowances': hidden,
+      'GET /api/v1/quotas/{quota_id}/balances': hidden,
+    };
+    renderApp(`${BASE}/q-private`, api({}, more));
+    await waitFor(() => expect(facts()).toContain('Chemistry, Physics'));
+  });
+
   it('offers the groups by the balances’ names where the host can’t look groups up', async () => {
     const fake = api({}, { 'GET /api/v1/principals': () => refused(501, 'principals.unsupported') });
     renderApp(`${BASE}/q-lab`, fake);
