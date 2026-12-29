@@ -94,9 +94,9 @@ async function openAs(page: Page, path: string, element: string, ready: string, 
 
 const timeline = (page: Page, inner: string) => page.locator(`os-timeline ${inner}`);
 
-/** The first row's height, as the browser lays it out. */
+/** The first row's height, as the browser lays it out, to a hundredth: Firefox makes 59.99997 of 60 further down. */
 const rowHeight = async (page: Page, element = 'os-timeline') =>
-  (await box(page.locator(`${element} .b-grid-row`).first())).height;
+  Math.round((await box(page.locator(`${element} .b-grid-row`).first())).height * 100) / 100;
 
 /** A bar of the workspace's own, at rest and hovered, the edge at its start, and the row it's in. */
 async function barLook(page: Page) {

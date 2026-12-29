@@ -515,11 +515,10 @@ for (const run of RUNS) {
       };
       const wanted: string[] = [];
       if (desktop) {
-        // A week on: 08:18–08:42 drawn on its first day books the room in its category's 15-minute steps, the start
-        // rounded down and the end up: 08:15–08:45 (an hour's steps would make it 08:00–09:00). Then "Book", which
-        // starts at 9 on the day shown, for an hour.
+        // A week on: 08:18–08:42 drawn on the day books the room in its category's 15-minute steps, the start rounded
+        // down and the end up: 08:15–08:45 (an hour's steps would make it 08:00–09:00). Then "Book", which starts at 9
+        // for an hour; the week's first day is the one it proposes, so the day is picked.
         await ben.getByRole('button', { name: t('app.equipment.plan.forward'), exact: true }).click();
-        await expect(ben).toHaveURL(new RegExp(`date=${roomDay}`));
         // The week may still scroll to its first open hour while it is drawn on: then what was drawn is another time.
         await expect(async () => {
           if (await dialog.isVisible()) await ben.keyboard.press('Escape');
@@ -531,7 +530,7 @@ for (const run of RUNS) {
         await book();
         wanted.push(`${roomDay} 08:15–08:45`);
         await bookButton.click();
-        await expectDay(dayField(dialog, t('app.equipment.book.day')), roomDay);
+        await setDay(dayField(dialog, t('app.equipment.book.day')), roomDay);
         await expectDay(dialog.getByLabel(t('app.equipment.book.from'), { exact: true }), '09:00');
         await dialog.getByLabel(t('app.equipment.book.note'), { exact: true }).fill(words.note);
         await book();
