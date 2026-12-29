@@ -296,13 +296,15 @@ class AppHooks:
 
     def email_visitor(self, tenant_id: str, email: VisitorEmail) -> None:
         """Through the app's outbox, sealed until it's sent. It doesn't count towards the address's own emails (the
-        `mail` limit), or a stranger could use up somebody's password resets."""
+        `mail` limit), or a stranger could use up somebody's password resets. A plugin's job hands it over, which runs
+        again when the database is busy."""
         values = {"title": email.title, "lines": "\n".join(email.lines)}
         if email.url is not None:
             values |= {"action": email.action or email.url, "link": email.url}
         organization = _organization(tenant_id)
         self._attached().outbox.send(
-            OutgoingEmail("visitor", email.to, values, email.locale, organization_id=organization, about=email.about)
+            OutgoingEmail("visitor", email.to, values, email.locale, organization_id=organization, about=email.about),
+            tried_again=True,
         )
 
     def withdraw_visitor_emails(self, tenant_id: str, about: Collection[str]) -> None:

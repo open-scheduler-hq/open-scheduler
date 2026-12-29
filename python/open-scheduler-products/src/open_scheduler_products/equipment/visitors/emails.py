@@ -6,12 +6,12 @@ somebody confirmed gets any but the first."""
 import logging
 import uuid
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Final
 
 from sqlalchemy import select
 
-from open_scheduler.hooks import VisitorEmail, guest_user_id
+from open_scheduler.hooks import VisitorEmail, VisitorHost, guest_user_id
 from open_scheduler.notices.texts import render
 from open_scheduler.plugins import EventHandler, Handling, JobKind, Running
 from open_scheduler.service import SchedulerSession
@@ -20,7 +20,7 @@ from ...models import VisitRow
 from ...texts import MESSAGES
 from ..categories import EQUIPMENT
 from .codes import address, read_code
-from .visits import CONFIRM
+from .visits import CONFIRM, FORGOTTEN
 
 __all__ = ["event_handlers", "job_kinds"]
 
@@ -45,7 +45,7 @@ def _send(
     if host is None or workspace_id is None:
         return
     organization = host.visitor_organization(session.tenant_id)
-    if organization is None:
+    if organization is None or _taken_back(session, host, visit_id):
         return
     with session.read() as s:
         row = s.scalars(select(VisitRow).where(VisitRow.id == visit_id)).first()
@@ -84,10 +84,17 @@ def _send(
             url=host.visitor_url(address("visit", code)) if code is not None else None,
         ),
     )
-    with session.read() as s:  # forgotten while the host took it
+    _taken_back(session, host, visit_id)  # forgotten while the host took it
+
+
+def _taken_back(session: SchedulerSession, host: VisitorHost, visit_id: uuid.UUID) -> bool:
+    """Whether the visitor was forgotten; then the host sends nothing that it has for them. Asked before an email too:
+    the job's attempt before may have handed one over, and then found the host too busy to take it back."""
+    with session.read() as s:
         still = s.scalars(select(VisitRow.id).where(VisitRow.id == visit_id, VisitRow.email.is_not(None))).first()
     if still is None:
         host.withdraw_visitor_emails(session.tenant_id, [str(visit_id)])
+    return still is None
 
 
 def _confirm(running: Running) -> None:
@@ -102,6 +109,13 @@ def _confirm(running: Running) -> None:
         due = row is not None and row.emailed and row.booking_id is None
     if due:
         _send(session, visit_id, "confirm")
+
+
+def _forget(running: Running) -> None:
+    """An email the host was handed after it took back the others and before the visitor's data was gone."""
+    host = running.session.visitor_host
+    if host is not None:
+        host.withdraw_visitor_emails(running.session.tenant_id, running.job.payload["visit_ids"])
 
 
 def _tell(handling: Handling) -> None:
@@ -133,7 +147,8 @@ def _time(value: str) -> datetime:
 
 
 def job_kinds() -> list[JobKind]:
-    return [JobKind(CONFIRM, _confirm)]
+    again = timedelta(minutes=1), timedelta(minutes=10), timedelta(hours=1)
+    return [JobKind(CONFIRM, _confirm), JobKind(FORGOTTEN, _forget, retries=again)]
 
 
 def event_handlers() -> list[EventHandler]:

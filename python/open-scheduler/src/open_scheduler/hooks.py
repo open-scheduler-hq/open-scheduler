@@ -367,9 +367,12 @@ class VisitorHost(Protocol):
       it's stored for a day: a hash with a key of the host's.
     - `visitor_url`: the full address of `path` (`book#link=…`) on the host's pages.
     - `visitor_email_ready`: whether the host can send email now.
-    - `email_visitor`: send one email, later and with retries. It raises nothing for an email that can't go.
+    - `email_visitor`: send one email, later and with retries. It raises nothing for an email that can't go. A host
+      whose own database is too busy to take it raises that error (`open_scheduler.storage.database_busy`): it's asked
+      again a minute later.
     - `withdraw_visitor_emails`: don't send those of the tenant's emails that still wait and are about one of `about`
-      (`VisitorEmail.about`): their reader was forgotten."""
+      (`VisitorEmail.about`): their reader wants to be forgotten. It raises when it can't, and then nothing of theirs is
+      deleted, so that nobody is told it was while an email to them may still go."""
 
     def visitor_organization(self, tenant_id: str) -> str | None: ...
 

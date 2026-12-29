@@ -3,8 +3,11 @@
 import csv
 import io
 import json
-from collections.abc import Iterator
+import sqlite3
+from collections.abc import Callable, Iterator
 from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pytest
@@ -926,6 +929,103 @@ def test_an_email_handed_over_while_its_reader_is_forgotten_is_taken_back(
         send(tenant_id, email)
 
     monkeypatch.setattr(front.hooks, "email_visitor", late)
+    assert front.mail() == []
+
+
+class Busy:
+    """A host's method while another write holds its database: it refuses `times` times, as SQLite does, and then works
+    again. `after`: what happens between its refusal, or its work, and the caller's next step."""
+
+    def __init__(self, front: Front, name: str, times: int = 1, *, after: Callable[[], object] | None = None) -> None:
+        self.work, self.times, self.after = getattr(front.hooks, name), times, after
+        self.asked = 0
+        setattr(front.hooks, name, self)
+
+    def __call__(self, *args: Any) -> None:
+        self.asked += 1
+        if self.asked <= self.times:
+            refuse_as_busy()
+        self.work(*args)
+        if self.after is not None:
+            after, self.after = self.after, None
+            after()
+
+
+def refuse_as_busy() -> None:
+    """SQLite's own refusal, whatever database the test runs on."""
+    with TemporaryDirectory() as folder:
+        first, second = (sqlite3.connect(Path(folder) / "busy.db", timeout=0, isolation_level=None) for _ in range(2))
+        try:
+            first.execute("BEGIN IMMEDIATE")
+            second.execute("BEGIN IMMEDIATE")
+        finally:
+            first.close()
+            second.close()
+
+
+def test_an_email_the_host_is_too_busy_for_goes_a_minute_later(front: Front, room: str) -> None:
+    front.ask(front.code(room), room)
+    Busy(front, "email_visitor")
+    assert front.mail() == []
+    front.clock.on(minutes=1)
+    assert [email.to for email in front.mail()] == [VERA[1]]
+    front.clock.on(minutes=5)
+    assert front.mail() == []
+
+
+@pytest.mark.parametrize("by_admin", [False, True])
+def test_nothing_is_deleted_while_the_waiting_emails_cant_be_taken_back(
+    front: Front, room: str, by_admin: bool
+) -> None:
+    """The answer says that it isn't done, and it isn't: the page is still there for another try, which works."""
+    visit = front.confirmed(front.code(room), room)
+    [booking] = front.bookings()
+    front.shop.call("POST", f"/bookings/{booking['id']}/approve", status=200, user="ada")
+    front.shop.place.run_jobs()
+    assert len(front.hooks.sent) == 1  # at the host, not sent yet
+
+    def delete(status: int) -> Any:
+        if by_admin:
+            return front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=status, user="ada")
+        return front.send("/visit/forget", {"visit": visit}, status=status)
+
+    Busy(front, "withdraw_visitor_emails")
+    assert delete(503)["code"] == "database.busy"
+    shown = front.visit(visit)
+    assert (shown["state"], shown["name"], shown["leaving"]) == ("confirmed", VERA[0], False)
+    assert (names(front), len(front.hooks.sent)) == ([VERA[0]], 1)
+    assert delete(200) == {"stays": False, "later": 0}
+    front.visit(visit, status=404)
+    assert (names(front), front.hooks.sent) == ([], [])
+
+
+def test_an_email_handed_over_between_taking_back_and_deleting_is_taken_back(front: Front, room: str) -> None:
+    visit = front.confirmed(front.code(room), room)
+    [booking] = front.bookings()
+    front.shop.call("POST", f"/bookings/{booking['id']}/approve", status=200, user="ada")
+    held = Busy(front, "withdraw_visitor_emails", 0, after=front.shop.place.run_jobs)
+    front.send("/visit/forget", {"visit": visit}, status=200)
+    assert held.asked == 1 and len(front.hooks.sent) == 1  # the approval's, which the host got in between
+    assert front.mail() == []
+
+
+def test_an_email_too_late_for_a_busy_host_is_taken_back_a_minute_later(front: Front, room: str) -> None:
+    """Its reader was forgotten while it was handed over, and the host was busy when it was to be taken back."""
+    visit = front.confirmed(front.code(room), room)
+    [booking] = front.bookings()
+    front.shop.call("POST", f"/bookings/{booking['id']}/approve", status=200, user="ada")
+    send = front.hooks.email_visitor
+
+    def late(tenant_id: str, email: VisitorEmail) -> None:
+        front.send("/visit/forget", {"visit": visit}, status=200)
+        front.shop.place.run_jobs()  # what forgetting queued is done
+        send(tenant_id, email)
+        Busy(front, "withdraw_visitor_emails")
+
+    front.hooks.email_visitor = late  # type: ignore[method-assign]
+    front.shop.place.run_jobs()
+    assert len(front.hooks.sent) == 1
+    front.clock.on(minutes=1)
     assert front.mail() == []
 
 

@@ -84,7 +84,7 @@ class RecordingOutbox:
         self.sent: list[OutgoingEmail] = []
         self.on_code = on_code
 
-    def send(self, message: OutgoingEmail) -> None:
+    def send(self, message: OutgoingEmail, *, tried_again: bool = False) -> None:
         self.sent.append(message)
         if self.on_code is not None:
             for value in message.values.values():

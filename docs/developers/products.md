@@ -367,8 +367,8 @@ of yours too; both are experimental:
 | `visitor_address(request)` | who the client is, for limits: a keyed hash of its address, by the host's own way of knowing it behind a proxy, never by a header alone |
 | `visitor_url(path)` | the full address of a page below the host's |
 | `visitor_email_ready()` | whether the host can send email now |
-| `email_visitor(tenant_id, email)` | sends a `VisitorEmail` (`to`, `locale`, `title`, `lines`, `about`, and a button's `action` and `url`, or none) later, with retries |
-| `withdraw_visitor_emails(tenant_id, about)` | doesn't send those that still wait and are about one of these (`VisitorEmail.about`, the plugin's own name for what an email is about): their reader was forgotten |
+| `email_visitor(tenant_id, email)` | sends a `VisitorEmail` (`to`, `locale`, `title`, `lines`, `about`, and a button's `action` and `url`, or none) later, with retries. It raises only when its own database is too busy to take it (`open_scheduler.storage.database_busy`): the plugin's job then asks again a minute later |
+| `withdraw_visitor_emails(tenant_id, about)` | doesn't send those that still wait and are about one of these (`VisitorEmail.about`, the plugin's own name for what an email is about): their reader wants to be forgotten. It raises when it can't, so ask it before you delete anything: whoever asked can then try again |
 
 A public route has no user and no tenant. Find the tenant by the hash of a secret in a table of your own
 (`SystemTable`), then work in `scheduler.plugin_session(tenant_id, plugin)`: a session as the plugin itself, which no

@@ -18,7 +18,7 @@ from typing import Annotated, Final, Literal
 import idna
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from pydantic_core import PydanticCustomError
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, Select, func, select
 
 from open_scheduler.engine import ACTIVE_STATUSES
 from open_scheduler.errors import (
@@ -45,6 +45,7 @@ from .shown import PLUGIN, TAKEN, Usable, VisitTime, check_times, places, plain_
 
 __all__ = [
     "CONFIRM",
+    "FORGOTTEN",
     "AskIn",
     "Asked",
     "Forgotten",
@@ -54,6 +55,7 @@ __all__ = [
     "booking_of",
     "cancel",
     "confirm",
+    "emails_to_take_back",
     "forget",
     "forget_by_admin",
     "kept_until",
@@ -62,6 +64,7 @@ __all__ = [
 ]
 
 CONFIRM: Final = "products.visit_confirm"  # the job that emails the address to confirm
+FORGOTTEN: Final = "products.visit_forgotten"  # the job that takes back what still waits for whoever was forgotten
 LINK_ASKS: Final = 30  # an hour, through one link
 LINK_WAITING: Final = 20  # requests of one link that wait for an approver
 CLIENT_ASKS: Final = 10  # an hour, from one client
@@ -620,18 +623,33 @@ def _forgetting(session: SchedulerSession, s: OSSession, visits: Sequence[VisitR
 def forget(scheduler: Scheduler, opened: Opened) -> Forgotten:
     """Delete all that is kept of the visitor, and cancel their bookings ahead; a loan that is out keeps its person
     until it's back. The emails to them that still wait don't go."""
-    with scheduler.plugin_session(opened.tenant_id, PLUGIN) as session, session.write() as s:
-        done, gone = _forget(session, s, _visit(session, s, opened.row_id))
-    opened.host.withdraw_visitor_emails(opened.tenant_id, gone)
-    return done
+    with scheduler.plugin_session(opened.tenant_id, PLUGIN) as session:
+        with session.read() as s:
+            waiting = _emails_of(session, s, _visit(session, s, opened.row_id))
+        opened.host.withdraw_visitor_emails(opened.tenant_id, waiting)
+        with session.write() as s:
+            return _forget(session, s, _visit(session, s, opened.row_id))
 
 
-def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> tuple[Forgotten, list[str]]:
-    """In the write that is running, with the ids of the visits whose data is gone. The rows are taken in one order, so
-    that two of one person at once wait for each other."""
+def _emails_of(session: SchedulerSession, s: OSSession, visit: VisitRow) -> list[str]:
+    """What the emails are about that must not go once the visitor's data is deleted. **They are taken back first**: a
+    host that can't, because its database is busy, says so while everything is still there, and the visitor can try
+    again. Afterwards their page is gone, and nobody could."""
+    rows = [row for row in s.scalars(_alike(visit)) if _one_person(visit, row)]
+    bookings = _bookings_of(session, rows)
+    return [str(row.id) for row in rows if (found := bookings.get(row.id)) is None or not _is_out(found)]
+
+
+def _alike(visit: VisitRow) -> Select[VisitRow]:
+    """The visits that may be the same person's (`_one_person`), those deleted left out."""
     alike = VisitRow.id == visit.id if visit.email_key is None else VisitRow.email_key == visit.email_key
-    kept = select(VisitRow).where(alike, VisitRow.name.is_not(None)).order_by(VisitRow.id)
-    held = list(s.scalars(kept.with_for_update().execution_options(populate_existing=True)))
+    return select(VisitRow).where(alike, VisitRow.name.is_not(None)).order_by(VisitRow.id)
+
+
+def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> Forgotten:
+    """In the write that is running. The rows are taken in one order, so that two of one person at once wait for each
+    other."""
+    held = list(s.scalars(_alike(visit).with_for_update().execution_options(populate_existing=True)))
     rows = [row for row in held if _one_person(visit, row)]
     if visit not in rows:
         raise VisitGone  # forgotten meanwhile
@@ -645,7 +663,9 @@ def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> tuple[F
             _call_off(session, booking.id)
         gone.append(row)
     wipe(s, session.tenant_id, gone)
-    return Forgotten(stays=visit not in gone, later=len(rows) - len(gone)), [str(row.id) for row in gone]
+    if gone:  # an email the host was handed since the others were taken back
+        queue(s, FORGOTTEN, {"visit_ids": [str(row.id) for row in gone]})
+    return Forgotten(stays=visit not in gone, later=len(rows) - len(gone))
 
 
 # --- for the organization's people ------------------------------------------------------------------------------------
@@ -714,11 +734,21 @@ class NotAVisit(NotFound):
     default_code = "products.not_a_visit"
 
 
-def forget_by_admin(session: SchedulerSession, booking_id: uuid.UUID) -> tuple[Forgotten, list[str]]:
+def _visit_of(s: OSSession, booking_id: uuid.UUID) -> VisitRow:
+    row = s.scalars(select(VisitRow).where(VisitRow.booking_id == booking_id)).first()
+    if row is None or row.name is None:
+        raise NotAVisit("no visitor's data is kept for this booking")
+    return row
+
+
+def emails_to_take_back(session: SchedulerSession, booking_id: uuid.UUID) -> list[str]:
+    """What `VisitorHost.withdraw_visitor_emails` is to be asked for before `forget_by_admin` (`_emails_of`)."""
+    with session.read() as s:
+        return _emails_of(session, s, _visit_of(s, booking_id))
+
+
+def forget_by_admin(session: SchedulerSession, booking_id: uuid.UUID) -> Forgotten:
     """What the visitor's own "Delete my data" does, in the write that is running, as the plugin, once the caller may
-    keep the catalogue. The emails about the visits given back are to be withdrawn after it."""
+    keep the catalogue."""
     with session.write() as s:
-        row = s.scalars(select(VisitRow).where(VisitRow.booking_id == booking_id)).first()
-        if row is None or row.name is None:
-            raise NotAVisit("no visitor's data is kept for this booking")
-        return _forget(session, s, row)
+        return _forget(session, s, _visit_of(s, booking_id))

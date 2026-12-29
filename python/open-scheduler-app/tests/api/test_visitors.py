@@ -3,16 +3,19 @@ organization has it on, known by the address a trusted proxy gives; their emails
 account's own; and a link's QR code is drawn without its code standing in an address."""
 
 import re
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import select
 
+import open_scheduler.storage.db as storage
 from open_scheduler.hooks import VisitorHost
 from open_scheduler_app.hooks import AppHooks
-from open_scheduler_app.outbox import OutgoingEmail
-from open_scheduler_app.storage import EmailRow, reading
+from open_scheduler_app.outbox import JobOutbox, OutgoingEmail
+from open_scheduler_app.storage import EmailRow, reading, writing
 from open_scheduler_app.totp import qr_svg
 
 from ..helpers import PASSWORD
@@ -179,6 +182,91 @@ def test_an_email_still_waiting_goes_with_the_visitors_data(mail_world: World, s
     scheduler.run_due_jobs()
     sent = [to for received in smtp.received[before:] for to in received.rcpt_to]
     assert [to for to in sent if to.endswith("@visitor.example")] == ["max@visitor.example"]  # Alice has a notice, too
+
+
+@contextmanager
+def held_during(world: World, monkeypatch: pytest.MonkeyPatch, step: str) -> Generator[None]:
+    """Another write, such as a large import, holds SQLite's one write lock whenever the outbox does `step`."""
+    if world.database.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    real = getattr(JobOutbox, step)
+
+    def held(*args: Any, **options: Any) -> Any:
+        with writing(world.database):
+            return real(*args, **options)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 50)
+        patched.setattr(JobOutbox, step, held)
+        yield
+
+
+def emails_waiting(world: World) -> int:
+    with reading(world.database) as s:
+        return len(s.scalars(select(EmailRow).where(EmailRow.kind == "visitor")).all())
+
+
+@pytest.mark.parametrize("step", ["_store", "_queue"])
+def test_a_visitors_email_goes_later_when_the_database_is_busy(
+    mail_world: World, smtp: SmtpServer, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    acme = Reception(mail_world)
+    scheduler = mail_world.state.scheduler
+    scheduler.run_due_jobs()
+    assert acme.ask().status_code == 202
+    with held_during(mail_world, monkeypatch, step):
+        scheduler.run_due_jobs()
+        scheduler.run_due_jobs()
+    assert [r for r in smtp.received if "vera@visitor.example" in r.rcpt_to] == []
+    for _ in range(4):
+        mail_world.clock.advance(timedelta(minutes=2))
+        scheduler.run_due_jobs()
+    assert len([r for r in smtp.received if "vera@visitor.example" in r.rcpt_to]) == 1
+    visit_code(acme, smtp)
+    assert emails_waiting(mail_world) == 0
+
+
+def test_a_visitors_data_stays_while_their_emails_cant_be_taken_back(
+    mail_world: World, smtp: SmtpServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Delete my data" doesn't say that it's done while an email to them could still go."""
+    acme = Reception(mail_world)
+    scheduler = mail_world.state.scheduler
+    acme.ask()
+    for _ in range(3):
+        scheduler.run_due_jobs()
+    code, _ = visit_code(acme, smtp)
+    assert acme.visitor("/visit/confirm", {"visit": code}).status_code == 200
+    [booking] = acme.bookings()
+    smtp.behavior.rcpt_reply = "451 4.3.0 try again later"
+    acme.lib("POST", f"/bookings/{booking['id']}/approve", expect=200)
+    scheduler.run_due_jobs()
+    assert emails_waiting(mail_world) == 1
+    with held_during(mail_world, monkeypatch, "withdraw"):
+        refused = acme.visitor("/visit/forget", {"visit": code})
+    problem(refused, 503, "database.busy")
+    shown = acme.visitor("/visit", {"visit": code}).json()
+    assert (shown["state"], shown["name"], emails_waiting(mail_world)) == ("confirmed", "Vera Visitor", 1)
+    assert acme.visitor("/visit/forget", {"visit": code}).json() == {"stays": False, "later": 0}
+    assert emails_waiting(mail_world) == 0
+    smtp.behavior.rcpt_reply = None
+    before = len(smtp.received)
+    mail_world.clock.advance(timedelta(minutes=5))
+    scheduler.run_due_jobs()
+    assert [r for r in smtp.received[before:] if "vera@visitor.example" in r.rcpt_to] == []
+
+
+@pytest.mark.parametrize("step", ["_store", "_queue"])
+def test_any_other_email_a_busy_database_refuses_undoes_nothing(
+    mail_world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, step: str
+) -> None:
+    """A reset or an invitation is answered as ever: its email is logged as not queued."""
+    mail_world.user("vera@visitor.example", "Vera", password=PASSWORD)
+    with held_during(mail_world, monkeypatch, step):
+        asked = {"email": "vera@visitor.example"}
+        answer = mail_world.call("POST", "/api/app/v1/auth/forgot-password", asked)
+    assert answer.status_code == 202, answer.text
+    assert "an email (reset_password) couldn't be queued" in caplog.text
 
 
 def test_a_strangers_asks_use_up_nobodys_password_reset(mail_world: World, smtp: SmtpServer) -> None:

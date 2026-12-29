@@ -15,8 +15,10 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast, get_args
 
 from sqlalchemy import delete, select
 
+from open_scheduler.storage import database_busy
+
 from .secrets import EMAIL_MESSAGE, SecretError
-from .storage import EmailRow, writing
+from .storage import EmailRow, reading, writing
 
 if TYPE_CHECKING:
     from .state import AppState
@@ -83,17 +85,22 @@ class OutgoingEmail:
 
 
 class Outbox(Protocol):
-    def send(self, message: OutgoingEmail) -> None: ...
+    def send(self, message: OutgoingEmail, *, tried_again: bool = False) -> None:
+        """`tried_again`: the caller sends it once more when the database was too busy to queue it, so that error
+        (`database_busy`) is raised, with nothing queued. Any other failure is logged, and what the caller did
+        stands."""
+        ...
 
     def withdraw(self, kind: Kind, about: Collection[str], *, organization_id: uuid.UUID | None) -> None:
-        """Don't send the organization's emails of this kind that still wait and are about one of `about`."""
+        """Don't send the organization's emails of this kind that still wait and are about one of `about`. It raises
+        what goes wrong: they may still go then, and the caller mustn't say otherwise."""
         ...
 
 
 class LoggingOutbox:
     """The outbox without SMTP."""
 
-    def send(self, message: OutgoingEmail) -> None:
+    def send(self, message: OutgoingEmail, *, tried_again: bool = False) -> None:
         _log.info("email not sent (no SMTP): %s to %s", message.kind, masked_email(message.to))
 
     def withdraw(self, kind: Kind, about: Collection[str], *, organization_id: uuid.UUID | None) -> None:
@@ -142,8 +149,9 @@ def unsealed(data: bytes) -> OutgoingEmail:
 class JobOutbox:
     """The app's outbox: with SMTP set (`mail.config.smtp_config`), each email is sealed into `osa_email` (an app
     write), then the `email.send` job naming only its row is queued (a library write), each committing on its own;
-    without, it logs as `LoggingOutbox`. A failure is logged with the email's kind only, and raises nothing: what the
-    request did stands. `attach` gives it the app's state, which is made after it."""
+    without, it logs as `LoggingOutbox`. A failure to queue one is logged with the email's kind only, and raises
+    nothing, since what the request did stands; but see `Outbox.send`. `attach` gives it the app's state, which is made
+    after it."""
 
     def __init__(self) -> None:
         self._state: AppState | None = None
@@ -151,42 +159,43 @@ class JobOutbox:
     def attach(self, state: "AppState") -> None:
         self._state = state
 
-    def send(self, message: OutgoingEmail) -> None:
+    def send(self, message: OutgoingEmail, *, tried_again: bool = False) -> None:
         from .mail.config import smtp_config  # the mail package renders `OutgoingEmail`s: imported when used
 
         state = self._state
         if state is None or smtp_config(state) is None:
             _NOT_SENT.send(message)
             return
+        email_id: uuid.UUID | None = None
         try:
             email_id = self._store(message)
-        except Exception:
-            _log.exception("an email (%s) couldn't be queued", message.kind)
-            return
-        try:
             self._queue(email_id)
-        except Exception:
+        except Exception as error:
+            if email_id is not None:  # without its job it never goes; housekeeping deletes it when this can't
+                with contextlib.suppress(Exception), writing(state.database) as s:
+                    s.execute(delete(EmailRow).where(EmailRow.id == email_id))
+            if tried_again and database_busy(error):
+                raise
             _log.exception("an email (%s) couldn't be queued", message.kind)
-            with contextlib.suppress(Exception), writing(state.database) as s:  # housekeeping deletes it otherwise
-                s.execute(delete(EmailRow).where(EmailRow.id == email_id))
 
     def withdraw(self, kind: Kind, about: Collection[str], *, organization_id: uuid.UUID | None) -> None:
         """What an email is about is sealed with it, so those that wait are opened. The job of one that is gone does
-        nothing. A failure is logged and raises nothing, as `send`'s: what was forgotten stays forgotten."""
+        nothing. They are read first: a busy database is no reason to fail where none of them waits."""
         state = self._state
         if state is None or not about:
             return
-        try:
+        found: list[uuid.UUID] = []
+        with reading(state.database) as s:
+            for row in s.scalars(select(EmailRow).where(EmailRow.kind == kind)).all():
+                try:
+                    message = unsealed(state.box.open(row.message, where=EMAIL_MESSAGE, row_id=row.id))
+                except (SecretError, ValueError):
+                    continue  # its job gives it up
+                if message.about in about and message.organization_id == organization_id:
+                    found.append(row.id)
+        if found:
             with writing(state.database) as s:
-                for row in s.scalars(select(EmailRow).where(EmailRow.kind == kind)).all():
-                    try:
-                        found = unsealed(state.box.open(row.message, where=EMAIL_MESSAGE, row_id=row.id))
-                    except (SecretError, ValueError):
-                        continue  # its job gives it up
-                    if found.about in about and found.organization_id == organization_id:
-                        s.delete(row)
-        except Exception:
-            _log.exception("the emails (%s) that wait couldn't be withdrawn", kind)
+                s.execute(delete(EmailRow).where(EmailRow.id.in_(found)))
 
     def _store(self, message: OutgoingEmail) -> uuid.UUID:
         state = self._attached()

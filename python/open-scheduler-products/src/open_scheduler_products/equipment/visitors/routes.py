@@ -47,6 +47,7 @@ from .visits import (
     ask,
     cancel,
     confirm,
+    emails_to_take_back,
     forget,
     forget_by_admin,
     show_visit,
@@ -129,14 +130,17 @@ def add_link_routes(found: APIRouter) -> None:
         """Delete all that is kept of the booking's visitor, as their own "Delete my data" does (Equipment's admins):
         the name, email and note of everything asked for with their address, once they confirmed it, else of this
         booking; what is ahead is cancelled, and a loan that is out goes once it's back. 404 `products.not_a_visit`."""
+        with session.read():
+            _keeper(session)
+            with session.as_plugin():
+                waiting = emails_to_take_back(session, booking_id)
+        host = session.visitor_host
+        if host is not None:
+            host.withdraw_visitor_emails(session.tenant_id, waiting)
         with session.write():
             _keeper(session)
             with session.as_plugin():
-                done, gone = forget_by_admin(session, booking_id)
-        host = session.visitor_host
-        if host is not None:
-            host.withdraw_visitor_emails(session.tenant_id, gone)
-        return done
+                return forget_by_admin(session, booking_id)
 
 
 # --- public -----------------------------------------------------------------------------------------------------------
