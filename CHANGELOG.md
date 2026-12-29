@@ -279,8 +279,9 @@ differently there too: see the end of Changed, and Fixed.
   orders users and members.
 - **The imports of people and of items take the same steps in the same words.**
 - **A stop during a migration, or with jobs still running, says so in one line** and ends the server with exit code 1,
-  not with a traceback. No migration is left half applied. Where a request still waits for a database that no longer
-  answers, a second stop ends the server at once.
+  not with a traceback. No migration is left half applied. A request that still runs after its 30 seconds, such as one
+  that waits for a database that no longer answers, no longer keeps the server from ending. A second Ctrl+C while
+  requests run ends it at once, and the log says how many were cut off, without tracebacks.
 
 ### Fixed
 
@@ -553,6 +554,10 @@ differently there too: see the end of Changed, and Fixed.
 - **An invitation's actions are a menu**, as a member's are: at 1440 px they ran out of the table, in German cut off.
 - **"Try again" on the Plugins page reads everything again at the first press**, also while a part is still loading.
 - **Escape closes the dialog on top of a page of your own**, not the booking form under it.
+- **Ctrl+C right after a command was started** is the line `error: stopped`, not a traceback, and is no longer lost
+  while the command loads.
+- **A stop while another process writes to the SQLite database** ends `app migrate`, or a server that is starting, at
+  once. It took up to half a minute, longer than `docker stop` waits.
 
 ## [0.1.1] - 2026-12-24
 
