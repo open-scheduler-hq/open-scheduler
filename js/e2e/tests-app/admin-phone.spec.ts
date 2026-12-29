@@ -139,10 +139,10 @@ for (const viewport of [
       await cancelled(page);
       // Searched for: the list shows one page of members, and other tests invite more.
       await page.getByRole('searchbox', { name: t('app.members.search') }).fill(PEOPLE.bob.email);
-      const bob = page
-        .getByRole('table', { name: t('app.admin.members') })
-        .getByRole('row')
-        .filter({ hasText: PEOPLE.bob.email });
+      const members = page.getByRole('table', { name: t('app.admin.members') }).getByRole('row');
+      // The search answers a moment later, with a new list, which closes a menu opened in the old one.
+      await expect(members.filter({ hasText: PEOPLE.alice.email })).toHaveCount(0);
+      const bob = members.filter({ hasText: PEOPLE.bob.email });
       await (await rowMenuEntry(bob, t('app.members.groups'))).click();
       const dialog = page.getByRole('dialog', { name: t('app.members.groupsOf', { name: PEOPLE.bob.name }) });
       await expect(dialog).toBeVisible();
