@@ -6,19 +6,22 @@
   tree, or of the part under `node`, in tree order, each with a `<title>` of the resource's name and the address it
   holds in `data-link` (the print page shows it, and warns when it's a loopback address); at most
   `MAX_SHEET`. The print page lays them out.
+- `POST /qr.svg` `{"path": "book#link=…"}`: a booking link's code (M10 spec §6.5). Its address holds a secret, so it
+  comes in the body, where no log keeps it; only a booking link's address is drawn, below the public URL.
 
-Both read as the caller: a resource, workspace or node they may not see, or that isn't there, is the same 404. Both
-are served as `sandbox`ed SVG: the page fetches them with the app's client, never as a URL of their own."""
+The first two read as the caller: a resource, workspace or node they may not see, or that isn't there, is the same 404.
+All are served as `sandbox`ed SVG: the page fetches them with the app's client, never as a URL of their own."""
 
 import re
 import uuid
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from typing import Final
+from typing import Annotated, Final
 from xml.sax.saxutils import escape
 
 import segno
 from fastapi import APIRouter, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from open_scheduler.errors import Forbidden, NotFound
 from open_scheduler.schemas import NodeOut, ResourceOut
@@ -69,6 +72,18 @@ def resource_code(caller: OrgMember, state: State, resource: uuid.UUID) -> Respo
     with _library(state, caller) as ss:
         found = ss.resources.get(resource)
     return _svg(qr_svg(permalink(state, caller.organization_id, found.id)))
+
+
+class LinkCodeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: Annotated[str, Field(pattern=r"^book#link=[A-Za-z0-9_-]{22}$")]
+
+
+@qr_routes.post("/qr.svg", response_class=Response, responses={200: {"content": {"image/svg+xml": {}}}})
+def booking_link_code(caller: OrgMember, state: State, body: LinkCodeIn) -> Response:
+    """A booking link's address as one QR code, for whoever has the address."""
+    return _svg(qr_svg(f"{state.settings.public_url}/{body.path}"))
 
 
 def _in_tree_order(nodes: Sequence[NodeOut], top: uuid.UUID | None) -> list[uuid.UUID]:

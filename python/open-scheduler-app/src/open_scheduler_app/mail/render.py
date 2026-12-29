@@ -2,8 +2,8 @@
 
 Each kind's texts are `<kind>.subject`, `.intro`, `.action` (a button's label, when it has a link) and `.outro` in
 `messages/<locale>.json`, with `{name}` filled from the message's values and `{instance}` the installation's name; a
-`notice` brings its own title and lines. One Jinja2 layout renders HTML (autoescaped) and one plain text. Headers
-never hold a control character: nothing a user or a provider typed can add one."""
+`notice` brings its own title and lines, and a `visitor` its action too. One Jinja2 layout renders HTML (autoescaped)
+and one plain text. Headers never hold a control character: nothing a user or a provider typed can add one."""
 
 import json
 import re
@@ -46,6 +46,8 @@ def required_texts(kind: str) -> tuple[str, ...]:
     layout = ("layout.footer", "layout.link_hint")
     if kind == "notice":
         return ("notice.action", "notice.outro", "notice.settings", *layout)
+    if kind == "visitor":
+        return ("visitor.outro", *layout)
     if kind == "smtp_test":
         return ("smtp_test.subject", "smtp_test.intro", "smtp_test.outro", "layout.footer")
     return tuple(f"{kind}.{part}" for part in ("subject", "intro", "action", "outro")) + layout
@@ -102,12 +104,12 @@ def render(message: OutgoingEmail, *, instance_name: str, fallback_locale: str |
 
     link = values.get("link")
     settings_link: str | None = None
-    if kind == "notice":
+    if kind in ("notice", "visitor"):
         subject = clean_header_text(_fill(kind, "{title}", values))
         title = values["title"]
         paragraphs = [line for line in values.get("lines", "").split("\n") if line]
-        action = text("notice.action")
-        settings_link = values["settings_link"]
+        action = text("notice.action") if kind == "notice" else _fill(kind, "{action}", values)
+        settings_link = values["settings_link"] if kind == "notice" else None
     else:
         subject = clean_header_text(text(f"{kind}.subject"))
         title = subject

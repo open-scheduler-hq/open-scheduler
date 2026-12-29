@@ -12,6 +12,7 @@ from starlette.types import Message, Scope
 
 from open_scheduler.storage import Database
 from open_scheduler_app import create_app, read_app_settings
+from open_scheduler_app.web.headers import CONTENT_SECURITY_POLICY
 from open_scheduler_app.web.static import web_app
 
 from .conftest import FakeClock
@@ -54,6 +55,16 @@ def test_a_client_route_answers_the_index(client: TestClient, path: str) -> None
     assert response.headers["content-type"].startswith("text/html")
     assert response.headers["cache-control"] == "no-cache"
     assert "default-src 'self'" in response.headers["content-security-policy"]
+
+
+@pytest.mark.parametrize("path", ["/book", "/visit"])
+def test_a_visitors_page_is_neither_indexed_nor_cached(client: TestClient, path: str) -> None:
+    """Their addresses hold a code (M10 spec §6.5); the policy is every page's."""
+    response = client.get(path)
+    assert (response.status_code, response.content) == (200, INDEX)
+    assert (response.headers["cache-control"], response.headers["x-robots-tag"]) == ("no-store", "noindex")
+    assert response.headers["content-security-policy"] == CONTENT_SECURITY_POLICY
+    assert "x-robots-tag" not in client.get("/sign-in").headers
 
 
 def test_an_asset_is_immutable(client: TestClient) -> None:

@@ -50,5 +50,6 @@
   "smtp_test.outro": "Sie erhalten sie, weil Sie in den Einstellungen der Instanz einen Test angefordert haben.",
   "notice.action": "In {instance} öffnen",
   "notice.outro": "Sie erhalten diese E-Mail als Mitglied von {organization}.",
-  "notice.settings": "Wählen Sie, welche E-Mails Sie erhalten"
+  "notice.settings": "Wählen Sie, welche E-Mails Sie erhalten",
+  "visitor.outro": "Sie erhalten diese E-Mail, weil diese Adresse für eine Buchung angegeben wurde."
 }

@@ -1764,6 +1764,42 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Booking Link Code",
+        "description": "A booking link's address as one QR code, for whoever has the address.",
+        "operationId": "booking_link_code",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCodeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/svg+xml": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/qr-sheet.svg": {
@@ -4875,6 +4911,21 @@
           "channels"
         ],
         "title": "KindPreferencesOut"
+      },
+      "LinkCodeIn": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^book#link=[A-Za-z0-9_-]{22}$",
+            "title": "Path"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "title": "LinkCodeIn"
       },
       "LinkIn": {
         "properties": {
