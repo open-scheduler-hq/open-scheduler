@@ -81,6 +81,12 @@ export interface ViewSessionOptions {
 
 const RELOAD_EVERY_MS = 1000;
 
+/**
+ * Asks the user before an edit of a booking; no: nothing is sent. `changed` aborts once somebody else changed the
+ * booking: what the question says is out of date then, so it goes, and the user is told why.
+ */
+export type AskFirst = (changed: AbortSignal) => Promise<boolean>;
+
 export class ViewSession {
   readonly #host: SessionHost;
   readonly #subscribe: Subscribe;
@@ -89,6 +95,8 @@ export class ViewSession {
   #holding = 0;
   #deferredLoad: LoadKind | undefined;
   readonly #idleWaiters: Array<() => void> = [];
+  /** The questions that are open, each about a held booking. */
+  readonly #questions = new Set<{ id: string; changed: AbortController }>();
   #live: { controller: TimelineController; stop: AbortController } | undefined;
 
   constructor(host: SessionHost, options: ViewSessionOptions = {}) {
@@ -170,7 +178,7 @@ export class ViewSession {
   async edit(
     send: (controller: TimelineController) => Promise<EditResult>,
     finalize: (ok: boolean) => void,
-    options: { held?: string; ask?: () => Promise<boolean> } = {},
+    options: { held?: string; ask?: AskFirst } = {},
   ): Promise<void> {
     const controller = this.#host.controller;
     if (!controller) {
@@ -186,8 +194,10 @@ export class ViewSession {
     const type = options.held === undefined ? undefined : controller.known(options.held)?.booking_type_id;
     const release = options.held === undefined ? undefined : this.hold(options.held);
     try {
-      if (options.ask && !(await options.ask())) {
+      const go = await this.#asked(controller, options.held, options.ask);
+      if (go !== true) {
         finalize(false);
+        if (go) this.#host.refused(go, type);
         return;
       }
       const result = await send(controller);
@@ -208,6 +218,26 @@ export class ViewSession {
     } finally {
       release?.();
       this.#editDone();
+    }
+  }
+
+  /**
+   * The answer to `ask` about the held booking `id`, or why there is none to give: somebody else changed the booking
+   * while the user dragged it, or while the question was open. A yes to what is no longer so would be refused by the
+   * server too, and a question that stays open reads as if nothing had happened.
+   */
+  async #asked(controller: TimelineController, id: string | undefined, ask?: AskFirst): Promise<boolean | Failure> {
+    if (!ask) return true;
+    const outdated = () => (id === undefined ? undefined : controller.outdated(id));
+    const before = outdated();
+    if (before) return before;
+    const question = { id: id ?? '', changed: new AbortController() };
+    this.#questions.add(question);
+    try {
+      const yes = await ask(question.changed.signal);
+      return outdated() ?? yes;
+    } finally {
+      this.#questions.delete(question);
     }
   }
 
@@ -267,7 +297,7 @@ export class ViewSession {
    * session removes the row once the server agrees. `ask`: the user is asked first; after a no nothing is sent. The
    * booking's live changes wait for both answers.
    */
-  async remove(id: string, finalize?: (ok: boolean) => void, ask?: () => Promise<boolean>): Promise<void> {
+  async remove(id: string, finalize?: (ok: boolean) => void, ask?: AskFirst): Promise<void> {
     const controller = this.#host.controller;
     if (!controller) {
       finalize?.(false);
@@ -282,8 +312,10 @@ export class ViewSession {
     this.#pendingEdits++;
     const release = this.hold(id);
     try {
-      if (ask && !(await ask())) {
+      const go = await this.#asked(controller, id, ask);
+      if (go !== true) {
         finalize?.(false);
+        if (go) this.#host.refused(go, type);
         return;
       }
       const result: RemoveResult = await controller.remove(id);
@@ -324,6 +356,7 @@ export class ViewSession {
         ops: (seq, ops) => {
           if (!current()) return;
           this.#applyChange(controller, controller.apply(seq, ops));
+          for (const { id, changed } of this.#questions) if (controller.outdated(id)) changed.abort();
           this.#host.streamed?.();
         },
         status: (online) => {

@@ -504,6 +504,21 @@ export class TimelineController {
     return changes.change;
   }
 
+  /**
+   * Why the server would refuse an edit of a held booking now: somebody else changed it since, or deleted it, and that
+   * waits for its release. Undefined while the view shows its latest version.
+   */
+  outdated(id: string): Failure | undefined {
+    const known = this.#bookings.get(id);
+    const ops = this.#held.get(id)?.ops ?? [];
+    if (!known || ops.length === 0) return undefined;
+    // Released, the booking shows as it is now, so nothing has to be loaded.
+    if (ops.at(-1)?.op === 'booking_removed')
+      return { ok: false, problem: localProblem('not_found', 404), reload: false };
+    const newer = ops.some((op) => op.op === 'booking' && op.booking.version > known.version);
+    return newer ? { ok: false, problem: localProblem('booking.stale', 412), reload: false } : undefined;
+  }
+
   /** `again`: ops a load takes up after it applied them already, whose held bookings keep them already. */
   #applyOp(op: LiveOp, changes: Changes, again = false): void {
     switch (op.op) {

@@ -128,6 +128,24 @@ describe('the question before a booking is moved or deleted', () => {
   const press = (text: string) =>
     [...dialog().querySelectorAll('button')].find((button) => button.textContent === text)?.click();
 
+  it('goes unanswered once the booking changed, a question before a delete too', async () => {
+    const host = await view(booking());
+    const change = { start: new Date(2026, 11, 14, 11), end: new Date(2026, 11, 14, 13) };
+    for (const ask of [
+      (changed: AbortSignal) => askMove(host, 'b1', change, changed),
+      (changed: AbortSignal) => mayMove(host, 'b1', change, true, changed),
+      (changed: AbortSignal) => askDelete(host, 'b1', changed),
+    ]) {
+      const changed = new AbortController();
+      const asked = ask(changed.signal);
+      await Promise.resolve();
+      expect(dialog()).toBeTruthy();
+      changed.abort();
+      expect(await asked).toBe(false);
+      expect(dialog()).toBeNull();
+    }
+  });
+
   it('says whose booking moves, of what, from when to when, and who will be told', async () => {
     const asked = askMove(await view(booking()), 'b1', {
       start: new Date(2026, 11, 14, 11),

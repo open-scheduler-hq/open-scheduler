@@ -1015,7 +1015,7 @@ export class OsList extends HTMLElement {
       {
         edit: () => this.#openRecord(record),
         status: (action) => void this.#changeStatus(action, id),
-        remove: () => void this.#session.remove(id, undefined, () => askDelete(this.#questions(), id)),
+        remove: () => void this.#session.remove(id, undefined, (changed) => askDelete(this.#questions(), id, changed)),
         plugins: this.#plugins.menuItems(() => this.#bookingContext(record)),
       },
     );

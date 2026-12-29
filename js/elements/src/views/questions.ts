@@ -77,18 +77,32 @@ function moveOf({ controller }: QuestionsHost, id: string, change: MoveChange) {
  * Whether `change` may move booking `id`: the page is asked first (`os-move-booking`), then, with `confirm-moves`
  * (`confirm`), the user. A drop that changes nothing is no move: the page hears nothing of it.
  */
-export async function mayMove(host: QuestionsHost, id: string, change: MoveChange, confirm: boolean): Promise<boolean> {
+export async function mayMove(
+  host: QuestionsHost,
+  id: string,
+  change: MoveChange,
+  confirm: boolean,
+  changed?: AbortSignal,
+): Promise<boolean> {
   const move = moveOf(host, id, change);
   if (move?.changes) {
     const { booking, times, rows } = move;
     const detail = { booking, ...times, ...(rows && { fromResourceId: rows.from, toResourceId: rows.to }) };
     if (emit(host.root.host, 'os-move-booking', detail, { cancelable: true }).defaultPrevented) return false;
   }
-  return confirm ? askMove(host, id, change) : true;
+  return confirm ? askMove(host, id, change, changed) : true;
 }
 
-/** Asks before `change` moves booking `id`: "Move" is a yes, as is Enter. A drop that changes nothing asks nothing. */
-export async function askMove(host: QuestionsHost, id: string, change: MoveChange): Promise<boolean> {
+/**
+ * Asks before `change` moves booking `id`: "Move" is a yes, as is Enter. A drop that changes nothing asks nothing.
+ * `changed` takes the question away: what it says of the booking is no longer so.
+ */
+export async function askMove(
+  host: QuestionsHost,
+  id: string,
+  change: MoveChange,
+  changed?: AbortSignal,
+): Promise<boolean> {
   const { plugins } = host;
   const move = moveOf(host, id, change);
   if (!move) return true; // the session says what is wrong
@@ -103,39 +117,47 @@ export async function askMove(host: QuestionsHost, id: string, change: MoveChang
     const place = rows ? resourceNames(controller, shown) : [];
     return words.t(code, { ...times, place, hasPlace: place.length > 0 ? 'yes' : 'no' });
   };
-  const answer = await openDialog(host.root, {
-    title: plugins.t('ui.move_title'),
-    body: [
-      ...aboutLines(host, booking, rows ? [] : resourceNames(controller, booking)),
-      line('ui.move_before', booking, booking),
-      line('ui.move_after', after, { start, end }),
-      ...toldLines(host, after),
-    ],
-    actions: [
-      { id: 'cancel', text: plugins.t('ui.cancel') },
-      { id: 'move', text: plugins.t('ui.move_booking'), primary: true, focused: true },
-    ],
-  });
+  const answer = await openDialog(
+    host.root,
+    {
+      title: plugins.t('ui.move_title'),
+      body: [
+        ...aboutLines(host, booking, rows ? [] : resourceNames(controller, booking)),
+        line('ui.move_before', booking, booking),
+        line('ui.move_after', after, { start, end }),
+        ...toldLines(host, after),
+      ],
+      actions: [
+        { id: 'cancel', text: plugins.t('ui.cancel') },
+        { id: 'move', text: plugins.t('ui.move_booking'), primary: true, focused: true },
+      ],
+    },
+    changed,
+  );
   return answer === 'move';
 }
 
-/** Asks before booking `id` is deleted. The focus is on Back: Enter alone deletes nothing. */
-export async function askDelete(host: QuestionsHost, id: string): Promise<boolean> {
+/** Asks before booking `id` is deleted. The focus is on Back: Enter alone deletes nothing. `changed`: as `askMove`. */
+export async function askDelete(host: QuestionsHost, id: string, changed?: AbortSignal): Promise<boolean> {
   const { controller, plugins } = host;
   const booking = controller?.known(id);
   if (!controller || !booking) return true; // the session says what is wrong
   const { start, end } = booking;
-  const answer = await openDialog(host.root, {
-    title: plugins.t('ui.form.delete_title'),
-    body: [
-      ...aboutLines(host, booking, resourceNames(controller, booking)),
-      plugins.wordsFor(booking.booking_type_id).t('ui.delete_when', { start, end }),
-      ...toldLines(host, booking),
-    ],
-    actions: [
-      { id: 'back', text: plugins.t('ui.back') },
-      { id: 'delete', text: plugins.t('ui.delete'), primary: true },
-    ],
-  });
+  const answer = await openDialog(
+    host.root,
+    {
+      title: plugins.t('ui.form.delete_title'),
+      body: [
+        ...aboutLines(host, booking, resourceNames(controller, booking)),
+        plugins.wordsFor(booking.booking_type_id).t('ui.delete_when', { start, end }),
+        ...toldLines(host, booking),
+      ],
+      actions: [
+        { id: 'back', text: plugins.t('ui.back') },
+        { id: 'delete', text: plugins.t('ui.delete'), primary: true },
+      ],
+    },
+    changed,
+  );
   return answer === 'delete';
 }

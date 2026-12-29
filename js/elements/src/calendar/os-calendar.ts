@@ -1308,7 +1308,10 @@ export class OsCalendar extends HTMLElement {
       void this.#session.edit(
         (controller) => controller.move(id, change),
         (ok) => resolve(ok),
-        { held: id, ask: () => mayMove(this.#questions(), id, change, this.#options?.confirmMoves === true) },
+        {
+          held: id,
+          ask: (changed) => mayMove(this.#questions(), id, change, this.#options?.confirmMoves === true, changed),
+        },
       );
     });
     this.#releaseDrag(); // the edit holds the booking now
@@ -1422,7 +1425,7 @@ export class OsCalendar extends HTMLElement {
 
   /** Deletes a booking once the user says yes. */
   #remove(id: string, finalize?: (ok: boolean) => void): Promise<void> {
-    return this.#session.remove(id, finalize, () => askDelete(this.#questions(), id));
+    return this.#session.remove(id, finalize, (changed) => askDelete(this.#questions(), id, changed));
   }
 
   #questions(): QuestionsHost {

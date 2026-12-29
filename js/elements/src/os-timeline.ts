@@ -2141,7 +2141,10 @@ export class OsTimeline extends HTMLElement {
     void this.#session.edit(
       (controller) => controller.move(id, change),
       (ok) => context.finalize(ok),
-      { held: id, ask: () => mayMove(this.#questions(), id, change, this.#options?.confirmMoves === true) },
+      {
+        held: id,
+        ask: (changed) => mayMove(this.#questions(), id, change, this.#options?.confirmMoves === true, changed),
+      },
     );
   }
 
@@ -2289,7 +2292,7 @@ export class OsTimeline extends HTMLElement {
     if (record.isCreating) return true; // still being drawn: not on the server yet
     if (!this.#controller) return false;
     const id = String(record.id);
-    const ask = () => askDelete(this.#questions(), id);
+    const ask = (changed: AbortSignal) => askDelete(this.#questions(), id, changed);
     void this.#session.remove(id, (ok) => context.finalize(ok), ask);
     return false;
   };

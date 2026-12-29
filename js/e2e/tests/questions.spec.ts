@@ -96,6 +96,43 @@ test('with confirm-moves a dragged bar asks first: Escape puts it back, Enter mo
   expect((await now(page, made.id)).start).toBe('2027-06-16T11:00:00Z');
 });
 
+test('a question goes once somebody else moves or deletes the booking, says why, and saves nothing over it', async ({
+  browser,
+  page: his,
+}) => {
+  await open(his, WEEK, 'Bob');
+  const made = await bobs(his, 18, 'Microscope 1', 'Asked: changed meanwhile');
+  const page = await newWindow(browser, 'Alice', WEEK);
+  await page.locator('os-timeline').evaluate((element) => element.setAttribute('confirm-moves', ''));
+  const sent = writes(page);
+  const mine = await bar(page, made, 'Microscope 1');
+  const from = await stillCenter(page, mine);
+  await drag(page, from, { x: from.x - 3 * HOUR, y: from.y });
+  const asked = question(page, 'os-timeline');
+  await expect(lines(asked).nth(2)).toHaveText(/^Before: Jun 18, 2027, 10:00 AM – 12:00 PM$/);
+  // Bob moves it to 14:00–16:00 while Alice reads: her bar goes there, not to where she had dropped it.
+  const his2 = await his.request.patch(`/scheduler/v1/bookings/${made.id}`, {
+    data: { start: '2027-06-18T12:00:00Z', end: '2027-06-18T14:00:00Z' },
+    headers: { 'If-Match': `"${made.version}"` },
+  });
+  expect(his2.status(), await his2.text()).toBe(200);
+  await expect(asked).toHaveCount(0);
+  const said = page.locator('os-timeline .os-toast');
+  await expect(said).toContainText('Someone else changed this booking in the meantime.');
+  await expect.poll(async () => Math.round((await stillCenter(page, mine)).x - from.x)).toBe(Math.round(4 * HOUR));
+  expect([sent, (await now(page, made.id)).start]).toEqual([[], '2027-06-18T12:00:00Z']);
+
+  // The question again, about where it is now; this time he deletes the booking.
+  const next = await stillCenter(page, mine);
+  await drag(page, next, { x: next.x - 3 * HOUR, y: next.y });
+  await expect(lines(asked).nth(2)).toHaveText(/^Before: Jun 18, 2027, 2:00 – 4:00 PM$/);
+  expect((await his.request.delete(`/scheduler/v1/bookings/${made.id}`)).status()).toBe(204);
+  await expect(asked).toHaveCount(0);
+  await expect(said.filter({ hasText: 'This item doesn’t exist (any more).' })).toBeVisible();
+  await expect(mine).toHaveCount(0);
+  expect(sent).toEqual([]);
+});
+
 test('with confirm-moves a pulled edge asks too, one’s own booking as well: it promises nobody a word', async ({
   page,
 }) => {

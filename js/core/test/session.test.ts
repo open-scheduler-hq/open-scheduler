@@ -195,13 +195,13 @@ describe('ViewSession: edits', () => {
       async (): Promise<EditResult> => ({ ok: true, booking: written(booking({ version: 4 })), warnings: [] }),
     );
     const refused = session.edit(send, finalize, { held: B1, ask: () => answer.promise });
-    stream.runs[0]?.handlers.ops(8, [shown(booking({ version: 6 }))]);
-    expect([host.told, finalize.mock.calls, session.busy]).toEqual([[], [], true]);
+    stream.runs[0]?.handlers.ops(8, [shown(booking({ id: 'another', version: 6 }))]);
+    expect([host.told, finalize.mock.calls, session.busy]).toEqual([[['put', 'another', 6]], [], true]);
     answer.resolve(false);
     await refused;
     expect(send).not.toHaveBeenCalled();
     expect(finalize.mock.calls).toEqual([[false]]);
-    expect(host.told).toEqual([['put', B1, 6]]);
+    expect(host.told).toEqual([['put', 'another', 6]]);
     expect(session.busy).toBe(false);
     await session.edit(send, finalize, { held: B1, ask: async () => true });
     expect(send).toHaveBeenCalledTimes(1);
@@ -211,6 +211,77 @@ describe('ViewSession: edits', () => {
     await session.edit(send, finalize, { held: B1, ask: () => Promise.reject(new Error('no dialog')) });
     expect(send).toHaveBeenCalledTimes(1);
     expect(finalize).toHaveBeenLastCalledWith(false);
+  });
+
+  it('takes the question back once somebody else changed the booking or deleted it, and says why', async () => {
+    for (const [op, code, after] of [
+      [shown(booking({ version: 6 })), 'booking.stale', ['put', B1, 6]],
+      [{ op: 'booking_removed', id: B1 }, 'not_found', ['remove', B1]],
+    ] as const) {
+      const { host, session, stream, requests } = await setUp();
+      session.startLive(true, true);
+      host.calls.length = 0;
+      const before = requests.length;
+      const send = vi.fn();
+      const finalize = vi.fn();
+      let taken: AbortSignal | undefined;
+      // As a dialog does: it closes at the signal, and nobody said yes.
+      const ask = (changed: AbortSignal) =>
+        new Promise<boolean>((resolve) => {
+          taken = changed;
+          changed.addEventListener('abort', () => resolve(false));
+        });
+      const asked = [() => session.edit(send, finalize, { held: B1, ask }), () => session.remove(B1, finalize, ask)];
+      const [edit, remove] = asked;
+      const editing = edit?.();
+      stream.runs[0]?.handlers.ops(8, [shown(booking({ version: 3 }))]); // what it shows already
+      expect(taken?.aborted).toBe(false);
+      stream.runs[0]?.handlers.ops(9, [op as LiveOp]);
+      expect(taken?.aborted).toBe(true);
+      await editing;
+      // The bar goes back first; then the view shows what the other change made of it.
+      expect([send.mock.calls, finalize.mock.calls]).toEqual([[], [[false]]]);
+      expect(host.told).toEqual([['refused', code], after]);
+      if (code === 'booking.stale') {
+        host.calls.length = 0;
+        const deleting = remove?.();
+        stream.runs[0]?.handlers.ops(10, [shown(booking({ version: 7 }))]);
+        await deleting;
+        expect(host.told).toEqual([
+          ['refused', code],
+          ['put', B1, 7],
+        ]);
+      }
+      expect([requests.length, session.busy]).toEqual([before, false]);
+    }
+  });
+
+  it('asks nothing about a booking that changed while it was dragged, nor sends it once the answer comes late', async () => {
+    const { host, session, stream } = await setUp();
+    session.startLive(true, true);
+    host.calls.length = 0;
+    const dropped = session.hold(B1);
+    stream.runs[0]?.handlers.ops(8, [shown(booking({ version: 6 }))]);
+    const [ask, send, finalize] = [vi.fn(), vi.fn(), vi.fn()];
+    const editing = session.edit(send, finalize, { held: B1, ask });
+    dropped();
+    await editing;
+    expect([ask.mock.calls, send.mock.calls, finalize.mock.calls]).toEqual([[], [], [[false]]]);
+    expect(host.told).toEqual([
+      ['refused', 'booking.stale'],
+      ['put', B1, 6],
+    ]);
+    // A question that didn't listen, and a yes to it.
+    const answer = deferred<boolean>();
+    const late = session.edit(send, finalize, { held: B1, ask: () => answer.promise });
+    stream.runs[0]?.handlers.ops(9, [shown(booking({ version: 7 }))]);
+    answer.resolve(true);
+    await late;
+    expect(send).not.toHaveBeenCalled();
+    expect(host.told.slice(2)).toEqual([
+      ['refused', 'booking.stale'],
+      ['put', B1, 7],
+    ]);
   });
 
   it('counts an edit that throws as refused, with a reload', async () => {
