@@ -207,9 +207,10 @@ print("ended", flush=True)
 
 
 @both
-def test_a_second_stop_as_a_command_ends_changes_nothing(stop: str) -> None:
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_second_stop_as_a_command_ends_changes_nothing(stopped: bool, stop: str) -> None:
     """The terminal's and a wrapper's come milliseconds apart, so the second one may find the command cleaning up, or
-    Python itself ending. It ended with 143, or with 130 and a traceback."""
+    Python itself ending. It ended with 143, or with 130 and a traceback. Nor does a first one, as Python ends."""
     script = f"""
 import atexit, signal, sys
 from open_scheduler import cli
@@ -218,7 +219,8 @@ stop = signal.{stop}
 before = signal.getsignal(stop)
 try:
     with stops_raise():
-        signal.raise_signal(stop)
+        if {stopped}:
+            signal.raise_signal(stop)
 except KeyboardInterrupt:
     with stops_ignored():
         signal.raise_signal(stop)
@@ -232,7 +234,7 @@ cli.main = lambda: 3
 cli.run()
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
-    assert (done.returncode, done.stdout, done.stderr) == (3, "cleaned up\n", "")
+    assert (done.returncode, done.stdout, done.stderr) == (3, "cleaned up\n" if stopped else "", "")
 
 
 @both
@@ -261,6 +263,37 @@ cli.run()
             assert process.stdout is not None and process.stdout.readline() == b"served waiting\n"
             process.send_signal(getattr(signal, stop))
             assert (process.wait(10), process.communicate()) == (3, (b"", b""))
+        finally:
+            process.kill()
+
+
+@both
+def test_a_command_that_was_stopped_waits_for_no_thread(stop: str) -> None:
+    """It gave them their time, so one stop is enough. What runs as Python ends still does, such as the AI plugin's
+    line about the calls it couldn't count."""
+    script = """
+import atexit, signal, threading
+from open_scheduler import cli
+from open_scheduler.stopping import stops_raise
+threading.Thread(target=threading.Event().wait).start()  # for good, as a request's may
+atexit.register(print, "as Python ends", end="")
+def main():
+    try:
+        with stops_raise(once=True):
+            print("serving", flush=True)
+            while True:
+                signal.pause()
+    except KeyboardInterrupt:
+        print("stopped", end=" ")
+        return 3
+cli.main = main
+cli.run()
+"""
+    with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        try:
+            assert process.stdout is not None and process.stdout.readline() == b"serving\n"
+            process.send_signal(getattr(signal, stop))
+            assert (process.wait(10), process.communicate()) == (3, (b"stopped as Python ends", b""))
         finally:
             process.kill()
 

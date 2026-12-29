@@ -19,6 +19,7 @@ __all__ = ["Stopped", "interrupted", "stops_end", "stops_ignored", "stops_raise"
 
 _AGAIN_S: Final = 0.01
 _LOCK_NOT_HELD: Final = {"release unlocked lock", "cannot release un-acquired lock"}  # a Lock's words, and an RLock's
+_stopped = False  # whether a stop was raised in this process
 
 
 class Stopped(KeyboardInterrupt):
@@ -59,6 +60,7 @@ def stops_raise(*, once: bool = False) -> Generator[None]:
     `once` is for a command that ends once the block was stopped: a wrapper's stop can follow Ctrl+C within a
     millisecond, and would cut off the rollback or the line that says so. So only the first one raises, and from there
     on both signals do nothing, after the block too."""
+    global _stopped
     if threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -122,6 +124,7 @@ def stops_raise(*, once: bool = False) -> Generator[None]:
         raise Stopped(came) from error
     finally:
         over = True
+        _stopped = _stopped or came is not None
         owed = None  # a tick from here on has nothing to send
         sys.unraisablehook = report
         _alarm(0)
@@ -146,20 +149,24 @@ def stops_end(code: int, says: str | None = None) -> None:
     the code with 143, or with 130 and a traceback.
 
     Python waits for its threads first, though, and one may wait for good, as a request's does for a database that no
-    longer answers: there a stop ends the process at once, with `code`."""
+    longer answers. A command that was stopped has given them their time, so the process ends here, without them; else
+    a stop ends that wait."""
     _ignored()
     if says is not None:
         print(says, file=sys.stderr)
     if threading.current_thread() is not threading.main_thread():
         return
 
-    def leave(signum: int, frame: FrameType | None) -> None:
+    def leave(*_: object) -> None:
+        atexit._run_exitfuncs()  # pyright: ignore[reportPrivateUsage] - as Python's own multiprocessing ends a process
         for stream in (sys.stdout, sys.stderr):
             with contextlib.suppress(Exception):  # closed, or in the middle of a line
                 stream.flush()
         os._exit(code)
 
     atexit.register(_ignored)  # what is registered last runs first, right after the threads have ended
+    if _stopped:
+        leave()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, leave)
 
