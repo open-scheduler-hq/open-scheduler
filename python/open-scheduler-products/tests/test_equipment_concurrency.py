@@ -1,0 +1,139 @@
+"""Two writes of the catalogue at once (PostgreSQL; SQLite runs one write at a time): imports and the category's own
+form take turns, so no category and no place is ever made twice (M10 spec §6.3), and nobody else waits for them."""
+
+import threading
+import uuid
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+
+from open_scheduler.storage import Database
+from open_scheduler_products.equipment.categories import lock_catalogue
+
+from .equipment_helpers import API, Shop, activate_equipment
+from .people_helpers import place_at
+
+IMPORT = f"{API}/import"
+ITEMS = f"{API}/items/import"
+
+
+@pytest.fixture
+def shop(db: Database) -> Iterator[Shop]:
+    if db.dialect_name != "postgresql":
+        pytest.skip("PostgreSQL only: SQLite runs one write at a time")
+    with place_at(db) as place:
+        yield activate_equipment(place)
+
+
+def _rows(letter: str, count: int = 40) -> str:
+    return "external_id,name,path\n" + "".join(
+        f"{letter}-{n},Laptop {letter}{n},Berlin / Shelf {n % 3}\n" for n in range(count)
+    )
+
+
+def _new(name: str, csv: str) -> dict[str, Any]:
+    return {"parts": [{"new_category": {"name": name}, "csv": csv}]}
+
+
+def _at_once(*work: Callable[[], Any]) -> list[Any]:
+    barrier = threading.Barrier(len(work))
+    outcomes: list[Any] = [None] * len(work)
+
+    def run(index: int) -> None:
+        barrier.wait()
+        outcomes[index] = work[index]()
+
+    threads = [threading.Thread(target=run, args=(index,)) for index in range(len(work))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return outcomes
+
+
+def _post(shop: Shop, path: str, body: dict[str, Any], method: str = "POST") -> Callable[[], tuple[int, Any]]:
+    def run() -> tuple[int, Any]:
+        answer = shop.place.client.request(
+            method, f"/v1{path}", json=body, headers={"X-User": "ada", "X-Tenant": "acme"}
+        )
+        return answer.status_code, answer.json()
+
+    return run
+
+
+def _names(shop: Shop) -> list[str]:
+    return sorted(c["name"].casefold() for c in shop.call("GET", API, status=200)["categories"])
+
+
+def _groups(shop: Shop) -> list[tuple[str | None, str]]:
+    nodes = shop.call("GET", f"/workspaces/{shop.workspace}/nodes", status=200)
+    return sorted(((n["parent_id"] or "", n["label"]) for n in nodes if n["label"]), key=str)
+
+
+def test_two_imports_at_once_make_a_category_and_its_places_once(shop: Shop) -> None:
+    """The later one finds the category there, as if it had come later: its whole import is refused."""
+    outcomes = _at_once(*(_post(shop, IMPORT, _new("Laptops", _rows(letter))) for letter in "AB"))
+    assert sorted(status for status, _ in outcomes) == [200, 409], outcomes
+    assert [body["code"] for status, body in outcomes if status == 409] == ["products.category_name_taken"]
+    assert _names(shop).count("laptops") == 1
+    assert len(_groups(shop)) == len(set(_groups(shop)))
+
+
+def test_two_imports_at_once_into_categories_that_are_there_make_each_place_once(shop: Shop) -> None:
+    several = {"parts": [{"category_id": shop.types["instrument"], "csv": _rows("A")}]}
+    outcomes = _at_once(
+        _post(shop, IMPORT, several),
+        _post(shop, ITEMS, {"category_id": shop.types["loan"], "csv": _rows("B")}),
+    )
+    assert [(status, body["applied"]) for status, body in outcomes] == [(200, True), (200, True)]
+    assert len(_groups(shop)) == len(set(_groups(shop)))
+
+
+def test_the_same_file_twice_at_once_adds_its_items_once(shop: Shop) -> None:
+    body = {"category_id": shop.types["loan"], "csv": _rows("A")}
+    outcomes = _at_once(_post(shop, ITEMS, body), _post(shop, ITEMS, body))
+    assert sorted({row["outcome"] for row in answer["rows"]} == {"create"} for _, answer in outcomes) == [False, True]
+    assert (
+        sorted(row["outcome"] for _, answer in outcomes for row in answer["rows"])
+        == ["create"] * 40 + ["unchanged"] * 40
+    )
+
+
+def test_a_category_added_or_renamed_meanwhile_isnt_doubled(shop: Shop) -> None:
+    outcomes = _at_once(
+        _post(shop, IMPORT, _new("Tablets", _rows("A", 120))),
+        _post(shop, f"{API}/categories", {"name": "tablets"}),
+        _post(shop, f"{API}/categories/{shop.types['loan']}", {"name": "TABLETS"}, "PATCH"),
+    )
+    assert sorted(status for status, _ in outcomes)[1:] == [409, 409], outcomes
+    assert _names(shop).count("tablets") == 1
+
+
+def test_only_the_catalogue_waits_for_the_catalogues_lock(shop: Shop) -> None:
+    """The lock is the catalogue's own, not a row's: whoever books or adds an item meanwhile isn't held up."""
+    held, done = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        with shop.place.session() as session, session.write() as s:
+            lock_catalogue(s, uuid.UUID(shop.workspace))
+            held.set()
+            done.wait(20)
+
+    waiting = _post(shop, f"{API}/categories", {"name": "Tablets"})
+    added: list[tuple[int, Any]] = []
+    holder = threading.Thread(target=hold)
+    adder = threading.Thread(target=lambda: added.append(waiting()))
+    holder.start()
+    try:
+        assert held.wait(10)
+        adder.start()
+        laptop = shop.item("Laptop 1", "loan")
+        shop.book("loan", laptop, "2026-12-14T08:00:00Z", "2026-12-15T08:00:00Z")
+        adder.join(0.5)
+        assert added == []  # adding a category does wait
+    finally:
+        done.set()
+        holder.join()
+        adder.join()
+    assert [status for status, _ in added] == [201]

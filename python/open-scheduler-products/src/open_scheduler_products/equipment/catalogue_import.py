@@ -1,6 +1,7 @@
 """Importing items (M10 spec §6.3, §3.13): the core's resource import of a category's type as the caller, matched by
 external id, into Equipment's tree (a row's `path` names its groups); all rows or none. A file with several categories
-comes in parts, each one category's rows, in one write that also makes the categories it lacks."""
+comes in parts, each one category's rows, in one write that also makes the categories it lacks. Imports take turns with
+each other and with the writes that add or rename a category (`lock_catalogue`)."""
 
 import uuid
 from typing import Annotated
@@ -16,7 +17,7 @@ from open_scheduler.errors import ValidationFailed
 from open_scheduler.schemas import IMPORT_MAX_CHARS, ResourceImportOut, ResourceImportRowOut
 from open_scheduler.service import SchedulerSession
 
-from .categories import CategoryIn, add_category, category_row, equipment_workspace_id, name_free
+from .categories import CategoryIn, add_category, category_row, equipment_workspace_id, lock_catalogue, name_free
 
 __all__ = [
     "MAX_PARTS",
@@ -107,6 +108,7 @@ def import_items(session: SchedulerSession, data: ItemsImportIn, *, permission: 
     with session.write() as s:
         workspace = equipment_workspace_id(session)
         session.authorize(permission)
+        lock_catalogue(s, workspace)
         row = category_row(s, data.category_id)
         return import_resources(
             session,
@@ -124,10 +126,11 @@ def import_catalogue(session: SchedulerSession, data: CatalogueImportIn, *, perm
     plugin (as `POST /equipment/categories` makes one), the items as the caller. One row's error keeps none of it, and
     the parts after it are checked all the same."""
     try:
-        with session.write(dry_run=data.dry_run):
+        with session.write(dry_run=data.dry_run) as s:
             workspace = equipment_workspace_id(session)
             session.authorize(permission)
             _within_limits(data.parts)
+            lock_catalogue(s, workspace)
             answer = _import_parts(session, workspace, data.parts)
             if data.dry_run or not answer.applied:
                 raise _KeepNothing(answer)

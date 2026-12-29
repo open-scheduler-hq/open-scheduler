@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from open_scheduler.errors import InUse, NotFound, SchedulerError
@@ -51,6 +51,7 @@ __all__ = [
     "delete_item_rows",
     "equipment_workspace_id",
     "item_of",
+    "lock_catalogue",
     "maintenance_type",
     "mark_item",
     "name_free",
@@ -155,10 +156,23 @@ def category_types(s: Session) -> dict[uuid.UUID, uuid.UUID]:
     return types
 
 
+def lock_catalogue(s: Session, workspace_id: uuid.UUID) -> None:
+    """Make the writes that add or rename a category, or import items with their places, take turns until the write
+    ends: two at once would each find a name free, or a place missing, and make it twice. A PostgreSQL transaction
+    lock of the catalogue's own, so nobody who books or changes an item waits for it; SQLite's writes take turns
+    anyway. Call it before what it guards is read."""
+    if s.get_bind().dialect.name == "postgresql":
+        key = f"open_scheduler.equipment.catalogue:{workspace_id}"
+        s.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
+    s.info.pop(_TYPES, None)  # another write may have added a category while this one waited
+
+
 def name_free(s: Session, name: str, workspace_id: uuid.UUID, own: EquipmentCategoryRow | None = None) -> None:
-    """409 `products.category_name_taken` when another resource type of the tenant (another category's, People's
+    """Hold the catalogue (`lock_catalogue`), so that the name stays free until the write ends, and refuse one that is
+    taken: 409 `products.category_name_taken` when another resource type of the tenant (another category's, People's
     person type, one made in Advanced) or another booking type of Equipment's workspace (Maintenance) has `name`,
     ignoring case and spaces: a category's name is both. The category `own`'s two names stay its own."""
+    lock_catalogue(s, workspace_id)
     kinds = s.execute(select(ResourceType.id, ResourceType.name))
     booked = s.execute(select(BookingType.id, BookingType.name).where(BookingType.workspace_id == workspace_id))
     mine: set[uuid.UUID] = set() if own is None else {own.resource_type_id, own.booking_type_id}
