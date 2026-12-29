@@ -205,9 +205,11 @@ export async function loadBalances(client: ApiClient, query: BalancesQuery): Pro
   const quotas = await quotasOf(client, query.workspace);
   if (!quotas.length) return { rows: [], bridges: [], more: false };
   let me: string | undefined;
-  if (quotas.some((quota) => quota.per === 'user')) {
+  let groups: readonly string[] = [];
+  if (quotas.some((quota) => quota.per === 'user' || quota.per === 'group')) {
     const { data } = await client.GET('/v1/me');
     me = data?.user.id;
+    groups = data?.user.groups ?? [];
   }
   const { resource } = query;
   const own: Candidate[] = [];
@@ -217,6 +219,9 @@ export async function loadBalances(client: ApiClient, query: BalancesQuery): Pro
       if (resource) own.push([quota, resource]);
     } else if (quota.per === 'user') {
       if (me) own.push([quota, me]);
+    } else if (quota.per === 'group') {
+      // One row for each of the reader's groups that the quota covers: their bookings use every one of them.
+      for (const group of quota.group_ids ?? []) if (groups.includes(group)) own.push([quota, group]);
     } else shared.push([quota, undefined]);
   }
   const limit = query.limit ?? Number.POSITIVE_INFINITY;
