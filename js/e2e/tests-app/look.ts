@@ -552,7 +552,10 @@ const CONTROL = /^\s*- (button|link|textbox|searchbox|combobox|checkbox|radio|sw
  * an open dialog that is the dialog alone, whose title is of the second level.
  */
 export async function structure(page: Page): Promise<string[]> {
-  const lines = (await page.locator('body').ariaSnapshot()).split('\n');
+  // A line with ": " in it stands in quotes, such as one that names "Booking link: Camera".
+  const lines = (await page.locator('body').ariaSnapshot())
+    .split('\n')
+    .map((line) => line.replace(/^(\s*- )'((?:[^']|'')*)'/, (_, dash, said) => dash + said.replaceAll("''", "'")));
   const found = lines.flatMap((line, at) => {
     const [, role, rest = ''] = CONTROL.exec(line) ?? [];
     return role && !/^ ["/]/.test(rest) ? [`a ${role} without a name, after ${lines[at - 1]?.trim()}`] : [];

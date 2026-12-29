@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import type { Browser, Page, TestInfo } from '@playwright/test';
 import ts from 'typescript';
-import { type Api, addDays, every, invite, mondayIn, PEOPLE, person, readSeed, signedIn } from './api';
+import { type Api, addDays, every, invite, linkIn, mails, mondayIn, PEOPLE, person, readSeed, signedIn } from './api';
 import { expect, problems, test, watch } from './fixtures';
 import { measured, structure, tabbed } from './look';
 import { germanOrganization, productWorkspace, startOfDay } from './products';
@@ -79,7 +79,9 @@ type Sample = Record<
   | 'item'
   | 'category'
   | 'project'
-  | 'invitation',
+  | 'invitation'
+  | 'link'
+  | 'visit',
   string
 >;
 
@@ -103,6 +105,8 @@ const PAGES: Record<string, Record<string, readonly Visit[]>> = {
     '/reset-password': ['/reset-password#code=nobody-made-this-code', '/reset-password'],
     '/verify-email': ['/verify-email'],
     '/invitation': ['/invitation#code=:invitation', '/invitation'],
+    '/book': ['/book#link=:link', '/book'],
+    '/visit': ['/visit#visit=:visit', '/visit'],
     '/*': ['/nowhere'],
   },
   'the account and the installation': {
@@ -165,7 +169,15 @@ const PRODUCTS: Record<string, Record<string, readonly string[]>> = {
     bookings: [''],
     desk: [''],
     all: ['', '?view=week', '?view=month', '?category=:category&q=x'],
-    catalogue: ['', '?item=:item', '?category=:category', '?import=:category', '?import=all', '?qr=all'],
+    catalogue: [
+      '',
+      '?item=:item',
+      '?category=:category',
+      '?import=:category',
+      '?import=all',
+      '?qr=all',
+      '?link=item%3A:item',
+    ],
     qualifications: [''],
     reports: [''],
     settings: ['', '?item=:item', '?category=:category'],
@@ -275,6 +287,26 @@ async function sampleOf(alice: Api, name: string): Promise<Sample> {
   });
   const series = await library('POST', '/series', { ...hours(room), rule: 'FREQ=WEEKLY;COUNT=4', time_zone: ZONE });
   await library('POST', '/bookings', hours(camera));
+  // A booking link for people without an account, and a visitor who asked and hasn't confirmed.
+  const { url } = await library<{ url: string }>('POST', `${plugin}/equipment/links`, {
+    kind: 'item',
+    target_id: camera.id,
+    max_minutes: 240,
+    privacy_url: 'https://acme.example/privacy',
+  });
+  const linkCode = new URL(url).hash.replace(/^#link=/, '');
+  const vera = `vera-${linkCode.toLowerCase()}@x.example`;
+  await library('POST', `${plugin}/visitors/ask`, {
+    link: linkCode,
+    item_id: camera.id,
+    start: at(2, '09:00'),
+    end: at(2, '10:00'),
+    name: 'Vera Example',
+    email: vera,
+    note: 'For the open day',
+  });
+  await expect.poll(async () => (await mails(alice.request, vera)).length, { timeout: 20_000 }).toBe(1);
+  const [mail] = await mails(alice.request, vera);
   const project = await library<{ booking_type_id: string }>('POST', `${plugin}/planning/projects`, {
     name: 'Website relaunch',
     status: 'active',
@@ -328,6 +360,8 @@ async function sampleOf(alice: Api, name: string): Promise<Sample> {
     category: camera.category,
     project: project.booking_type_id,
     invitation: new URL(link).hash.replace(/^#code=/, ''),
+    link: linkCode,
+    visit: new URL(linkIn(mail?.text ?? '', '/visit')).hash.replace(/^#visit=/, ''),
   };
 }
 
@@ -444,8 +478,8 @@ test('over an open dialog, the measures are the dialog’s', async ({ page, brow
       .dialog-body { height: 300px; overflow: auto }
     </style>
     <div aria-hidden="true"><header></header><h1>Page</h1><button tabindex="-1">Behind</button></div>
-    <div class="dialog" role="dialog" aria-label="Edit">
-      <h2>Edit</h2>
+    <div class="dialog" role="dialog" aria-label="Link: Camera">
+      <h2>Link: Camera</h2>
       <div class="dialog-body">
         <button>First</button>
         <div style="height: 400px"></div>
@@ -618,6 +652,7 @@ const FORMS: readonly Visit[] = [
   '/settings/profile',
   '/o/:org/people/new',
   '/o/:org/equipment/catalogue?item=:item',
+  '/o/:org/equipment/catalogue?link=item%3A:item',
   '/o/:org/planning/projects?project=:project',
   `${ADMIN}/organization`,
   `${ADMIN}/advanced/resource-types/:resourceType`,

@@ -12,16 +12,16 @@
  * rooms (M10). Equipment's admin pages (equipment-admin.spec.ts), the rooms' timeline (equipment-rooms.spec.ts), the
  * timeline of every item (equipment-all-bookings.spec.ts), Resource planning (planning.spec.ts) and the products' other
  * runs (M10 spec §12: the first run with each product, HR's part of Leave, a leave type's own allowance, an overdue
- * loan, Describe it on Find & book) set their own screen and language: `chromium` runs them in English on a desktop and
- * in German on a phone, `mobile-safari` the phone; so do equipment-snipe-it.spec.ts, moving over from Snipe-IT, and
- * group-quotas.spec.ts, a limit per group, in `chromium` alone; phone-header.spec.ts and phone-bar.spec.ts are a German
- * phone in both. `firefox` runs nine files (M11): policy.spec.ts, as the theme's styles are inserted by script and each
- * browser reads the security policy its own way, and eight that `mobile-safari` runs too: controls.spec.ts, the app's
- * lists, days and times, mode.spec.ts, the switch between light and dark, admin-pages.spec.ts and language.spec.ts, the
- * pages and the texts that load when they are needed, details.spec.ts and dialogs.spec.ts, what opens over a list, and
- * Back, plan-room.spec.ts, the height a plan has, and every-page.spec.ts, every page's contrast, names, order and width
- * in Chromium, the long forms in the other two. The support servers' AI stub stands for an OpenAI-compatible provider
- * (M9 part A).
+ * loan, a booking link for people without an account, Describe it on Find & book) set their own screen and language:
+ * `chromium` runs them in English on a desktop and in German on a phone, `mobile-safari` the phone; so do
+ * equipment-snipe-it.spec.ts, moving over from Snipe-IT, and group-quotas.spec.ts, a limit per group, in `chromium`
+ * alone; phone-header.spec.ts and phone-bar.spec.ts are a German phone in both. `firefox` runs nine files (M11):
+ * policy.spec.ts, as the theme's styles are inserted by script and each browser reads the security policy its own way,
+ * and eight that `mobile-safari` runs too: controls.spec.ts, the app's lists, days and times, mode.spec.ts, the switch
+ * between light and dark, admin-pages.spec.ts and language.spec.ts, the pages and the texts that load when they are
+ * needed, details.spec.ts and dialogs.spec.ts, what opens over a list, and Back, plan-room.spec.ts, the height a plan
+ * has, and every-page.spec.ts, every page's contrast, names, order and width in Chromium, the long forms in the other
+ * two. The support servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -124,7 +124,7 @@ export default defineConfig({
         /shell\.spec\.ts/,
         /\/controls\.spec\.ts$/,
         /\/(people|leave|equipment|equipment-admin|equipment-rooms|equipment-all-bookings|planning)\.spec\.ts$/,
-        /\/(first-run|leave-hr|leave-own-allowance|equipment-overdue|equipment-describe)\.spec\.ts$/,
+        /\/(first-run|leave-hr|leave-own-allowance|equipment-overdue|equipment-visitors|equipment-describe)\.spec\.ts$/,
         /\/(phone-header|phone-bar|list-cards|mode)\.spec\.ts$/,
       ],
       // Less motion: Playwright's WebKit takes a sheet still sliding in for one that stands still, and taps beside its
