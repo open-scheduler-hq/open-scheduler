@@ -43,11 +43,11 @@ later in Leave's Settings.
 A preset type whose name you remove is archived: nobody can ask for it, and HR can restore it in Settings. The presets
 are:
 
-- **Vacation:** needs approval (the manager, then HR), counts against the allowance, half days allowed.
-- **Sick leave:** private (colleagues see only "Away"), needs no approval, doesn't count.
-- **Unpaid leave** and **Training:** need approval, don't count.
+- **Vacation:** needs approval (the manager, then HR), counts against the vacation allowance, half days allowed.
+- **Sick leave:** private (colleagues see only "Away"), needs no approval, counts against no allowance.
+- **Unpaid leave** and **Training:** need approval, count against no allowance.
 
-A type you add starts like Unpaid leave, and you set it up in Settings.
+A type you add starts like Unpaid leave, and you set it up in Settings, where it can also get an allowance of its own.
 
 **Carry-over** follows the country: in Germany, up to 5 days carry over and expire at the end of March; in Austria and
 Switzerland, all that is left carries over and never expires; elsewhere, up to 5 days carry over and never expire.
@@ -129,9 +129,9 @@ an organization admin. If your organization already had a role named HR, Leave's
 
 1. **An employee requests leave.** On My leave or the Team calendar they press "Request leave", at the top right,
    choose the leave type and the first and last day, and say how much of the first and last day they take. While they
-   fill it in, the form shows how many working days that is, what is left of their allowance afterwards, and any
-   warning, such as too many of the team away. They press "Request leave", or "Save" for a leave type that needs no
-   approval.
+   fill it in, the form shows how many working days that is, what is left afterwards of the allowance it counts
+   against, and any warning, such as too many of the team away. They press "Request leave", or "Save" for a leave type
+   that needs no approval.
 2. **Their manager approves.** The manager gets a notice and finds the request under Approvals, with who else in the
    team is away then. They press "Approve" or "Decline"; "Add a comment" opens a field for a few words with it.
 3. **HR approves the second stage.** The request then waits for HR, who approve it the same way. My leave says whom it
@@ -142,7 +142,7 @@ an organization admin. If your organization already had a role named HR, Leave's
    leave or leave for someone without an account. The person's name on the Team calendar opens their details, with
    "Record leave" for them. Someone who is leaving stays in the list until their last day.
 
-Leave that counts against the allowance is taken off what is left as soon as it's requested. The allowance's card on
+Leave that counts against an allowance is taken off what is left as soon as it's requested. The allowance's card on
 My leave shows its working days under "Waiting", then under "Planned" once it's approved, and under "Taken" when the
 days are over.
 
@@ -195,11 +195,15 @@ no account then is HR's to change: My leave says "Ask HR to change this" there.
 
 Leave's Settings are for HR and the organization's admins. Each section saves on its own.
 
-- **Leave types.** Each type's name and color, and whether it needs approval, counts against the allowance, allows
-  half days and is private (colleagues see only "Away"). "Archive" hides a type from new requests and keeps its leave;
-  "Restore" brings it back. "Add a leave type" adds one. At least one type counts against the allowance. Managers can't
-  see private leave, so HR alone approves a private type that needs approval. Turning "Needs approval" off leaves the
-  requests already waiting: Settings says how many, and they stay waiting until they're approved or declined.
+- **Leave types.** Each type's name and color, what it counts against, and whether it needs approval, allows half days
+  and is private (colleagues see only "Away"). "Archive" hides a type from new requests and keeps its leave; "Restore"
+  brings it back. "Add a leave type" adds one. Managers can't see private leave, so HR alone approves a private type
+  that needs approval. Turning "Needs approval" off leaves the requests already waiting: Settings says how many, and
+  they stay waiting until they're approved or declined.
+- **"Counts against"**, in a leave type's dialog, is the vacation allowance, another allowance that is there, "A new
+  allowance of its own", or "No allowance". A new one asks for its days a year, which every location starts with, and
+  whether what is left carries over. [What a change does](#changing-what-a-leave-type-counts-against) is said before
+  it's saved.
 - **Approval.** "HR approves after the manager": off, the manager's approval is enough. Turning it off sends the
   requests waiting for HR back to their managers, who approve them again. Approval steps set under Advanced are changed
   there.
@@ -208,9 +212,10 @@ Leave's Settings are for HR and the organization's admins. Each section saves on
   leave types or all, the hint below the number says so. Empty means no limit.
 - **Allowances.** Each location's allowance a year, for full-time work over a whole year. A change applies from the
   next leave year. A new location starts with the first location's allowance.
-- **Leave year.** Its first month; "Full-time days a week" (someone who works fewer days gets that part of the
-  allowance); "Carry over what is left to the next year", at most how many days (empty: all that is left), and when
-  carried-over days expire. Changing the first month asks first, since balances move to the new leave year at once.
+- **Leave year.** Its first month and "Full-time days a week" (someone who works fewer days gets that part of the
+  allowances), one for all allowances. For each allowance, "Carry over what is left to the next year", at most how many
+  days (empty: all that is left), and when carried-over days expire. Changing the first month asks first, since
+  balances move to the new leave year at once.
 - **Blocked periods.** Days when leave is refused, or allowed with a warning: for everyone or chosen teams and people,
   and for every leave type or chosen ones. Times are in the company's time zone. A day on which the company is closed
   belongs to the location instead: Locations → "Edit" → "Company days off and special hours" → "Add a day off". Then
@@ -226,6 +231,29 @@ Leave's Settings are for HR and the organization's admins. Each section saves on
   difference, and HR can "Give the difference now" as an adjustment.
 - **Adjustments** add or take away days in one leave year, with a reason.
 - **Carry-over** moves what is left into the new leave year, within the cap, until it expires.
+
+### More than one allowance
+
+Leave starts with one allowance, the vacation's. A leave type can have its own, such as five days a year for Training:
+open Settings → Leave types, press "Edit" and choose "Counts against" → "A new allowance of its own". Several types can
+share an allowance, and each type counts against one at most.
+
+An allowance of its own is counted as the vacation's is: from the same leave year, per location, pro-rated for joining,
+leaving and part-time, with a person's own figure and adjustments. Nothing of it carries over unless you ask for that.
+It is named after its leave type, and renamed with it. Employees see it as a card of its own on My leave, the request
+form says what is left of it, and Reports has a row and a "Type of allowance" for each.
+
+### Changing what a leave type counts against
+
+A change applies at once and to the whole leave year: leave of that type booked or taken since the leave year's first
+day, and in the years to come, counts against the new allowance and no longer against the old one. Earlier leave years
+stay as they are, and so do the days carried over from them. Before it's saved, Settings says how many days of how many
+people that is, and who then has more booked than there is. Their leave stays; HR can add an adjustment.
+
+- **The vacation allowance** always keeps at least one leave type.
+- **Another allowance that loses its last leave type is deleted**, with its days per location, people's own figures and
+  their adjustments, also for earlier leave years. Settings says so first, and nothing is deleted without a yes. The
+  leave itself stays. To stop using an allowance and keep its numbers, archive its leave type instead.
 
 ## Notices and emails
 
