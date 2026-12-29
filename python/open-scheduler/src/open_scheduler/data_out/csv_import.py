@@ -322,8 +322,9 @@ class _Needs:
     unique: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
     places: bool = False
 
-    def hold(self, session: Session, workspace_id: uuid.UUID | None) -> None:
-        session.resources.hold_for_import(
+    def hold(self, session: Session, workspace_id: uuid.UUID | None) -> set[uuid.UUID]:
+        """Hold it all until the write ends; the types deleted meanwhile."""
+        return session.resources.hold_for_import(
             self.resources,
             type_ids=self.types,
             unique_type_ids=self.unique,
@@ -365,9 +366,11 @@ class _Import:
         rows = self.planned(raw_rows)
         needs = _Needs()
         self.add_needs(rows, needs)
-        needs.hold(self.session, self.workspace_id)
+        gone = self.kind.id in needs.hold(self.session, self.workspace_id)
         for row in self.ordered(rows):
-            if not row.errors:
+            if not row.errors and gone:  # said here: a right that came with the type went with it
+                row.errors.append(_issue("reference.not_found", None, id=str(self.kind.id)))
+            elif not row.errors:
                 self.write(row)
         for row in rows:
             if not row.errors and row.refs:

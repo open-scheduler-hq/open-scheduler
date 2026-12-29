@@ -242,20 +242,20 @@ class Resources:
         type_ids: Collection[uuid.UUID],
         unique_type_ids: Collection[uuid.UUID] = (),
         workspace_id: uuid.UUID | None = None,
-    ) -> None:
+    ) -> set[uuid.UUID]:
         """Inside a write that changes many resources one after another: hold them all from here to its end, so that it
         never holds one that another write waits for while it waits for one of that write's. `ids`: those it changes;
         `type_ids`: the types whose values it writes; `unique_type_ids`: those of them it writes unique values of;
         `workspace_id`: the workspace it places resources in. In the order every write takes these locks: the
-        workspace, the types, their unique values, the resources by id."""
+        workspace, the types, their unique values, the resources by id. Returns the types deleted meanwhile."""
         with self._ctx.write() as s:
             db = self._ctx.db
             db.lock_workspaces(s, [] if workspace_id is None else [workspace_id])
-            for id in sorted(set(type_ids)):
-                type_for_values(s, id, (), [])  # one deleted meanwhile is each row's error
+            gone = {id for id in sorted(set(type_ids)) if type_for_values(s, id, (), []) is None}
             for id in sorted(set(unique_type_ids)):
                 db.lock_unique(s, id)
             db.lock_resources(s, ids, key_share=True)
+            return gone
 
     def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
         with self._ctx.write() as s:
