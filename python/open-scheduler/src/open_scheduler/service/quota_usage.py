@@ -97,23 +97,14 @@ def lock_booking_quotas(
     workspace_id: uuid.UUID,
     type_ids: Iterable[uuid.UUID],
     booking_ids: Iterable[uuid.UUID] = (),
-    *,
-    people: PersonGroups | None = None,
-    booked_for: str | None = None,
 ) -> list[Quota]:
     """Lock, in id order, the quotas a booking write touches: those of `type_ids` (the old and the new type), plus
     those the bookings `booking_ids` have usage in. Returns them as they are once locked.
 
     First it holds the workspace's quota counting shared (`Database.lock_quota_counting`), so no quota starts
-    counting one of these types until the write ends.
-
-    `people`: on a create, who then looks up the groups of `booked_for`, if one of the quotas counts per group, before
-    the quotas are locked: a slow host holds up nobody else's booking."""
+    counting one of these types until the write ends."""
     db.lock_quota_counting(s, workspace_id, exclusive=False)
-    counting = quotas_of(s, workspace_id, type_ids)
-    if people is not None and booked_for is not None and any(q.per == "group" and q.group_ids for q in counting):
-        people.of(booked_for)
-    ids = {quota.id for quota in counting}
+    ids = {quota.id for quota in quotas_of(s, workspace_id, type_ids)}
     if booking_ids := list(booking_ids):
         used = select(QuotaUsage.quota_id).where(QuotaUsage.booking_id.in_(booking_ids)).distinct()
         ids.update(s.scalars(used))

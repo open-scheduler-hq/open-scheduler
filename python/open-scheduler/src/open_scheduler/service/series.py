@@ -59,7 +59,7 @@ from ..schemas import (
 )
 from ..storage.models import Booking, BookingSeries, BookingSeriesResource, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
-from . import access, events, stages
+from . import access, counted_people, events, stages
 from . import booking_steps as steps
 from .across import Searched, require_scope, searched
 from .across import mine as mine_clause
@@ -87,7 +87,7 @@ from .context import (
 )
 from .convert import booking_out, series_out, workspace_out
 from .event_facts import Facts, facts, of_booking, of_series, pair
-from .person_groups import PersonGroups
+from .person_groups import AskedGroups
 from .quota_usage import drop_usage, lock_booking_quotas, write_usage
 from .rule_read import SessionRead
 from .visibility import Visibility
@@ -135,7 +135,9 @@ class Series:
         """Expand the rule and save each occurrence that passes its check (M2 spec §7.3). Raises `SeriesRejected`
         (409, nothing saved) when an occurrence is rejected with `fail`, or every one with `skip`. `dry_run`: every
         check runs and nothing is kept (M5 spec §7.1)."""
+        asked = AskedGroups(self._ctx, lambda s: counted_people.of_new_booking(s, data, self._ctx.user.id))
         with self._ctx.write(dry_run=dry_run) as s:
+            asked.bring(s)
             issues: list[Issue] = []
             # held while it can't become a prototype (M10 spec §3.6)
             booking_type = lookup_shared(s, BookingType, data.booking_type_id, ("booking_type_id",), issues)
@@ -184,10 +186,7 @@ class Series:
                     self._ctx.authorize("booking.override", draft)
                 visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
             steps.lock_for_rules(self._ctx, s, workspace.id, [booking_type.id])
-            people = PersonGroups(self._ctx, s)
-            quotas = lock_booking_quotas(
-                self._ctx.db, s, workspace.id, [booking_type.id], people=people, booked_for=template.booked_for
-            )
+            quotas = lock_booking_quotas(self._ctx.db, s, workspace.id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues(
                 [
@@ -211,7 +210,9 @@ class Series:
         aren't changes. Raises `SeriesRejected` (409, nothing changed) when an occurrence is rejected with `fail`, or
         every one with `skip`. `dry_run`: every check runs and nothing is kept (M5 spec §7.1)."""
         changes = patch.changes()
+        asked = AskedGroups(self._ctx, lambda s: counted_people.of_changed_series(s, id, patch, self._ctx.now()))
         with self._ctx.write(dry_run=dry_run) as s:
+            asked.bring(s)
             series = self._find(s, id, "booking.update")
             issues: list[Issue] = []
             resources = steps.lookup_resources(s, patch.resources, issues) if patch.resources is not None else {}

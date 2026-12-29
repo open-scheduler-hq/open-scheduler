@@ -21,12 +21,13 @@ from ..errors import InvalidState, Stale, ValidationFailed
 from ..schemas import BookingOut, to_json_value
 from ..storage.models import Booking, Workspace
 from ..storage.tenant import OSSession
-from . import events
+from . import counted_people, events
 from .booking_status import record_status
 from .bookings import Bookings
 from .context import Context, field_defs, get_or_404
 from .convert import booking_out
 from .event_facts import of_booking, pair
+from .person_groups import AskedGroups, Counted
 from .quota_usage import recount
 from .visibility import Visibility
 
@@ -79,7 +80,11 @@ class Handover:
     ) -> BookingOut:
         now = self._ctx.now()
         when = now if at is None else at
+        asked = AskedGroups(
+            self._ctx, lambda s: counted_people.of_shortened_booking(s, booking_id, when) if release else Counted()
+        )
         with self._ctx.write() as s:
+            asked.bring(s)
             booking = get_or_404(s, Booking, booking_id)
             visibility = Visibility(self._ctx, s)
             stored = booking_out(booking)

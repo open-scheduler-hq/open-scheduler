@@ -42,7 +42,6 @@ from .booking_types import type_rules
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, calendar_range_issues, get_or_404, raise_issues
 from .convert import booking_out, quota_out
-from .names import name_groups
 from .person_groups import PersonGroups
 from .quota_usage import (
     QuotaLedger,
@@ -496,7 +495,7 @@ def check(
         tables=s,  # the plugins' own tables, filtered to the tenant (M10 spec §3.8)
     )
     visibility = Visibility(ctx, s)
-    findings = _quota_shown(ctx, visibility, quotas, ctx.plugins.validate_booking(booking_check))
+    findings = _quota_shown(ctx, visibility, people, quotas, ctx.plugins.validate_booking(booking_check))
     over = plan.override_rules and s.info.get(events.AS_PLUGIN_KEY) is not None  # M10 spec §3.3
     rejecting = [
         f
@@ -564,7 +563,7 @@ _QUOTA_KEPT = ("quota_id", "name", "period_start", "period_end")
 
 
 def _quota_shown(
-    ctx: Context, visibility: Visibility, quotas: Sequence[Quota], findings: Sequence[Finding]
+    ctx: Context, visibility: Visibility, people: PersonGroups, quotas: Sequence[Quota], findings: Sequence[Finding]
 ) -> list[Finding]:
     """Findings about a quota subject whose numbers the user may not see keep only the quota and the period (M3 spec
     §4.5). A finding is about a subject when its params name the `quota_id` of one of `quotas` and a `subject`.
@@ -595,7 +594,7 @@ def _quota_shown(
         for group in groups
         if group in allowed[id] or group in ctx.user.groups
     }
-    names = {g.id: g.name for g in name_groups(ctx.hooks, ctx.tenant_id, {group for _, group in told})}
+    names = people.name({group for _, group in told})
     shown: list[Finding] = []
     unnamed: dict[tuple[str, str], int] = {}  # by quota and code: where the one finding about its other groups stands
     for finding, found in zip(findings, subjects, strict=True):
@@ -607,7 +606,7 @@ def _quota_shown(
         if subject not in allowed[id]:
             params = {key: params[key] for key in _QUOTA_KEPT if key in params}
         if found in told:
-            params |= {"group_id": subject, "group_name": names.get(subject, subject)}
+            params |= {"group_id": subject, "group_name": names[subject]}
         elif known[id].per == "group":
             if any(quota_id == id for quota_id, _ in told):
                 continue
@@ -645,9 +644,9 @@ def shown_usage(
 
     items = visibility.usage([quota_out(quota) for quota in quotas], usage_out(quota_specs(quotas), usage, remaining))
     groups = {item.subject for item in items if by_id[str(item.quota_id)].per == "group"}
-    names = {group.id: group.name for group in name_groups(ctx.hooks, ctx.tenant_id, groups)}
+    names = PersonGroups(ctx, s).name(groups)
     return [
-        item.model_copy(update={"subject_name": names.get(item.subject, item.subject)})
+        item.model_copy(update={"subject_name": names[item.subject]})
         if by_id[str(item.quota_id)].per == "group"
         else item
         for item in items

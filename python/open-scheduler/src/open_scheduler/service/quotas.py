@@ -7,8 +7,8 @@ characters), a group the quota covers (one of its `group_ids`), or "" for `per: 
 
 import copy as deep
 import uuid
-from collections.abc import Iterable, Sequence
-from datetime import date
+from collections.abc import Callable, Iterable, Sequence
+from datetime import date, datetime
 from functools import partial
 from typing import Any
 
@@ -59,7 +59,7 @@ from ..storage.models import (
     WorkspaceNode,
 )
 from ..storage.tenant import OSSession
-from . import access, events
+from . import access, counted_people, events
 from .context import (
     Context,
     check_filters,
@@ -82,7 +82,7 @@ from .convert import (
     workspace_out,
 )
 from .names import name_groups
-from .person_groups import require_group_lookup
+from .person_groups import AskedGroups, Counted, require_group_lookup
 from .quota_usage import recount, subject_balances
 from .visibility import Visibility, subject_users
 from .write_targets import changed_keys
@@ -340,20 +340,31 @@ class Quotas(_QuotaAccess):
     def create(self, data: QuotaIn, *, counts_from: date | None = None) -> QuotaOut:
         """A new quota counts the active bookings of its types that already exist: with `counts_from`, only what they
         use from that day on."""
-        with self._ctx.write() as s:
-            issues: list[Issue] = []
-            workspace = lookup(s, Workspace, data.workspace_id, ("workspace_id",), issues)
-            raise_issues(issues)
-            assert workspace is not None
-            target = Write(
+
+        def target(s: OSSession) -> Write:  # M10 spec §3.1
+            return Write(
                 op="create",
                 record=None,
                 body=data,
                 changes=frozenset(data.model_fields_set),
-                workspace_id=workspace.id,
+                workspace_id=data.workspace_id,
                 counted=types_out(s, data.booking_type_ids),
             )
-            self._ctx.authorize("quota.write", target)  # M10 spec §3.1
+
+        def whom(s: OSSession) -> Counted:
+            if data.per != "group" or s.get(Workspace, data.workspace_id) is None:
+                return Counted()
+            self._ctx.authorize("quota.write", target(s))  # who may not make it doesn't set the host to work
+            return counted_people.of_bookings(s, data.workspace_id, data.booking_type_ids)
+
+        asked = AskedGroups(self._ctx, whom)
+        with self._ctx.write() as s:
+            asked.bring(s)
+            issues: list[Issue] = []
+            workspace = lookup(s, Workspace, data.workspace_id, ("workspace_id",), issues)
+            raise_issues(issues)
+            assert workspace is not None
+            self._ctx.authorize("quota.write", target(s))
             # The bookings being written now count too: they finish first, and later ones see the quota.
             self._ctx.db.lock_quota_counting(s, workspace.id, exclusive=True)
             raise_issues(
@@ -365,7 +376,7 @@ class Quotas(_QuotaAccess):
                 ]
             )
             if data.per == "group":
-                require_group_lookup(self._ctx.hooks)
+                require_group_lookup(self._ctx)
             ensure_external_id_free(s, Quota, data.external_id)
             quota = Quota(
                 workspace_id=workspace.id,
@@ -405,7 +416,16 @@ class Quotas(_QuotaAccess):
         is checked again (M2 spec §6.4). With `counts_from`, the types' usage before that day stays as it was, so an
         earlier period's balance and what it carried over don't change."""
         changes = patch.changes()
+
+        def whom(s: OSSession, quota: Quota) -> Counted:
+            types, groups = set(quota.booking_type_ids), set(quota.group_ids)
+            types_after = {str(t) for t in changes.get("booking_type_ids", types)}
+            anew = types_after if set(changes.get("group_ids", groups)) - groups else types_after - types
+            return counted_people.of_bookings(s, quota.workspace_id, map(uuid.UUID, anew)) if anew else Counted()
+
+        asked = self._asked(id, whom, op="update", body=patch)
         with self._ctx.write() as s:
+            asked.bring(s)
             counting = bool(changes.keys() & {"booking_type_ids", "prototype"})  # the prototype check reads the others
             quota = self._writable(s, id, op="update", body=patch, part_of_quota=False, counting=counting)
             before_out = quota_out(quota)
@@ -455,7 +475,7 @@ class Quotas(_QuotaAccess):
                 )
             raise_issues(issues)
             if changes.get("group_ids"):
-                require_group_lookup(self._ctx.hooks)
+                require_group_lookup(self._ctx)
             if "external_id" in changes:
                 ensure_external_id_free(s, Quota, changes["external_id"], quota.id)
             before, groups_before = set(quota.booking_type_ids), set(quota.group_ids)
@@ -500,7 +520,13 @@ class Quotas(_QuotaAccess):
     def copy(self, id: uuid.UUID, data: QuotaCopyIn) -> QuotaOut:
         """A copy of a prototype quota counting one booking type of its kind, named after it (M10 spec §3.6): every
         setting of the prototype, with `allowance` where given. It counts the type's active bookings at once."""
+
+        def whom(s: OSSession, quota: Quota) -> Counted:
+            return counted_people.of_bookings(s, quota.workspace_id, [data.booking_type_id])
+
+        asked = self._asked(id, whom, op="copy", body=data, counting=[data.booking_type_id])
         with self._ctx.write() as s:
+            asked.bring(s)
             found = s.scalar(select(BookingType).where(BookingType.id == data.booking_type_id))
             target_out = () if found is None else (booking_type_out(found),)
             quota = self._writable(s, id, op="copy", body=data, part_of_quota=False, counting=True, counted=target_out)
@@ -566,17 +592,25 @@ class Quotas(_QuotaAccess):
         members (M8 spec §14.9): those of `subject` (all if None) that end after `from`, replacing their rows dated
         `from` or later (all if None). The answer counts the subject's bookings, or for a group those it may be in, so
         naming one the user may not see is 403 (M3 spec §4.5)."""
+
+        def whom(s: OSSession, quota: Quota) -> Counted:
+            ids = map(uuid.UUID, quota.booking_type_ids)
+            return counted_people.of_bookings(
+                s, quota.workspace_id, ids, ending_after=self._first_moment(s, quota, data)
+            )
+
+        asked = self._asked(id, whom, op="run", body=data)
         with self._ctx.write() as s:
+            asked.bring(s)
             quota = self._writable(s, id, op="run", body=data, part_of_quota=False)
             subject: str | None = None
             if data.subject is not None:
                 subject, issues = _subject(s, quota, data.subject, ("subject",))
                 raise_issues(issues)
                 self._require_subject(s, quota, subject)
-            workspace = get_or_404(s, Workspace, quota.workspace_id)
             ids = _bookings_of(quota, quota.booking_type_ids)
-            if data.from_ is not None:
-                ids = ids.where(Booking.end_at > at(data.from_, 0, zone(workspace.time_zone)))
+            if (first := self._first_moment(s, quota, data)) is not None:
+                ids = ids.where(Booking.end_at > first)
             if subject is not None and quota.per == "resource":
                 holding = select(BookingResource.booking_id).where(BookingResource.resource_id == uuid.UUID(subject))
                 ids = ids.where(Booking.id.in_(holding))
@@ -586,6 +620,40 @@ class Quotas(_QuotaAccess):
             counted = recount(self._ctx, s, quota, ids, subjects=subjects, since=data.from_)
             s.flush()
             return QuotaRecomputeOut(bookings=counted)
+
+    @staticmethod
+    def _first_moment(s: OSSession, quota: Quota, data: QuotaRecomputeIn) -> datetime | None:
+        """When `from` begins in the workspace's zone."""
+        if data.from_ is None:
+            return None
+        return at(data.from_, 0, zone(get_or_404(s, Workspace, quota.workspace_id).time_zone))
+
+    def _asked(
+        self,
+        id: uuid.UUID,
+        whom: Callable[[OSSession, Quota], Counted],
+        *,
+        op: WriteOp,
+        body: object,
+        counting: Sequence[uuid.UUID] | None = None,
+    ) -> AskedGroups:
+        """The groups of `whom`, for a write that counts bookings anew in a quota per group; of nobody for another
+        quota. Who may not write it is refused first (403) and doesn't set the host to work. `counting`: the types a
+        copy counts."""
+
+        def people(s: OSSession) -> Counted:
+            quota = s.get(Quota, id)
+            if quota is None or quota.per != "group" or s.get(Workspace, quota.workspace_id) is None:
+                return Counted()
+            counted = None if counting is None else types_out(s, counting)
+            source = () if counting is None else types_out(s, quota.booking_type_ids)
+            target = self._quota_write(
+                s, quota, op=op, body=body, part_of_quota=False, part=None, counted=counted, source_counted=source
+            )
+            self._ctx.authorize("quota.write", target)  # M10 spec §3.1
+            return whom(s, quota)
+
+        return AskedGroups(self._ctx, people)
 
     def carry_over(self, id: uuid.UUID, data: CarryOverRunIn) -> CarryOverOut:
         """Carry one period of the quota over now: every subject's grant out of the period that

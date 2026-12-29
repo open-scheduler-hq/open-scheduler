@@ -32,7 +32,7 @@ from ..schemas import (
 )
 from ..storage.models import Booking, BookingResource, BookingStatusChange, BookingType, Quota, Resource, Workspace
 from ..storage.tenant import OSSession
-from . import access, events, stages
+from . import access, counted_people, events, stages
 from . import booking_steps as steps
 from .across import Searched, require_scope, searched
 from .across import mine as mine_clause
@@ -63,7 +63,7 @@ from .context import (
 )
 from .convert import booking_out, status_change_out, workspace_out
 from .event_facts import facts, of_booking, pair
-from .person_groups import PersonGroups
+from .person_groups import AskedGroups
 from .quota_usage import Usage, drop_usage, lock_booking_quotas, stored_usage, write_usage
 from .timeline import booking_actions
 from .users import name_users
@@ -136,7 +136,9 @@ class Bookings:
 
     def create(self, data: BookingIn, *, dry_run: bool = False) -> BookingWrite:
         """`dry_run`: run every check and save nothing; the answer adds `usage` (M2 spec §8.5)."""
+        asked = AskedGroups(self._ctx, lambda s: counted_people.of_new_booking(s, data, self._ctx.user.id))
         with self._ctx.write(dry_run=dry_run) as s:
+            asked.bring(s)
             issues: list[Issue] = []
             # held while it can't become a prototype (M10 spec §3.6)
             booking_type = lookup_shared(s, BookingType, data.booking_type_id, ("booking_type_id",), issues)
@@ -179,10 +181,7 @@ class Bookings:
             visibility = Visibility(self._ctx, s)
             visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
             steps.lock_for_rules(self._ctx, s, booking_type.workspace_id, [booking_type.id])
-            people = PersonGroups(self._ctx, s)
-            quotas = lock_booking_quotas(
-                self._ctx.db, s, booking_type.workspace_id, [booking_type.id], people=people, booked_for=booked_for
-            )
+            quotas = lock_booking_quotas(self._ctx.db, s, booking_type.workspace_id, [booking_type.id])
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues(
                 [
@@ -219,7 +218,9 @@ class Bookings:
         """`dry_run`: run every check and save nothing; the answer adds `usage` (M2 spec §8.5). The user must be
         allowed to view the booking, and to view it as it would be saved (M3 spec §4.2); private fields they may not
         see keep their values (§4.3)."""
+        asked = AskedGroups(self._ctx, lambda s: counted_people.of_changed_booking(s, id, patch, dry_run=dry_run))
         with self._ctx.write(dry_run=dry_run) as s:
+            asked.bring(s)
             booking = get_or_404(s, Booking, id)
             visibility = Visibility(self._ctx, s)
             stored = booking_out(booking)
