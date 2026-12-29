@@ -4,10 +4,11 @@ subject's numbers to the subject, to workspace admins and to holders of `booking
 private type keeps M3's `quota.view_private`, whatever `balances` says."""
 
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
 from open_scheduler.errors import Forbidden
 from open_scheduler.hooks import AuthCheck, User
@@ -19,11 +20,13 @@ from open_scheduler.schemas import (
     QuotaGrantIn,
     QuotaIn,
     QuotaOut,
+    QuotaPatch,
     QuotaPerName,
 )
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.service.webhook_rules import private_subject
 from open_scheduler.storage import Database
+from open_scheduler.storage.models import Event
 
 from .build import at, book
 from .privacy_build import Clinic, Users, decided, hookless, open_clinic
@@ -106,6 +109,47 @@ def test_a_private_types_quota_keeps_view_private(setup: SchedulerSession, clini
     sick = own_quota(setup, clinic, clinic.sick, per="resource", name="Sick days")
     assert subjects(as_("frank").quotas.balances(sick.id, day=DAY)) == []
     assert len(subjects(as_("alice").quotas.balances(sick.id, day=DAY))) == 4
+
+
+def test_it_stays_while_the_quota_holds_what_a_private_type_used(
+    setup: SchedulerSession, clinic: Clinic, as_: Users, db: Database
+) -> None:
+    """A change that counts from a day on leaves the days before it: the sick days would show in what looks like
+    vacation then."""
+    leave = own_quota(setup, clinic, clinic.leave, per="resource")
+    setup.quotas.update(leave.id, QuotaPatch(booking_type_ids=[clinic.leave.id, clinic.sick.id]))
+    sick = book(setup, clinic.sick, at(9), at(17), clinic.bob)
+    vacation = QuotaPatch(booking_type_ids=[clinic.leave.id])
+    setup.quotas.update(leave.id, vacation, counts_from=DAY + timedelta(days=1))
+    assert setup.quotas.balances(leave.id, day=DAY, subjects=[str(clinic.bob.id)]).items[0].used > 0
+    assert setup.quotas.tells_private(leave.id)
+    assert subjects(as_("frank").quotas.balances(leave.id, day=DAY)) == []
+    assert len(subjects(as_("alice").quotas.balances(leave.id, day=DAY))) == 4
+    grant = QuotaGrantIn(subject=str(clinic.bob.id), amount=Decimal(2), valid_from=DAY)
+    setup.quota_grants.create(leave.id, grant)
+    with db.session("acme") as s:
+        facts = s.scalars(select(Event.facts).where(Event.type == "quota_grant.created")).one()
+    assert facts is not None and facts["counts_private"] is True
+    setup.bookings.delete(sick.id)
+    assert not setup.quotas.tells_private(leave.id)
+    assert len(subjects(as_("frank").quotas.balances(leave.id, day=DAY))) == 4
+
+
+def test_it_is_looked_up_again_after_a_change_in_the_same_write(
+    setup: SchedulerSession, clinic: Clinic, db: Database
+) -> None:
+    leave = own_quota(setup, clinic, clinic.leave, per="resource")
+    grant = QuotaGrantIn(subject=str(clinic.bob.id), amount=Decimal(2), valid_from=DAY)
+    book(setup, clinic.sick, at(9), at(17), clinic.bob)
+    with setup.write():
+        setup.quota_grants.create(leave.id, grant)
+        setup.quotas.update(leave.id, QuotaPatch(booking_type_ids=[clinic.leave.id, clinic.sick.id]))
+        vacation = QuotaPatch(booking_type_ids=[clinic.leave.id])
+        setup.quotas.update(leave.id, vacation, counts_from=DAY + timedelta(days=1))
+        setup.quota_grants.create(leave.id, grant)
+    with db.session("acme") as s:
+        events = s.scalars(select(Event).where(Event.type == "quota_grant.created").order_by(Event.seq))
+        assert [(event.facts or {})["counts_private"] for event in events] == [False, True]
 
 
 def test_grants_allowances_and_their_events_follow(setup: SchedulerSession, clinic: Clinic, as_: Users) -> None:

@@ -62,7 +62,8 @@ __all__ = [
 #   booking, and before and after every write to one (M3 spec §4.2).
 # - `booking.view_private`: the same, before showing a booking's private fields.
 # - `workspace.view_private`: the workspace, before making private data public (M3 spec §4.8).
-# - `quota.view_private`: a `QuotaSubject`, before showing a subject's numbers of a quota that counts a private type.
+# - `quota.view_private`: a `QuotaSubject`, before showing a subject's numbers of a quota that counts a private type,
+#   or still holds what one used that it no longer counts.
 # - `quota.view_balance`: a `QuotaSubject`, before showing a subject's numbers of a quota with `balances: "own"`
 #   that counts no private type (M8 spec §4.5).
 # - `resource.view_private`: the `ResourceOut`, before showing its private fields.

@@ -462,6 +462,7 @@ class Quotas(_QuotaAccess):
                         since=counts_from,
                     )
                 s.flush()
+                access.forget_held_private(s)
             out = quota_out(quota)
             events.updated(s, "quota", before_out, out, workspace_id=quota.workspace_id)
             return out
@@ -516,6 +517,19 @@ class Quotas(_QuotaAccess):
             for model in (QuotaUsage, QuotaGrant, QuotaAllowance):
                 s.execute(delete(model).where(model.quota_id == quota.id).execution_options(**_NO_SYNC))
             s.delete(quota)
+
+    def hold_counting(self, workspace_id: uuid.UUID) -> None:
+        """Hold what the workspace's quotas count still until this write ends, for a plugin whose write reads that
+        before it changes it: bookings being written finish first, and later ones wait. Inside `write()`, before any
+        other quota of the workspace is written."""
+        with self._ctx.write() as s:
+            self._ctx.db.lock_quota_counting(s, workspace_id, exclusive=True)
+
+    def tells_private(self, id: uuid.UUID) -> bool:
+        """Whether the quota's numbers tell about private bookings, for a plugin about to say some of them: whoever may
+        not see private data in the workspace (`workspace.view_private`) must not get them (M3 spec §4.5)."""
+        with self._ctx.read() as s:
+            return Visibility(self._ctx, s).quota_counts_private(quota_out(self._readable(s, id)))
 
     def recompute(self, id: uuid.UUID, data: QuotaRecomputeIn) -> QuotaRecomputeOut:
         """Count the quota's active bookings again with today's calendars (M2 spec §6.2): those of `subject` (all if
@@ -854,12 +868,12 @@ def _duplicate_issues(
 
 def subject_facts(s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
     """What reading the log needs to hide a grant's or an allowance's event (M3 spec §4.5, §5.3): whether the quota
-    counts a private type or keeps balances to their own (M8 spec §4.5), the user the subject is, and the quota, which
-    may be gone by then."""
-    counted = [uuid.UUID(t) for t in quota.booking_type_ids]
-    private = access.private_types(s, counted)
+    tells about private bookings or keeps balances to their own (M8 spec §4.5), the user the subject is, and the
+    quota, which may be gone by then."""
+    counted = _type_uuids(quota)
+    private = any(access.private_types(s, counted).values())
     return {
-        "counts_private": any(private.get(t, False) for t in counted),
+        "counts_private": private or access.holds_private(s, quota.id, quota.workspace_id, counted),
         "balances_own": quota.balances == "own",
         "user_id": subject_users(s, quota.per, [subject]).get(subject),
         "quota": quota_out(quota).model_dump(mode="json"),

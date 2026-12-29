@@ -226,13 +226,16 @@ class Visibility:
         return not keys or self._ask("resource.view_private", resource)
 
     def quota_counts_private(self, quota: QuotaOut) -> bool:
-        """Whether the quota counts a private booking type, so its numbers tell about private bookings (§4.5)."""
+        """Whether the quota's numbers tell about private bookings (§4.5): it counts a private booking type, or still
+        holds what one used that it no longer counts (`access.holds_private`)."""
         private = self._ctx.private_types(self._s, quota.booking_type_ids)
-        return any(private.get(id, False) for id in quota.booking_type_ids)
+        if any(private.get(id, False) for id in quota.booking_type_ids):
+            return True
+        return access.holds_private(self._s, quota.id, quota.workspace_id, quota.booking_type_ids)
 
     def quota_action(self, quota: QuotaOut, *, own_balances: bool = True) -> str | None:
-        """The action that guards a subject's numbers of the quota, if any: `quota.view_private` when it counts a
-        private type (M3 spec §4.5); else `quota.view_balance` when its `balances` is `own` (M8 spec §4.5) and
+        """The action that guards a subject's numbers of the quota, if any: `quota.view_private` when they tell about
+        private bookings (M3 spec §4.5); else `quota.view_balance` when its `balances` is `own` (M8 spec §4.5) and
         `own_balances`, which the booking check's findings and usage lines leave out (§4.5's last point)."""
         if self._ctx.hooks is None:
             return None
@@ -271,7 +274,7 @@ class Visibility:
 
     def hides_quota_subjects(self, quota: QuotaOut, *, own_balances: bool = True) -> bool:
         """Whether some subject's numbers of the quota may be hidden from the user: a host decides, and the quota
-        counts a private type or keeps balances to their own (M3 spec §4.5, M8 spec §4.5)."""
+        tells about private bookings or keeps balances to their own (M3 spec §4.5, M8 spec §4.5)."""
         return self.quota_action(quota, own_balances=own_balances) is not None
 
     def quota_subjects(self, quota: QuotaOut, subjects: Iterable[str], *, own_balances: bool = True) -> set[str]:

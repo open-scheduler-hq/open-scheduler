@@ -53,7 +53,7 @@ from ..schemas import (
 )
 from ..storage.models import Booking, BookingSeries, BookingType, Quota, Resource, ResourceType, Workspace
 from ..storage.tenant import OSSession
-from . import events
+from . import access, events
 from .booking_status import series_stages
 from .context import (
     Context,
@@ -211,6 +211,8 @@ class BookingTypes:
                     value = value.value
                 setattr(booking_type, "meta" if name == "metadata" else name, value)
             s.flush()
+            if "privacy" in changes:
+                access.forget_held_private(s)
             out = booking_type_out(booking_type)
             events.updated(s, "booking_type", before, out, workspace_id=booking_type.workspace_id)
             if changes.keys() & {"approval", "approval_stages"}:

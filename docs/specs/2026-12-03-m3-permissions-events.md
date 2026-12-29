@@ -378,10 +378,11 @@ since they run inside the host.
 
 ### 4.5 Quotas that count a private type
 
-A quota that counts a private type tells about private bookings through every number it keeps per subject. For such
-a quota, the service asks `quota.view_private` with `QuotaSubject(quota, subject, user_id)`, where `user_id` is the
-user the subject is: the subject itself for `per: user`, the resource's `user_id` for `per: resource`, none for
-`per: workspace`. Without it:
+A quota that counts a private type tells about private bookings through every number it keeps per subject. For such a
+quota, the service asks `quota.view_private` with `QuotaSubject(quota, subject, user_id)`, where `user_id` is the user
+the subject is: the subject itself for `per: user`, the resource's `user_id` for `per: resource`, none for
+`per: workspace`. A quota that no longer counts a private type, but still holds what its bookings used before (a
+plugin's change can count from a day on), tells about them just as much and is treated the same. Without it:
 
 - balances leave the subject out, and naming it with `subject=` is 403;
 - the subject's grants and allowances are left out of lists, and reading one is 403;

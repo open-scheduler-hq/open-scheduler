@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from sqlalchemy import and_, or_, select
 
 from ..hooks import BookingFacts, User
-from ..storage.models import BookingType, Resource, ResourceType, Role, RoleAssignment
+from ..storage.models import Booking, BookingType, QuotaUsage, Resource, ResourceType, Role, RoleAssignment
 from ..storage.tenant import OSSession
 
 __all__ = [
@@ -132,6 +132,29 @@ def private_types(s: OSSession, type_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID
         return {}
     rows = s.execute(select(BookingType.id, BookingType.privacy).where(BookingType.id.in_(ids)))
     return {id: privacy == "private" for id, privacy in rows}
+
+
+_HELD_PRIVATE = "open_scheduler.held_private"  # quota id → `holds_private`'s answer, for a session
+
+
+def holds_private(s: OSSession, quota_id: uuid.UUID, workspace_id: uuid.UUID, counted: Sequence[uuid.UUID]) -> bool:
+    """Whether a quota still holds what bookings of a private type used that it no longer counts: a change that counts
+    from a day on (`Quotas.update`) leaves the days before. Looking takes as long as the workspace has private bookings,
+    so a session looks once per quota, until `forget_held_private`."""
+    known: dict[uuid.UUID, bool] = s.info.setdefault(_HELD_PRIVATE, {})
+    if quota_id not in known:
+        types = select(BookingType.id).where(BookingType.workspace_id == workspace_id, BookingType.privacy == "private")
+        others = [id for id in s.scalars(types) if id not in counted]
+        used = select(QuotaUsage.id).where(QuotaUsage.booking_id == Booking.id, QuotaUsage.quota_id == quota_id)
+        held = select(Booking.id).where(Booking.booking_type_id.in_(others), used.exists()).limit(1)
+        known[quota_id] = bool(others) and s.scalar(held) is not None
+    return known[quota_id]
+
+
+def forget_held_private(s: OSSession) -> None:
+    """What `holds_private` found may have changed: a quota's types did, or a type's privacy, or a part of the write was
+    rolled back."""
+    s.info.pop(_HELD_PRIVATE, None)
 
 
 def permissions_from(
