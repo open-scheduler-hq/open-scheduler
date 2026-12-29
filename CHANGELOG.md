@@ -473,9 +473,10 @@ differently there too: see the end of Changed, and Fixed.
 - A worker that stops before its jobs are done names those that still run in the log.
 - A plugin can no longer be named `app`: it could replace the web app's own texts.
 - Long names without a space wrap beside a box and in a new workspace's preview.
-- **While a large import or change holds an SQLite database, others are told so.** What they save is refused with "The
-  server is busy … Try again in a minute", in the API with 503 `database.busy` and `Retry-After`, not with an internal
-  error; reading goes on. On PostgreSQL bookings go on during an import.
+- **While a large import or change holds an SQLite database, others are told so.** What they save waits up to half a
+  minute and is then refused with "The server is busy … Try again in a minute", in the API with 503 `database.busy` and
+  `Retry-After`, not with an internal error. The app's pages go on loading meanwhile. On PostgreSQL bookings go on during
+  an import.
 - A quota's balances are up to date right after its settings are saved.
 
 ## [0.1.1] - 2026-12-24
