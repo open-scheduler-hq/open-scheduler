@@ -520,11 +520,12 @@ The built-in plugin `csv` serves, signed in:
 | `status` | `requested`, `confirmed`, `declined` or `cancelled`; translated with `headers=labels` |
 | `start`, `end`, `hours` | the times, and the hours between them |
 | `resource`, `resource_type`, `amount`, `unit` | the row's resource, its type, the amount the booking uses of it, and the capacity unit |
-| `booked_for` | the name of the user's person row, or the user id |
-| `created_by` | the creator's user id |
+| `booked_for`, `created_by` | the name of the user's person row, else the name the host gives (since 2026-12-29), else the user id |
 | `description` | the booking's description |
 | `series_id` | the series, if any |
 | `created_at`, `updated_at` | as times in the zone |
+| `tentative` | whether the booking is tentative (M8 §7.1) |
+| `booked_for_id`, `created_by_id` | the two people's user ids, to join by (since 2026-12-29) |
 | `field.<key>` | each custom field of the workspace's booking types; fields with the same key share a column, titled by the label of the first type by name that has it |
 
 One row per booking and resource, so a pivot table can sum amounts per person.

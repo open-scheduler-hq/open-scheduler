@@ -2,7 +2,7 @@
 gives the user, titled in their language or by stable keys, refused past the row limit before anything is sent."""
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 import httpx2 as httpx
@@ -12,7 +12,7 @@ from sqlalchemy import event
 
 from open_scheduler.api import create_app
 from open_scheduler.data_out.csv_plugin import CsvPlugin
-from open_scheduler.hooks import AuthCheck
+from open_scheduler.hooks import AuthCheck, User
 from open_scheduler.storage import Database
 
 from ..api.build import at, call, create, error_items, problem
@@ -38,6 +38,8 @@ KEYS = [
     "created_at",
     "updated_at",
     "tentative",
+    "booked_for_id",
+    "created_by_id",
     "field.project",
     "field.hours",
     "field.phase",
@@ -62,6 +64,8 @@ TITLES = [
     "Created",
     "Updated",
     "Tentative",
+    "Booked for (ID)",
+    "Created by (ID)",
     "Project",
     "Planned hours",
     "Phase",
@@ -86,6 +90,8 @@ GERMAN = [
     "Erstellt am",
     "Geändert am",
     "Vorläufig",
+    "Gebucht für (ID)",
+    "Erstellt von (ID)",
     "Project",
     "Planned hours",
     "Phase",
@@ -113,12 +119,14 @@ def test_one_row_per_booking_and_resource_titled_in_english(client: TestClient) 
             "Amount": "1",  # the whole capacity: it gave no amount
             "Unit": "units",
             "Booked for": "Alice Liddell",  # the name of alice's person row
-            "Created by": "alice",
+            "Created by": "Alice Liddell",
             "Description": 'Cells, "fixed"',
             "Series": "",
             "Created": minute(w.early["created_at"]),
             "Updated": minute(w.early["updated_at"]),
             "Tentative": "false",
+            "Booked for (ID)": "alice",  # to join by: a name may change, and two people may have one
+            "Created by (ID)": "alice",
             "Project": "'=cmd",  # guarded: a spreadsheet would run it
             "Planned hours": "",
             "Phase": "",
@@ -138,12 +146,14 @@ def test_one_row_per_booking_and_resource_titled_in_english(client: TestClient) 
                 "Amount": "1",
                 "Unit": "units",
                 "Booked for": allocated_for,
-                "Created by": "alice",
+                "Created by": "Alice Liddell",
                 "Description": "",
                 "Series": "",
                 "Created": minute(w.allocation["created_at"]),
                 "Updated": minute(w.allocation["updated_at"]),
                 "Tentative": "true",
+                "Booked for (ID)": w.allocation["booked_for"] or "",
+                "Created by (ID)": "alice",
                 "Project": "P-1",
                 "Planned hours": "7.5",
                 "Phase": "Analysis",  # the option's label
@@ -151,6 +161,41 @@ def test_one_row_per_booking_and_resource_titled_in_english(client: TestClient) 
             }
             for resource in ("Microscope", "Camera")
         ],
+    ]
+
+
+def people(row: dict[str, str]) -> list[str]:
+    return [row["booked_for"], row["created_by"], row["booked_for_id"], row["created_by_id"]]
+
+
+def test_people_are_named_by_the_host_in_one_go_and_by_their_id_only_where_it_has_no_name(db: Database) -> None:
+    """The people the list read names (`include=users`): whoever sees the booking sees them. A person row's name comes
+    first, as for whom a booking is for since M4."""
+
+    class Directory(HeaderHooks):
+        def __init__(self) -> None:
+            super().__init__()
+            self.asked: list[list[str]] = []
+
+        def get_users(self, tenant_id: str, user_ids: Collection[str]) -> Mapping[str, User]:
+            self.asked.append(sorted(user_ids))
+            known = {"bob": "Bob Ross", "nameless": ""}
+            return {id: User(id=id, display_name=known[id]) for id in user_ids if id in known}
+
+    hooks = Directory()
+    client = TestClient(create_app(db, hooks=hooks), headers={"X-User": "bob"})
+    w = week(client)
+    for hour, whose in ((16, "nameless"), (17, "gone"), (18, "bob")):
+        allocation = {"booking_type_id": w.lab.booking_type, "resources": [{"resource_id": w.lab.resource}]}
+        create(client, "/bookings", {**allocation, "start": at(hour), "end": at(hour + 1), "booked_for": whose})
+    hooks.asked.clear()
+    rows = records(export(client, w, headers="keys"))
+    assert hooks.asked == [["bob", "gone", "nameless"]]  # alice has a person row
+    assert [people(row) for row in rows if row["type"] == "Booking"] == [
+        ["Alice Liddell", "Bob Ross", "alice", "bob"],
+        ["nameless", "Bob Ross", "nameless", "bob"],
+        ["gone", "Bob Ross", "gone", "bob"],
+        ["Bob Ross", "Bob Ross", "bob", "bob"],
     ]
 
 

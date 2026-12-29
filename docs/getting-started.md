@@ -2530,7 +2530,9 @@ Each also takes:
   file unguarded: a program turns it off with a token and no cookies.
 
 A user exports what a list read gives them: bookings they may not view are left out, and so are the private fields
-they may not see. A field's column is there all the same, empty. Files are UTF-8 with a byte-order mark, so
+they may not see. A field's column is there all the same, empty. "Booked for" and "Created by" say the name of the
+user's person row, else the one your `get_users` hook gives, asked for all of a page's people together, else the id;
+the ids have columns of their own (`booked_for_id`, `created_by_id`). Files are UTF-8 with a byte-order mark, so
 spreadsheets read them as UTF-8. More than 50,000 rows answers 422 `csv.too_many_rows` before anything is sent;
 `CsvPlugin(max_rows=…)` changes the limit. Continuing the example:
 

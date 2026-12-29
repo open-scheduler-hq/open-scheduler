@@ -61,6 +61,8 @@ BOOKING_KEYS = (
     "created_at",
     "updated_at",
     "tentative",  # M8 spec §7.1: last, so the earlier columns keep their places
+    "booked_for_id",  # to join by, now that both people are named
+    "created_by_id",
 )
 _START = BOOKING_KEYS.index("start")  # the column the rows are sorted by
 RESOURCE_KEYS = (
@@ -178,11 +180,14 @@ class Records:
         found = self._session.resources.get_many(missing)
         self._resources.update({id: found.get(id) for id in missing})
 
-    def read_people(self, user_ids: Iterable[str]) -> None:
-        """The same for `person`."""
+    def read_people(self, user_ids: Iterable[str], *, by_host: bool = False) -> None:
+        """The same for `person`. `by_host`: the host names those without a person row, all of them asked together.
+        Only for people whose names the user's reads give too, as a booking's (`include=users`)."""
         missing = {id for id in user_ids if id not in self._people}
-        found = self._session.resources.of_users(missing)
-        self._people.update({id: found[id].name if id in found else id for id in missing})
+        names = {id: row.name for id, row in self._session.resources.of_users(missing).items()}
+        if by_host:
+            names |= {u.id: u.display_name for u in self._session.names.users(missing - names.keys()) if u.display_name}
+        self._people.update({id: names.get(id, id) for id in missing})
 
     def resource(self, id: uuid.UUID) -> ResourceOut | None:
         if id not in self._resources:
@@ -206,7 +211,8 @@ class Records:
         return self._calendars[id]
 
     def person(self, user_id: str) -> str:
-        """The name of the user's person row (M3 spec §2.1), else the user id."""
+        """The name of the user's person row (M3 spec §2.1), else the host's if it was asked (`read_people`), else the
+        user id."""
         if user_id not in self._people:
             page = self._session.resources.list(user_id=user_id, limit=1)
             self._people[user_id] = page.items[0].name if page.items else user_id
@@ -341,7 +347,8 @@ def bookings_export(
                 if resource_ids is None or allocation.resource_id in resource_ids
             ]
             records.read_resources(allocation.resource_id for _, allocation in kept)
-            records.read_people(booking.booked_for for booking, _ in kept if booking.booked_for is not None)
+            people = (id for booking, _ in kept for id in (booking.booked_for, booking.created_by) if id is not None)
+            records.read_people(people, by_host=True)
             for booking, allocation in kept:
                 kind = by_id.get(booking.booking_type_id)
                 yield _booking_row(booking, allocation.resource_id, allocation.amount, kind)
@@ -367,12 +374,14 @@ def bookings_export(
             plain(amount) if amount is not None else None,
             options.unit(resource_type) if resource_type is not None else None,
             records.person(booking.booked_for) if booking.booked_for is not None else None,
-            booking.created_by,
+            records.person(booking.created_by) if booking.created_by is not None else None,
             booking.description,
             str(booking.series_id) if booking.series_id is not None else None,
             booking.created_at.astimezone(zone),
             booking.updated_at.astimezone(zone),
             booking.tentative,
+            booking.booked_for,
+            booking.created_by,
             *_field_cells(booking.fields, kind, columns, options),
         ]
 
