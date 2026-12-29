@@ -32,6 +32,7 @@ import { Empty } from '../../ui/empty';
 import { Field } from '../../ui/field';
 import { useFocusRow } from '../../ui/focus-row';
 import { FormDialog } from '../../ui/form-dialog';
+import { targetKey } from './booking-links';
 import type { Said } from './catalogue-home';
 import type { EquipmentData } from './data';
 import { ItemTile } from './parts';
@@ -172,6 +173,8 @@ export function CatalogueTree(props: {
   tree: EquipmentTree;
   /** The address of an item's dialog. */
   item: DialogAddress;
+  /** The booking link's dialog. */
+  link: DialogAddress;
   said: Said;
   /** Read the tree again; `sites`: a site changed, so Equipment's data (its sites) is read again too. */
   changed(sites: boolean): void;
@@ -303,6 +306,15 @@ export function CatalogueTree(props: {
     ];
   };
 
+  const itemActions = (node: EquipmentNode) => [
+    node.resourceId !== null && (
+      <Button key="link" component={Link} {...props.link.link(targetKey({ kind: 'item', id: node.resourceId }))}>
+        {t('app.equipment.links.action')}
+      </Button>
+    ),
+    ...moveActions(node),
+  ];
+
   function moveActions(node: EquipmentNode) {
     return MOVES.map((item) => (
       <Button
@@ -365,7 +377,7 @@ export function CatalogueTree(props: {
               )
             }
           >
-            {(close) => (group ? groupActions(node, close) : moveActions(node))}
+            {(close) => (group ? groupActions(node, close) : itemActions(node))}
           </RowMenu>
         </div>
         {refusal?.node === node.id && (

@@ -218,6 +218,8 @@ export function equipmentWorld(options: EquipmentWorld = {}) {
     'GET /api/v1/plugins/ai/proposals': () => onePage([]),
     'GET /api/v1/plugins/products/directory': () => json({ ready: true, can: [] }),
     'GET /api/v1/plugins/products/equipment': () => json({ ...EQUIPMENT_STATE, can: options.can ?? canOf(held) }),
+    'GET /api/v1/plugins/products/equipment/links': () => json({ offered: true, email_ready: true, items: [] }),
+    'GET /api/v1/plugins/products/equipment/visitors': () => json({ items: [] }),
     'GET /api/app/v1/sample-organization': () =>
       json({ id: null, member: false, admins: [], may_create: false, offered: false, incomplete: false }),
     ...(options.more ?? {}),

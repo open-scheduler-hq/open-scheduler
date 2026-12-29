@@ -1,6 +1,6 @@
 /**
  * Settings (M10 spec §6.2, §6.3), for Equipment's admins: the opening hours with their public holidays and closed days,
- * the sites and the categories; a category's rules and opening hours (`?category=<id>`) and an item's own
+ * the sites, the categories and the booking links; a category's rules and opening hours (`?category=<id>`) and an item's own
  * (`?item=<id>`). Each section saves on its own and reads again afterwards, so it shows what is stored. Limits,
  * opening hours and the qualification mark go through the plugin; a category's step, approval and hand-over through
  * the core's booking type (only those, never its rules); its limit per person is a quota. Back is the browser's back.
@@ -19,6 +19,7 @@ import { Across, SettingsColumns } from '../../ui/settings-columns';
 import type { BuiltinPageProps } from '../builtin';
 import { Section, useStatus } from '../parts/section';
 import { InEquipmentZone } from './book';
+import { BookingLinksSection } from './booking-links';
 import { type EquipmentData, useEquipment } from './data';
 import { ItemTile } from './parts';
 import { CategorySettings } from './settings-category';
@@ -82,6 +83,7 @@ function SettingsView(props: SettingsViewProps & { item: string | null; category
       </Across>
       <SitesSection workspace={props.workspace} tree={props.tree} />
       <CategoriesSection data={props.data} />
+      <BookingLinksSection />
     </SettingsColumns>
   );
 }

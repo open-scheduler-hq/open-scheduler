@@ -31,6 +31,7 @@ import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Page, Readable } from '../../ui/page';
 import { formatWhen } from '../../ui/when';
+import { personOf, useVisitors, type Visitors } from '../../visitors/people';
 import type { BuiltinPageProps } from '../builtin';
 import { instantOf } from '../times';
 import { InEquipmentZone } from './book';
@@ -215,7 +216,10 @@ function Desk(props: { organization: string; workspace: string; data: EquipmentD
     const extra = [...kept.values()].filter((each) => each.list === list && !ids.has(each.booking.id));
     return [...listed.items, ...extra.map((each) => each.booking)];
   };
-  const context = { organization: props.organization, data, items };
+  const { visitors } = useVisitors(
+    found && [found.overdue, found.handOver, found.dueBack, found.onLoan].flatMap((listed) => listed.items),
+  );
+  const context = { organization: props.organization, data, items, visitors };
   /** The outages not reopened or called off here: those begun are out of service now, the others later. */
   const outages = (found?.outages ?? []).filter((outage) => !reopened.has(outage.booking.id));
   const begun = (outage: Outage) => Date.parse(outage.booking.start) <= Date.now();
@@ -319,6 +323,8 @@ interface RowContext {
   data: EquipmentData;
   /** The items the rows name, by id. */
   items: ReadonlyMap<string, DeskItem>;
+  /** Who came through a booking link, by their booking. */
+  visitors: Visitors;
 }
 
 /** The items of a booking in words: "Tripod", "2 × Laptop". */
@@ -357,11 +363,12 @@ function LoanRow(
       new Date(instant),
     );
   const label = useItemsLabel(booking, items);
+  const whose = booking.booked_for ?? booking.created_by ?? '';
   return (
     <LoanLine
       booking={booking}
       title={label}
-      person={props.users.get(booking.booked_for ?? booking.created_by ?? '') ?? t('app.names.unknown')}
+      person={personOf(t, whose, props.users.get(whose), props.visitors.get(booking.id)) ?? t('app.names.unknown')}
       when={
         props.late
           ? t('app.equipment.desk.overdueSince', { when: at(booking.end) })

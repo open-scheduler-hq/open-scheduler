@@ -13,6 +13,7 @@ import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { page as onePage, pluginOut, resourceTypeOut, sent } from './admin';
 import { dayOf, mouse, setDay, setTime } from './controls';
 import {
+  ADMIN,
   BORROWER,
   DESK,
   ENGINE_WORDS,
@@ -840,6 +841,19 @@ describe("Equipment's section on an item's page", () => {
     if (handsOver) await desk.findByRole('heading', { name: 'On loan' });
     expect(desk.queryByRole('button', { name: 'Take out of service' }) !== null).toBe(takes);
     expect(desk.queryByRole('heading', { name: 'On loan' }) !== null).toBe(handsOver);
+  });
+});
+
+describe('the item’s booking link', () => {
+  it('is made here by an equipment admin, and by nobody else', async () => {
+    const name = 'Booking link';
+    const view = renderApp('/o/a/r/r-tripods', world({ held: ADMIN }));
+    fireEvent.click(await screen.findByRole('button', { name }));
+    expect(await screen.findByRole('dialog', { name: `Booking link: ${TRIPODS.name}` })).toBeTruthy();
+    view.unmount();
+    renderApp('/o/a/r/r-tripods', world({ held: DESK }));
+    await screen.findByRole('button', { name: 'Book' });
+    expect(screen.queryByRole('button', { name })).toBeNull();
   });
 });
 

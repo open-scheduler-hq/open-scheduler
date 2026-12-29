@@ -771,6 +771,30 @@ describe('saving in a FormDialog', () => {
     expect(closed).not.toHaveBeenCalled();
   });
 
+  it('stays open on what it saved (`stay`), asks nothing then, and again once something else was entered', async () => {
+    const save = vi.fn(async () => 'stay' as const);
+    const { closed } = await opened({ onSubmit: save });
+    write('kept');
+    press('Save');
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect(isOpen()).toBe(true);
+    write('more');
+    press('Cancel');
+    expect(question()).toBeTruthy();
+    press('Keep editing');
+    press('Save');
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    press('Cancel');
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
   it('closes without a question for what a part of it did by itself', async () => {
     const { closed } = await opened({ children: <Deletes /> });
     write('half a sentence');

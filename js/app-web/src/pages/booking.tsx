@@ -32,6 +32,7 @@ import { useClients, useSignedIn } from '../session/session';
 import { approvalsChanged } from '../shell/approvals-count';
 import { Quote } from '../ui/quote';
 import { Tag } from '../ui/tag';
+import { personOf, useVisitors, type Visitor, VisitorData } from '../visitors/people';
 
 export const HISTORY_PAGE = 200;
 
@@ -151,6 +152,8 @@ function BookingView(props: {
   const [changed, setChanged] = useState<Booking | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const data = state.data;
+  const { visitors, reload: rereadVisitors } = useVisitors(data ? [data.booking] : undefined);
+  const visitor = visitors.get(id);
   // The decision's answer until a reread brings a version as new (the history comes with the reread).
   const read = data?.booking;
   const booking = changed?.id === id && (!read || changed.version > read.version) ? changed : read;
@@ -205,10 +208,22 @@ function BookingView(props: {
             ? t('app.history.someone')
             : person === session.user.id
               ? session.user.display_name || session.user.email
-              : (data.names.user(person) ?? t('app.history.someone'))
+              : (personOf(t, person, data.names.user(person), visitor) ?? t('app.history.someone'))
         }
       />
-      <Described item={booking} names={data.names} organization={org} personless={personless} />
+      <Described item={booking} names={data.names} organization={org} personless={personless} visitor={visitor} />
+      {visitor && (
+        <VisitorData
+          visitor={visitor}
+          onForgotten={() => {
+            // A booking ahead was called off with it.
+            setNote(t('app.visitor.person.forgotten'));
+            rereadVisitors();
+            state.reload();
+            bookingChanged(null, id);
+          }}
+        />
+      )}
       {/* Where the button would be missed: whom to ask. */}
       {hrDecides && !canCancel && (
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -258,6 +273,7 @@ function BookingView(props: {
                 heading={heading}
                 history={data.history}
                 names={data.names}
+                visitor={visitor}
                 type={data.names.bookingType(booking.booking_type_id)}
               />
             ),
@@ -312,7 +328,13 @@ interface HistoryEntry {
  * The booking's history, oldest first. An approval or decline at a stage of the type's says which ("Carol approved
  * Team lead"), and a substitute's says for whom ("for Dana").
  */
-function History(props: { history: HistoryEntry[]; names: Names; type: BookingType | null; heading: 'h2' | 'h3' }) {
+function History(props: {
+  history: HistoryEntry[];
+  names: Names;
+  visitor: Visitor | undefined;
+  type: BookingType | null;
+  heading: 'h2' | 'h3';
+}) {
   const titleId = useId();
   const { t, tag, zone } = useI18n();
   const { session } = useSignedIn();
@@ -321,7 +343,7 @@ function History(props: { history: HistoryEntry[]; names: Names; type: BookingTy
   const who = (id: string | null | undefined) => {
     if (!id) return t('app.history.system');
     if (id === session.user.id) return session.user.display_name || session.user.email;
-    return props.names.user(id) ?? t('app.history.someone');
+    return personOf(t, id, props.names.user(id), props.visitor) ?? t('app.history.someone');
   };
   // Only the type's own stages are named: a type without them has the implicit stage `approval`.
   const stageLabel = (key: string) => props.type?.approval_stages?.find((stage) => stage.key === key)?.label ?? null;

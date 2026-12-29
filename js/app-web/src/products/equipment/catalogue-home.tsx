@@ -2,8 +2,8 @@
  * The Catalogue's first view (M10 spec §6.3): the tree of sites, groups and items (`catalogue-tree.tsx`), and the
  * categories, with an item's or a category's dialog over them. What a dialog did is said over the list it belongs to,
  * and the focus goes to its row there. Each category has its kind, how many items it has (retired ones and those in no
- * place too), whether every item needs a qualification (switched in Settings), its CSV download and import, and
- * deleting it after one question, which the server refuses while it has items or bookings and the row says so.
+ * place too), whether every item needs a qualification (switched in Settings), its CSV download and import, its booking
+ * link, and deleting it after one question, which the server refuses while it has items or bookings and the row says so.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -22,6 +22,7 @@ import { useClients } from '../../session/session';
 import { useFocusRow } from '../../ui/focus-row';
 import { Loaded } from '../../ui/loaded';
 import { MenuButton } from '../../ui/menu-button';
+import { BookingLinkDialog, targetKey, targetOf } from './booking-links';
 import type { CatalogueViewProps } from './catalogue';
 import { CatalogueTree } from './catalogue-tree';
 import { CategoryDialog, NewCategoryDialog } from './category-form';
@@ -53,6 +54,9 @@ export function CatalogueHome(props: CatalogueViewProps) {
   // A category in the same address goes with the item: one dialog at a time, and its end is the list.
   const item = useQueryDialog('item', ['place', 'category']);
   const category = useQueryDialog('category');
+  const link = useQueryDialog('link', ['item', 'category']);
+  const linked = link.value === null ? null : targetOf(link.value, props.data, (id) => tree.data?.items.get(id)?.name);
+  const linkedCategory = linked?.kind === 'item' ? tree.data?.items.get(linked.id)?.categoryId : linked?.id;
   const items = useSaid();
   const categories = useSaid();
   const focusItem = useFocusRow(tree.data, items.line);
@@ -79,14 +83,23 @@ export function CatalogueHome(props: CatalogueViewProps) {
               data={props.data}
               tree={tree.data}
               item={item}
+              link={link}
               said={items}
               changed={changed}
             />
           )}
         </Loaded>
       </section>
-      <Categories {...props} tree={tree.data} category={category} said={categories} />
-      {item.value !== null && (
+      <Categories {...props} tree={tree.data} category={category} link={link} said={categories} />
+      {linked && (
+        <BookingLinkDialog
+          key={link.value}
+          target={linked}
+          categoryApproval={props.data.allCategories.find((one) => one.id === linkedCategory)?.approval ?? false}
+          onClose={link.close}
+        />
+      )}
+      {!linked && item.value !== null && (
         <ItemDialog
           key={item.value}
           view={props}
@@ -138,7 +151,12 @@ export function CatalogueHome(props: CatalogueViewProps) {
 }
 
 function Categories(
-  props: CatalogueViewProps & { tree: EquipmentTree | undefined; category: DialogAddress; said: Said },
+  props: CatalogueViewProps & {
+    tree: EquipmentTree | undefined;
+    category: DialogAddress;
+    link: DialogAddress;
+    said: Said;
+  },
 ) {
   const { t, translator } = useI18n();
   const { products } = useClients();
@@ -247,6 +265,16 @@ function Categories(
                 >
                   {t('app.equipment.catalogue.importCsv')}
                 </MenuItem>,
+                !category.archived && (
+                  <MenuItem
+                    key="link"
+                    component={Link}
+                    {...props.link.link(targetKey({ kind: 'category', id: category.id }))}
+                    onClick={close}
+                  >
+                    {t('app.equipment.links.action')}
+                  </MenuItem>
+                ),
                 <ConfirmEntry
                   key="delete"
                   label={t('app.equipment.catalogue.deleteCategory')}

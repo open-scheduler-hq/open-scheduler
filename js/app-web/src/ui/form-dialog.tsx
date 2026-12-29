@@ -23,7 +23,7 @@
  * - Its address, if it has one: `useQueryDialog` or `useRouteDialog` (routing/dialog-address.ts). Without one, the
  *   page holds it in its state. Where the focus goes after saving: `useFocusRow` (focus-row.ts).
  * - `onSubmit` done, the dialog closes itself (`onClose`). When it went to another page, or stays open on purpose, it
- *   gives `false`.
+ *   gives `false`; `'stay'` when it stays open on what is saved now, so that closing it asks nothing.
  * - What it must read first goes into `reading`, not around the dialog: it is there at once and can be closed.
  * - `maxWidth="md"` for a long form, with `FormColumns` and `FormPart` (form-columns.tsx) for two columns.
  * - Changes are noticed in every field that is sent with the form, and in `CustomFields`. An editor that holds its
@@ -103,7 +103,7 @@ export function FormDialog(
     title: string;
     /** Closes it: after saving, and on every way out. */
     onClose(): void;
-    /** Saves. What it throws is shown and the dialog stays; `false` leaves it to the page (see above). */
+    /** Saves. What it throws is shown and the dialog stays; `false` and `'stay'` leave it to the page (see above). */
     onSubmit(data: FormData, submitter: HTMLElement | null): Promise<unknown>;
     /** `sm`, 600 px, for a short form; `md`, 900 px, for a long one. */
     maxWidth?: 'xs' | 'sm' | 'md';
@@ -178,7 +178,14 @@ export function FormDialog(
             if (saved.current || asked) return;
             sending.current = true;
             try {
-              if ((await onSubmit(data, submitter)) === false) return;
+              const answer = await onSubmit(data, submitter);
+              if (answer === 'stay') {
+                // After the look that follows the saving press (edits.ts): what the saved form shows now is no edit.
+                setTimeout(() => {
+                  changed.current = false;
+                }, 0);
+              }
+              if (answer === false || answer === 'stay') return;
               saved.current = true;
               changed.current = false;
             } finally {

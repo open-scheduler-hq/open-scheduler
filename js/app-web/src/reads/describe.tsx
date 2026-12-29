@@ -6,6 +6,7 @@ import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { dayIn, When } from '../ui/when';
+import { personOf, type Visitor } from '../visitors/people';
 import type { Names } from './names';
 import { useResourceLink } from './resource-link';
 import { ruleInWords } from './rule';
@@ -48,12 +49,14 @@ export function Described(props: {
   organization: string;
   /** Leaves out whom it's booked for, where the resource is the person it's about (Leave's). */
   personless?: boolean;
+  /** Who it's for, when they came through a booking link and the reader is given their name. */
+  visitor?: Visitor | undefined;
 }) {
   const { t, translator, zone } = useI18n();
   const { item, names, organization } = props;
   const linkTo = useResourceLink(organization);
   // For nobody's account, it is for no one here: whoever entered it is in its history.
-  const person = props.personless ? null : names.user(item.booked_for);
+  const person = props.personless ? null : personOf(t, item.booked_for, names.user(item.booked_for), props.visitor);
   const resources = item.resources.map((allocation) => ({
     id: allocation.resource_id,
     name: names.resource(allocation.resource_id) ?? t('app.names.unknown'),

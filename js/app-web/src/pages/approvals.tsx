@@ -42,6 +42,7 @@ import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { When } from '../ui/when';
+import { personOf, useVisitors, type Visitor, VisitorNote } from '../visitors/people';
 
 export const APPROVALS_LIST_PAGE = 200;
 
@@ -222,6 +223,7 @@ export function WaitingList(props: {
   // Done in an item's details over the list, or in those of a booking of it.
   useBookingChanged(state.reload);
   const data = state.data;
+  const { visitors } = useVisitors(data?.bookings);
   const described = {
     ...(props.describe ? { describe: props.describe } : {}),
     ...(props.note ? { note: props.note } : {}),
@@ -260,6 +262,7 @@ export function WaitingList(props: {
                   names={data.names}
                   organization={org}
                   {...described}
+                  visitor={visitors.get(item.id)}
                   dates={[]}
                   decide={(decision, comment) =>
                     onward(decideBooking(library, item.id, decision, item.version, comment))
@@ -284,8 +287,14 @@ export function WaitingList(props: {
  * What a request asks, in a line: its type and whom it is for. For nobody's account (leave of a person without one) it
  * is what is booked, never whoever entered it.
  */
-function asked(item: Booking | Series, type: string, names: Names, t: Translator['t']): string {
-  const person = names.user(item.booked_for);
+function asked(
+  item: Booking | Series,
+  type: string,
+  names: Names,
+  t: Translator['t'],
+  visitor: Visitor | undefined,
+): string {
+  const person = personOf(t, item.booked_for, names.user(item.booked_for), visitor);
   if (person) return t('app.approvals.what', { type, person });
   const booked = item.resources.flatMap((allocation) => names.resource(allocation.resource_id) ?? []);
   if (item.booked_for !== null || booked.length === 0) return type;
@@ -299,6 +308,8 @@ function DecisionRow(props: {
   dates: Booking[];
   describe?: DescribeRequest;
   note?: (item: Booking | Series) => ReactNode;
+  /** Who asks, when they came through a booking link. */
+  visitor?: Visitor | undefined;
   decide(decision: Decision, comment: string): Promise<unknown>;
   onDone(item: Booking | Series, decision: Decision, what: string): void;
   onStale(): void;
@@ -309,7 +320,7 @@ function DecisionRow(props: {
   const type = bookingType?.name ?? t('app.names.unknown');
   const waiting = waitingFor(item, bookingType ?? undefined); // the stage it waits at (decision 28)
   const own = props.describe?.(item, names);
-  const what = own?.what ?? asked(item, type, names, t);
+  const what = own?.what ?? asked(item, type, names, t, props.visitor);
   const isSeries = 'rule' in item;
   return (
     <Card component="li" className="decision" data-row={item.id} sx={{ p: 2, display: 'grid', gap: 1.25 }}>
@@ -323,7 +334,12 @@ function DecisionRow(props: {
           </Typography>
         )}
       </div>
-      {own ? own.body : <Described item={item} names={names} organization={props.organization} />}
+      {own ? (
+        own.body
+      ) : (
+        <Described item={item} names={names} organization={props.organization} visitor={props.visitor} />
+      )}
+      {props.visitor && <VisitorNote visitor={props.visitor} />}
       {props.note?.(item)}
       {props.dates.length > 0 && (
         <Folded summary={t('app.approvals.seriesDates', { count: props.dates.length })}>

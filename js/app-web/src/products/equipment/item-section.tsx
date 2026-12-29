@@ -22,6 +22,7 @@
  */
 import CalendarMonthOutlined from '@mui/icons-material/CalendarMonthOutlined';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
+import LinkOutlined from '@mui/icons-material/LinkOutlined';
 import SchoolOutlined from '@mui/icons-material/SchoolOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -49,10 +50,12 @@ import { useSectionHeading } from '../../ui/details-dialog';
 import { FieldGroup } from '../../ui/field';
 import { Notice } from '../../ui/notice';
 import { formatWhen } from '../../ui/when';
+import { personOf, useVisitors, type Visitors } from '../../visitors/people';
 import type { Shell } from '../shell-data';
 import { instantOf, localOf } from '../times';
 import { BookDialog, InEquipmentZone, type SeriesMade, spanOf, startMoved, type Times } from './book';
 import { Booked } from './booked';
+import { BookingLinkDialog } from './booking-links';
 import { type EquipmentCategory, type EquipmentData, linkedDay, readEquipment } from './data';
 import { DayAndTime } from './day-and-time';
 import { DeskList, LoanLine } from './desk-rows';
@@ -208,6 +211,7 @@ export function ItemPage(props: {
             <InEquipmentZone zone={read.data.zone}>
               {props.handover}
               <ItemNow {...props} read={read} />
+              {read.data.can.admin && <LinkButton data={read.data} resource={resource} />}
             </InEquipmentZone>
           </Box>
         ) : (
@@ -227,6 +231,28 @@ export function ItemPage(props: {
         </InEquipmentZone>
       )}
     </>
+  );
+}
+
+/** For Equipment's admins: the item's booking link, for people without an account. */
+function LinkButton(props: { data: EquipmentData; resource: Resource }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const { id, name, resource_type_id } = props.resource;
+  const category = props.data.allCategories.find((each) => each.id === resource_type_id);
+  return (
+    <div>
+      <Button startIcon={<LinkOutlined />} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {t('app.equipment.links.action')}
+      </Button>
+      {open && (
+        <BookingLinkDialog
+          target={{ kind: 'item', id, name }}
+          categoryApproval={category?.approval ?? false}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
   );
 }
 
@@ -641,6 +667,7 @@ function ToHandOver(props: DeskProps) {
     changed();
   };
   const found = read.data;
+  const { visitors } = useVisitors(found && [...found.out, ...found.handOver]);
   const items = new Map([...(found?.others ?? []), [item.id, { name: item.name, capacity: item.capacity }]]);
   const out = found
     ? [
@@ -664,7 +691,15 @@ function ToHandOver(props: DeskProps) {
             none={t('app.equipment.item.noneOnLoan')}
           >
             {out.map(({ booking, late }) => (
-              <LoanRow key={booking.id} zone={data.zone} item={item} booking={booking} late={late} read={found}>
+              <LoanRow
+                key={booking.id}
+                zone={data.zone}
+                item={item}
+                booking={booking}
+                late={late}
+                read={found}
+                visitors={visitors}
+              >
                 <ReturnLoan
                   library={library}
                   products={products}
@@ -684,7 +719,15 @@ function ToHandOver(props: DeskProps) {
             none={t('app.equipment.item.noHandOver')}
           >
             {found.handOver.map((booking) => (
-              <LoanRow key={booking.id} zone={data.zone} item={item} booking={booking} late={false} read={found}>
+              <LoanRow
+                key={booking.id}
+                zone={data.zone}
+                item={item}
+                booking={booking}
+                late={false}
+                read={found}
+                visitors={visitors}
+              >
                 <HandoverActions
                   aside
                   library={library}
@@ -709,10 +752,12 @@ function LoanRow(props: {
   booking: Booking;
   late: boolean;
   read: DeskLoans;
+  visitors: Visitors;
   children: ReactNode;
 }) {
   const { t, tag } = useI18n();
   const { booking, zone } = props;
+  const whose = booking.booked_for ?? booking.created_by ?? '';
   const amount = booking.resources.find((each) => each.resource_id === props.item.id)?.amount ?? null;
   const at = (instant: string) =>
     new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(instant));
@@ -724,7 +769,7 @@ function LoanRow(props: {
           ? t('app.equipment.desk.units', { count: amount, item: props.item.name })
           : props.item.name
       }
-      person={props.read.users.get(booking.booked_for ?? booking.created_by ?? '') ?? t('app.names.unknown')}
+      person={personOf(t, whose, props.read.users.get(whose), props.visitors.get(booking.id)) ?? t('app.names.unknown')}
       when={
         props.late
           ? t('app.equipment.desk.overdueSince', { when: at(booking.end) })

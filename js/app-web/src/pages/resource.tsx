@@ -57,6 +57,7 @@ import { LongText } from '../ui/long-text';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { whenOf, windowFromToday } from '../ui/when';
+import { personOf, useVisitors } from '../visitors/people';
 import { BookIn } from './new-booking';
 import { NotFound } from './not-found';
 
@@ -334,10 +335,12 @@ function Handover(props: { out: Loan | null; overdue: Loan | null; failed: boole
   const { t, tag, zone } = useI18n();
   const details = useBookingDialog();
   const when = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' });
-  const someone = t('app.history.someone');
+  const { visitors } = useVisitors([props.overdue, props.out].flatMap((loan) => loan?.booking ?? []));
+  const whose = ({ booking, who }: Loan) =>
+    personOf(t, booking.booked_for, who, visitors.get(booking.id)) ?? t('app.history.someone');
   if (props.failed && !props.overdue) return <Notice kind="error">{t('app.resource.loansFailed')}</Notice>;
   if (props.overdue) {
-    const { booking, who } = props.overdue;
+    const { booking } = props.overdue;
     return (
       <Notice kind="warning" role="status">
         <MuiLink
@@ -346,19 +349,19 @@ function Handover(props: { out: Loan | null; overdue: Loan | null; failed: boole
           sx={{ color: 'inherit', fontWeight: 600 }}
           underline="always"
         >
-          {t('app.resource.overdue', { due: when.format(new Date(booking.end)), who: who ?? someone })}
+          {t('app.resource.overdue', { due: when.format(new Date(booking.end)), who: whose(props.overdue) })}
         </MuiLink>
       </Notice>
     );
   }
   if (props.out) {
-    const { booking, who } = props.out;
+    const { booking } = props.out;
     const since = booking.checked_out_at ?? booking.start;
     return (
       <Notice kind="info" role="status">
         <MuiLink component={Link} {...details.link(booking.id)} sx={{ color: 'inherit' }} underline="always">
           {t('app.resource.out', {
-            who: who ?? someone,
+            who: whose(props.out),
             since: when.format(new Date(since)),
             due: when.format(new Date(booking.end)),
           })}
