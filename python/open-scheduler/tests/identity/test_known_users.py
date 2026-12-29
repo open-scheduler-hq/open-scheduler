@@ -124,6 +124,27 @@ def test_groups_count_for_a_day_and_the_user_for_ninety_days(known: KnownUsers, 
     assert forever.get("acme", "alice") == alice()
 
 
+def test_the_groups_last_known_have_no_age(known: KnownUsers, clock: Clock) -> None:
+    """For counting against a limit (M8 spec §14.9), which old groups may do; they give no right (`get`)."""
+    known.record("acme", alice("staff"), issued_at=None)
+    clock.advance(3600)
+    known.record("acme", alice("staff", "admins"), issued_at=None)
+    known.record("acme", User(id="bob"), issued_at=None)
+    clock.advance(DAY + 1)
+    assert known.get("acme", "alice") == alice()
+    assert known.last_known_groups("acme", "alice") == ("staff", "admins")
+    assert known.last_known_groups("acme", "bob") == ()  # known, and in none
+    clock.advance(90 * DAY)
+    assert known.get("acme", "alice") is None
+    assert known.last_known_groups("acme", "alice") == ("staff", "admins")  # while its record is there
+    assert known.last_known_groups("other", "alice") is None
+    known.prune()
+    assert known.last_known_groups("acme", "alice") is None
+    known.record("acme", alice("staff"), issued_at=None)
+    known.forget("acme", "alice")
+    assert known.last_known_groups("acme", "alice") is None
+
+
 def test_the_ages_can_be_set(db: Database, clock: Clock) -> None:
     known = KnownUsers(db, max_age=timedelta(days=1), groups_max_age=timedelta(hours=1), clock=clock.now)
     known.record("acme", alice("staff"), issued_at=None)

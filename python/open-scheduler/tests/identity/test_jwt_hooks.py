@@ -30,6 +30,7 @@ from open_scheduler.hooks import (
     Credential,
     CredentialHook,
     CredentialsExpiry,
+    LastKnownGroups,
     User,
     UserBatchLookup,
     UserLookup,
@@ -304,6 +305,33 @@ def test_a_subclass_given_users_has_the_user_lookups_and_its_own_rules(db: Datab
     app = create_app(db, with_users, plugins=[IcsPlugin()], load_entry_points=False, run_jobs=False)
     plugins = TestClient(app).get("/v1/plugins", headers={"Authorization": f"Bearer {token(keys)}"}).json()
     assert "ics" in {plugin["name"] for plugin in plugins}
+
+
+class OwnDirectory(JwtHooks):
+    """A host with a directory of its own, which knows people better than their tokens do."""
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        return User(id=user_id, groups=("today",)) if user_id == "alice" else None
+
+
+def test_the_groups_last_known_come_from_the_tokens_unless_a_host_looks_people_up_itself(
+    db: Database, keys: Keys, clock: Clock
+) -> None:
+    users = KnownUsers(db, clock=clock.now)
+    users.record("acme", User(id="alice", groups=("staff",)), issued_at=None)
+    users.record("acme", User(id="bob", groups=("staff",)), issued_at=None)
+    clock.advance(48 * 3600)
+    ring = StaticKeys([pem(keys.rsa)])
+    plain = JwtHooks(settings(), keys=ring, users=users)
+    assert isinstance(plain, UserLookup) and isinstance(plain, LastKnownGroups)
+    assert plain.get_user("acme", "alice") == User(id="alice")  # too old for a right
+    assert plain.last_known_groups("acme", "alice") == ("staff",)
+    assert plain.last_known_groups("acme", "carol") is None
+    own = OwnDirectory(settings(), keys=ring, users=users)
+    assert isinstance(own, LastKnownGroups)
+    assert own.last_known_groups("acme", "alice") == ("today",)
+    assert own.last_known_groups("acme", "bob") is None
+    assert not isinstance(JwtHooks(settings(), keys=ring), LastKnownGroups)
 
 
 class Secrets:

@@ -167,8 +167,8 @@ class JwtHooks:
 
 
 class _UserLookups:
-    """What `JwtHooks` with `users` adds: the user lookups of M4 §12.4, M5 §12.5 and M6 §2.5, from `KnownUsers`. A
-    mixin after the hooks' class, so a subclass's own lookups come first."""
+    """What `JwtHooks` with `users` adds: the user lookups of M4 §12.4, M5 §12.5, M6 §2.5 and M8 §14.9, from
+    `KnownUsers`. A mixin after the hooks' class, so a subclass's own lookups come first."""
 
     users: KnownUsers | None
 
@@ -182,6 +182,13 @@ class _UserLookups:
 
     def get_users(self, tenant_id: str, user_ids: Collection[str]) -> Mapping[str, User]:
         return self._known.get_many(tenant_id, user_ids)
+
+    def last_known_groups(self, tenant_id: str, user_id: str) -> Collection[str] | None:
+        """Of the tokens; of the host's own lookup, in a subclass that has one: it knows people better."""
+        if type(self).get_user is _UserLookups.get_user:
+            return self._known.last_known_groups(tenant_id, user_id)
+        user = self.get_user(tenant_id, user_id)
+        return None if user is None else user.groups
 
     def forget_user(self, tenant_id: str, user_id: str) -> bool:
         return self._known.forget(tenant_id, user_id)

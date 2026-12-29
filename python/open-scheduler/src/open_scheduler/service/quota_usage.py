@@ -148,7 +148,7 @@ def usage_of(
     weigh quotas counted by share (M8 spec §4.4); `people` say the groups of whom it's for to quotas per group."""
     found: Usage = {}
     for quota in quotas:
-        groups = counted_groups(quota, booking, people)
+        groups = counted_groups(quota, [booking], people).get(booking.id)
         if subjects := booking_usage(quota, booking, calendars, tz, capacities=capacities, groups=groups):
             found[quota.id] = subjects
     return found
@@ -555,9 +555,9 @@ def recount(
     subjects: Collection[str] | None = None,
     since: date | None = None,
 ) -> int:
-    """Write what the active bookings among `bookings` use of `quota`, with today's calendars and, per group, today's
-    members, replacing their rows: only those of `subjects` if given, and only those dated `since` or later if given.
-    Returns how many bookings it counted. The caller holds the quota's lock."""
+    """Write what the active bookings among `bookings` use of `quota`, with today's calendars and, per group, the
+    members the host last knew, replacing their rows: only those of `subjects` if given, and only those dated `since`
+    or later if given. Returns how many bookings it counted. The caller holds the quota's lock."""
     workspace = s.get(Workspace, quota.workspace_id)
     assert workspace is not None  # a quota's workspace is a foreign key
     tz = zone(workspace.time_zone)
@@ -575,16 +575,16 @@ def recount(
         held = {a.resource_id for booking, _ in rows for a in booking.allocations}
         calendars = resource_calendars(s, held)
         capacities = _capacities(s, held) if spec.weight == "share" else None
+        items = [_booking_spec(booking, booking_type) for booking, booking_type in rows]
+        groups = counted_groups(spec, items, people)  # before their rows go, which may say it
         stale = delete(QuotaUsage).where(QuotaUsage.quota_id == quota.id, QuotaUsage.booking_id.in_(batch))
         if subjects is not None:
             stale = stale.where(QuotaUsage.subject.in_(list(subjects)))
         if since is not None:
             stale = stale.where(QuotaUsage.date >= since)
         s.execute(stale.execution_options(**_NO_SYNC))
-        for booking, booking_type in rows:
-            item = _booking_spec(booking, booking_type)
-            groups = counted_groups(spec, item, people)
-            found = booking_usage(spec, item, calendars, tz, capacities=capacities, groups=groups)
+        for (booking, _), item in zip(rows, items, strict=True):
+            found = booking_usage(spec, item, calendars, tz, capacities=capacities, groups=groups.get(item.id))
             kept = {
                 who: {day: amount for day, amount in days.items() if since is None or day >= since}
                 for who, days in found.items()

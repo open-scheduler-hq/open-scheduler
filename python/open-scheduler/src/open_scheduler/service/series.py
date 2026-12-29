@@ -87,7 +87,7 @@ from .context import (
 )
 from .convert import booking_out, series_out, workspace_out
 from .event_facts import Facts, facts, of_booking, of_series, pair
-from .person_groups import AskedGroups
+from .person_groups import AskedGroups, PersonGroups
 from .quota_usage import drop_usage, lock_booking_quotas, write_usage
 from .rule_read import SessionRead
 from .visibility import Visibility
@@ -638,6 +638,9 @@ class Series:
         s.flush()
         ensure_external_id_free(s, BookingSeries, external_id)
         knowns = [of_booking(s, b) for b in affected]
+        people = PersonGroups(self._ctx, s)
+        # The new dates take the old ones' place, also in the groups of someone the host knows nothing of any more.
+        counted = people.stored(template.booked_for, ids) if any(quota.per == "group" for quota in quotas) else {}
         _delete_bookings(s, affected)
         if cut is not None:
             until = local_date(cut, old_zone) - timedelta(days=1)
@@ -658,9 +661,10 @@ class Series:
             events.deleted(s, "booking", before, workspace_id=workspace_id, facts=pair(had, None))
         s.flush()
         planned = list(zip(occurrences, plans, strict=True))
-        return self._insert(
-            s, template, rule, time_zone, external_id, planned, resources, quotas, patch.on_conflict, excluded
-        )
+        with people.keeping(template.booked_for, {group for groups in counted.values() for group in groups}):
+            return self._insert(
+                s, template, rule, time_zone, external_id, planned, resources, quotas, patch.on_conflict, excluded
+            )
 
     def _insert(
         self,

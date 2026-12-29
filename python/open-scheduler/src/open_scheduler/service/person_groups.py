@@ -5,17 +5,26 @@ host's lookup fails, which refuses more; here it would let the booking past its 
 write, to be tried again (503 `quota.groups_unavailable`), and a host without `get_user` can't have such quotas (501
 `quota.groups_unsupported`). Only what such a quota counts asks (`counted_groups`): every other booking is written as if
 there were none.
+
+Old groups count: a host whose `get_user` gives only fresh ones, for the rights they give, answers the others through
+`last_known_groups`. Whoever the host knows nothing of any more keeps the groups their booking counts in, when it's
+changed or counted again; a new booking of theirs is in none.
 """
 
 import logging
-from collections.abc import Callable, Collection
+import uuid
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import NamedTuple, cast
+
+from sqlalchemy import select
 
 from ..engine import BookingSpec
 from ..engine.quotas import QuotaPer, QuotaSpec
 from ..errors import ServiceUnavailable, Unsupported
-from ..hooks import User, UserLookup, reserved_user_id
+from ..hooks import LastKnownGroups, User, UserLookup, reserved_user_id
+from ..storage.models import Booking, Quota, QuotaUsage
 from ..storage.tenant import OSSession
 from .context import Context, operation_running
 from .names import name_groups
@@ -25,6 +34,7 @@ __all__ = ["AskedGroups", "Counted", "PersonGroups", "counted_groups", "require_
 _log = logging.getLogger("open_scheduler.service")
 _GROUPS = "open_scheduler.person_groups"  # in the write's session: people's groups
 _NAMES = "open_scheduler.group_names"  # and the names of groups
+_KEPT = "open_scheduler.kept_groups"  # and the groups `PersonGroups.keeping` holds on to
 
 
 def _host(ctx: Context) -> object | None:
@@ -49,7 +59,7 @@ class _Failed:
 
 
 _FAILED = _Failed()
-_Answer = tuple[str, ...] | _Failed
+_Answer = tuple[str, ...] | _Failed | None  # None: someone the host knows nothing of
 
 
 class Counted(NamedTuple):
@@ -104,12 +114,59 @@ class PersonGroups:
     session (`AskedGroups`). The caller's own groups come with the request."""
 
     def __init__(self, ctx: Context, s: OSSession) -> None:
-        self._ctx = ctx
+        self._ctx, self._s = ctx, s
         self._groups: dict[str, _Answer] = s.info.setdefault(_GROUPS, {})
         self._names: dict[str, str | None] = s.info.setdefault(_NAMES, {})
+        self._kept: dict[str, tuple[str, ...]] = s.info.setdefault(_KEPT, {})
 
-    def of(self, user_id: str) -> tuple[str, ...]:
-        """The person's groups now; none for one the host doesn't know. 503 when the host couldn't say."""
+    def counted(self, bookings: Collection[BookingSpec]) -> dict[str, tuple[str, ...]]:
+        """The groups each of these bookings counts in, by its id: those of the person it's for. Of someone the host
+        knows nothing of, those it counts in as it's stored (`stored`): read before its usage is written again."""
+        found: dict[str, tuple[str, ...]] = {}
+        gone: dict[str, list[str]] = {}  # the bookings of each such person
+        for booking in bookings:
+            if booking.booked_for is None:
+                continue
+            groups = self.of(booking.booked_for)
+            if groups is None:
+                gone.setdefault(booking.booked_for, []).append(booking.id)
+            else:
+                found[booking.id] = groups
+        for user_id, ids in gone.items():
+            stored = self.stored(user_id, map(uuid.UUID, ids))
+            found |= {id: tuple(stored.get(id, self._kept.get(user_id, ()))) for id in ids}
+        return found
+
+    def stored(self, user_id: str | None, booking_ids: Iterable[uuid.UUID]) -> dict[str, set[str]]:
+        """The groups each of these bookings counts in as it's stored, in any quota per group, by its id: only of those
+        that are for this person there, so one the write gives to them has none, and neither does a new one."""
+        rows = self._s.execute(
+            select(QuotaUsage.booking_id, QuotaUsage.subject)
+            .join(Quota, Quota.id == QuotaUsage.quota_id)
+            .join(Booking, Booking.id == QuotaUsage.booking_id)
+            .where(Quota.per == QuotaPer.GROUP.value, Booking.booked_for == user_id, Booking.id.in_(list(booking_ids)))
+            .distinct()
+        )
+        found: dict[str, set[str]] = {}
+        for booking_id, group in rows:
+            found.setdefault(str(booking_id), set()).add(group)
+        return found
+
+    @contextmanager
+    def keeping(self, user_id: str | None, groups: Collection[str]) -> Generator[None]:
+        """New bookings of this person inside the block count in `groups`, if the host knows nothing of them: they
+        take the place of bookings that did, as the dates of a series do when it's moved."""
+        kept = {} if user_id is None else {user_id: tuple(sorted(groups))}
+        self._kept.update(kept)
+        try:
+            yield
+        finally:
+            for id in kept:
+                del self._kept[id]
+
+    def of(self, user_id: str) -> tuple[str, ...] | None:
+        """The person's groups, as the host last knew them; None for one it knows nothing of. 503 when it couldn't
+        say."""
         if user_id == self._ctx.user.id:
             return self._ctx.user.groups
         if user_id not in self._groups:
@@ -136,33 +193,54 @@ def _name(ctx: Context, group_ids: Collection[str], known: dict[str, str | None]
 
 
 def _ask(ctx: Context, user_id: str) -> _Answer:
-    """From `get_user`, whose answer comes with the groups; `get_users`' may be names only."""
+    """From `last_known_groups` if the host has it, else from `get_user`, whose answer comes with the groups;
+    `get_users`' may be names only. The answer is checked whatever the host says it is."""
     if reserved_user_id(user_id):  # the library's own: nobody
         return ()
-    lookup, tenant = require_group_lookup(ctx), ctx.tenant_id
+    host, tenant = require_group_lookup(ctx), ctx.tenant_id
     try:
-        user = cast(object, lookup.get_user(tenant, user_id))  # the host's answer, checked whatever it says it is
+        if isinstance(host, LastKnownGroups):
+            asked, answer = "last_known_groups", cast(object, host.last_known_groups(tenant, user_id))
+        else:
+            asked, answer = "get_user", cast(object, host.get_user(tenant, user_id))
     except Exception:
-        _log.exception("the host's get_user(%r, %r) failed; a quota per group needs the groups", tenant, user_id)
+        _log.exception("the host couldn't say the groups of %r in %r; a quota per group needs them", user_id, tenant)
         return _FAILED
-    if user is None:
-        return ()
-    if not isinstance(user, User) or user.id != user_id:
-        got = f"the user {user.id!r}" if isinstance(user, User) else f"a {type(user).__name__}"
-        _log.error("the host's get_user(%r, %r) answered %s; a quota per group needs it", tenant, user_id, got)
-        return _FAILED
-    return user.groups
-
-
-def counted_groups(quota: QuotaSpec, booking: BookingSpec, people: PersonGroups) -> tuple[str, ...] | None:
-    """The groups `booking_usage` needs to count `booking` in `quota`; None, asking nobody, when it needs none: for
-    another kind of quota, one without groups, a booking it doesn't count, or one for nobody."""
-    if (
-        quota.per is not QuotaPer.GROUP
-        or not quota.group_ids
-        or not booking.active
-        or booking.booked_for is None
-        or booking.booking_type_id not in quota.booking_type_ids
-    ):
+    if answer is None:
         return None
-    return people.of(booking.booked_for)
+    if asked == "get_user":
+        if not isinstance(answer, User) or answer.id != user_id:
+            got = f"the user {answer.id!r}" if isinstance(answer, User) else f"a {type(answer).__name__}"
+            _log.error("the host's get_user(%r, %r) answered %s; a quota per group needs it", tenant, user_id, got)
+            return _FAILED
+        answer = cast(object, answer.groups)
+    if (groups := _group_ids(answer)) is None:
+        got = type(answer).__name__
+        _log.error("the host's %s(%r, %r) gave a %s for the groups, not a list of ids", asked, tenant, user_id, got)
+        return _FAILED
+    return groups
+
+
+def _group_ids(answer: object) -> tuple[str, ...] | None:
+    """The answer as group ids, or None. A single string is refused, though Python would go through its letters."""
+    if isinstance(answer, str | bytes | Mapping) or not isinstance(answer, Collection):
+        return None
+    ids = tuple(cast("Collection[object]", answer))
+    return cast("tuple[str, ...]", ids) if all(isinstance(id, str) for id in ids) else None
+
+
+def counted_groups(
+    quota: QuotaSpec, bookings: Collection[BookingSpec], people: PersonGroups
+) -> dict[str, tuple[str, ...]]:
+    """The groups `booking_usage` needs to count these bookings in `quota`, by the booking's id. One it needs none for
+    is left out, and nobody is asked: for another kind of quota, one without groups, a booking it doesn't count, or
+    one for nobody."""
+    if quota.per is not QuotaPer.GROUP or not quota.group_ids:
+        return {}
+    return people.counted(
+        [
+            booking
+            for booking in bookings
+            if booking.active and booking.booked_for is not None and booking.booking_type_id in quota.booking_type_ids
+        ]
+    )

@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from open_scheduler.errors import RuleRejected
 from open_scheduler.schemas import (
@@ -29,7 +29,7 @@ from open_scheduler.schemas import (
 )
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage.models import QuotaGrant, QuotaUsage
-from open_scheduler_app.storage import UserRow
+from open_scheduler_app.storage import UserRow, writing
 
 from .conftest import World
 from .test_organization_admin import Acme, make_acme
@@ -107,6 +107,19 @@ def test_a_series_for_someone_else_counts_in_their_group(acme: Acme) -> None:
         assert used(ss, quota) == {"Imaging": 2, "Optics": 0}
         ss.series.update(made.id, SeriesPatch(booked_for=str(acme.bob.id)))
         assert used(ss, quota) == {"Imaging": 0, "Optics": 2}
+
+
+def test_a_disabled_member_keeps_counting_where_they_did(acme: Acme) -> None:
+    """The app's hooks know a disabled account as nobody."""
+    ours = acme.group("Imaging", acme.carol)
+    with acme.library(acme.alice) as ss:
+        quota, booking = lab(ss, ours)
+        made = ss.bookings.create(booking(8, 12, acme.carol))
+        with writing(acme.world.database) as s:
+            s.execute(update(UserRow).where(UserRow.id == acme.carol.id).values(disabled_at=at(0)))
+        ss.bookings.update(made.id, BookingPatch(end=at(11)))
+        assert ss.quotas.recompute(quota.id, QuotaRecomputeIn()).bookings == 1
+        assert used(ss, quota) == {"Imaging": 3}
 
 
 def test_a_group_deleted_in_the_app_leaves_the_quota_with_its_usage_and_its_grants(acme: Acme) -> None:

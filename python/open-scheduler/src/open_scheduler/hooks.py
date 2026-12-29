@@ -30,6 +30,7 @@ __all__ = [
     "CredentialsExpiry",
     "FoundPrincipal",
     "Hooks",
+    "LastKnownGroups",
     "NotificationPreferences",
     "PermissionHolders",
     "PrincipalSearch",
@@ -296,6 +297,16 @@ class UserLookup(Protocol):
     signed in when a calendar app fetches one; without it, the `ics` plugin leaves itself out."""
 
     def get_user(self, tenant_id: str, user_id: str) -> User | None: ...
+
+
+@runtime_checkable
+class LastKnownGroups(Protocol):
+    """An optional host method (M8 spec §14.9), beside `get_user`: the groups the user was in when the host last heard
+    of them, however long ago; None for someone it knows nothing of (any more). Only quotas per group ask it, to count
+    a booking. For a host whose `get_user` gives groups only while they're fresh, because they give rights: a limit
+    takes something away, so old groups are nearer to the truth than none. Without it, `get_user`'s groups count."""
+
+    def last_known_groups(self, tenant_id: str, user_id: str) -> Collection[str] | None: ...
 
 
 @runtime_checkable

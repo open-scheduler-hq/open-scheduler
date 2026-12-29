@@ -9,6 +9,7 @@ and read calendar feeds as their owner (M4 §12.4), through the hooks' `get_user
   changed, or that time is up. A failed write is logged and never raised: it must not fail the request.
 - `get` answers the user while `seen_at` is within `max_age` (90 days; None: always); their groups count for
   `groups_max_age` (24 hours) after it, as long as a token of the day could still be in use.
+- `last_known_groups` answers the groups of the record whatever its age, only to count against a limit (M8 §14.9).
 - After its first write of each day (UTC), a process deletes the records not seen within `max_age`, in every tenant;
   `prune()` does it on demand.
 
@@ -172,6 +173,14 @@ class KnownUsers:
                     kept = tuple(cast(list[str], groups)) if fresh else ()
                     found[cast(str, user_id)] = User(id=user_id, display_name=name, groups=kept)
         return found
+
+    def last_known_groups(self, tenant_id: str, user_id: str) -> tuple[str, ...] | None:
+        """The groups of the newest token seen, however old, while there is a record; None without one. For counting
+        against a limit (M8 spec §14.9), never for a right: `get` answers those."""
+        query = select(_TABLE.c.groups).where(_TABLE.c.tenant_id == tenant_id, _TABLE.c.user_id == user_id)
+        with self._db.engine.connect() as connection:
+            groups = connection.execute(query).scalar_one_or_none()
+        return None if groups is None else tuple(cast(list[str], groups))
 
     # --- forgetting and pruning ------------------------------------------------------------------------------------
 
