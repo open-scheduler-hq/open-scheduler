@@ -27,7 +27,8 @@ def printed(tag: str, changelog: Path) -> str:
     assert "[Unreleased]:" not in notes and "keepachangelog.com" not in notes  # not the file's intro or links
     relative = re.findall(r"\]\((?!https?://|#|mailto:)([^)]+)\)", notes)
     assert relative == [], f"a release's page has no repository to resolve these against: {relative}"
-    assert "\n  " not in notes, "each list item on one line"
+    indented = re.findall(r"^ {2,}(?![-*+] |\d+[.)] ).*", re.sub(r"(?ms)^```.*?^```$", "", notes), re.MULTILINE)
+    assert indented == [], f"each list item on one line, a list's inside it too: {indented}"
     return notes
 
 
@@ -95,6 +96,25 @@ A candidate. See [the guide](docs/guide.md#install), [the API](openapi.json) and
 [0.2.0-rc.1]: https://github.com/open-scheduler-hq/open-scheduler/compare/v0.1.0...v0.2.0-rc.1
 [0.1.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0
 """
+
+
+def test_an_item_may_hold_a_list_and_a_block_of_code_its_lines_indented(tmp_path: Path) -> None:
+    """The check of every release's text took a list inside an item for wrapped lines, so the changelog had none."""
+    changelog = """## [0.1.0]
+
+- One, with parts of
+  its own:
+  - the first,
+    wrapped;
+  1. another.
+
+```sh
+docker compose up -d \\
+  --build
+```
+"""
+    notes = printed("v0.1.0", write(tmp_path, changelog))
+    assert "- One, with parts of its own:\n  - the first, wrapped;\n  1. another.\n" in notes
 
 
 @pytest.mark.parametrize("tag", ["v0.2.0-rc.1", "v0.2.0rc1"])
