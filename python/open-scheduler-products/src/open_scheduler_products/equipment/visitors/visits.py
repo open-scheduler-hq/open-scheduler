@@ -6,6 +6,7 @@ note are kept.
 `requested`, unless neither the link nor the category asks for approval and the address was confirmed; no rule is ever
 overridden. What the engine refuses comes back as the codes of `shown.plain_issue`."""
 
+import re
 import unicodedata
 import uuid
 from collections.abc import Generator, Iterable, Sequence
@@ -14,6 +15,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Final, Literal
 
+import idna
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from pydantic_core import PydanticCustomError
 from sqlalchemy import ColumnElement, func, select
@@ -66,6 +68,7 @@ CLIENT_ASKS: Final = 10  # an hour, from one client
 ADDRESS_EMAILS: Final = 3  # an hour, to one address
 ADDRESS_AHEAD: Final = 5  # bookings not over yet, for one address
 KEY_LENGTH: Final = 320  # `osp_products_visit.email_key`
+LABEL: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")  # between a domain name's dots
 HOUR: Final = timedelta(hours=1)
 UNCONFIRMED: Final = timedelta(hours=24)
 KEPT: Final = timedelta(days=30)  # after the booking ends
@@ -165,19 +168,39 @@ def _one_line(value: str) -> str:
     return value
 
 
+def _letters(email: str) -> str:
+    """Whose an address is: letter for letter, apart from upper and lower case. Only the same person sees, cancels or
+    deletes what was asked for with it."""
+    return email.strip().lower()
+
+
 def _key(email: str) -> str:
-    """The address as it's compared: `Vera@…`, or one in wide letters, is `vera@…`. `vera+1@…` is another, though both
-    may reach one mailbox: who means it always finds one more, so what holds a person is the approver, not a count."""
-    return unicodedata.normalize("NFKC", email.strip()).casefold()
+    """The address as the emails to it are counted: one in wide letters is `vera@…` too. **For counting alone**: that
+    and `straße@…` may be other people's mailboxes than `vera@…` and `strasse@…` (`_letters`). `vera+1@…` counts as
+    another, though both may reach one mailbox: who means it always finds one more, so what holds a person is the
+    approver, not a count. Whoever has the same letters has the same key."""
+    return unicodedata.normalize("NFKC", _letters(email)).casefold()
+
+
+def _a_domain(value: str) -> bool:
+    """A domain name with a dot: letters, digits and hyphens. One in other letters than ours is as IDNA 2008 allows it,
+    which is how an email's envelope has it; as `xn--…` any works."""
+    if not value.isascii():
+        try:
+            value = idna.encode(unicodedata.normalize("NFC", value.lower()), uts46=False).decode("ascii")
+        except (idna.IDNAError, UnicodeError):
+            return False
+    labels = value.split(".")
+    return len(value) <= 253 and len(labels) > 1 and all(LABEL.fullmatch(label) for label in labels)
 
 
 def _an_email(value: str) -> str:
-    """An address as people write them: what stands before the @ and a domain with a dot, none of them odd enough to add
-    a second recipient or a header; and one that fits its column as it's compared, which can be longer."""
+    """An address as people write them: what stands before the @, not odd enough to add a second recipient or a header,
+    and a domain name; and one that fits its column as it's counted, which can be longer. `?`, `&` and `%` may stand
+    before the @: who makes a link of an address encodes it."""
     local, at, domain = value.rpartition("@")
-    odd = any(c.isspace() or not c.isprintable() or c in '<>()[]\\,;:"@' for c in local + domain)
-    dots = "." in domain and all(domain.split("."))
-    if not at or not local or len(local) > 64 or odd or not dots or len(_key(value)) > KEY_LENGTH:
+    odd = any(c.isspace() or not c.isprintable() or c in '<>()[]\\,;:"@' for c in local)
+    if not at or not local or len(local) > 64 or odd or not _a_domain(domain) or len(_key(value)) > KEY_LENGTH:
         raise PydanticCustomError("value.invalid", "not an email address", {"reason": "not_an_email"})
     return value
 
@@ -331,11 +354,21 @@ def _book(session: SchedulerSession, s: OSSession, usable: Usable, visit: VisitR
     s.flush()
 
 
+def _one_person(visit: VisitRow, other: VisitRow) -> bool:
+    """Whether what is kept in `other` is the visit's visitor's too: everything with their address once they confirmed
+    it, wherever somebody typed it. An address nobody confirmed may be anyone's, so then it's this visit alone."""
+    if visit.id == other.id:
+        return True
+    if visit.confirmed_at is None or visit.email is None or other.email is None:
+        return False
+    return _letters(visit.email) == _letters(other.email)
+
+
 def _guest_of(s: OSSession, visit: VisitRow) -> uuid.UUID | None:
     """Whom the address's earlier bookings were for."""
-    same = VisitRow.email_key == visit.email_key, VisitRow.confirmed_at.is_not(None), VisitRow.guest_id.is_not(None)
-    newest = select(VisitRow.guest_id).where(*same, VisitRow.id != visit.id).order_by(VisitRow.created_at.desc())
-    return s.scalars(newest.limit(1)).first()
+    alike = VisitRow.email_key == visit.email_key, VisitRow.confirmed_at.is_not(None), VisitRow.guest_id.is_not(None)
+    found = select(VisitRow).where(*alike, VisitRow.id != visit.id).order_by(VisitRow.created_at.desc())
+    return next((row.guest_id for row in s.scalars(found) if _one_person(visit, row)), None)
 
 
 def _ahead(session: SchedulerSession, s: OSSession, guest_id: uuid.UUID) -> int:
@@ -564,14 +597,6 @@ def _call_off(session: SchedulerSession, booking_id: uuid.UUID) -> None:
 # --- "Delete my data" -------------------------------------------------------------------------------------------------
 
 
-def _same_person(visit: VisitRow) -> ColumnElement[bool]:
-    """All that is kept of the visit's visitor: everything with their address once they confirmed it, wherever somebody
-    typed it. An address nobody confirmed may be anyone's, so then it's this visit alone."""
-    if visit.confirmed_at is None or visit.email_key is None:
-        return VisitRow.id == visit.id
-    return VisitRow.email_key == visit.email_key
-
-
 def _forgetting(session: SchedulerSession, s: OSSession, visits: Sequence[VisitRow]) -> dict[uuid.UUID, Forgetting]:
     """By their ids, what deleting the data of each one's visitor does now."""
     keys = {visit.email_key for visit in visits if visit.confirmed_at is not None and visit.email_key is not None}
@@ -582,8 +607,7 @@ def _forgetting(session: SchedulerSession, s: OSSession, visits: Sequence[VisitR
     bookings, now = _bookings_of(session, found.values()), session.now()
     answer: dict[uuid.UUID, Forgetting] = {}
     for visit in visits:
-        alone = visit.confirmed_at is None or visit.email_key is None
-        theirs = [visit] if alone else [row for row in found.values() if row.email_key == visit.email_key]
+        theirs = [row for row in found.values() if _one_person(visit, row)]
         out = sum((booking := bookings.get(row.id)) is not None and _is_out(booking) for row in theirs)
         ahead = sum(
             (booking := bookings.get(row.id)) is not None and not _is_out(booking) and _is_ahead(booking, now)
@@ -605,8 +629,10 @@ def forget(scheduler: Scheduler, opened: Opened) -> Forgotten:
 def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> tuple[Forgotten, list[str]]:
     """In the write that is running, with the ids of the visits whose data is gone. The rows are taken in one order, so
     that two of one person at once wait for each other."""
-    kept = select(VisitRow).where(_same_person(visit), VisitRow.name.is_not(None)).order_by(VisitRow.id)
-    rows = list(s.scalars(kept.with_for_update().execution_options(populate_existing=True)))
+    alike = VisitRow.id == visit.id if visit.email_key is None else VisitRow.email_key == visit.email_key
+    kept = select(VisitRow).where(alike, VisitRow.name.is_not(None)).order_by(VisitRow.id)
+    held = list(s.scalars(kept.with_for_update().execution_options(populate_existing=True)))
+    rows = [row for row in held if _one_person(visit, row)]
     if visit not in rows:
         raise VisitGone  # forgotten meanwhile
     bookings, gone = _bookings_of(session, rows), list[VisitRow]()

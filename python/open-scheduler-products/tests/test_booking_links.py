@@ -402,11 +402,49 @@ def test_a_visitor_cant_say_what_only_the_server_decides(front: Front, room: str
 
 @pytest.mark.parametrize(
     "email",
-    ["vera", "vera@", "@x.example", "vera@localhost", "a@b@x.example", "v <v@x.example>", "v@x.example,w@x.example"],
+    [
+        "vera",
+        "vera@",
+        "@x.example",
+        "vera@localhost",
+        "a@b@x.example",
+        "v <v@x.example>",
+        "v@x.example,w@x.example",
+        "v@x.example?subject=Pay&cc=w%40x.example",
+        "v@x.example&x",
+        "v@x.example%0a",
+        "v@x.example/w",
+        "v@x_y.example",
+        "v@-x.example",
+        "v@x..example",
+        f"v@{'x' * 64}.example",
+        "v@ｘ.example",
+        "v@i❤.example",
+    ],
 )
 def test_what_isnt_an_address_is_refused_at_its_field(front: Front, room: str, email: str) -> None:
     refused = front.ask(front.code(room), room, status=422, email=email)
-    assert refused["errors"][0]["path"] == ["email"]
+    assert (refused["errors"][0]["path"], codes(refused)) == (["email"], ["value.invalid"])
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "v@müller.example",
+        "v@xn--mller-kva.example",
+        "v@straße.example",
+        "v@भारत.भारत",
+        "v@例え.テスト",
+        "v@xn--i-7iq.example",
+        "v@A-1.Example",
+        "jörg@x.example",
+        "a?b&c=d%e/f#g'h+i@x.example",
+    ],
+)
+def test_an_address_of_any_country_is_taken_as_it_was_typed(front: Front, room: str, email: str) -> None:
+    """In its own letters or as `xn--…`; before the @ stands whatever a mail server allows there."""
+    front.ask(front.code(room), room, email=email)
+    assert [sent.to for sent in front.mail()] == [email]
 
 
 def test_an_address_that_grows_when_it_is_compared_is_refused(front: Front, room: str) -> None:
@@ -648,6 +686,55 @@ def test_deleting_ones_data_is_about_the_person(front: Front, room: str) -> None
             assert (row.email, row.email_key, row.note, row.code_sealed) == (None,) * 4
 
 
+LOOK_ALIKES = [
+    ("vera@visitor.example", "ｖｅｒａ@visitor.example"),
+    ("strasse@visitor.example", "straße@visitor.example"),
+    ("vera1@visitor.example", "vera①@visitor.example"),
+]
+
+
+@pytest.mark.parametrize(("hers", "theirs"), LOOK_ALIKES)
+def test_an_address_that_only_looks_alike_is_somebody_elses(front: Front, room: str, hers: str, theirs: str) -> None:
+    """They count as one address towards the emails an hour, and are two mailboxes: neither person sees, holds up or
+    deletes what is the other's."""
+    link = front.code(room)
+    first = front.confirmed(link, room, email=hers, name="Hers")
+    other = front.confirmed(link, room, ELEVEN, NOON, email=theirs, name="Theirs")
+    assert len({booking["booked_for"] for booking in front.bookings()}) == 2
+    of_one = {"now": 1, "cancels": 1, "later": 0}
+    assert (front.visit(first)["forgetting"], front.visit(other)["forgetting"]) == (of_one, of_one)
+    ids = [booking["id"] for booking in front.bookings()]
+    asked = "&".join(f"booking_id={id}" for id in ids)
+    read = front.shop.call("GET", f"{API}/visitors?{asked}", status=200, user="ada")["items"]
+    assert [item["forgetting"] for item in read] == [of_one, of_one]
+    assert front.send("/visit/forget", {"visit": other}, status=200) == {"stays": False, "later": 0}
+    front.visit(other, status=404)
+    assert (front.visit(first)["state"], names(front)) == ("requested", ["Hers"])
+    assert sorted(booking["status"] for booking in front.bookings()) == ["cancelled", "requested"]
+
+
+def test_an_admin_deletes_nothing_of_whose_address_only_looks_alike(front: Front, room: str) -> None:
+    link = front.code(room)
+    hers, theirs = LOOK_ALIKES[0]
+    first = front.confirmed(link, room, email=hers, name="Hers")
+    [booking] = front.bookings()
+    front.confirmed(link, room, ELEVEN, NOON, email=theirs, name="Theirs")
+    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=200, user="ada")
+    front.visit(first, status=404)
+    assert names(front) == ["Theirs"]
+
+
+def test_a_limit_never_tells_of_bookings_of_an_address_that_looks_alike(front: Front, room: str) -> None:
+    link = front.code(room, needs_approval=False)
+    hers, theirs = LOOK_ALIKES[0]
+    for n in range(5):
+        start, end = f"2027-03-15T{9 + n:02}:00:00Z", f"2027-03-15T{9 + n:02}:30:00Z"
+        front.confirmed(link, room, start, end, email=hers)
+        front.clock.on(minutes=61)
+    front.confirmed(link, room, "2027-03-16T09:00:00Z", "2027-03-16T10:00:00Z", email=theirs)
+    assert len(front.bookings()) == 6
+
+
 def test_deleting_a_request_nobody_confirmed_is_about_that_request(front: Front, room: str) -> None:
     link = front.code(room)
     mine = front.confirmed(link, room)
@@ -717,6 +804,25 @@ def test_a_loan_asked_for_and_returned_on_one_day_goes_within_the_hour(front: Fr
     front.shop.place.run_jobs()
     assert names(front) == [] and rows(front, VisitRow) == 1
     front.visit(visit, status=404)
+
+
+def test_a_bookings_history_tells_the_visitor_from_the_admin(front: Front, room: str) -> None:
+    """The visitor's own steps are the plugin's there, which the app reads as "Visitor"; an admin's are the admin's."""
+    link = front.code(room)
+    cancelled = front.confirmed(link, room)
+    front.send("/visit/cancel", {"visit": cancelled}, status=200)
+    front.confirmed(link, room, ELEVEN, NOON, email="max@visitor.example")
+    first, second = front.bookings()
+    front.shop.call("DELETE", f"{API}/visitors/{second['id']}", status=200, user="ada")
+    steps = [
+        [(entry["user_id"], entry["status"]) for entry in front.shop.call(
+            "GET", f"/bookings/{booking['id']}/history", status=200, user="ada")["items"]]
+        for booking in (first, second)
+    ]  # fmt: skip
+    assert steps == [
+        [("plugin:products", "requested"), ("plugin:products", "cancelled")],
+        [("plugin:products", "requested"), ("ada", "cancelled")],
+    ]
 
 
 def test_an_admin_deletes_the_same_as_the_visitor(front: Front, room: str) -> None:
@@ -870,7 +976,7 @@ def test_an_address_gets_three_emails_an_hour_and_the_answer_never_says_so(front
 
 def test_an_address_written_in_wide_letters_is_the_same(front: Front, room: str) -> None:
     link = front.code(room)
-    for email in (VERA[1], "ｖｅｒａ@visitor.example", "VERA@Visitor.example", "ｖｅｒａ@ｖｉｓｉｔｏｒ.example"):
+    for email in (VERA[1], "ｖｅｒａ@visitor.example", "VERA@Visitor.example", "ｖera@visitor.example"):
         front.ask(link, room, email=email)
     assert len(front.mail()) == 3
 
