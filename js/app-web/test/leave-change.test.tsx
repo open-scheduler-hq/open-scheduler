@@ -310,6 +310,35 @@ describe('on the leave’s own page', () => {
     expect(screen.queryByRole('button', { name: 'Cancel leave' }) !== null).toBe(may);
   });
 
+  // Only one's own approved leave: a request can be withdrawn, and HR has nobody to ask.
+  const COMING = { ...APPROVED, id: 'b-coming', series_id: 's-1' };
+  const ASKED: [string, Options, string | null][] = [
+    ['cancelling, where it can still be changed', { bookings: [STARTED] }, 'Ask HR to cancel this'],
+    ['both, where it has started and can’t', { bookings: [STARTED], allowed: [] }, 'Ask HR to change this'],
+    ['both, where the server allows neither', { bookings: [COMING], allowed: ['update'] }, 'Ask HR to change this'],
+    ['nothing they can do themself', { bookings: [APPROVED] }, null],
+    ['no request', { allowed: [] }, null],
+    ['nothing of leave that is cancelled', { bookings: [{ ...STARTED, status: 'cancelled' }], allowed: [] }, null],
+    ['nothing as HR', { bookings: [STARTED], held: HR }, null],
+    ['nothing of a colleague’s leave', { bookings: [BEN], allowed: [] }, null],
+  ];
+  it.each(ASKED)('says to ask HR for %s', async (_, options, said) => {
+    const id = (options.bookings?.[0] ?? WAITS).id;
+    for (const address of [`/o/a/bookings/${id}`, `/o/a/leave?booking=${id}`]) {
+      const view = renderApp(address, world(options));
+      expect(await screen.findByText('Leave type')).toBeTruthy();
+      const details = within(screen.getByRole(address.includes('?') ? 'dialog' : 'main'));
+      expect(details.queryByText(/^Ask HR/)?.textContent ?? null).toBe(said);
+      view.unmount();
+    }
+  });
+
+  it('says so in German, also of leave HR entered before they had an account', async () => {
+    const entered = { ...STARTED, booked_for: null };
+    renderApp('/o/a/bookings/b-started', world({ bookings: [entered], language: 'de' }));
+    expect(await screen.findByText('Zum Stornieren bitte an die Personalabteilung wenden')).toBeTruthy();
+  });
+
   it('keeps the page while it reads the leave again, and the focus on “Change”', async () => {
     renderApp('/o/a/bookings/b-waits', world());
     const form = await open();

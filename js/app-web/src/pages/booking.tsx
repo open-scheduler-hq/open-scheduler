@@ -161,13 +161,32 @@ function BookingView(props: {
     state.reload();
     bookingChanged(result, id);
   };
-  // One's own leave that has started is HR's to cancel, as on My leave: it would give back days already taken.
-  const forHr =
+  // One's own approved leave is HR's to change where one can't, as on My leave; also leave HR entered before one had an
+  // account. Once it has started, only HR cancels it: that would give back days already taken.
+  const isTheirs =
+    booking?.booked_for === session.user.id ||
+    booking?.resources.some((item) => data?.names.accountOf(item.resource_id) === session.user.id) === true;
+  const hrDecides =
     personless &&
     booking?.status === 'confirmed' &&
-    booking.booked_for === session.user.id &&
-    Date.parse(booking.start) <= Date.now() &&
+    isTheirs &&
     shell?.shown.some((item) => item.workspace === booking.workspace_id && item.bookOthers) !== true;
+  const forHr = hrDecides && Date.parse(booking.start) <= Date.now();
+  const canCancel =
+    (booking?.status === 'requested' || booking?.status === 'confirmed') &&
+    !booking.returned_at &&
+    !forHr &&
+    (data?.allowed == null || data.allowed.includes('cancel'));
+  const change =
+    booking &&
+    data &&
+    productChangeButton(product, data.allowed, zone, {
+      organization: org,
+      booking,
+      nameOf: data.names.resource,
+      onChanged: now,
+      onStale: () => now(null, null),
+    });
   const facts = booking && data && (
     <>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
@@ -190,6 +209,12 @@ function BookingView(props: {
         }
       />
       <Described item={booking} names={data.names} organization={org} personless={personless} />
+      {/* Where the button would be missed: whom to ask. */}
+      {hrDecides && !canCancel && (
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {t(change ? 'app.leave.home.askHrCancel' : 'app.leave.home.askHr')}
+        </Typography>
+      )}
     </>
   );
   const actions = booking && data && (
@@ -206,19 +231,8 @@ function BookingView(props: {
         // The answer's version is newer than what was read: the next stage may be the reader's too, or not.
         waits={booking !== read}
         canDecide={booking.status === 'requested' && data.allowed?.includes('approve') === true}
-        canCancel={
-          (booking.status === 'requested' || booking.status === 'confirmed') &&
-          !booking.returned_at &&
-          !forHr &&
-          (data.allowed === null || data.allowed.includes('cancel'))
-        }
-        change={productChangeButton(product, data.allowed, zone, {
-          organization: org,
-          booking,
-          nameOf: data.names.resource,
-          onChanged: now,
-          onStale: () => now(null, null),
-        })}
+        canCancel={canCancel}
+        change={change}
         decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
         onDecided={(_, result) => {
           now(result as Booking, null);
