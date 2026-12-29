@@ -549,19 +549,58 @@ test('a year wider than the screen opens on its first day, whichever view was th
     await page.waitForTimeout(600);
     expect((await onScreen(page))[0], `after the ${view}`).toBe('2026-01-01 00:00');
   }
-  // Scrolled on, Today and Back open the period anew, as in the other views.
-  for (const [name, first] of [
-    ['today', '2026-01-01'],
-    ['back', '2025-01-01'],
-  ] as const) {
-    await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
-      node.scrollLeft += 300;
-    });
-    await page.waitForTimeout(300);
-    await control(page, name).click();
-    await opensOn(page, first);
-  }
+  // Scrolled on, Back opens the year before on its first day.
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft += 300;
+  });
+  await page.waitForTimeout(300);
+  await control(page, 'back').click();
+  await opensOn(page, '2025-01-01');
 });
+
+test('Today in a year wider than its element shows today, wherever the year was scrolled to', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.clock.setFixedTime(new Date('2026-12-30T10:00:00Z'));
+  await open(page, 'locale=en&view=year');
+  await opensOn(page, '2026-01-01');
+  await listen(page);
+  await control(page, 'today').click();
+  await showsAllOf(page, '2026-12-30');
+  // The page hears the year's first day, as ever, and what is on screen.
+  const change = await lastView(page);
+  expect([change?.date, change?.end.toISOString()]).toEqual(['2026-01-01', '2026-12-31T23:00:00.000Z']);
+  expect(change?.visibleEnd.getTime()).toBeGreaterThan(Date.parse('2026-12-30T12:00:00Z'));
+  // Again where it stands already, and from a year before.
+  await control(page, 'today').click();
+  await showsAllOf(page, '2026-12-30');
+  await expect(title(page)).toHaveText('2026');
+  await control(page, 'back').click();
+  await opensOn(page, '2025-01-01');
+  await control(page, 'today').click();
+  await showsAllOf(page, '2026-12-30');
+  // Month after it is today's month.
+  await control(page, 'view').selectOption('month');
+  await showsAllOf(page, '2026-12-30');
+});
+
+for (const width of [390, 1000, 1600]) {
+  test(`no view says an error in the console as it goes to another, ${width} px wide`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, 'locale=en&view=year');
+    const element = page.locator('os-timeline');
+    const views = ['day', 'year', 'week', 'year', 'month', 'day', 'week', 'month', 'week', 'day', 'month', 'year'];
+    for (const view of views) {
+      await element.evaluate((node, value) => node.setAttribute('view', value), view);
+      await page.waitForTimeout(400);
+      expect(errors, `to the ${view}`).toEqual([]);
+    }
+  });
+}
 
 /** The week's days are as wide as a week's days are, and all of `day` is on screen. */
 async function aWeekWith(page: Page, day: string): Promise<void> {

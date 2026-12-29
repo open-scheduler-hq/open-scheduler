@@ -78,6 +78,16 @@ export function opensAt(period: Range, days: readonly Date[], fits: number): Dat
   return new Date(Math.max(start.getTime(), Math.min(wanted.getTime(), ...times)));
 }
 
+/**
+ * The first day to show of `year` where `fits` days are on screen, the last one perhaps in part, for `day` to be among
+ * them: as `opensAt` has it, and no further on than the axis scrolls, which ends with the year.
+ */
+export function yearShows(year: Range, day: Date, fits: number): Date {
+  const furthest = addDays(year.end, -Math.ceil(fits));
+  const first = opensAt(year, [day], Math.floor(fits));
+  return new Date(Math.max(year.start.getTime(), Math.min(first.getTime(), furthest.getTime())));
+}
+
 /** The hours after the one that matters that a day shows with it, where they fit: about a working day. */
 const HOURS_ON = 8;
 

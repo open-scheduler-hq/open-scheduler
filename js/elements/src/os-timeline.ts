@@ -153,6 +153,7 @@ import {
   visibleRange,
   weekHeader,
   withPeriod,
+  yearShows,
 } from './range';
 import { inDays, inWholeDays, opensOn, type Resolution, rangeAt, rangesHtml, resolutionFor, tailsHtml } from './ranges';
 import { type Ground, nearer, pixels, type Span } from './reach';
@@ -1620,9 +1621,9 @@ export class OsTimeline extends HTMLElement {
   /**
    * Shows `range` in `view`, scrolled to its start, or on to `around` (`#opensAt`): the day the range was taken around,
    * which a year, opening on its first day, keeps for the view after it. A year spans its twelve months without infinite
-   * scrolling.
+   * scrolling; one wider than the axis opens as far on as `shows` needs, if that's given.
    */
-  #go(view: View, range: Range, around?: Date): void {
+  #go(view: View, range: Range, around?: Date, shows?: Date): void {
     const scheduler = this.#scheduler;
     if (!scheduler) return;
     if (view === 'year' && around) this.#yearAround = around;
@@ -1637,7 +1638,9 @@ export class OsTimeline extends HTMLElement {
     this.#shareWeek(scheduler);
     const start = this.#opensAt(range, around);
     if (yearly) scheduler.setTimeSpan(range.start, range.end);
-    void this.#scrollTo(start); // a year wider than the axis too: it would stand where the view before was scrolled to
+    // A year wider than the axis too: it would stand where the view before was scrolled to.
+    const days = scheduler.timeAxisSubGrid.element.clientWidth / scheduler.tickSize;
+    void this.#scrollTo(yearly && shows ? yearShows(range, shows, days) : start);
     this.#visible = { start, end: range.end };
     const inside = around && around >= range.start && around < range.end; // not after another first day of the week
     const read = covers(this.#loaded, range); // its opening hours are known already
@@ -1684,7 +1687,7 @@ export class OsTimeline extends HTMLElement {
   /** Today: the period of the view that holds today, in the display zone. */
   #today(): void {
     const now = this.#now();
-    this.#go(this.#view, visibleRange(this.#view, now, this.#weekStart()), now);
+    this.#go(this.#view, visibleRange(this.#view, now, this.#weekStart()), now, now);
     void this.#session.requestLoad('range');
   }
 

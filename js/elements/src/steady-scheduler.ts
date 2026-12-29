@@ -6,6 +6,9 @@ const SCREENS_READY = 5;
 /** A screen counts as at least a 4K one, in px: a window may be moved from a laptop to one while its days are open. */
 const WIDE_SCREEN = 3840;
 
+/** The ticks of an axis, at most: beyond 10,000 Bryntum takes it for a mistake and says so in the console. */
+const MOST_TICKS = 9000;
+
 /**
  * Bryntum's scheduler, whose days stay where they are as its element gets another width. With infinite scroll Bryntum
  * has some days ready on either side of those shown, and once the scroll comes near the last of them it puts others
@@ -47,7 +50,16 @@ export class SteadyScheduler extends Scheduler {
  * screens, or zoomed out, is wider still.
  */
 function sizes(scheduler: Scheduler): { width: number; screen: number } {
-  const { availableSpace } = scheduler.timeAxisViewModel as unknown as { availableSpace: number };
+  const { availableSpace, tickSize, originalTickSize } = scheduler.timeAxisViewModel as unknown as {
+    availableSpace: number;
+    tickSize: number;
+    originalTickSize: number;
+  };
   const width = Math.max(availableSpace || 0, 1); // hidden, it has none
-  return { width, screen: Math.max(window.screen.width, window.screen.height, width, WIDE_SCREEN) };
+  const wide = Math.max(window.screen.width, window.screen.height, width, WIDE_SCREEN);
+  // Leaving the year, Bryntum counts the ticks ready by the width of the year's days for a moment: a few px, or the 3 px
+  // they are asked for, once they no longer fit the axis.
+  const tick = Math.min(tickSize, originalTickSize);
+  const most = tick > 0 ? (MOST_TICKS * tick - width) / (2 * SCREENS_READY) : wide;
+  return { width, screen: Math.max(width, Math.min(wide, most)) };
 }

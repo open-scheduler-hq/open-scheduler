@@ -499,7 +499,9 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
   `bufferThreshold`), so an axis that gets three times as wide is near its end all at once, and `maintainVisibleStart`
   then scrolls to a place the elements aren't long enough for yet: the view lands months away. Our `SteadyScheduler`
   answers both settings by the screen's size, which stays as a window is dragged, so another width never moves the span.
-  A window moved to another screen changes that size too, so every screen counts as at least 3,840 px wide. As a class
+  A window moved to another screen changes that size too, so every screen counts as at least 3,840 px wide. Beyond
+  10,000 ticks Bryntum logs "Configured date range will result in a too long time axis…": five such screens of the
+  year's 3 px days, on leaving the year, are more, so the screens ready are cut to what 9,000 ticks take. As a class
   of its own it isn't found by `bryntum.query('scheduler')`; `bryntum.query('scheduler', true)` takes subclasses too.
 - **A scheduler made while its element is hidden** (`display: none`) has one tick, stretched to the axis's width once
   it's shown (`tickSize` 1,105 px where the preset asks for 40), until the first `scrollToDate`.

@@ -14,6 +14,7 @@ import {
   weekHeader,
   weekNumber,
   withPeriod,
+  yearShows,
 } from '../src/range';
 
 const DAY = 86_400_000;
@@ -30,6 +31,25 @@ describe('visibleRange', () => {
     expect(visibleRange('week', day(2026, 12, 16), 1)).toEqual({ start: day(2026, 12, 14), end: day(2026, 12, 21) });
     expect(visibleRange('week', day(2026, 12, 16), 0)).toEqual({ start: day(2026, 12, 13), end: day(2026, 12, 20) });
     expect(visibleRange('week', day(2026, 12, 14), 1).start).toEqual(day(2026, 12, 14));
+  });
+});
+
+describe('yearShows', () => {
+  const year = { start: day(2026, 1, 1), end: day(2027, 1, 1) };
+
+  it('is the year’s start while the day and the week after it fit on screen, or the whole year does', () => {
+    expect(yearShows(year, day(2026, 6, 10), 236.5)).toEqual(day(2026, 1, 1));
+    expect(yearShows(year, day(2026, 12, 30), 365)).toEqual(day(2026, 1, 1));
+  });
+
+  it('is as far on as the day and the week after it need', () => {
+    // 236 days up to 6 October: 29 September and a week.
+    expect(yearShows(year, day(2026, 9, 29, 15), 236.5)).toEqual(day(2026, 2, 13));
+  });
+
+  it('is no further on than a scroll gets: the year ends where the axis does', () => {
+    expect(yearShows(year, day(2026, 12, 30), 236.5)).toEqual(day(2026, 5, 9)); // 237 days to the end
+    expect(yearShows(year, day(2026, 12, 31), 40)).toEqual(day(2026, 11, 22));
   });
 });
 
