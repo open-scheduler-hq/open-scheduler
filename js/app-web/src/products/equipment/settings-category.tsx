@@ -18,6 +18,7 @@ import { Rows } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { CheckboxField, SelectField } from '../../ui/field';
 import { Form } from '../../ui/form';
+import { KeepsUnsaved } from '../../ui/keeps-unsaved';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
 import { Last, SettingsColumns } from '../../ui/settings-columns';
@@ -76,7 +77,7 @@ function CategoryView(props: SettingsViewProps & { category: EquipmentCategory }
     read.reload();
   };
   return (
-    <>
+    <KeepsUnsaved>
       <BackTo to="?">{t('app.equipment.settings.allSettings')}</BackTo>
       <SettingsColumns>
         <div>
@@ -108,7 +109,7 @@ function CategoryView(props: SettingsViewProps & { category: EquipmentCategory }
           {type && <OwnItemsSection category={category} type={type} tree={props.tree} />}
         </Last>
       </SettingsColumns>
-    </>
+    </KeepsUnsaved>
   );
 }
 

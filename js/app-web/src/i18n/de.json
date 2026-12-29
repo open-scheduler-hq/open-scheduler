@@ -1887,6 +1887,7 @@
   "app.checklist.done": "(erledigt)",
   "app.checklist.dismiss": "Diese Liste ausblenden",
   "app.discard.no": "Weiter bearbeiten",
+  "app.discard.page": "Was Sie auf dieser Seite eingegeben haben, ist nicht gespeichert.",
   "app.discard.question": "Änderungen verwerfen?",
   "app.discard.yes": "Verwerfen",
   "app.editNamed": "{name} bearbeiten",

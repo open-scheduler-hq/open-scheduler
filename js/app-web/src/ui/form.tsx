@@ -25,6 +25,7 @@ import { Actions } from './actions';
 import { useEdits } from './edits';
 import { firstControl } from './focus';
 import { Notice } from './notice';
+import { useUnsaved } from './unsaved';
 
 /** What a field finds about itself before the form is sent: false when it holds no value yet, and then says so. */
 export type FieldCheck = () => boolean;
@@ -176,7 +177,11 @@ export function Form(props: {
     };
   }, []);
 
-  const { edited, listeners } = useEdits(form, props.onEdit);
+  // Its page may ask before a link drops what was entered. A form whose edits somebody listens to is theirs to ask for.
+  const page = useUnsaved();
+  const unsaved = props.onEdit ? null : page;
+  const { edited, listeners } = useEdits(form, props.onEdit ?? (unsaved ? () => unsaved.holds(form, true) : undefined));
+  useEffect(() => () => unsaved?.holds(form, false), [unsaved]);
 
   // `round` counts the refusals: each moves the focus.
   useEffect(() => {
@@ -211,6 +216,7 @@ export function Form(props: {
     setRefused(null);
     try {
       await props.onSubmit(data, submitter);
+      unsaved?.holds(form, false);
     } catch (error) {
       const found = problemOf(error);
       if (found.handled) return;

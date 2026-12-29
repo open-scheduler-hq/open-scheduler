@@ -45,6 +45,11 @@ const Question = styled('div')({
   '& > div': { marginLeft: 'auto' },
 });
 
+/** Whether a click on `link` opens it in a tab or window of its own, which leaves the page as it is. */
+export function opensApart(event: MouseEvent, link: HTMLAnchorElement): boolean {
+  return event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.target === '_blank';
+}
+
 export interface Leaving {
   /** Whether a question stands in the place of the buttons. */
   asked: boolean;
@@ -146,8 +151,7 @@ export function useLeaving(props: {
 
   const followed = (event: MouseEvent) => {
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
-    const apart = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link?.target === '_blank';
-    const discard = link && !apart ? heldFrom(link.href) : null;
+    const discard = link && !opensApart(event, link) ? heldFrom(link.href) : null;
     if (!link || !discard) return;
     event.preventDefault();
     event.stopPropagation();

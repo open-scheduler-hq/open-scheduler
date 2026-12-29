@@ -876,6 +876,63 @@ describe('a category’s limit per group', () => {
     expect(link.getAttribute('href')).toBe('/o/a/admin/groups');
   });
 
+  it('asks before the way to the groups drops what was entered on the page, in this form or in another', async () => {
+    const none = {
+      'GET /api/v1/me': () => json({ user: { id: 'u-alice', groups: [] }, tenant_admin: true, permissions: ADMIN }),
+      'GET /api/v1/principals': () => json([]),
+      'GET /api/app/v1/organization/groups': () => json({ items: [] }),
+    };
+    await open('?category=rt-instrument', world({ more: none }));
+    const persons = await section('Limit per person');
+    const link = async () => (await limit()).findByRole('link', { name: 'Make one under Groups' });
+    const asked = () => screen.queryByRole('dialog', { name: 'Discard your changes?' });
+    const typed = async () => ((await limit()).getByLabelText(HOURS) as HTMLInputElement).value;
+
+    fireEvent.change((await limit()).getByLabelText(HOURS), { target: { value: '40' } });
+    fireEvent.click(await link());
+    await waitFor(() => expect(asked()).not.toBeNull());
+    expect(within(asked() as HTMLElement).getByText('What you entered on this page isn’t saved.')).toBeTruthy();
+    fireEvent.click(within(asked() as HTMLElement).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(asked()).toBeNull());
+    expect(await typed()).toBe('40');
+    // A tab of its own drops nothing. (happy-dom would open it.)
+    const apart = await link();
+    apart.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    fireEvent.click(apart, { metaKey: true });
+    expect(asked()).toBeNull();
+
+    // What is saved is safe; what another form holds isn't.
+    fireEvent.change(persons.getByLabelText('Hours one person may book'), { target: { value: '10' } });
+    save(persons);
+    await waitFor(async () => expect((await section('Limit per person')).getByText('Saved.')).toBeTruthy());
+    fireEvent.change((await limit()).getByLabelText(HOURS), { target: { value: '' } });
+    save(await limit());
+    expect(await (await limit()).findByText('Nothing changed.')).toBeTruthy();
+    const rules = await section('Bookings');
+    fireEvent.click(rules.getAllByRole('checkbox')[0] as HTMLElement);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
+    fireEvent.click(await link());
+    await waitFor(() => expect(asked()).not.toBeNull());
+    fireEvent.click(within(asked() as HTMLElement).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Limit per group' })).toBeNull());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Groups' })).toBeTruthy();
+  });
+
+  it('leaves for the groups at once while nothing was entered, or it was sent off', async () => {
+    const none = {
+      'GET /api/v1/me': () => json({ user: { id: 'u-alice', groups: [] }, tenant_admin: true, permissions: ADMIN }),
+      'GET /api/v1/principals': () => json([]),
+      'GET /api/app/v1/organization/groups': () => json({ items: [] }),
+    };
+    await open('?category=rt-instrument', world({ more: none }));
+    for (const value of ['40', '']) fireEvent.change((await limit()).getByLabelText(HOURS), { target: { value } });
+    save(await limit());
+    expect(await (await limit()).findByText('Nothing changed.')).toBeTruthy();
+    fireEvent.click(await (await limit()).findByRole('link', { name: 'Make one under Groups' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Groups' })).toBeTruthy();
+  });
+
   it('says that one without groups limits nobody', async () => {
     await open('?category=rt-instrument', world({ quotas: [quotaOut({ ...STORED, group_ids: [] })], more: groups }));
     const form = await limit();

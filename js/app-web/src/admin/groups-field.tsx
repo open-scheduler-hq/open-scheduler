@@ -12,6 +12,7 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { useFormState } from '../ui/form';
 import { Notice } from '../ui/notice';
+import { useUnsaved } from '../ui/unsaved';
 import { type Principal, PrincipalsField } from './principals-field';
 
 const GROUPS = ['group'] as const;
@@ -47,6 +48,7 @@ export function GroupsField(props: {
   const { t } = useI18n();
   const { library } = useClients();
   const { edited } = useFormState();
+  const unsaved = useUnsaved();
   const { org = '' } = useParams();
   const { name, disabled = false, shown = true } = props;
   const nothing = useNothing(shown && props.groups.length === 0);
@@ -71,7 +73,10 @@ export function GroupsField(props: {
       />
       {nothing === 'noGroupYet' && (
         <Notice kind="info">
-          {t('app.quotas.noGroupYet')} <Link to={`/o/${org}/admin/groups`}>{t('app.quotas.makeGroup')}</Link>
+          {t('app.quotas.noGroupYet')}{' '}
+          <Link to={`/o/${org}/admin/groups`} onClick={unsaved?.followed}>
+            {t('app.quotas.makeGroup')}
+          </Link>
         </Notice>
       )}
       {chosen.map(({ id }) => (

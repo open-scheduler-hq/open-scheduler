@@ -126,6 +126,9 @@ const focusRow = useFocusRow(webhooks.data, statusLine);
   item. It stands beside the first one, not in its children.
 - **What stays a page:** something that shows much more than its form, where "Edit" opens the dialog; a page that is
   itself one form, such as the profile; steps with a preview, such as an import.
+- **A link in a page's own forms** that sends the reader elsewhere ("Make one under Groups" on a category's settings)
+  asks as well while something in them isn't saved: `KeepsUnsaved` (`src/ui/keeps-unsaved.tsx`) stands around the
+  forms, and the link takes `onClick={useUnsaved()?.followed}`.
 - **Titles and texts:** "New item" when adding, "Edit Laptop" when editing (`app.editNamed`), "Cancel" (`app.cancel`).
   An address that names something gone says so in the dialog (`gone`).
 
