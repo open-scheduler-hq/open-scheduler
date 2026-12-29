@@ -4,6 +4,7 @@ database is migrated with the test plugin `notes` (M4 spec §6), whose tables po
 import importlib.metadata
 import os
 import shutil
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -86,6 +87,20 @@ def postgres_url() -> Iterator[str]:
     admin.dispose()
 
 
+_LEFT: set[threading.Thread] = set()  # by the tests that failed for it
+
+
+def _no_worker_left() -> None:
+    """A worker nobody stops goes on in the database that the later tests share, and fails any of them. An app of
+    `create_app` starts one at its first request: a test passes `run_jobs=False`, or stops it."""
+    workers = [thread for thread in threading.enumerate() if thread.name == "open-scheduler-worker"]
+    left = [thread for thread in workers if thread not in _LEFT]
+    for thread in left:
+        thread.join(5)  # one that was told to stop
+    _LEFT.update(thread for thread in left if thread.is_alive())
+    assert not any(thread.is_alive() for thread in left), "the test left a worker running"
+
+
 @pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
 def db(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Database]:
     if request.param == "sqlite":
@@ -94,11 +109,13 @@ def db(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Database]:
         shutil.copy(template, path)
         database = Database(f"sqlite:///{path}")
         yield database
+        _no_worker_left()
         database.engine.dispose()
         return
     url: str = request.getfixturevalue("postgres_url")
     database = Database(url)
     yield database
+    _no_worker_left()
     with database.engine.begin() as connection:  # every table there is, the plugins' too, but not the histories
         names = [name for name in inspect(connection).get_table_names() if not name.endswith("alembic_version")]
         quoted = ", ".join(f'"{name}"' for name in names)

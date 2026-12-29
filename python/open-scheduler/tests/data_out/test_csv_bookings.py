@@ -183,7 +183,7 @@ def test_people_are_named_by_the_host_in_one_go_and_by_their_id_only_where_it_ha
             return {id: User(id=id, display_name=known[id]) for id in user_ids if id in known}
 
     hooks = Directory()
-    client = TestClient(create_app(db, hooks=hooks), headers={"X-User": "bob"})
+    client = TestClient(create_app(db, hooks=hooks, run_jobs=False), headers={"X-User": "bob"})
     w = week(client)
     for hour, whose in ((16, "nameless"), (17, "gone"), (18, "bob")):
         allocation = {"booking_type_id": w.lab.booking_type, "resources": [{"resource_id": w.lab.resource}]}
