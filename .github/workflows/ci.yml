@@ -4,6 +4,12 @@
 # Spring Boot example and the engine under compose); the app's image, its Compose files and its Helm chart; and the drift
 # checks. PostgreSQL has a workflow of its own (postgres.yml), each night. Actions are pinned to commit SHAs, with the
 # release they belong to in a comment.
+#
+# GitHub runs 20 jobs of an organization on its Free plan at once (docs.github.com/en/actions/reference/limits); the
+# others wait. So the long jobs are divided into parts, and there are 20 jobs that start at once: the long ones, the
+# lint and the app's image. The short jobs `need` the lint, only to come after those: they run whatever it finds, and
+# take the places that come free. A part more anywhere is a job that waits. In the Python jobs, the four cores of a
+# runner run four pytests (scripts/run_tests.py). tests/test_release_workflow.py checks that the parts are complete.
 name: CI
 
 on:
@@ -46,14 +52,14 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check . && uv run pyright
 
   python:
-    name: Python ${{ matrix.python }} · SQLite · ${{ matrix.suite }}
+    name: Python ${{ matrix.python }} · SQLite · ${{ matrix.part }} of 3
     runs-on: ubuntu-latest
-    timeout-minutes: 45 # the library takes up to 28 on a runner, the app 14: in a row they passed the limit
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.15"] # the oldest and the newest supported
-        suite: [library, app, plugins]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,36 +69,19 @@ jobs:
           version: ${{ env.UV_VERSION }}
           python-version: ${{ matrix.python }}
           enable-cache: true
-      - name: Library
-        if: matrix.suite == 'library'
+      - name: A third of the packages' tests, in four processes
         working-directory: python
-        run: uv run pytest open-scheduler/tests
-      - name: App
-        if: matrix.suite == 'app'
-        working-directory: python
-        run: uv run pytest open-scheduler-app/tests
-      - name: Template packs
-        if: matrix.suite == 'plugins'
-        working-directory: python
-        run: uv run pytest open-scheduler-products/tests
-      - name: AI plugin
-        if: matrix.suite == 'plugins'
-        working-directory: python
-        run: uv run pytest open-scheduler-ai/tests
-      - name: Demo host
-        if: matrix.suite == 'plugins'
-        working-directory: examples/fastapi
-        run: uv run pytest
+        run: uv run python ../scripts/run_tests.py --part ${{ matrix.part }}/3 --processes 4
 
   lowest:
     # What a host with older packages gets: the lowest versions the pyproject.toml files allow (`just test-lowest`).
-    name: Python 3.11 · lowest direct versions · ${{ matrix.suite }}
+    name: Python 3.11 · lowest direct versions · ${{ matrix.part }} of 3
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        suite: [library, app, plugins]
+        part: [1, 2, 3]
     env:
       UV_LOCKED: "0" # this job resolves anew, in its own checkout; the committed uv.lock holds the newest versions
     steps:
@@ -108,29 +97,41 @@ jobs:
         working-directory: python
         run: uv sync --resolution lowest-direct --python 3.11
       # Without the API references' checks that the versions here word otherwise: they're generated with the locked ones.
-      - name: Library
-        if: matrix.suite == 'library'
-        working-directory: python
-        run: uv run --no-sync pytest --ignore=open-scheduler/tests/test_openapi_drift.py open-scheduler/tests
-      - name: App
-        if: matrix.suite == 'app'
-        working-directory: python
-        run: uv run --no-sync pytest open-scheduler-app/tests
-      - name: Template packs
-        if: matrix.suite == 'plugins'
+      - name: A third of the packages' tests, in four processes
         working-directory: python
         run: >-
-          uv run --no-sync pytest
-          --deselect=open-scheduler-products/tests/test_openapi.py::test_the_committed_document_is_current
-          open-scheduler-products/tests
-      - name: AI plugin
-        if: matrix.suite == 'plugins'
-        working-directory: python
-        run: uv run --no-sync pytest open-scheduler-ai/tests
+          uv run --no-sync python ../scripts/run_tests.py --part ${{ matrix.part }}/3 --processes 4
+          --without open-scheduler/tests/test_openapi_drift.py
+          -- --deselect=open-scheduler-products/tests/test_openapi.py::test_the_committed_document_is_current
+
+  demo-host:
+    name: Examples · FastAPI (the demo host) · Python ${{ matrix.python }}
+    needs: lint
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.15"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      - name: FastAPI (examples/fastapi)
+        working-directory: examples/fastapi
+        run: uv run pytest
 
   examples:
     # No matrix: a matrix's Python would override each example's .python-version (3.14; Django 5.2 stops there).
     name: Examples · Django and Flask
+    needs: lint
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -150,6 +151,8 @@ jobs:
 
   js:
     name: TypeScript · Node 24
+    needs: lint
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -174,18 +177,22 @@ jobs:
         run: python3 ../scripts/third_party_notices.py --check
       - name: Types
         run: pnpm typecheck
-      - name: Unit tests (Vitest)
-        run: pnpm test
+      - name: Unit tests of the packages (Vitest), without the app's (the job below)
+        # Not the workspace's own `test` either, which runs every package's.
+        run: pnpm -r --if-present --filter '!@open-scheduler/app-web' --filter '!open-scheduler-js' test
       - name: Time zones (the core's conversion and grids, under four process zones)
         run: pnpm -C core test:zones
       - name: Build
         run: pnpm build
 
-  js-late:
-    # Beside the job above, not in it: each takes up to 10 minutes on a slow runner, in a row they passed the limit.
-    name: TypeScript · the app's tests with late answers
+  js-app:
+    name: TypeScript · the app's tests, and with late answers · ${{ matrix.part }} of 2
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     defaults:
       run:
         working-directory: js
@@ -202,15 +209,24 @@ jobs:
           cache: pnpm
           cache-dependency-path: js/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: The app's tests again, its answers late (test/fake-api.ts), as on a slow connection
-        run: pnpm -C app-web test
+      - name: Half of the app's unit tests (Vitest)
+        run: pnpm -C app-web test --shard=${{ matrix.part }}/2
+      - name: The same again, its answers late (test/fake-api.ts), as on a slow connection
+        # After the step above even when it fails, so that one run reports on both.
+        if: ${{ !cancelled() }}
+        run: pnpm -C app-web test --shard=${{ matrix.part }}/2
         env:
           OS_TEST_LATE: "1" # each answer is as late in every run
 
   e2e:
-    name: End to end · Chromium, and touch and phones in WebKit
+    # In two halves, each on a demo host and sample data of its own.
+    name: End to end · Chromium, and touch and phones in WebKit · ${{ matrix.part }} of 2
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,32 +253,41 @@ jobs:
         run: pnpm build
       - name: Playwright against the demo host
         working-directory: js/e2e
-        run: pnpm exec playwright test
+        run: pnpm exec playwright test --shard=${{ matrix.part }}/2
       - name: Keep the report and the traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: |
             js/e2e/playwright-report
             js/e2e/test-results
           retention-days: 7
 
   app-e2e:
-    # In two halves of about the same time, each on an installation of its own: in a row they passed the limit.
+    # In five parts, each on an installation of its own, which the project `setup` makes first in each.
     name: App · end to end · ${{ matrix.browsers }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # a half takes up to 17 on a slow runner
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
-          - browsers: Chromium on a desktop
-            projects: --project=chromium
-            report: desktop
-          - browsers: German, phones (Chromium and WebKit) and Firefox
-            projects: --project=german --project=phone --project=mobile-safari --project=firefox
-            report: others
+          - browsers: Chromium on a desktop, 1 of 2
+            projects: --project=chromium --shard=1/2
+            report: desktop-1
+          - browsers: Chromium on a desktop, 2 of 2
+            projects: --project=chromium --shard=2/2
+            report: desktop-2
+          - browsers: German and Firefox
+            projects: --project=german --project=firefox
+            report: german-firefox
+          - browsers: phones (Chromium and WebKit), 1 of 2
+            projects: --project=phone --project=mobile-safari --shard=1/2
+            report: phones-1
+          - browsers: phones (Chromium and WebKit), 2 of 2
+            projects: --project=phone --project=mobile-safari --shard=2/2
+            report: phones-2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -306,7 +331,9 @@ jobs:
             python3 -m zipfile -l dist-products/open_scheduler_products-*.whl | grep -q "open_scheduler_products/$name.json"
           done
       - name: Playwright against the app (setup, the main flow, organizations, sign-in ways, emailed links)
-        run: just e2e-app ${{ matrix.projects }}
+        # As `just e2e-app`, which would first build the web app again.
+        working-directory: js/e2e
+        run: pnpm exec playwright test -c playwright.app.config.ts ${{ matrix.projects }}
       - name: Keep the report and the traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -319,6 +346,8 @@ jobs:
 
   engine-image:
     name: Engine image
+    needs: lint
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -382,6 +411,8 @@ jobs:
 
   deploy-files:
     name: Compose and Helm
+    needs: lint
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -402,6 +433,8 @@ jobs:
 
   ui-only:
     name: Pages · plain HTML against the engine, Django and Flask
+    needs: lint
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -449,6 +482,8 @@ jobs:
 
   service:
     name: Service mode · the Spring Boot example and the engine
+    needs: lint
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # Two cold image builds, one of which downloads Gradle and the app's dependencies.
     timeout-minutes: 30
@@ -497,6 +532,8 @@ jobs:
 
   drift:
     name: Drift checks
+    needs: lint
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

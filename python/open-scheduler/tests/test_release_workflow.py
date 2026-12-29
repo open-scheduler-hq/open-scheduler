@@ -5,6 +5,8 @@ everything. What it publishes is what its build job built and checked (`just dis
 downloaded, never built again. Which jobs may write, and in which environment: `test_deploy_pins.py`; the build job's
 checks of the tag: `test_release_tag.py`."""
 
+import json
+import math
 import os
 import re
 import subprocess
@@ -354,36 +356,113 @@ def test_the_build_constraints_pin_every_build_requirement_by_hash() -> None:
     assert pins["hatchling"] == locked, "hatchling moved in uv.lock: write python/build-constraints.txt again"
 
 
-@pytest.mark.parametrize(("name", "job"), [("ci.yml", "python"), ("ci.yml", "lowest"), ("postgres.yml", "postgres")])
-def test_the_python_jobs_run_every_suite(name: str, job: str) -> None:
+def test_the_postgres_jobs_run_every_suite() -> None:
     """The suites run side by side, one job each (in a row they passed the job's time limit). Each has its steps, by
     its name, so none is a job that tests nothing; and between them they run every package's tests."""
-    found = yaml.safe_load((REPO / ".github" / "workflows" / name).read_text(encoding="utf-8"))["jobs"][job]
-    given = [step for step in found["steps"] if "pytest" in step.get("run", "")]
+    found = yaml.safe_load((REPO / ".github" / "workflows" / "postgres.yml").read_text(encoding="utf-8"))
+    job = found["jobs"]["postgres"]
+    given = [step for step in job["steps"] if "pytest" in step.get("run", "")]
     wanted = [re.fullmatch(r"matrix\.suite == '([^']+)'", step.get("if", "")) for step in given]
     assert all(wanted), [step["name"] for step in given]
-    assert {match[1] for match in wanted if match} == set(found["strategy"]["matrix"]["suite"])
-    assert "${{ matrix.suite }}" in found["name"]
+    assert {match[1] for match in wanted if match} == set(job["strategy"]["matrix"]["suite"])
+    assert "${{ matrix.suite }}" in job["name"]
+    assert all(step["run"].startswith("uv run pytest -m postgres ") for step in given)
     run = " ".join(step["run"] for step in given)
     for tests in sorted((REPO / "python").glob("*/tests")):
         assert re.search(rf"pytest( \S+)* {tests.parent.name}/tests( |$)", run), tests.parent.name
-    option = {"python": "uv run pytest", "lowest": "uv run --no-sync pytest", "postgres": "uv run pytest -m postgres"}
-    assert all(step["run"].startswith(option[job]) for step in given), run
-    assert job != "python" or "examples/fastapi" in [step["working-directory"] for step in given]  # the demo host
+
+
+CI_TEXT = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+CI: dict[str, dict[str, Any]] = yaml.safe_load(CI_TEXT)["jobs"]
+
+
+def ci_runs(job: str, command: str) -> list[dict[str, Any]]:
+    """The steps of CI's `job` that run `command`."""
+    return [step for step in CI[job]["steps"] if command in step.get("run", "")]
+
+
+@pytest.mark.parametrize("job", ["python", "lowest"])
+def test_the_python_jobs_run_every_part(job: str) -> None:
+    """The packages' tests run in parts, one job each (scripts/run_tests.py, which puts each file in one of them:
+    test_run_tests.py). The lowest versions' jobs leave out what the committed API references decide, no more."""
+    parts = CI[job]["strategy"]["matrix"]["part"]
+    assert parts == list(range(1, len(parts) + 1)) and f"${{{{ matrix.part }}}} of {len(parts)}" in CI[job]["name"]
+    [step] = ci_runs(job, "run_tests.py")
+    assert step["working-directory"] == "python" and "if" not in step
+    run = f"python ../scripts/run_tests.py --part ${{{{ matrix.part }}}}/{len(parts)} --processes 4"
+    without = "--without open-scheduler/tests/test_openapi_drift.py"
+    deselected = "--deselect=open-scheduler-products/tests/test_openapi.py::test_the_committed_document_is_current"
+    wanted = {"python": f"uv run {run}", "lowest": f"uv run --no-sync {run} {without} -- {deselected}"}
+    assert step["run"] == wanted[job]
+
+
+def test_the_demo_hosts_tests_run_on_the_same_pythons() -> None:
+    [step] = ci_runs("demo-host", "pytest")
+    assert (step["working-directory"], step["run"]) == ("examples/fastapi", "uv run pytest")
+    assert CI["demo-host"]["strategy"]["matrix"]["python"] == CI["python"]["strategy"]["matrix"]["python"]
+
+
+def test_the_typescript_jobs_run_every_packages_tests() -> None:
+    """The app's unit tests, most of the time, have jobs of their own, in parts: once as they are and once with late
+    answers. Another job runs every other package's."""
+    [others] = ci_runs("js", " test")[:1]
+    left_out = re.findall(r"--filter '!([^']+)'", others["run"])
+    names = {
+        json.loads((REPO / "js" / path).read_text("utf-8"))["name"] for path in ("package.json", "app-web/package.json")
+    }
+    assert others["run"].startswith("pnpm -r --if-present --filter") and set(left_out) == names
+    parts = CI["js-app"]["strategy"]["matrix"]["part"]
+    assert parts == list(range(1, len(parts) + 1)) and f"${{{{ matrix.part }}}} of {len(parts)}" in CI["js-app"]["name"]
+    given = ci_runs("js-app", " test")
+    assert [step["run"] for step in given] == [f"pnpm -C app-web test --shard=${{{{ matrix.part }}}}/{len(parts)}"] * 2
+    assert [step.get("env") for step in given] == [None, {"OS_TEST_LATE": "1"}]
+
+
+def test_the_browser_jobs_run_every_part() -> None:
+    """The elements' end-to-end tests: every project of their settings, in parts."""
+    parts = CI["e2e"]["strategy"]["matrix"]["part"]
+    assert parts == list(range(1, len(parts) + 1)) and f"${{{{ matrix.part }}}} of {len(parts)}" in CI["e2e"]["name"]
+    [step] = ci_runs("e2e", "playwright test")
+    assert step["run"] == f"pnpm exec playwright test --shard=${{{{ matrix.part }}}}/{len(parts)}"
+    [kept] = [step for step in CI["e2e"]["steps"] if "upload-artifact@" in step.get("uses", "")]
+    assert "${{ matrix.part }}" in kept["with"]["name"], "each keeps its report under a name of its own"
 
 
 def test_the_apps_browser_jobs_run_every_project() -> None:
-    """The app's end-to-end tests run in two jobs (in a row they passed the time limit): between them every project of
-    Playwright's settings runs, each once, and `setup` with both, as the others depend on it."""
-    found = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["app-e2e"]
-    halves = found["strategy"]["matrix"]["include"]
-    [step] = [step for step in found["steps"] if "just e2e-app" in step.get("run", "")]
-    assert step["run"] == "just e2e-app ${{ matrix.projects }}"
-    run = [name for half in halves for name in re.findall(r"--project=(\S+)", half["projects"])]
+    """The app's end-to-end tests run in several jobs (in a row they passed the time limit): between them every project
+    of Playwright's settings runs once, in one job or in all the parts of a few jobs, and `setup` with each, as the
+    others depend on it."""
+    jobs = CI["app-e2e"]["strategy"]["matrix"]["include"]
+    [step] = ci_runs("app-e2e", "playwright test")
+    assert step["run"] == "pnpm exec playwright test -c playwright.app.config.ts ${{ matrix.projects }}"
+    shards: dict[tuple[str, ...], list[str]] = {}
+    for job in jobs:
+        words = job["projects"].split()
+        projects = tuple(word.removeprefix("--project=") for word in words if word.startswith("--project="))
+        [shard] = [word.removeprefix("--shard=") for word in words if word.startswith("--shard=")] or ["1/1"]
+        assert len(words) == len(projects) + ("--shard=" in job["projects"]), job
+        assert shard == "1/1" or job["browsers"].endswith(shard.replace("/", " of ")), job
+        shards.setdefault(projects, []).append(shard)
+    for projects, given in shards.items():
+        assert given == [f"{part}/{len(given)}" for part in range(1, len(given) + 1)], projects
     config = (REPO / "js" / "e2e" / "playwright.app.config.ts").read_text(encoding="utf-8")
     projects = re.findall(r"^ +(?:\{ )?name: '([\w-]+)'", config, re.MULTILINE)
-    assert sorted([*run, "setup"]) == sorted(projects)
-    assert len({half["report"] for half in halves}) == len(halves), "each keeps its report under a name of its own"
+    assert sorted([*(name for names in shards for name in names), "setup"]) == sorted(projects)
+    assert len({job["report"] for job in jobs}) == len(jobs), "each keeps its report under a name of its own"
+
+
+def test_no_more_jobs_start_at_once_than_github_runs() -> None:
+    """GitHub Free runs 20 of an organization's jobs at once: with more, a long one may wait for a place. The short
+    ones come after the lint, whatever it finds."""
+
+    def count(job: dict[str, Any]) -> int:
+        matrix = job.get("strategy", {}).get("matrix", {})
+        return len(matrix["include"]) if "include" in matrix else math.prod(len(values) for values in matrix.values())
+
+    assert sum(count(job) for job in CI.values() if "needs" not in job) <= 20
+    for name, job in CI.items():
+        if "needs" in job:
+            assert (job["needs"], job["if"]) == ("lint", "${{ !cancelled() }}"), name
 
 
 def test_every_build_of_the_packages_uses_the_build_constraints() -> None:
