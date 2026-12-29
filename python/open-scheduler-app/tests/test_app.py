@@ -8,6 +8,8 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import anyio
+import anyio.to_thread
 import pytest
 from sqlalchemy import Engine, event
 from starlette.testclient import TestClient
@@ -259,6 +261,28 @@ def test_the_lifespan_runs_the_worker_and_the_housekeeping(
         assert len(keepers()) == 1
     assert calls == ["start", "stop"]
     assert keepers() == []
+
+
+def test_the_worker_stops_though_requests_have_all_the_threads(
+    database: Database, clock: FakeClock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Requests that a stop cuts off may keep their threads, and what waited for one of those waited for good."""
+    settings = read_app_settings(app_environ(database, tmp_path / "data", RUN_JOBS="true"))[0]
+    app = create_app(settings, clock=clock)
+    calls: list[str] = []
+    scheduler = app_state(app).scheduler
+    monkeypatch.setattr(scheduler, "start_worker", lambda: calls.append("start"))
+    monkeypatch.setattr(scheduler, "stop_worker", lambda: calls.append("stop"))
+
+    async def run() -> None:
+        with anyio.fail_after(20):
+            async with app.router.lifespan_context(app):
+                threads = anyio.to_thread.current_default_thread_limiter()
+                for _ in range(int(threads.total_tokens)):
+                    threads.acquire_on_behalf_of_nowait(object())
+
+    anyio.run(run)
+    assert calls == ["start", "stop"]
 
 
 def test_without_run_jobs_no_worker_runs(

@@ -40,6 +40,8 @@ GRACE_S: Final = 30  # for the requests still running at a stop, then for the wo
 # How long a quiet connection stays open: longer than Caddy, the proxy the guide shows, keeps its own (2 minutes). A
 # proxy that sends a request just as the server hangs up answers it with 502; some load balancers wait longer still.
 KEEP_ALIVE_S: Final = 130
+# For what a stop cut off to end by itself, before the process ends without it.
+_CUT_OFF_S: Final = 0.5
 _FORMAT: Final = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 STOPPED_EARLY: Final = "stopped before the database was ready: no migration is half applied, and the next start goes on"
 STOPPED_READY: Final = "stopped before serving: the database is ready, and the next start goes on"
@@ -163,6 +165,8 @@ def uvicorn_server(
     from uvicorn.lifespan.on import LifespanOn
 
     class Server(uvicorn.Server):
+        gave_up = False  # whether the loop was stopped with something left in it
+
         def run(self, sockets: list[socket.socket] | None = None) -> None:
             """uvicorn takes the stops only once its loop runs. One that comes while it makes that loop would leave it
             half made, with a warning of Python's: it counts as one that comes right after."""
@@ -175,11 +179,20 @@ def uvicorn_server(
             before = {signum: signal.signal(signum, stop) for signum in (signal.SIGTERM, signal.SIGINT)}
             try:
                 super().run(sockets)
+            except RuntimeError:  # asyncio's, for a loop that is stopped
+                if not self.gave_up:
+                    raise
             finally:
                 for signum, handler in before.items():
                     signal.signal(signum, handler)
             if stops:
                 signal.raise_signal(stops[0])  # as uvicorn does with those it took: it gives them to `stop` here
+
+        def give_up(self) -> None:
+            """asyncio cancels what is left in the loop and waits until it has ended. From 4.17 on anyio lets nothing
+            end before its thread does, and a request's thread may wait for good."""
+            self.gave_up = True
+            asyncio.get_running_loop().stop()
 
         async def hang_up(self) -> None:
             """At a second Ctrl+C uvicorn waits no longer, but asyncio does, from Python 3.12 on: until each connection
@@ -200,6 +213,7 @@ def uvicorn_server(
                     _log.warning("stopped without waiting: %d %s cut off", left, "request" if left == 1 else "requests")
                 scheduler.stop_worker(0)  # nor for its jobs, which the log names
                 await self.lifespan.shutdown()
+            asyncio.get_running_loop().call_later(_CUT_OFF_S, self.give_up)
 
     logging.getLogger("uvicorn.error").addFilter(_NOT_CUT_OFF)
     return Server(

@@ -10,6 +10,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from typing import Final, NamedTuple
 from urllib.parse import unquote, urlsplit
 
+import anyio
 import anyio.to_thread
 from starlette.datastructures import Headers
 from starlette.middleware import Middleware
@@ -315,8 +316,9 @@ class PublicUrl:
 @contextlib.asynccontextmanager
 async def worker_lifespan(scheduler: Scheduler, *, run_jobs: bool = True) -> AsyncGenerator[None]:
     """An app's lifespan around `scheduler`: its worker runs while the app does (`run_jobs`), and at the end its
-    streams end and the worker stops, waiting up to 30 seconds for its jobs in a thread. An app with more to do at
-    start and stop enters it inside its own lifespan."""
+    streams end and the worker stops, waiting up to 30 seconds for its jobs in a thread (one of its own: requests that
+    the stop cut off may still have all the others). An app with more to do at start and stop enters it inside its own
+    lifespan."""
     if run_jobs:
         scheduler.start_worker()
     try:
@@ -324,4 +326,4 @@ async def worker_lifespan(scheduler: Scheduler, *, run_jobs: bool = True) -> Asy
     finally:
         scheduler.hub.close()
         if run_jobs:
-            await anyio.to_thread.run_sync(scheduler.stop_worker)
+            await anyio.to_thread.run_sync(scheduler.stop_worker, limiter=anyio.CapacityLimiter(1))

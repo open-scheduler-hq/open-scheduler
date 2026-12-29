@@ -19,6 +19,7 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from pathlib import Path
 from typing import Final
 
+import anyio
 import anyio.to_thread
 from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
@@ -264,7 +265,8 @@ def create_app(
                 state.started.serving = False
                 state.scheduler.hub.close()
                 if run_jobs:
-                    await anyio.to_thread.run_sync(state.scheduler.stop_worker)
+                    # In a thread of its own: requests that the stop cut off may still have all the others.
+                    await anyio.to_thread.run_sync(state.scheduler.stop_worker, limiter=anyio.CapacityLimiter(1))
         finally:
             database.engine.dispose()
 

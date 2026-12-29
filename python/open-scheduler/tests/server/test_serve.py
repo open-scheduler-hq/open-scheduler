@@ -99,9 +99,9 @@ class Engine:
             time.sleep(0.1)
         raise AssertionError(f"the engine wasn't ready:\n{self.text}")
 
-    def says(self, words: str, timeout: float = 30) -> None:
+    def says(self, words: str, timeout: float = 30, *, times: int = 1) -> None:
         deadline = time.monotonic() + timeout
-        while words not in self.text:
+        while self.text.count(words) < times:
             assert time.monotonic() < deadline and self.process.poll() is None, self.text
             time.sleep(0.05)
 
@@ -228,60 +228,96 @@ def test_a_stop_ends_open_streams_with_restart_at_once(
     assert "Traceback" not in running.text
 
 
+# From 4.17 on anyio waits for a request's thread even once the request is cut off, and gives back its place among the
+# threads only then. With this, every version does.
+WAITS_FOR_THREADS = """
+import asyncio, concurrent.futures, contextvars
+import anyio.to_thread
+pool = concurrent.futures.ThreadPoolExecutor(100)
+async def run_sync(func, *args, abandon_on_cancel=False, limiter=None):
+    async with limiter or anyio.to_thread.current_default_thread_limiter():
+        call = asyncio.get_running_loop().run_in_executor(pool, contextvars.copy_context().run, func, *args)
+        while not call.done():
+            try:
+                await asyncio.wait([call])
+            except asyncio.CancelledError:
+                pass
+        return call.result()
+anyio.to_thread.run_sync = run_sync
+"""
 FROZEN = """
 import sys, threading
 from open_scheduler import cli
+from open_scheduler.identity import JwtHooks
 from open_scheduler.server import blocks, serve
 from open_scheduler.service import jobs
 sys.modules["open_scheduler.server.serve"].GRACE_S = {grace}
 jobs.claim = lambda *args, **options: threading.Event().wait()
+def waits(*args):
+    print("the request waits", flush=True)
+    threading.Event().wait()
 real, asked = blocks.readiness, []
 def readiness(*args):  # the database answers once, and then no more
     asked.append(args)
-    if len(asked) > 1:
-        print("the request waits", flush=True)
-        threading.Event().wait()
-    return real(*args)
-blocks.readiness = readiness
+    return real(*args) if len(asked) == 1 else waits()
+blocks.readiness, JwtHooks.get_current_user = readiness, waits
 cli.run()
 """
 
 
-def waiting(minimal: dict[str, str], engines: list[Engine], *, grace: int, **given: str) -> Engine:
-    """An engine with a request whose thread waits for good, as its worker would (RUN_JOBS), and that gives its
-    requests `grace` seconds."""
-    running = Engine(environment(minimal, free_port(), **given), script=FROZEN.format(grace=grace))
+THREADS = 40  # how many requests have one at a time
+
+
+def waiting(
+    minimal: dict[str, str], engines: list[Engine], *, grace: int, requests: int, before: str, **given: str
+) -> Engine:
+    """An engine with `requests` whose threads wait for good, as its worker would (RUN_JOBS), and that gives them
+    `grace` seconds; it runs `before` first."""
+    running = Engine(environment(minimal, free_port(), **given), script=before + FROZEN.format(grace=grace))
     engines.append(running)
     running.ready()
 
     def ask() -> None:
-        with contextlib.suppress(httpx.HTTPError):
-            httpx.get(running.url("/readyz"), timeout=60)
+        with contextlib.suppress(httpx.HTTPError):  # all checks share one thread, other requests have one each
+            httpx.get(running.url("/readyz" if requests == 1 else "/v1/me"), timeout=60)
 
-    threading.Thread(target=ask, daemon=True).start()
-    running.says("the request waits")
+    for _ in range(requests):
+        threading.Thread(target=ask, daemon=True).start()
+    running.says("the request waits", times=min(requests, THREADS))
     return running
 
 
+anyios = pytest.mark.parametrize("before", ["", WAITS_FOR_THREADS], ids=["installed", "waits for threads"])
+one_or_all = pytest.mark.parametrize("requests", [1, THREADS + 2], ids=["a check", "more than threads"])
+
+
+@anyios
+@one_or_all
 @pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
 def test_a_stop_ends_a_server_whose_request_waits_for_good(
-    minimal: dict[str, str], engines: list[Engine], stop: signal.Signals
+    minimal: dict[str, str], engines: list[Engine], stop: signal.Signals, requests: int, before: str
 ) -> None:
-    """Python waits for its threads, and a request's may wait for a database that no longer answers: it was killed."""
-    running = waiting(minimal, engines, grace=1)
+    """Python waits for its threads, and a request's may wait for a database that no longer answers: it was killed. As
+    it was where requests had all the threads, since the app's own end needs one too."""
+    running = waiting(minimal, engines, grace=1, requests=requests, before=before)
     assert running.stop(stop, timeout=10) == 0
-    assert "Cancel 1 running task" in running.text and "Traceback" not in running.text
+    assert f"Cancel {requests} running task" in running.text and "Traceback" not in running.text
 
 
-def test_a_second_ctrl_c_ends_it_at_once(minimal: dict[str, str], engines: list[Engine]) -> None:
+@anyios
+@one_or_all
+def test_a_second_ctrl_c_ends_it_at_once(
+    minimal: dict[str, str], engines: list[Engine], requests: int, before: str
+) -> None:
     """It took a third, and each request that was cut off was a traceback, as was the app's own end. Nor does it wait
-    for the worker then."""
-    running = waiting(minimal, engines, grace=30, RUN_JOBS="true")
+    for the worker then, or for a thread."""
+    running = waiting(minimal, engines, grace=30, requests=requests, before=before, RUN_JOBS="true")
     running.process.send_signal(signal.SIGINT)
     running.says("CTRL+C to force quit")
     with quick(3):
         assert running.stop(signal.SIGINT) == 0
-    assert "1 request cut off" in running.text and "Traceback" not in running.text
+    cut_off = "1 request cut off" if requests == 1 else f"{requests} requests cut off"
+    assert cut_off in running.text and "Traceback" not in running.text
 
 
 def test_a_connection_a_proxy_keeps_is_still_there_after_a_pause(
