@@ -1,5 +1,6 @@
 """`open_scheduler.stopping`: what a stop signal does to the servers and the workers, in a process of its own."""
 
+import os
 import signal
 import subprocess
 import sys
@@ -315,45 +316,74 @@ cli.run()
 
 
 LOADS = """
-import importlib.metadata, signal, sys
+import importlib.metadata, os, signal, sys
 class Asked:  # Ctrl+C as this module is first asked for
     def find_spec(self, name, path=None, target=None):
         if name == {module!r}:
             signal.raise_signal(signal.SIGINT)
 class Unhashable:  # pydantic goes on, whatever is raised here
     def __hash__(self): signal.raise_signal(signal.SIGINT)
+def loading(what):
+    from pydantic_core import SchemaValidator, core_schema
+    if {module!r} == what:
+        SchemaValidator(core_schema.literal_schema([Unhashable()]))
+class Plugin:
+    name = "installed"
+    def load(self):
+        loading("a plugin")
+        os._exit(3)  # it was lost
 class Extension:
     name = "app"
     def load(self):
-        from pydantic_core import SchemaValidator, core_schema
-        if {module!r} == "app":
-            SchemaValidator(core_schema.literal_schema([Unhashable()]))
-        return lambda commands: commands.add("app run", help="", run=self.run, database=False, plugins=False)
+        loading("app")
+        return lambda commands: commands.add(
+            "app run", help="", run=self.run, load=lambda: loading("app run"), database=False, plugins=False
+        )
     def run(self, args, context):
         try:
             signal.raise_signal(signal.SIGINT)
         finally:
             print("tidied up")
 real = importlib.metadata.entry_points
-importlib.metadata.entry_points = lambda *, group: [Extension()] if group == "open_scheduler.cli" else real(group=group)
+installed = {{"open_scheduler.cli": [Extension()], "open_scheduler.plugins": [Plugin()]}}
+importlib.metadata.entry_points = lambda *, group: installed[group] if group in installed else real(group=group)
 sys.meta_path.insert(0, Asked())
-sys.argv = ["open-scheduler", "app", "run"]
+sys.argv = ["open-scheduler", *{command!r}.split()]
 from open_scheduler.__main__ import run
 run()
 """
 
 
-def loads(module: str) -> tuple[int, str, str]:
-    script = LOADS.format(module=module)
-    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+def loads(module: str, command: str = "app run", **environ: str) -> tuple[int, str, str]:
+    script = LOADS.format(module=module, command=command)
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**os.environ, **environ},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
     return done.returncode, done.stdout, done.stderr
 
 
-@pytest.mark.parametrize("module", ["open_scheduler.cli", "pydantic", "sqlalchemy", "app"])
+@pytest.mark.parametrize("module", ["open_scheduler.cli", "pydantic", "sqlalchemy", "app", "app run"])
 def test_ctrl_c_while_the_command_line_loads_is_a_line(module: str) -> None:
     """It was a traceback until the command line itself had loaded. After that, a library that goes on after any error
-    lost it, or the extension that was loading was skipped with a warning."""
+    lost it, or the extension that was loading was skipped with a warning. What a command loads as it's run counts."""
     assert loads(module) == (130, "", "error: stopped\n")
+
+
+@pytest.mark.parametrize("command", ["db upgrade", "events prune", "serve"])
+def test_ctrl_c_while_an_installed_plugin_loads_is_a_line(command: str) -> None:
+    """A plugin is code to load as well, with models of its own, and a command loads it before it begins."""
+    environ = {
+        "OPEN_SCHEDULER_DATABASE_URL": "sqlite://",
+        "OPEN_SCHEDULER_JWT_ISSUER": "https://id.example",
+        "OPEN_SCHEDULER_JWT_AUDIENCE": "open-scheduler",
+        "OPEN_SCHEDULER_JWT_JWKS_URL": "https://id.example/keys",
+    }
+    assert loads("a plugin", command, **environ) == (130, "", "error: stopped\n")
 
 
 def test_ctrl_c_lets_an_extensions_command_tidy_up() -> None:

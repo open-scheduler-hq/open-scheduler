@@ -4328,6 +4328,8 @@ as words separated by a space (`myapp hello`); a group is made for each word bef
 names switched off, and the command's own parser, for usage errors. An extension that can't be loaded, raises, or
 names a command that is taken is skipped whole, with a warning, and the library's commands keep working. Extensions
 are imported at every invocation, even `open-scheduler --help`, so import lightly: the heavy imports go inside `run`.
+Where they take long, make them in a function that you give as `load`, too: it's called right before `run`, while Ctrl+C
+still ends the process at once.
 
 ```python
 import argparse

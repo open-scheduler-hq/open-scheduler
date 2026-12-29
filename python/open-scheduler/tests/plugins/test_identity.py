@@ -30,6 +30,7 @@ from open_scheduler.plugins import (
     Plugins,
     hookimpl,
 )
+from open_scheduler.plugins.manager import load_installed
 from open_scheduler.schemas import EVENT_ACTIONS
 from open_scheduler.service import Scheduler, jobs
 from open_scheduler.storage import Database
@@ -205,6 +206,19 @@ def test_a_switched_off_entry_point_can_be_broken(installed: Callable[..., None]
 
     installed(Broken("broken", None))
     assert Plugins(disabled=("broken",)).names == []
+
+
+def test_a_command_loads_the_installed_plugins_ahead_but_for_the_switched_off(installed: Callable[..., None]) -> None:
+    class Broken(FakeEntryPoint):
+        def load(self) -> object:
+            raise ImportError("this plugin can't even be imported")
+
+    points = [FakeEntryPoint("notes", plugin("notes")), FakeEntryPoint("off", plugin("off"))]
+    installed(Broken("broken", None), *points)
+    load_installed(disabled=("off",))
+    assert [point.loaded for point in points] == [True, False]
+    with pytest.raises(ImportError, match="can't even be imported"):  # what is wrong comes out where plugins are made
+        Plugins(disabled=("off",))
 
 
 def test_a_plugin_given_in_code_can_be_switched_off() -> None:

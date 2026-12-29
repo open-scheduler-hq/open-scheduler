@@ -240,6 +240,7 @@ class _Command:
     database: bool
     plugins: bool
     arguments: Callable[[argparse.ArgumentParser], None] | None
+    load: Callable[[], object] | None
 
 
 class CliCommands:
@@ -269,12 +270,14 @@ class CliCommands:
         database: bool = True,
         plugins: bool = True,
         arguments: Callable[[argparse.ArgumentParser], None] | None = None,
+        load: Callable[[], object] | None = None,
     ) -> None:
         """Add the command `path`, words separated by one space (`app serve`), creating the groups before its last word.
         `run(args, context)` runs it and answers the exit code. `database`: it takes `--url` and its context has the
         database URL; `plugins`: it takes `--plugin` and `--disable`. `arguments(parser)` adds the command's own
-        options; it is tried on a blank parser here, so options it can't add fail now. `ValueError` for a path of
-        another form."""
+        options; it is tried on a blank parser here, so options it can't add fail now. `load()` imports what `run`
+        needs, right before it: until it returns, Ctrl+C ends the process at once, as while the command line loads.
+        `ValueError` for a path of another form."""
         words = tuple(path.split(" "))
         if not path or not all(_WORD.fullmatch(word) for word in words):
             raise ValueError(
@@ -283,7 +286,9 @@ class CliCommands:
             )
         if not callable(run):
             raise ValueError(f"the command {path!r} needs a function as run, not {run!r}")
-        command = _Command(words, help, run, description, database, plugins, arguments)
+        if load is not None and not callable(load):
+            raise ValueError(f"the command {path!r} needs a function as load, not {load!r}")
+        command = _Command(words, help, run, description, database, plugins, arguments, load)
         _command_parser(argparse.ArgumentParser(prog=path), command)  # what can't be added fails now, -h included
         self.commands.append(command)
 
@@ -425,8 +430,10 @@ def _run_extension(args: argparse.Namespace) -> int:
     plugins = _plugins(parser, args.plugin, args.disable) if command.plugins else _Plugins((), ())
     from .plugins import PluginError
 
-    ctrl_c_interrupts()
     try:
+        if command.load is not None:
+            command.load()
+        ctrl_c_interrupts()
         return command.run(args, CommandContext(url, plugins.given, plugins.disabled, parser))
     except PluginError as error:
         print(f"error: {error}", file=sys.stderr)
@@ -611,8 +618,10 @@ def _serve(args: argparse.Namespace) -> int:
         problems = check_server(read.settings)
         report(problems)
         return 1 if problems else 0
+    from .plugins.manager import load_installed
     from .server.serve import serve
 
+    load_installed(read.settings.disabled_plugins)
     return serve(read.settings)
 
 
@@ -1027,7 +1036,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         values = [value for value in values if ":" in value]  # the others load plugins, as elsewhere
     plugins = _plugins(parser, values, args.disable)
     from .plugins import PluginError
+    from .plugins.manager import load_installed
 
+    load_installed(plugins.disabled)
     ctrl_c_interrupts()
     try:
         if named == "db upgrade":

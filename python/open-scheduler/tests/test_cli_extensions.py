@@ -5,7 +5,7 @@ is skipped whole, with a warning, and the CLI keeps working."""
 import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -142,6 +142,41 @@ def test_a_plugin_error_in_an_extension_command_is_an_error_line(
     assert "error: plugin 'x' can't run" in capsys.readouterr().err
 
 
+def test_what_a_command_needs_is_loaded_right_before_it_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    did: list[str] = []
+
+    def check(args: argparse.Namespace, context: CommandContext) -> int:
+        did.append("run")
+        return 0
+
+    def extend(commands: CliCommands) -> None:
+        commands.add("app check", help="", run=check, database=False, load=lambda: did.append("load"))
+        commands.add("app other", help="", run=lambda args, context: 0, database=False)
+
+    install(monkeypatch, app=extend)
+    for quick in (["--help"], ["app", "check", "--help"], ["app", "check", "--nothing"]):
+        with pytest.raises(SystemExit):
+            main(quick)
+    assert main(["app", "other"]) == 0
+    assert did == []
+    assert main(["app", "check"]) == 0
+    assert did == ["load", "run"]
+
+
+def test_a_plugin_error_while_a_command_loads_is_an_error_line_too(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def load() -> None:
+        raise PluginError("plugin 'x' can't be loaded")
+
+    def extend(commands: CliCommands) -> None:
+        commands.add("app check", help="", run=lambda args, context: 0, database=False, load=load)
+
+    install(monkeypatch, app=extend)
+    assert main(["app", "check"]) == 1
+    assert capsys.readouterr().err == "error: plugin 'x' can't be loaded\n"
+
+
 # --- broken extensions -------------------------------------------------------------------------------------------
 
 
@@ -236,6 +271,11 @@ def test_a_leaf_and_a_group_cant_share_a_name(
 def test_a_badly_formed_path_is_refused(path: str) -> None:
     with pytest.raises(ValueError, match="command"):
         CliCommands().add(path, help="x", run=lambda a, c: 0)
+
+
+def test_a_load_that_isnt_a_function_is_refused() -> None:
+    with pytest.raises(ValueError, match="'app check' needs a function as load, not 'app'"):
+        CliCommands().add("app check", help="x", run=lambda a, c: 0, load=cast(Any, "app"))
 
 
 def test_help_still_works_with_a_broken_extension(

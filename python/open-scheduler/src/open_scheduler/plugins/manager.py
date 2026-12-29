@@ -12,6 +12,7 @@ Every hook but `validate_booking` is called once, here, and what it returns is c
 startup with a `PluginError` that names the plugin.
 """
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -478,6 +479,15 @@ def _check_hearing(plugin: str, handler: EventHandler) -> None:
         raise PluginError(
             f"plugin {plugin!r}: the include_private of {handler.name!r} must be True or False, not {include_private!r}"
         )
+
+
+def load_installed(disabled: Sequence[str] = ()) -> None:
+    """Import the installed plugins that aren't in `disabled`, for a command that hasn't begun: `Plugins` then has them
+    at once. One that can't be imported is left to it, to say so."""
+    for entry_point in entry_points(group=ENTRY_POINT_GROUP):
+        if entry_point.name not in disabled:
+            with contextlib.suppress(Exception):
+                entry_point.load()
 
 
 class Plugins:
