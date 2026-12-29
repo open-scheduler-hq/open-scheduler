@@ -704,6 +704,16 @@ describe('Leave year', () => {
     expect(sent(api)).toEqual([['PUT', '/plugins/products/leave/year', { year_start_month: 4, part_time_days: 5 }]]);
   });
 
+  it('says at the first month why the leave year stays where it is', async () => {
+    const kept = () => refused(409, 'products.leave_year_carried', { params: { name: 'Vacation days' } });
+    renderApp('/o/a/leave/settings', world({ more: { [YEAR]: kept } }));
+    const part = await section('Leave year');
+    fireEvent.change(part.getByLabelText('First month'), { target: { value: '4' } });
+    save(part);
+    press(within(await screen.findByRole('dialog')), 'Yes, change it');
+    await waitFor(() => expect(part.getByLabelText('First month').getAttribute('aria-invalid')).toBe('true'));
+  });
+
   it('sends what was picked with a mouse', async () => {
     mouse();
     const { api, part } = await start();

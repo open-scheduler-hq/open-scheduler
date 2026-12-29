@@ -108,7 +108,12 @@ function YearForm(props: { quotas: readonly QuotaOut[]; onSave(form: FormData): 
   // Advanced can set each allowance's own.
   const differ = new Set(quotas.map((quota) => quota.year_start_month)).size > 1 || new Set(rated.map(daysOf)).size > 1;
   return (
-    <Form label={t('app.leave.settings.year')} submit={t('app.save')} onSubmit={props.onSave}>
+    <Form
+      label={t('app.leave.settings.year')}
+      submit={t('app.save')}
+      onSubmit={props.onSave}
+      codeFields={{ 'products.leave_year_carried': 'year_start_month' }}
+    >
       <SelectField
         name="year_start_month"
         label={t('app.leave.settings.firstMonth')}
