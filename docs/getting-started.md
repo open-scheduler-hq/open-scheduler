@@ -2616,6 +2616,10 @@ changes waits until it ends; the resources it leaves as they are stay free. A pl
 in one write first calls `hold_for_import(session, [(type_id, csv), …])` of the same module, so that a booking of
 resources from two of the files waits for the import, and never the two for each other.
 
+A plugin that writes many rows of its own does it best together: `create_many` and `update_many` of
+`session.resources`, and `create_many` and `move_many` of `session.nodes`, check each row as the single calls do and
+take a few queries for all of them, so whoever waits for the write waits less.
+
 **Calendar feeds.** A feed is a user's bookings as a calendar at a secret address, which Google Calendar, Outlook or
 Apple Calendar subscribe to. Nobody signs in when they fetch it, so the address is the key. Its secret is shown once,
 when the feed is made or rotated, and stored hashed; it reads that one feed and nothing else, and isn't a token for the

@@ -382,9 +382,9 @@ def test_an_import_with_errors_inside_an_outer_write_leaves_the_rest(s: Schedule
 
 
 def test_five_thousand_rows_with_paths_import_in_time(s: SchedulerSession, db: Database) -> None:
-    """Each row costs a bounded number of statements, so the run grows with the rows on any database; on SQLite,
-    where the work is the import's own, it also ends within two minutes. (Over a slow link to the database the
-    statements set the time: about 17 a row.)"""
+    """The rows are written together, so a slow link to the database doesn't slow each of them down: the statements are
+    those of the 80 groups and of each 500 rows. On SQLite, where the work is the import's own, it also ends within a
+    minute."""
     from sqlalchemy import event
 
     member = kind(s, CODE)
@@ -405,9 +405,9 @@ def test_five_thousand_rows_with_paths_import_in_time(s: SchedulerSession, db: D
         event.remove(db.engine, "before_cursor_execute", count)
     took = time.monotonic() - started
     assert answer.applied, [r.errors for r in answer.rows if r.errors][:3]
-    assert statements < 20 * 5_000, statements
+    assert statements < 2_000, statements
     if db.engine.dialect.name == "sqlite":
-        assert took < 120, took
+        assert took < 60, took
 
 
 # --- review findings -------------------------------------------------------------------------------------------------

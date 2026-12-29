@@ -32,7 +32,8 @@ more); either is its row's error, so nothing is kept."""
 import json
 import re
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -50,7 +51,6 @@ from ..schemas import (
     ImportOutcome,
     NodeIn,
     NodeOut,
-    NodePatch,
     ResourceImportOut,
     ResourceImportRowOut,
     ResourceIn,
@@ -92,6 +92,7 @@ def import_resources(
     columns: Mapping[str, str] | None = None,
     dry_run: bool = False,
     tree: "ImportTree | None" = None,
+    before: Callable[[Collection[uuid.UUID]], None] | None = None,
 ) -> ResourceImportOut:
     """Create and update resources of one type from a CSV file (M10 spec §3.13); see the module. A file that can't be
     read, has too many rows, or whose columns don't fit raises `ValidationFailed` (422) before any row is read; an
@@ -99,12 +100,15 @@ def import_resources(
 
     `tree`: `workspace_id`'s tree, for a caller that imports several types' files in one write: it is read once, and
     they share the groups one import may make. An import that kept nothing leaves groups in it that aren't there, so
-    the next one needs a new `ImportTree`. Such a caller first calls `hold_for_import` with all its files."""
+    the next one needs a new `ImportTree`. Such a caller first calls `hold_for_import` with all its files.
+
+    `before`: called once in the write, when the file is read and nothing of it is held or written yet, with the
+    resources it's about to change (not those it makes): what else the caller must hold before them."""
     importer, rows = _opened(session, csv, resource_type_id, match, workspace_id, columns or {}, tree)
     try:
         with session.write(dry_run=dry_run):
             session.resources.take_import_turn([resource_type_id])
-            answer = importer.run(rows)
+            answer = importer.run(rows, before)
             if dry_run or not answer.applied:
                 raise _RollBack(answer)
     except _RollBack as back:
@@ -362,19 +366,20 @@ class _Import:
             value = key  # not a value of the field: it matches nothing stored, and its row says why
         return unique_key(self.match_def, value)
 
-    def run(self, raw_rows: Sequence[Sequence[str]]) -> ResourceImportOut:
+    def run(
+        self, raw_rows: Sequence[Sequence[str]], before: Callable[[Collection[uuid.UUID]], None] | None
+    ) -> ResourceImportOut:
         rows = self.planned(raw_rows)
         needs = _Needs()
         self.add_needs(rows, needs)
+        if before is not None:
+            before(needs.resources)
         gone = self.kind.id in needs.hold(self.session, self.workspace_id)
-        for row in self.ordered(rows):
-            if not row.errors and gone:  # said here: a right that came with the type went with it
-                row.errors.append(_issue("reference.not_found", None, id=str(self.kind.id)))
-            elif not row.errors:
-                self.write(row)
-        for row in rows:
-            if not row.errors and row.refs:
-                self.write_refs(row)
+        if gone or any(row.errors for row in rows):
+            self.write_each(rows, gone=gone)
+        elif not self.write_together(rows):
+            rows = self.planned(raw_rows)
+            self.write_each(rows, gone=False)
         answer = [
             ResourceImportRowOut(
                 row=row.number,
@@ -385,6 +390,74 @@ class _Import:
             for row in rows
         ]
         return ResourceImportOut(applied=not any(row.errors for row in rows), rows=answer)
+
+    def write_each(self, rows: Sequence[_Row], *, gone: bool) -> None:
+        """Write the rows one after another, each that can be: when something is refused, every row says what's wrong
+        with it. `gone`: their type was deleted meanwhile."""
+        for row in self.ordered(rows):
+            if not row.errors and gone:  # said here: a right that came with the type went with it
+                row.errors.append(_issue("reference.not_found", None, id=str(self.kind.id)))
+            elif not row.errors:
+                self.write(row)
+        for row in rows:
+            if not row.errors and row.refs:
+                self.write_refs(row)
+
+    def write_together(self, rows: Sequence[_Row]) -> bool:
+        """Write the rows with a few queries for all of them: the new resources, then the changes, then each one's place
+        in the tree, where `write_each` puts it. Whether it did; else something is refused, and nothing of it is left:
+        which row and why is `write_each`'s to say. It writes none of a file whose rows must be made in turn, since one
+        requires another."""
+        if any(self.defs[key].required for row in rows for key in row.refs):
+            return False
+        before = None if self.tree is None else self.tree.copied()
+        try:
+            with self.session.write():
+                self.make_all(rows)
+            return True
+        except (SchedulerError, pydantic.ValidationError):
+            if before is not None and self.tree is not None:
+                self.tree.become(before)
+            return False
+
+    def make_all(self, rows: Sequence[_Row]) -> None:
+        """Raises the first refusal."""
+        resources, tree = self.session.resources, self.tree
+        new = [row for row in rows if row.outcome == "create"]
+        for row, made in zip(new, resources.create_many([self.new(row) for row in new]), strict=True):
+            row.resource_id = made.id
+        old = {row.resource_id: self.changes(row) for row in rows if row.outcome == "update" and row.resource_id}
+        resources.update_many(old)
+        if tree is not None:
+            for row in rows:
+                if row.resource_id is not None and row.outcome != "unchanged":
+                    self.put(tree, row, row.resource_id)
+                if row.errors:
+                    raise _refusal(row)
+            tree.make()
+        self.name_all([row for row in rows if row.refs])
+
+    def put(self, tree: "ImportTree", row: _Row, resource_id: uuid.UUID) -> None:
+        """Place a row's resource, written already."""
+        segments, name = _segments(row.cells.get("path", "")), row.cells.get("name", "")
+        if row.outcome == "update" and name:
+            tree.names[resource_id] = name  # later rows' paths name it so
+        tree.place(resource_id, segments, name, later=True)
+        if tree.made > MAX_NEW_GROUPS:
+            row.errors.append(_issue("csv.too_many_groups", "path", max=MAX_NEW_GROUPS))
+
+    def name_all(self, rows: Sequence[_Row]) -> None:
+        """The second pass (`write_refs`), for all of them together."""
+        stored = self.session.resources.get_many(row.resource_id for row in rows if row.resource_id is not None)
+        patches: dict[uuid.UUID, ResourcePatch] = {}
+        for row in rows:
+            if row.resource_id is None:
+                continue
+            fields = dict(stored[row.resource_id].fields)
+            for key, target in row.refs.items():
+                fields[key] = str(self.by_key[target].resource_id)
+            patches[row.resource_id] = ResourcePatch(fields=fields)
+        self.session.resources.update_many(patches)
 
     def planned(self, raw_rows: Sequence[Sequence[str]]) -> list[_Row]:
         """The rows read, matched, and each one's outcome decided; nothing is written yet."""
@@ -627,6 +700,9 @@ class _Import:
             row.errors.extend(_pydantic_issues(error))
 
     def create(self, row: _Row) -> None:
+        row.resource_id = self.session.resources.create(self.new(row)).id
+
+    def new(self, row: _Row) -> ResourceIn:
         fields = {k: v for k, v in self.fields_of(row, deferred=True).items() if v is not None}
         capacity = row.cells.get("capacity")
         external = row.key if self.match_def is None else (row.cells.get("external_id") or None)
@@ -639,12 +715,15 @@ class _Import:
         }
         if capacity:  # left out: the type's default
             given["capacity"] = Decimal(capacity.replace(",", "."))
-        made = self.session.resources.create(ResourceIn(**given))
-        row.resource_id = made.id
+        return ResourceIn(**given)
 
     def update(self, row: _Row) -> None:
+        assert row.resource_id is not None
+        self.session.resources.update(row.resource_id, self.changes(row))
+
+    def changes(self, row: _Row) -> ResourcePatch:
         seen = row.seen
-        assert seen is not None and row.resource_id is not None
+        assert seen is not None
         changes: dict[str, Any] = {"fields": self.fields_of(row, deferred=True)}
         if "name" in row.cells and row.cells["name"] != seen.name:
             changes["name"] = row.cells["name"]
@@ -654,7 +733,7 @@ class _Import:
             changes["description"] = row.cells["description"] or None
         if self.match_def is not None and (external := row.cells.get("external_id")):
             changes["external_id"] = external
-        self.session.resources.update(row.resource_id, ResourcePatch(**changes))
+        return ResourcePatch(**changes)
 
     def write_refs(self, row: _Row) -> None:
         """The second pass: the references to rows of the file made in the first."""
@@ -673,6 +752,10 @@ class _Import:
             self.session.resources.update(row.resource_id, ResourcePatch(fields=fields))
         except SchedulerError as error:
             row.errors.extend(_issues(error))
+
+
+def _refusal(row: _Row) -> ValidationFailed:
+    return ValidationFailed([Issue(error.code, ("rows", row.number), error.params) for error in row.errors])
 
 
 def _segments(path: str) -> list[str]:
@@ -718,6 +801,25 @@ class ImportTree:
             self.add(node)
         ids = [n.resource_id for n in nodes if n.resource_id is not None]
         self.names = {id: resource.name for id, resource in session.resources.get_many(ids).items()}
+        # What `make` writes: by parent, the resources that get a node, with their names; the nodes that move, each to
+        # its new parent, and those parents.
+        self.new: dict[uuid.UUID | None, list[tuple[uuid.UUID, str]]] = {}
+        self.moving: dict[uuid.UUID, uuid.UUID | None] = {}
+        self.targets: set[uuid.UUID | None] = set()
+
+    def copied(self) -> "ImportTree":
+        """The tree as it is now, for `become`."""
+        found = copy(self)
+        found.by_parent = {parent: list(nodes) for parent, nodes in self.by_parent.items()}
+        found.by_resource, found.names = dict(self.by_resource), dict(self.names)
+        found.new = {parent: list(nodes) for parent, nodes in self.new.items()}
+        found.moving, found.targets = dict(self.moving), set(self.targets)
+        return found
+
+    def become(self, other: "ImportTree") -> None:
+        """What `other` is: after a part of the import that kept nothing, the tree as it was before it."""
+        self.made, self.by_parent, self.by_resource = other.made, other.by_parent, other.by_resource
+        self.names, self.new, self.moving, self.targets = other.names, other.new, other.moving, other.targets
 
     def add(self, node: NodeOut) -> None:
         """Keep `node` (new, or moved to the end of its new parent's children) in the indexes."""
@@ -758,23 +860,49 @@ class ImportTree:
         parent, covered = self.find(segments)
         return covered < len(segments) or node.parent_id != parent
 
-    def place(self, resource_id: uuid.UUID, segments: Sequence[str], name: str) -> None:
+    def place(self, resource_id: uuid.UUID, segments: Sequence[str], name: str, *, later: bool = False) -> None:
         """Put the resource under the path, making the groups it lacks; an empty path places a new resource at the
-        root and leaves a placed one where it is."""
+        root and leaves a placed one where it is. `later`: its node may wait for the next ones' and for `make`, which
+        writes them together. Where that would show, in the order of a parent's children or in what a path names, the
+        waiting ones are written first."""
         node = self.of(resource_id)
         if node is not None and not segments:
             return
+        if self.new and self.missing(segments):
+            self.make()  # one of them may be what the path names
         parent, covered = self.find(segments)
         for segment in segments[covered:]:
+            if parent in self.new or parent in self.targets:
+                self.make()
             group = self.session.nodes.create(self.workspace_id, NodeIn(parent_id=parent, label=segment))
             self.add(group)
             self.made += 1
             parent = group.id
         if node is None:
-            made = self.session.nodes.create(self.workspace_id, NodeIn(parent_id=parent, resource_id=resource_id))
-            self.add(made)
-            self.names[resource_id] = name or self.names.get(resource_id, "")
+            if parent in self.targets:
+                self.make()
+            self.new.setdefault(parent, []).append((resource_id, name))
         elif node.parent_id != parent:
-            moved = self.session.nodes.update(node.id, NodePatch(parent_id=parent))
+            if parent in self.new or node.id in self.moving:
+                self.make()
+            self.moving[node.id] = parent
+            self.targets.add(parent)
             self.by_parent[node.parent_id] = [n for n in self.children(node.parent_id) if n.id != node.id]
-            self.add(moved)
+            self.add(node.model_copy(update={"parent_id": parent}))
+        if not later:
+            self.make()
+
+    def make(self) -> None:
+        """Write the nodes that wait: the new ones, then those that move."""
+        new, self.new = self.new, {}
+        moving, self.moving = self.moving, {}
+        self.targets = set()
+        if new:
+            names = {id: name for nodes in new.values() for id, name in nodes}
+            nodes = [NodeIn(parent_id=parent, resource_id=id) for parent, nodes in new.items() for id, _ in nodes]
+            for node in self.session.nodes.create_many(self.workspace_id, nodes):
+                self.add(node)
+                if node.resource_id is not None and names[node.resource_id]:
+                    self.names[node.resource_id] = names[node.resource_id]
+        if moving:
+            self.session.nodes.move_many(self.workspace_id, moving)

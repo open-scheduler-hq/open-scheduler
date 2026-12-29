@@ -40,7 +40,7 @@ def scheduler(db: Database) -> Scheduler:
 
 @dataclass
 class Paused:
-    """The first import from now on stops after its first row, holding all it holds, until `go`."""
+    """The first import from now on stops before its first row, holding what it holds from its start, until `go`."""
 
     began: threading.Event = field(default_factory=threading.Event)
     go: threading.Event = field(default_factory=threading.Event)
@@ -49,15 +49,16 @@ class Paused:
 @pytest.fixture
 def paused(monkeypatch: pytest.MonkeyPatch) -> Iterator[Paused]:
     paused = Paused()
-    write = csv_import._Import.write  # pyright: ignore[reportPrivateUsage]
+    hold = csv_import._Needs.hold  # pyright: ignore[reportPrivateUsage]
 
-    def slowly(self: Any, row: Any) -> None:
-        write(self, row)
+    def slowly(self: Any, *given: Any) -> set[uuid.UUID]:
+        gone = hold(self, *given)
         if not paused.began.is_set():
             paused.began.set()
             paused.go.wait(10)
+        return gone
 
-    monkeypatch.setattr(csv_import._Import, "write", slowly)  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(csv_import._Needs, "hold", slowly)  # pyright: ignore[reportPrivateUsage]
     yield paused
     paused.go.set()
 

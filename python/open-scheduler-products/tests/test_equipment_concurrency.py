@@ -425,18 +425,19 @@ def test_a_category_deleted_while_an_import_adds_to_it_and_makes_another(
 
 @pytest.fixture
 def paused(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[threading.Event, threading.Event]]:
-    """The first import from now on stops after its first row, holding all it holds: an event for that, and one that
-    lets it go on."""
+    """The first import from now on stops before its first row, holding what it holds from its start: an event for that,
+    and one that lets it go on."""
     began, go = threading.Event(), threading.Event()
-    write = csv_import._Import.write  # pyright: ignore[reportPrivateUsage]
+    hold = csv_import._Needs.hold  # pyright: ignore[reportPrivateUsage]
 
-    def slowly(self: Any, row: Any) -> None:
-        write(self, row)
+    def slowly(self: Any, *given: Any) -> set[uuid.UUID]:
+        gone = hold(self, *given)
         if not began.is_set():
             began.set()
             go.wait(10)
+        return gone
 
-    monkeypatch.setattr(csv_import._Import, "write", slowly)  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(csv_import._Needs, "hold", slowly)  # pyright: ignore[reportPrivateUsage]
     yield began, go
     go.set()
 
