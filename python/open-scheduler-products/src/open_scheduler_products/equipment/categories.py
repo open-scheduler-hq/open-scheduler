@@ -25,7 +25,7 @@ from open_scheduler.schemas import (
 )
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import name_key
-from open_scheduler.storage.models import BookingType, ResourceType
+from open_scheduler.storage.models import Booking, BookingSeries, BookingType, ResourceType
 
 from ..leave.presets import fold
 from ..models import EquipmentCategoryRow, EquipmentItemRow, QualificationRow
@@ -375,13 +375,18 @@ def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> Non
     another category. A limit it shares counts the others from then on, and one named after it (`_limit_renamed`)
     takes the name of the first remaining category it counts.
 
-    It holds the catalogue, then its booking type before any other row, as a booking locks that before it looks at the
-    quotas: a booking of the category that is being written then ends first, and one that comes later finds no type.
-    Items that are being added to it, by an import too, end first as well (`ResourceTypes.delete`)."""
+    It holds the catalogue, then its booking type before any other row, as a new booking locks that before it looks at
+    the quotas: a booking of the category that is being written then ends first, and one that comes later finds no type.
+    Bookings and series that are there refuse it at once, before it takes a quota: a series that moves holds the quotas
+    first, and its type only with its new row, so each would wait for the other. Items that are being added to it, by
+    an import too, end first as well (`ResourceTypes.delete`)."""
     kind, booked, workspace_id = row.resource_type_id, row.booking_type_id, row.workspace_id
     with session.write() as s:
         lock_catalogue(s, workspace_id)
         s.execute(select(BookingType.id).where(BookingType.id == booked).with_for_update()).all()
+        for used in (Booking, BookingSeries):
+            if s.scalar(select(used.id).where(used.booking_type_id == booked).limit(1)) is not None:
+                raise CategoryInUse("the category still has bookings")
     maintenance = maintenance_type(session, workspace_id)
     with session.write() as s:
         s.delete(row)  # first: the plugin's own guard keeps the types of a category
@@ -416,7 +421,7 @@ def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> Non
         session.booking_types.delete(booked)
         session.resource_types.delete(kind)
     except InUse:
-        raise CategoryInUse("the category still has items or bookings") from None
+        raise CategoryInUse("the category still has items") from None
     delete_own_calendar(session, kind)
 
 

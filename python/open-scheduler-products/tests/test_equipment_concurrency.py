@@ -14,6 +14,7 @@ from open_scheduler.errors import ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.schemas import BookingIn
 from open_scheduler.service.nodes import Nodes
+from open_scheduler.service.quota_usage import lock_booking_quotas
 from open_scheduler.service.quotas import Quotas
 from open_scheduler.storage import Database
 from open_scheduler_products.equipment import catalogue_import
@@ -224,9 +225,11 @@ def test_a_check_never_costs_an_import_of_the_same_items(shop: Shop) -> None:
         assert [(status, answer.get("applied")) for status, answer in outcomes] == [(200, True), (200, False)]
 
 
-def _one_after_the_other(shop: Shop, first: Callable[[Callable[[Any], None]], Any], second: Callable[[], Any]) -> Any:
+def _one_after_the_other(
+    shop: Shop, first: Callable[[Callable[[Any], None]], Any], second: Callable[[], Any], *, waits: bool = True
+) -> Any:
     """What each of the two answered or raised. `first` stays where it calls `stay`, in its write, until the second
-    waits for it."""
+    waits for it, or until it's done: `waits`, which of the two it must be."""
     there, done = threading.Event(), threading.Event()
     waited: list[bool] = []
     outcomes: list[Any] = [None, None]
@@ -252,7 +255,7 @@ def _one_after_the_other(shop: Shop, first: Callable[[Callable[[Any], None]], An
         thread.start()
     for thread in threads:
         thread.join(30)
-    assert waited == [True], outcomes
+    assert waited == [waits], outcomes
     return outcomes
 
 
@@ -308,6 +311,46 @@ def test_a_category_deleted_and_a_booking_of_its_type_at_once(
         assert [issue.code for issue in second.issues] == ["reference.not_found"]
     else:
         assert isinstance(second, CategoryInUse)
+
+
+@pytest.mark.parametrize("limited", [True, False], ids=["a limit counts it", "no limit"])
+def test_a_category_deleted_while_a_series_of_it_moves(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, limited: bool
+) -> None:
+    """A series that moves takes what the limits count first, and its type only with its new row. A deletion that held
+    the type and waited for the limits made the move fail; the category is in use, which it can say at once."""
+    made = shop.call("POST", f"{API}/categories", {"name": "Cameras"}, status=201)
+    if limited:
+        limit = {"workspace_id": shop.workspace, "unit": "hours", "per": "user", "period": "week", "allowance": 10}
+        counted = {"name": "Own", "booking_type_ids": [made["booking_type_id"]]}
+        shop.call("POST", "/quotas", {**limit, **counted}, status=201)
+    shop.types["cameras"] = made["resource_type_id"]
+    weekly = {
+        "booking_type_id": made["booking_type_id"],
+        "resources": [{"resource_id": shop.item("Camera 1", "cameras")}],
+        "start": "2027-05-03T08:00:00Z",
+        "end": "2027-05-03T10:00:00Z",
+        "rule": "FREQ=WEEKLY;COUNT=2",
+    }
+    series = shop.call("POST", "/series", weekly, status=201)
+
+    def moving(stay: Callable[[Any], None]) -> tuple[int, Any]:
+        def gated(db: Database, s: Any, *args: Any) -> Any:
+            quotas = lock_booking_quotas(db, s, *args)
+            stay(s)
+            return quotas
+
+        monkeypatch.setattr("open_scheduler.service.series.lock_booking_quotas", gated)
+        later = {"start": "2027-05-04T08:00:00Z", "end": "2027-05-04T10:00:00Z"}
+        return _post(shop, f"/series/{series['id']}", later, "PATCH")()
+
+    def deleting() -> tuple[int, Any]:
+        path = f"/v1{API}/categories/{made['resource_type_id']}"
+        answer = shop.place.client.delete(path, headers={"X-User": "ada", "X-Tenant": "acme"})
+        return answer.status_code, answer.json()
+
+    moved, refused = _one_after_the_other(shop, moving, deleting, waits=False)
+    assert (moved[0], refused[0], refused[1]["code"]) == (200, 409, "products.category_in_use")
 
 
 @pytest.mark.parametrize("deleted_first", [True, False])
