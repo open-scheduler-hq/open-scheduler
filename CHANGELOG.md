@@ -182,7 +182,9 @@ differently there too: see the end of Changed, and Fixed.
 - **In the list view, a status or a type that is too long for its column ends in "…"** and is there to read when you
   point at it: whom a request waits for was cut off in the middle of a word.
 - **The lists of the administration keep their words whole and their buttons in view** on a laptop: Members broke
-  "password" in the middle, and "Withdraw" was cut off. Every row of the instance's Users has an "Actions" menu.
+  "password" in the middle, and "Withdraw" was cut off. Every row of the instance's Users has an "Actions" menu. At
+  1024 px, a row's buttons stand beside its name, not under it, so more rows are in view, and a workspace's tabs take
+  two rows in German, not three. Leave's report and the search of Find & book fit into a small laptop's window too.
 - **A workspace's calendar that starts with a month or a day shows it at once.** It opened with a week, which slid away.
 - **A timeline without rows says why**, and offers to clear a filter that hides everything. It showed Bryntum's "No
   records to display", also while it loaded.

@@ -1,9 +1,9 @@
 /**
  * A list as a table; where it has less than 600 px, on a phone or beside something else, each row is a card. Its first
  * cell is the card's title; the others follow, each under its column's name, as many beside each other as fit; its
- * buttons stand last. A cell with nothing in it, or a dash, takes no room there. It stays a table for a screen reader:
- * the roles are written out, since a browser takes them from what isn't drawn as a table, and what a card leaves out
- * is still read, so every cell keeps its column.
+ * buttons stand last, or beside the title where a card has the room. A cell with nothing in it, or a dash, takes none.
+ * It stays a table for a screen reader: the roles are written out, since a browser takes them from what isn't drawn as
+ * a table, and what a card leaves out is still read, so every cell keeps its column.
  */
 import { styled } from '@mui/material/styles';
 import Table from '@mui/material/Table';
@@ -18,8 +18,13 @@ import { NARROW_PX } from '../shell/narrow';
 export type ListColumn = string | { label: string; hidden?: boolean; number?: boolean };
 
 const CARDS = `@container (max-width: ${NARROW_PX - 0.02}px)`;
+/** From how many columns on a table's stand closer still there. */
+const MANY = 8;
 /** A table beside the administration's navigation on a laptop: its columns stand closer together. */
 const CLOSE = `@container (min-width: ${NARROW_PX}px) and (max-width: 799.98px)`;
+
+/** Cards beside the administration's navigation on a small laptop: a row's buttons fit on the title's line. */
+const WIDE_CARDS = `@container (min-width: 440px) and (max-width: ${NARROW_PX - 0.02}px)`;
 
 /** Out of sight and out of the way, still read out. */
 const UNSEEN = {
@@ -44,7 +49,12 @@ const Frame = styled('div')(({ theme }) => ({
   // A row's name looks like the look's own link (theme.ts, `MuiLink`): a line under the pointer only. A link in a
   // sentence is MUI's with `underline="always"`: its color alone doesn't tell it from the words around it.
   '& tbody a:not([class*="Mui"], :hover)': { textDecoration: 'none' },
-  [CLOSE]: { '& :is(th, td)': { paddingInline: 10 } },
+  [CLOSE]: {
+    '& :is(th, td)': { paddingInline: 10 },
+    // Many of them, as a report's numbers, closer still, but for the space at the table's own edges.
+    '&[data-many] :is(th, td):not(:first-child)': { paddingInlineStart: 6 },
+    '&[data-many] :is(th, td):not(:last-child)': { paddingInlineEnd: 6 },
+  },
   [CARDS]: {
     '& table, & tbody': { display: 'block' },
     '& thead': UNSEEN,
@@ -80,6 +90,22 @@ const Frame = styled('div')(({ theme }) => ({
     '& tbody td[data-actions]': { paddingTop: 8 },
     '& tbody :is(td, th):is(:empty, [data-none])': UNSEEN,
   },
+  [WIDE_CARDS]: {
+    '& tbody tr > :first-child[data-label]:has(~ [data-actions])': {
+      order: -3,
+      flex: '1 1 8rem',
+      alignSelf: 'center',
+    },
+    '& tbody tr > td[data-actions]': {
+      order: -2,
+      flex: '0 1 auto',
+      maxWidth: 'calc(100% - 8rem - 12px)',
+      paddingTop: 0,
+      textAlign: 'right',
+    },
+    // Ends their line: the values stand under both.
+    '& tbody tr:has(> [data-actions])::after': { content: '""', order: -1, flexBasis: '100%' },
+  },
 }));
 
 export function ListTable(props: {
@@ -90,7 +116,7 @@ export function ListTable(props: {
   children: ReactNode;
 }) {
   return (
-    <Frame className={props.className}>
+    <Frame className={props.className} data-many={props.columns.length >= MANY || undefined}>
       <Table role="table" aria-label={props.label}>
         <TableHead role="rowgroup">
           <TableRow role="row">

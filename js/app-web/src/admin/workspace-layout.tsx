@@ -110,6 +110,8 @@ const WorkspacePages = styled('nav')(({ theme }) => {
       textDecoration: 'none',
       '@media (pointer: coarse)': { minHeight: 44 },
     },
+    // Closer together on a small laptop, where the last one had a row of its own.
+    [theme.breakpoints.down('lg')]: { '& ul': { columnGap: 2 }, '& a': { paddingInline: 10 } },
     '& a:hover': { color: palette.text.primary, backgroundColor: palette.action.hover },
     '& a[aria-current="page"]': {
       color: `color-mix(in srgb, ${palette.primary.main} 75%, ${palette.text.primary})`,

@@ -81,7 +81,15 @@ export function FindForm(props: FindFormProps) {
         <Box sx={{ flex: '1 1 180px', maxWidth: { md: 'none', lg: 560 } }}>
           <NameField value={props.choice.name} onChange={(name) => props.onChange({ name })} />
         </Box>
-        <Box sx={{ display: 'grid', gridTemplateColumns: '152px 132px 152px 132px', gap: 1 }}>
+        {/* As wide as the four need; on a line of their own they give way together, where the window has less. */}
+        <Box
+          sx={{
+            flex: '0 1 592px',
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 152fr) minmax(0, 132fr) minmax(0, 152fr) minmax(0, 132fr)',
+            gap: 1,
+          }}
+        >
           <Times {...props} />
         </Box>
         <Box sx={{ width: 150, '&:empty': { display: 'none' } }}>
