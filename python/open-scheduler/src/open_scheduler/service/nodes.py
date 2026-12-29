@@ -6,7 +6,8 @@ positions stay dense and a resource is added once, on PostgreSQL too.
 """
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Final
 
 from sqlalchemy import ColumnElement, Integer, delete, func, literal_column, select
@@ -20,6 +21,7 @@ from ..schemas import NodeIn, NodeOut, NodePatch
 from ..storage.models import Booking, BookingResource, Resource, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
 from . import events
+from .batches import in_batches
 from .context import Context, get_or_404, lookup, raise_issues
 from .convert import node_out, workspace_out
 from .write_targets import changed_keys
@@ -79,6 +81,24 @@ def _too_deep() -> ValidationFailed:
     return ValidationFailed([Issue("node.too_deep", ("parent_id",), {"max": MAX_DEPTH})])
 
 
+@dataclass
+class _Parent:
+    """Where new nodes go: how deep it is (the root: 0), how many children it has, and what's wrong with it."""
+
+    depth: int
+    children: int
+    issues: list[Issue]
+
+    @classmethod
+    def read(cls, s: OSSession, workspace_id: uuid.UUID, id: uuid.UUID | None) -> "_Parent":
+        issues: list[Issue] = []
+        node = _check_parent(s, workspace_id, id, issues)
+        if issues:
+            return cls(0, 0, issues)
+        count = select(func.count()).where(WorkspaceNode.workspace_id == workspace_id, _under(id))
+        return cls(0 if node is None else _depth(s, node), s.scalar(count) or 0, issues)
+
+
 def _insert_at(siblings: list[WorkspaceNode], position: int | None) -> int:
     """Make room among `siblings` (the node itself excluded) and return the dense position to use."""
     target = len(siblings) if position is None else min(position, len(siblings))
@@ -127,53 +147,82 @@ class Nodes:
             return [node_out(n) for n in s.scalars(statement.order_by(WorkspaceNode.position, WorkspaceNode.id))]
 
     def create(self, workspace_id: uuid.UUID, data: NodeIn) -> NodeOut:
+        """`position`: its place among its siblings, those from there on move one down; None: after the last."""
         with self._ctx.write() as s:
-            workspace = get_or_404(s, Workspace, workspace_id)
-            target = Write(
-                op="create", record=None, body=data, changes=frozenset(data.model_fields_set), workspace_id=workspace.id
-            )
-            self._ctx.authorize("node.write", target)  # M10 spec §3.1
-            self._lock_tree(s, workspace_id)
-            if (data.resource_id is None) == (data.label is None):
-                raise ValidationFailed([Issue("node.invalid_kind", (), {"reason": "resource_id_or_label"})])
-            issues: list[Issue] = []
-            if data.resource_id is not None:
-                lookup(s, Resource, data.resource_id, ("resource_id",), issues)
-            parent = _check_parent(s, workspace_id, data.parent_id, issues)
-            raise_issues(issues)
-            if parent is not None and _depth(s, parent) >= MAX_DEPTH:
-                raise _too_deep()
-            if data.resource_id is not None:
-                taken = select(WorkspaceNode.id).where(
-                    WorkspaceNode.workspace_id == workspace_id, WorkspaceNode.resource_id == data.resource_id
-                )
-                if s.scalar(taken.limit(1)) is not None:
-                    raise ValidationFailed([Issue("node.duplicate_resource", ("resource_id",))])
-            # Only its siblings at or after its position move, so only they are read; appended, it moves none, and
-            # a template's tree of a thousand nodes reads no other node for each one it adds.
-            siblings: list[WorkspaceNode] = []
-            before: dict[uuid.UUID, NodeOut] = {}
+            [node] = self._add(s, workspace_id, [data])
             if data.position is None:
-                count = select(func.count()).where(WorkspaceNode.workspace_id == workspace_id, _under(data.parent_id))
-                position = s.scalar(count) or 0
-            else:
-                siblings = _children(s, workspace_id, data.parent_id)
-                before = {sibling.id: node_out(sibling) for sibling in siblings}
-                position = _insert_at(siblings, data.position)
-            node = WorkspaceNode(
-                workspace_id=workspace_id,
-                parent_id=data.parent_id,
-                resource_id=data.resource_id,
-                label=data.label,
-                position=position,
-            )
-            s.add(node)
+                out = node_out(node)
+                events.created(s, "node", out, workspace_id=workspace_id)
+                return out
+            siblings = [n for n in _children(s, workspace_id, data.parent_id) if n.id != node.id]
+            before = {sibling.id: node_out(sibling) for sibling in siblings}
+            node.position = _insert_at(siblings, data.position)
             s.flush()
             out = node_out(node)
             events.created(s, "node", out, workspace_id=workspace_id)
             for sibling in siblings:
                 events.updated(s, "node", before[sibling.id], node_out(sibling), workspace_id=workspace_id)
             return out
+
+    def create_many(self, workspace_id: uuid.UUID, items: Sequence[NodeIn]) -> Sequence[NodeOut]:
+        """Append them all in one write, each after the last of its parent's children and in the order given: checked
+        as `create` checks one, with a few queries however many there are. The first that can't be made raises, and
+        none is made. `ValueError` for one that names a `position`."""
+        if any(data.position is not None for data in items):
+            raise ValueError("create_many() appends: a node with a position is create()'s")
+        with self._ctx.write() as s:
+            outs = [node_out(node) for node in self._add(s, workspace_id, items)]
+            for out in outs:
+                events.created(s, "node", out, workspace_id=workspace_id)
+            return outs
+
+    def _add(self, s: OSSession, workspace_id: uuid.UUID, items: Sequence[NodeIn]) -> Sequence[WorkspaceNode]:
+        """The new nodes, checked and saved, each after the last of its parent's children. It reads none of the tree's
+        other nodes but the parents, so a tree of a thousand doesn't read a thousand for each one it adds."""
+        workspace = get_or_404(s, Workspace, workspace_id)
+        for data in items:
+            changes = frozenset(data.model_fields_set)
+            target = Write(op="create", record=None, body=data, changes=changes, workspace_id=workspace.id)
+            self._ctx.authorize("node.write", target)  # M10 spec §3.1
+        self._lock_tree(s, workspace_id)
+        there, placed = set[uuid.UUID](), set[uuid.UUID]()
+        for ids in in_batches(data.resource_id for data in items if data.resource_id is not None):
+            there.update(s.scalars(select(Resource.id).where(Resource.id.in_(ids))))
+            taken = select(WorkspaceNode.resource_id).where(
+                WorkspaceNode.workspace_id == workspace_id, WorkspaceNode.resource_id.in_(ids)
+            )
+            placed.update(id for id in s.scalars(taken) if id is not None)
+        parents: dict[uuid.UUID | None, _Parent] = {}
+        nodes: list[WorkspaceNode] = []
+        for data in items:
+            if (data.resource_id is None) == (data.label is None):
+                raise ValidationFailed([Issue("node.invalid_kind", (), {"reason": "resource_id_or_label"})])
+            issues: list[Issue] = []
+            if data.resource_id is not None and data.resource_id not in there:
+                issues.append(Issue("reference.not_found", ("resource_id",), {"id": str(data.resource_id)}))
+            if data.parent_id not in parents:
+                parents[data.parent_id] = _Parent.read(s, workspace_id, data.parent_id)
+            parent = parents[data.parent_id]
+            raise_issues([*issues, *parent.issues])
+            if parent.depth >= MAX_DEPTH:
+                raise _too_deep()
+            if data.resource_id is not None:
+                if data.resource_id in placed:
+                    raise ValidationFailed([Issue("node.duplicate_resource", ("resource_id",))])
+                placed.add(data.resource_id)
+            nodes.append(
+                WorkspaceNode(
+                    workspace_id=workspace_id,
+                    parent_id=data.parent_id,
+                    resource_id=data.resource_id,
+                    label=data.label,
+                    position=parent.children,
+                )
+            )
+            parent.children += 1
+        s.add_all(nodes)
+        s.flush()
+        return nodes
 
     def update(self, node_id: uuid.UUID, patch: NodePatch) -> NodeOut:
         with self._ctx.write() as s:
@@ -196,7 +245,10 @@ class Nodes:
                 raise ValidationFailed([Issue("node.invalid_kind", ("label",), {"reason": "resource_node"})])
             if "parent_id" in changes and self._would_cycle(s, node, new_parent_id):
                 raise ValidationFailed([Issue("node.cycle", ("parent_id",))])
-            if "parent_id" in changes and _depth_in(tree, new_parent_id) + _height(tree, node.id) > MAX_DEPTH:
+            if (
+                "parent_id" in changes
+                and _depth_in(tree, new_parent_id) + _height(_by_parent(tree), node.id) > MAX_DEPTH
+            ):
                 raise _too_deep()
             if "label" in changes:
                 node.label = changes["label"]
@@ -207,6 +259,58 @@ class Nodes:
             events.updated(s, "node", tree[node.id], out, workspace_id=node.workspace_id)
             record_moves(s, node.workspace_id, tree, skip={node.id})
             return out
+
+    def move_many(
+        self, workspace_id: uuid.UUID, parents: Mapping[uuid.UUID, uuid.UUID | None]
+    ) -> dict[uuid.UUID, NodeOut]:
+        """Move each of these nodes of the tree under its new parent (None: to the root), after the last of its
+        children, in one write and in the order given: checked as `update` checks one, and the tree read once. Every
+        node of the tree that ends up elsewhere makes one event, however many moves shifted it. The first that can't
+        be moved raises, and none is."""
+        with self._ctx.write() as s:
+            get_or_404(s, Workspace, workspace_id)
+            self._lock_tree(s, workspace_id)
+            statement = select(WorkspaceNode).where(WorkspaceNode.workspace_id == workspace_id)
+            ordered = statement.order_by(WorkspaceNode.position, WorkspaceNode.id)
+            nodes = {n.id: n for n in s.scalars(ordered.execution_options(populate_existing=True))}
+            tree = {id: node_out(node) for id, node in nodes.items()}
+            children: dict[uuid.UUID | None, dict[uuid.UUID, WorkspaceNode]] = {}
+            for node in nodes.values():
+                children.setdefault(node.parent_id, {})[node.id] = node
+            shown = dict(tree)  # as the moves so far leave it: only the parents are kept right
+            for id, parent_id in parents.items():
+                node = nodes.get(id)
+                if node is None:
+                    raise NotFound(f"WorkspaceNode {id} not found")
+                patch = NodePatch(parent_id=parent_id)
+                changed = changed_keys(patch.changes(), tree[id])
+                target = Write(op="update", record=tree[id], body=patch, changes=changed, workspace_id=workspace_id)
+                self._ctx.authorize("node.write", target)  # M10 spec §3.1
+                if parent_id is not None and parent_id not in nodes:
+                    issues: list[Issue] = []
+                    _check_parent(s, workspace_id, parent_id, issues)
+                    raise_issues(issues)
+                if _within(shown, parent_id, id):
+                    raise ValidationFailed([Issue("node.cycle", ("parent_id",))])
+                if _depth_in(shown, parent_id) + _height(children, id) > MAX_DEPTH:
+                    raise _too_deep()
+                if parent_id == node.parent_id:
+                    continue  # nothing to move
+                del children[node.parent_id][id]
+                children.setdefault(parent_id, {})[id] = node
+                node.parent_id = parent_id
+                shown[id] = shown[id].model_copy(update={"parent_id": parent_id})
+            for parent_id in {tree[id].parent_id for id in parents} | set(parents.values()):
+                for position, node in enumerate(children.get(parent_id, {}).values()):
+                    if node.position != position:
+                        node.position = position
+            s.flush()
+            for id in parents:
+                events.updated(s, "node", tree[id], node_out(nodes[id]), workspace_id=workspace_id)
+            for id, node in nodes.items():
+                if id not in parents:
+                    events.updated(s, "node", tree[id], node_out(node), workspace_id=workspace_id)
+            return {id: node_out(nodes[id]) for id in parents}
 
     @staticmethod
     def _would_cycle(s: OSSession, node: WorkspaceNode, new_parent_id: uuid.UUID | None) -> bool:
@@ -275,12 +379,25 @@ def _depth_in(tree: dict[uuid.UUID, NodeOut], node_id: uuid.UUID | None) -> int:
     return depth
 
 
-def _height(tree: dict[uuid.UUID, NodeOut], node_id: uuid.UUID) -> int:
-    """How many levels the node's subtree has, itself included."""
-    children: dict[uuid.UUID, list[uuid.UUID]] = {}
+def _within(tree: Mapping[uuid.UUID, NodeOut], node_id: uuid.UUID | None, root: uuid.UUID) -> bool:
+    """Whether the node is `root` or below it in the tree read."""
+    current = node_id
+    while current is not None and current in tree:
+        if current == root:
+            return True
+        current = tree[current].parent_id
+    return False
+
+
+def _by_parent(tree: Mapping[uuid.UUID, NodeOut]) -> dict[uuid.UUID | None, list[uuid.UUID]]:
+    children: dict[uuid.UUID | None, list[uuid.UUID]] = {}
     for node in tree.values():
-        if node.parent_id is not None:
-            children.setdefault(node.parent_id, []).append(node.id)
+        children.setdefault(node.parent_id, []).append(node.id)
+    return children
+
+
+def _height(children: Mapping[uuid.UUID | None, Iterable[uuid.UUID]], node_id: uuid.UUID) -> int:
+    """How many levels the node's subtree has, itself included; `children`: the tree's nodes, by their parents."""
     height, level = 0, [node_id]
     while level and height <= MAX_DEPTH:
         height += 1

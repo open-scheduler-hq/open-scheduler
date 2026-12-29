@@ -1,7 +1,8 @@
 """Resource operations (spec §2.2, §2.3). Resources belong to the tenant; workspaces place them in their trees."""
 
 import uuid
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Final
 
 from sqlalchemy import delete, select
@@ -9,9 +10,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import InstrumentedAttribute
 
 from ..engine.fields import FieldDef, Issue, canonical_refs, kept_values, validate_values, visible_values
-from ..errors import InUse, UserIdTaken
+from ..errors import InUse, NotFound, UserIdTaken
 from ..hooks import Write
 from ..i18n import text
+from ..ids import uuid7
 from ..schemas import ResourceIn, ResourceOut, ResourcePage, ResourcePatch
 from ..storage.db import lowercase
 from ..storage.models import (
@@ -27,23 +29,26 @@ from ..storage.models import (
 )
 from ..storage.tenant import OSSession
 from . import events
+from .batches import in_batches
 from .carry_over import note_locale
 from .context import (
     Context,
     check_filters,
     ensure_external_id_free,
+    ensure_external_ids_free,
     field_defs,
     get_or_404,
     lookup_shared,
     paginate,
     raise_issues,
+    shared_ids,
 )
 from .convert import calendar_out, resource_out, resource_type_out
 from .files import canonical_pictures, picture_issues
 from .names import name_principals, resources_principal_keys
 from .nodes import record_moves, tree_outs
 from .notice_views import forget_names
-from .references import reference_issues, type_for_values, unique_issues
+from .references import new_unique_issues, reference_issues, type_for_values, unique_issues
 from .visibility import Visibility
 from .write_targets import changed_keys
 
@@ -51,6 +56,53 @@ __all__ = ["MAX_LISTED_IDS", "Resources", "remove_node_keep_children"]
 
 _BATCH = 500  # ids per IN list
 MAX_LISTED_IDS: Final = 100  # the list's `id` filter
+
+
+Issues = list[Issue]  # `Resources.list` hides the builtin in the class
+
+
+@dataclass(frozen=True)
+class _Kind:
+    row: ResourceType
+    defs: list[FieldDef]
+
+
+@dataclass(frozen=True)
+class _New:
+    """A resource being made: its row, its type, all its values, and those sent."""
+
+    row: Resource
+    kind: _Kind
+    values: dict[str, object]
+    sent: Mapping[str, object]
+
+
+News = list[_New]
+
+
+@dataclass
+class _Change:
+    """A resource being changed: what it was, its type's fields then and now, whether it is or was a person, whether
+    the writer may not see its last day, and the values it gets."""
+
+    row: Resource
+    before: ResourceOut
+    stored_defs: list[FieldDef]
+    defs: list[FieldDef]
+    people: bool
+    hidden_day: bool
+    values: dict[str, Any]
+
+
+Changes = list[_Change]
+
+
+def _held(s: OSSession, type_id: uuid.UUID, kinds: dict[uuid.UUID, _Kind], issues: list[Issue]) -> _Kind | None:
+    """The resource type a write checks values against (`type_for_values`), read and held once in the write: `kinds`,
+    by id."""
+    if type_id not in kinds and (row := type_for_values(s, type_id, ("resource_type_id",), issues)) is not None:
+        kinds[type_id] = _Kind(row, field_defs(row.field_defs))
+    return kinds.get(type_id)
 
 
 def _like_escape(text: str) -> str:
@@ -182,52 +234,70 @@ class Resources:
         return found
 
     def create(self, data: ResourceIn) -> ResourceOut:
+        return self.create_many([data])[0]
+
+    def create_many(self, items: Sequence[ResourceIn]) -> Sequence[ResourceOut]:
+        """Create them all in one write, each checked as `create` checks one, with a few queries however many there
+        are. The first that can't be made raises, and none is made; two of them that share a user, an external id or a
+        unique value are refused too."""
         with self._ctx.write() as s:
-            target = Write(op="create", record=None, body=data, changes=frozenset(data.model_fields_set))
-            self._ctx.authorize("resource.write", target)  # M10 spec §3.1
-            issues: list[Issue] = []
-            resource_type = type_for_values(s, data.resource_type_id, ("resource_type_id",), issues)
-            if data.calendar_id is not None:
-                lookup_shared(s, Calendar, data.calendar_id, ("calendar_id",), issues)
-            raise_issues(issues)
-            assert resource_type is not None
-            defs = field_defs(resource_type.field_defs)
-            types = self._ctx.plugins.field_types
-            values, issues = kept_values(defs, types, {}, data.fields)  # M4 spec §7
-            raise_issues([*issues, *validate_values(defs, values, types, read=s)])
-            values = canonical_refs(defs, canonical_pictures(defs, values))  # stored as one spelling
-            raise_issues(picture_issues(s, defs, {}, values))  # M8 spec §6.1
-            raise_issues(reference_issues(s, defs, {}, values))  # M10 spec §3.4
-            ensure_external_id_free(s, Resource, data.external_id)
-            _ensure_user_free(s, data.user_id)
-            resource = Resource(
-                resource_type_id=resource_type.id,
-                name=data.name,
-                capacity=resource_type.default_capacity if data.capacity is None else data.capacity,
-                fields=visible_values(defs, values),
-                calendar_id=data.calendar_id,
-                user_id=data.user_id,
-                active_until=data.active_until,
-                description=data.description,
-                meta=data.metadata,
-                external_id=data.external_id,
-            )
-            s.add(resource)
-            _flush(s, data.user_id)
-            out = resource_out(resource, defs)
+            kinds: dict[uuid.UUID, _Kind] = {}
+            checked: News = []
+            for data in items:
+                target = Write(op="create", record=None, body=data, changes=frozenset(data.model_fields_set))
+                self._ctx.authorize("resource.write", target)  # M10 spec §3.1
+                checked.append(self._checked(s, data, kinds))
+            ensure_external_ids_free(s, Resource, [data.external_id for data in items])
+            for new in checked:
+                _ensure_user_free(s, new.row.user_id)
+                s.add(new.row)
+                if new.row.user_id is not None:
+                    _flush(s, new.row.user_id)
+            s.flush()
             visibility = Visibility(self._ctx, s)
-            private = [d.key for d in defs if d.private and d.key in data.fields]
-            if private and not visibility.resource_fields(out, private):
-                # Private values the writer couldn't read back (M3 spec §4.3, M10 spec §3.2): nothing is kept.
-                raise_issues([Issue("field.private", ("fields", key)) for key in private])
+            outs = [resource_out(new.row, new.kind.defs) for new in checked]
+            for new, out in zip(checked, outs, strict=True):
+                private = [d.key for d in new.kind.defs if d.private and d.key in new.sent]
+                if private and not visibility.resource_fields(out, private):
+                    # Private values the writer couldn't read back (M3 spec §4.3, M10 spec §3.2): nothing is kept.
+                    raise_issues([Issue("field.private", ("fields", key)) for key in private])
             # after the private check, so a writer who may not set a private unique field learns nothing from it
-            db = self._ctx.db
-            raise_issues(
-                unique_issues(s, db, resource_type.id, defs, values, own_id=resource.id, before={}, moved=True)
-            )
-            facts = resource_event_facts(defs, people=resource_type.people)
-            events.created(s, "resource", out, workspace_id=None, facts=facts)
-            return visibility.redacted_resource(out, defs)
+            for kind in kinds.values():
+                values = {new.row.id: new.values for new in checked if new.kind is kind}
+                raise_issues(new_unique_issues(s, self._ctx.db, kind.row.id, kind.defs, values))
+            for new, out in zip(checked, outs, strict=True):
+                facts = resource_event_facts(new.kind.defs, people=new.kind.row.people)
+                events.created(s, "resource", out, workspace_id=None, facts=facts)
+            return [visibility.redacted_resource(out, new.kind.defs) for new, out in zip(checked, outs, strict=True)]
+
+    def _checked(self, s: OSSession, data: ResourceIn, kinds: dict[uuid.UUID, "_Kind"]) -> "_New":
+        """The new resource, its values checked and in the spelling they're stored in. `kinds`: as `_write`'s."""
+        problems: Issues = []
+        kind = _held(s, data.resource_type_id, kinds, problems)
+        if data.calendar_id is not None:
+            lookup_shared(s, Calendar, data.calendar_id, ("calendar_id",), problems)
+        raise_issues(problems)
+        assert kind is not None
+        defs, types = kind.defs, self._ctx.plugins.field_types
+        values, issues = kept_values(defs, types, {}, data.fields)  # M4 spec §7
+        raise_issues([*issues, *validate_values(defs, values, types, read=s)])
+        values = canonical_refs(defs, canonical_pictures(defs, values))  # stored as one spelling
+        raise_issues(picture_issues(s, defs, {}, values))  # M8 spec §6.1
+        raise_issues(reference_issues(s, defs, {}, values))  # M10 spec §3.4
+        row = Resource(
+            id=uuid7(),
+            resource_type_id=kind.row.id,
+            name=data.name,
+            capacity=kind.row.default_capacity if data.capacity is None else data.capacity,
+            fields=visible_values(defs, values),
+            calendar_id=data.calendar_id,
+            user_id=data.user_id,
+            active_until=data.active_until,
+            description=data.description,
+            meta=data.metadata,
+            external_id=data.external_id,
+        )
+        return _New(row, kind, values, data.fields)
 
     def take_import_turn(self, type_ids: Collection[uuid.UUID]) -> None:
         """Inside a write, before anything it depends on is read: imports of these resource types take turns until the
@@ -258,82 +328,124 @@ class Resources:
             return gone
 
     def update(self, id: uuid.UUID, patch: ResourcePatch) -> ResourceOut:
+        return self.update_many({id: patch})[id]
+
+    def update_many(self, patches: Mapping[uuid.UUID, ResourcePatch]) -> dict[uuid.UUID, ResourceOut]:
+        """Change them all in one write, each as `update` changes one and in the order given, and written together. The
+        first that can't be changed raises, and none is."""
         with self._ctx.write() as s:
-            resource = get_or_404(s, Resource, id)
-            stored_defs = field_defs(resource.resource_type.field_defs)
-            stored_people = resource.resource_type.people
-            before = resource_out(resource, stored_defs)
+            rows: dict[uuid.UUID, Resource] = {}
+            for some in in_batches(patches):
+                rows |= {row.id: row for row in s.scalars(select(Resource).where(Resource.id.in_(some)))}
             visibility = Visibility(self._ctx, s)
-            seen = visibility.redacted_resource(before, stored_defs)  # what the writer may see (M10 spec §3.1)
-            changes: dict[str, Any] = patch.changes()
-            # A person's last day they may not see reads as null: sent back so, it's no change (M10 spec §4.1).
-            hidden_day = not visibility.sees_last_day(before)
-            if hidden_day and "active_until" in changes and changes["active_until"] is None:
-                del changes["active_until"]
-            target = Write(op="update", record=seen, body=patch, changes=changed_keys(changes, seen))
-            self._ctx.authorize("resource.write", target)
-            if changes.get("user_id") is not None and changes["user_id"] != resource.user_id:
-                # A row's user is involved in the bookings on it, private ones too (M3 spec §2.3, §4.1): linking it
-                # shows them that user, which publishes private data (§4.8). Asked tenant-wide, with the resource as
-                # it would be linked.
-                self._ctx.authorize("workspace.view_private", before.model_copy(update={"user_id": changes["user_id"]}))
-            issues: list[Issue] = []
-            if changes.get("calendar_id") is not None:
-                lookup_shared(s, Calendar, changes["calendar_id"], ("calendar_id",), issues)
-            resource_type = resource.resource_type
-            type_changed = "resource_type_id" in changes and changes["resource_type_id"] != resource.resource_type_id
-            if type_changed or "fields" in changes:  # the values are checked against the type, held (M10 spec §3.4)
-                type_id = changes["resource_type_id"] if type_changed else resource.resource_type_id
-                found = type_for_values(s, type_id, ("resource_type_id",), issues)
-                raise_issues(issues)
-                assert found is not None
-                resource_type = found
+            planned: Changes = []
+            for id, patch in patches.items():
+                if id not in rows:
+                    raise NotFound(f"Resource {id} not found")
+                planned.append(self._planned(visibility, rows[id], patch))
+            named = [id for change in planned if (id := change.values.get("calendar_id")) is not None]
+            calendars = shared_ids(s, Calendar, named)
+            kinds: dict[uuid.UUID, _Kind] = {}
+            for change in planned:
+                self._write(s, visibility, change, calendars, kinds)
+            s.flush()
+            for change in planned:
+                out = resource_out(change.row, change.defs)
+                facts = resource_event_facts(change.stored_defs, change.defs, people=change.people)
+                events.updated(s, "resource", change.before, out, workspace_id=None, facts=facts)
+            return {
+                change.row.id: visibility.redacted_resource(resource_out(change.row, change.defs), change.defs)
+                for change in planned
+            }
+
+    def _planned(self, visibility: Visibility, resource: Resource, patch: ResourcePatch) -> "_Change":
+        """What the patch changes, once the writer may."""
+        stored_defs = field_defs(resource.resource_type.field_defs)
+        before = resource_out(resource, stored_defs)
+        seen = visibility.redacted_resource(before, stored_defs)  # what the writer may see (M10 spec §3.1)
+        changes: dict[str, Any] = patch.changes()
+        # A person's last day they may not see reads as null: sent back so, it's no change (M10 spec §4.1).
+        hidden_day = not visibility.sees_last_day(before)
+        if hidden_day and "active_until" in changes and changes["active_until"] is None:
+            del changes["active_until"]
+        target = Write(op="update", record=seen, body=patch, changes=changed_keys(changes, seen))
+        self._ctx.authorize("resource.write", target)
+        if changes.get("user_id") is not None and changes["user_id"] != resource.user_id:
+            # A row's user is involved in the bookings on it, private ones too (M3 spec §2.3, §4.1): linking it
+            # shows them that user, which publishes private data (§4.8). Asked tenant-wide, with the resource as
+            # it would be linked.
+            self._ctx.authorize("workspace.view_private", before.model_copy(update={"user_id": changes["user_id"]}))
+        return _Change(resource, before, stored_defs, stored_defs, resource.resource_type.people, hidden_day, changes)
+
+    def _write(
+        self,
+        s: OSSession,
+        visibility: Visibility,
+        change: "_Change",
+        calendars: Collection[uuid.UUID],
+        kinds: dict[uuid.UUID, "_Kind"],
+    ) -> None:
+        """Check the change and make it on the row; it's flushed with the others, or before a query that may read it.
+        `calendars`: those of the calendars the changes name that are there; `kinds`: the types read and held so far, by
+        id."""
+        resource, changes, stored_defs = change.row, change.values, change.stored_defs
+        issues: Issues = []
+        calendar_id: uuid.UUID | None = changes.get("calendar_id")
+        if calendar_id is not None and calendar_id not in calendars:
+            issues.append(Issue("reference.not_found", ("calendar_id",), {"id": str(calendar_id)}))
+        resource_type = resource.resource_type
+        type_changed = "resource_type_id" in changes and changes["resource_type_id"] != resource.resource_type_id
+        if type_changed or "fields" in changes:  # the values are checked against the type, held (M10 spec §3.4)
+            type_id = changes["resource_type_id"] if type_changed else resource.resource_type_id
+            kind = _held(s, type_id, kinds, issues)
             raise_issues(issues)
-            if hidden_day and (changes.get("active_until") is not None or (type_changed and not resource_type.people)):
-                # Setting it, or moving the row to a type whose rows aren't people, which shows it: refused whether a
-                # date is stored or not, as a private field is (M3 spec §4.3), so the answer tells nothing.
-                raise_issues([Issue("field.private", ("active_until",))])
-            defs = field_defs(resource_type.field_defs)
-            if "fields" in changes or type_changed:
-                written, private_issues = visibility.written_resource_fields(
-                    before, resource.fields, stored_defs, defs, changes.get("fields")
+            assert kind is not None
+            resource_type, change.defs = kind.row, kind.defs
+        raise_issues(issues)
+        if change.hidden_day and (
+            changes.get("active_until") is not None or (type_changed and not resource_type.people)
+        ):
+            # Setting it, or moving the row to a type whose rows aren't people, which shows it: refused whether a
+            # date is stored or not, as a private field is (M3 spec §4.3), so the answer tells nothing.
+            raise_issues([Issue("field.private", ("active_until",))])
+        defs = change.defs
+        if "fields" in changes or type_changed:
+            written, private_issues = visibility.written_resource_fields(
+                change.before, resource.fields, stored_defs, defs, changes.get("fields")
+            )
+            raise_issues(private_issues)  # M3 spec §4.3, M10 spec §3.2
+            sent = written if written is not None else visible_values(defs, resource.fields)
+            types = self._ctx.plugins.field_types
+            values, issues = kept_values(defs, types, resource.fields, sent)  # M4 spec §7
+            raise_issues([*issues, *validate_values(defs, values, types, read=s)])
+            values = canonical_refs(defs, canonical_pictures(defs, values))  # stored as one spelling
+            raise_issues(picture_issues(s, defs, resource.fields, values))  # only the pictures that changed
+            # only the references that changed; on a move, all of them (another type's field may name the key)
+            raise_issues(reference_issues(s, defs, {} if type_changed else resource.fields, values))
+            raise_issues(
+                unique_issues(
+                    s,
+                    self._ctx.db,
+                    resource_type.id,
+                    defs,
+                    values,
+                    own_id=resource.id,
+                    before=resource.fields,
+                    moved=type_changed,
                 )
-                raise_issues(private_issues)  # M3 spec §4.3, M10 spec §3.2
-                sent = written if written is not None else visible_values(defs, resource.fields)
-                types = self._ctx.plugins.field_types
-                values, issues = kept_values(defs, types, resource.fields, sent)  # M4 spec §7
-                raise_issues([*issues, *validate_values(defs, values, types, read=s)])
-                values = canonical_refs(defs, canonical_pictures(defs, values))  # stored as one spelling
-                raise_issues(picture_issues(s, defs, resource.fields, values))  # only the pictures that changed
-                # only the references that changed; on a move, all of them (another type's field may name the key)
-                raise_issues(reference_issues(s, defs, {} if type_changed else resource.fields, values))
-                db = self._ctx.db
-                raise_issues(
-                    unique_issues(
-                        s,
-                        db,
-                        resource_type.id,
-                        defs,
-                        values,
-                        own_id=resource.id,
-                        before=resource.fields,
-                        moved=type_changed,
-                    )
-                )
-                changes["fields"] = visible_values(defs, values)
-            if "external_id" in changes:
-                ensure_external_id_free(s, Resource, changes["external_id"], resource.id)
-            if "user_id" in changes:
-                _ensure_user_free(s, changes["user_id"], resource.id)
-            for name, value in changes.items():
-                setattr(resource, "meta" if name == "metadata" else name, value)
+            )
+            changes["fields"] = visible_values(defs, values)
+        if "external_id" in changes:
+            ensure_external_id_free(s, Resource, changes["external_id"], resource.id)
+        if "user_id" in changes:
+            _ensure_user_free(s, changes["user_id"], resource.id)
+        for name, value in changes.items():
+            setattr(resource, "meta" if name == "metadata" else name, value)
+        change.people = change.people or resource_type.people
+        if type_changed or "user_id" in changes:
             _flush(s, changes.get("user_id"))
+        if type_changed:
             s.expire(resource, ["resource_type"])
-            out = resource_out(resource, defs)
-            people = stored_people or resource_type.people
-            facts = resource_event_facts(stored_defs, defs, people=people)
-            events.updated(s, "resource", before, out, workspace_id=None, facts=facts)
-            return visibility.redacted_resource(out, defs)
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:

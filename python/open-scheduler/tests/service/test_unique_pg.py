@@ -5,17 +5,18 @@ On SQLite one write transaction runs at a time, and the paused writes below woul
 on PostgreSQL only."""
 
 import threading
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 import open_scheduler.service.resources as resources_module
 from open_scheduler.engine.fields import FieldDef
-from open_scheduler.errors import ValidationFailed
+from open_scheduler.errors import Issue, ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.schemas import ResourceIn, ResourcePatch, ResourceTypeIn, ResourceTypePatch
 from open_scheduler.service import Scheduler
-from open_scheduler.service.references import unique_issues
+from open_scheduler.service.references import new_unique_issues, unique_issues
 from open_scheduler.storage import Database
 
 from .build import problems
@@ -35,20 +36,27 @@ def _postgres_only(db: Database) -> None:
 def paused_after_unique(monkeypatch: pytest.MonkeyPatch, thread: str) -> tuple[threading.Event, threading.Event]:
     """Each resource write in `thread` waits after its unique check until released."""
     reached, release = threading.Event(), threading.Event()
-    real = unique_issues  # what the resource writes call, by name in their module
 
-    def slow(*args: Any, **kwargs: Any) -> Any:
-        found = real(*args, **kwargs)
-        if threading.current_thread().name == thread:
-            reached.set()
-            release.wait(20)
-        return found
+    def slowly(real: Callable[..., list[Issue]]) -> Callable[..., list[Issue]]:
+        def slow(*args: Any, **kwargs: Any) -> list[Issue]:
+            found = real(*args, **kwargs)
+            if threading.current_thread().name == thread:
+                reached.set()
+                release.wait(20)
+            return found
 
-    monkeypatch.setattr(resources_module, "unique_issues", slow)
+        return slow
+
+    # what the resource writes call, by name in their module
+    monkeypatch.setattr(resources_module, "unique_issues", slowly(unique_issues))
+    monkeypatch.setattr(resources_module, "new_unique_issues", slowly(new_unique_issues))
     return reached, release
 
 
-def test_two_resources_given_one_value_at_once_leave_one(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("together", [False, True], ids=["alone", "with others"])
+def test_two_resources_given_one_value_at_once_leave_one(
+    db: Database, monkeypatch: pytest.MonkeyPatch, together: bool
+) -> None:
     scheduler = Scheduler(db, Gated(), load_entry_points=False)
     with scheduler.session("acme", SETUP) as s:
         member = s.resource_types.create(ResourceTypeIn(name="Member", field_defs=[UNIQUE]))
@@ -57,7 +65,11 @@ def test_two_resources_given_one_value_at_once_leave_one(db: Database, monkeypat
 
     def create(name: str, email: str) -> Any:
         with scheduler.session("acme", SETUP) as s:
-            return s.resources.create(ResourceIn(resource_type_id=member.id, name=name, fields={"email": email}))
+            new = ResourceIn(resource_type_id=member.id, name=name, fields={"email": email})
+            if together:
+                other = {"fields": {"email": f"other-{email}"}}
+                return s.resources.create_many([new.model_copy(update=other), new])
+            return s.resources.create(new)
 
     first = in_thread("first", lambda: create("Ann", "a@example.org"), box)
     assert reached.wait(20)

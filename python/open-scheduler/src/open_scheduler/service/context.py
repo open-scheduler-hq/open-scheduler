@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Any, Final, TypeVar
+from typing import Any, Final, NoReturn, TypeVar
 
 from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
@@ -35,6 +35,7 @@ from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
 from ..storage.models import Booking, BookingSeries, Quota, QuotaGrant, Workspace
 from . import access, events, jobs, stages
+from .batches import in_batches
 from .users import lookup_user
 
 __all__ = [
@@ -627,6 +628,15 @@ def lookup_shared(
     return found
 
 
+def shared_ids(s: OSSession, model: type[M], ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """Those of `ids` that are there, each locked as `lookup_shared` locks one, in id order."""
+    found: set[uuid.UUID] = set()
+    for some in in_batches(sorted(set(ids))):
+        rows = select(model.id).where(model.id.in_(some)).order_by(model.id)
+        found.update(s.scalars(rows.with_for_update(read=True, key_share=True)))
+    return found
+
+
 def raise_issues(issues: Sequence[Issue]) -> None:
     if issues:
         raise ValidationFailed(issues)
@@ -654,8 +664,26 @@ def ensure_external_id_free(
     if own_id is not None:
         statement = statement.where(model.id != own_id)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
     held: object = s.scalars(statement.limit(1)).first()
-    if held is None:
+    if held is not None:
+        _refuse_external_id(s, held)
+
+
+def ensure_external_ids_free(s: OSSession, model: type[MainEntity], external_ids: Iterable[str | None]) -> None:
+    """`ensure_external_id_free` for several new records of `model`'s table at once, in a query for each few hundred of
+    them. Two of them with the same one are refused as well."""
+    wanted = [id for id in external_ids if id is not None]
+    if len(wanted) == 1:
+        ensure_external_id_free(s, model, wanted[0])
         return
+    if len(set(wanted)) < len(wanted):
+        raise ExternalIdTaken("two of the new records have the same external_id")
+    for some in in_batches(wanted):
+        held = s.scalars(select(model).where(model.external_id.in_(some)).limit(1)).first()
+        if held is not None:
+            _refuse_external_id(s, held)
+
+
+def _refuse_external_id(s: OSSession, held: object) -> NoReturn:
     ctx = s.info.get(CONTEXT_KEY)
     if isinstance(ctx, Context) and not _sees(ctx, s, held):
         raise ExternalIdUnavailable("this external_id can't be used: choose another")

@@ -47,13 +47,14 @@ from ..schemas import (
 from ..storage.models import Calendar, Resource, ResourceType
 from ..storage.tenant import OSSession
 from . import events
+from .batches import in_batches
 from .context import (
     Context,
     check_calendar_window,
     check_filters,
     ensure_external_id_free,
+    ensure_external_ids_free,
     get_or_404,
-    lookup,
     paginate,
     raise_issues,
 )
@@ -90,77 +91,125 @@ class Calendars:
         with self._ctx.read() as s:
             return calendar_out(get_or_404(s, Calendar, id))
 
+    def of_external_ids(self, external_ids: Iterable[str]) -> dict[str, CalendarOut]:
+        """By external id, the calendars among `external_ids`, read together; one that doesn't exist is left out."""
+        with self._ctx.read() as s:
+            return {
+                row.external_id: calendar_out(row)
+                for some in in_batches(external_ids)
+                for row in s.scalars(select(Calendar).where(Calendar.external_id.in_(some)))
+                if row.external_id is not None
+            }
+
     def create(self, data: CalendarIn) -> CalendarOut:
+        return self.create_many([data])[0]
+
+    def create_many(self, items: Sequence[CalendarIn]) -> Sequence[CalendarOut]:
+        """Create them all in one write, each checked as `create` checks one, with a few queries however many there are.
+        The first that can't be made raises, and none is made."""
         with self._ctx.write() as s:
-            target = Write(op="create", record=None, body=data, changes=frozenset(data.model_fields_set))
-            self._ctx.authorize("calendar.write", target)  # M10 spec §3.1
-            issues = [
-                *_week_issues(data.weeks),
-                *_region_issues(data.holidays),
-                *_exception_issues(data.exceptions),
-                *_zone_issues(data.parent_id, data.time_zone),
-            ]
-            if data.parent_id is not None:
+            for data in items:
+                target = Write(op="create", record=None, body=data, changes=frozenset(data.model_fields_set))
+                self._ctx.authorize("calendar.write", target)  # M10 spec §3.1
+            under = {data.parent_id: list[Issue]() for data in items if data.parent_id is not None}
+            if under:
                 self._ctx.db.lock_calendars(s)
-                if lookup(s, Calendar, data.parent_id, ("parent_id",), issues) is not None:
-                    issues.extend(placement_issues(s, None, data.parent_id))
-            raise_issues(issues)
-            ensure_external_id_free(s, Calendar, data.external_id)
-            row = Calendar(
-                name=data.name,
-                parent_id=data.parent_id,
-                time_zone=data.time_zone,
-                weeks=_dump(data.weeks),
-                holidays=_dump(data.holidays),
-                exceptions=_dump(data.exceptions),
-                description=data.description,
-                meta=data.metadata,
-                external_id=data.external_id,
-            )
-            s.add(row)
+                parents = _parents(s)
+                for parent_id, issues in under.items():
+                    if parent_id in parents:
+                        issues.extend(placement_issues(parents, None, parent_id))
+                    else:
+                        issues.append(Issue("reference.not_found", ("parent_id",), {"id": str(parent_id)}))
+            for data in items:
+                raise_issues(
+                    [
+                        *_week_issues(data.weeks),
+                        *_region_issues(data.holidays),
+                        *_exception_issues(data.exceptions),
+                        *_zone_issues(data.parent_id, data.time_zone),
+                        *(under[data.parent_id] if data.parent_id is not None else ()),
+                    ]
+                )
+            ensure_external_ids_free(s, Calendar, [data.external_id for data in items])
+            rows = [
+                Calendar(
+                    name=data.name,
+                    parent_id=data.parent_id,
+                    time_zone=data.time_zone,
+                    weeks=_dump(data.weeks),
+                    holidays=_dump(data.holidays),
+                    exceptions=_dump(data.exceptions),
+                    description=data.description,
+                    meta=data.metadata,
+                    external_id=data.external_id,
+                )
+                for data in items
+            ]
+            s.add_all(rows)
             s.flush()
-            out = calendar_out(row)
-            events.created(s, "calendar", out, workspace_id=None)
-            return out
+            outs = [calendar_out(row) for row in rows]
+            for out in outs:
+                events.created(s, "calendar", out, workspace_id=None)
+            return outs
 
     def update(self, id: uuid.UUID, patch: CalendarPatch) -> CalendarOut:
+        return self.update_many({id: patch})[id]
+
+    def update_many(self, patches: Mapping[uuid.UUID, CalendarPatch]) -> dict[uuid.UUID, CalendarOut]:
+        """Change them all in one write, each as `update` changes one and in the order given, with a few queries however
+        many there are. The first that can't be changed raises, and none is."""
         with self._ctx.write() as s:
-            row = get_or_404(s, Calendar, id)
-            changes = patch.changes()
-            stored = calendar_out(row)
-            target = Write(op="update", record=stored, body=patch, changes=changed_keys(changes, stored))
-            self._ctx.authorize("calendar.write", target)  # M10 spec §3.1
-            if "parent_id" in changes or "time_zone" in changes:
+            rows = _rows(s, patches)
+            for id, patch in patches.items():
+                stored = calendar_out(rows[id])
+                changed = changed_keys(patch.changes(), stored)
+                target = Write(op="update", record=stored, body=patch, changes=changed)
+                self._ctx.authorize("calendar.write", target)  # M10 spec §3.1
+            parents: dict[uuid.UUID, uuid.UUID | None] = {}
+            if any({"parent_id", "time_zone"} & patch.changes().keys() for patch in patches.values()):
                 self._ctx.db.lock_calendars(s)  # the zone rule reads the parent, and parents change in turn
-                fresh = s.get(Calendar, id, populate_existing=True)
-                if fresh is None:
-                    raise NotFound(f"Calendar {id} not found")
-                row = fresh
-            before = calendar_out(row)
-            issues: list[Issue] = []
-            if patch.weeks is not None:
-                issues.extend(_week_issues(patch.weeks))
-            if patch.holidays is not None:
-                issues.extend(_region_issues(patch.holidays))
-            if patch.exceptions is not None:
-                issues.extend(_exception_issues(patch.exceptions))
-            parent_id: uuid.UUID | None = changes.get("parent_id", row.parent_id)
-            issues.extend(_zone_issues(parent_id, changes.get("time_zone", row.time_zone)))
-            if (
-                parent_id is not None
-                and parent_id != row.parent_id
-                and lookup(s, Calendar, parent_id, ("parent_id",), issues) is not None
-            ):
-                issues.extend(placement_issues(s, row.id, parent_id))
-            raise_issues(issues)
-            if "external_id" in changes:
-                ensure_external_id_free(s, Calendar, changes["external_id"], row.id)
-            for name, value in changes.items():
-                setattr(row, "meta" if name == "metadata" else name, _dump(value) if name in _CONTENT else value)
+                rows = _rows(s, patches, again=True)
+                parents = _parents(s)
+            befores = {id: calendar_out(rows[id]) for id in patches}
+            for id, patch in patches.items():
+                self._change(s, rows[id], patch, parents)
             s.flush()
-            out = calendar_out(row)
-            events.updated(s, "calendar", before, out, workspace_id=None)
-            return out
+            outs = {id: calendar_out(rows[id]) for id in patches}
+            for id, out in outs.items():
+                events.updated(s, "calendar", befores[id], out, workspace_id=None)
+            return outs
+
+    def _change(
+        self,
+        s: OSSession,
+        row: Calendar,
+        patch: CalendarPatch,
+        parents: dict[uuid.UUID, uuid.UUID | None],
+    ) -> None:
+        """Check the patch and make its changes on the row. `parents`: each calendar's, as the changes so far leave
+        them."""
+        changes = patch.changes()
+        issues: list[Issue] = []
+        if patch.weeks is not None:
+            issues.extend(_week_issues(patch.weeks))
+        if patch.holidays is not None:
+            issues.extend(_region_issues(patch.holidays))
+        if patch.exceptions is not None:
+            issues.extend(_exception_issues(patch.exceptions))
+        parent_id: uuid.UUID | None = changes.get("parent_id", row.parent_id)
+        issues.extend(_zone_issues(parent_id, changes.get("time_zone", row.time_zone)))
+        if parent_id is not None and parent_id != row.parent_id:
+            if parent_id in parents:
+                issues.extend(placement_issues(parents, row.id, parent_id))
+            else:
+                issues.append(Issue("reference.not_found", ("parent_id",), {"id": str(parent_id)}))
+        raise_issues(issues)
+        if "external_id" in changes:
+            ensure_external_id_free(s, Calendar, changes["external_id"], row.id)
+        for name, value in changes.items():
+            setattr(row, "meta" if name == "metadata" else name, _dump(value) if name in _CONTENT else value)
+        if "parent_id" in changes:
+            parents[row.id] = parent_id
 
     def delete(self, id: uuid.UUID) -> None:
         with self._ctx.write() as s:
@@ -301,15 +350,32 @@ def _dump(items: Sequence[BaseModel]) -> list[dict[str, Any]]:
 # --- checks -------------------------------------------------------------------------------------------------------
 
 
-def placement_issues(s: OSSession, calendar_id: uuid.UUID | None, parent_id: uuid.UUID) -> list[Issue]:
-    """`calendar.cycle` or `calendar.too_deep` for hanging `calendar_id` (None: a new one) under `parent_id`.
+def _rows(s: OSSession, ids: Iterable[uuid.UUID], *, again: bool = False) -> dict[uuid.UUID, Calendar]:
+    """The calendars, by id; `NotFound` for the first that isn't there. `again`: read afresh."""
+    found: dict[uuid.UUID, Calendar] = {}
+    for some in in_batches(ids):
+        rows = select(Calendar).where(Calendar.id.in_(some)).execution_options(populate_existing=again)
+        found |= {row.id: row for row in s.scalars(rows)}
+    for id in ids:
+        if id not in found:
+            raise NotFound(f"Calendar {id} not found")
+    return found
 
-    The chain may hold at most `MAX_CHAIN` calendars, counting those below the one that moves (spec §3.2). Reads every
-    calendar of the tenant; the caller holds `lock_calendars`, so no other change of parents runs meanwhile.
+
+def _parents(s: OSSession) -> dict[uuid.UUID, uuid.UUID | None]:
+    """The parent of every calendar of the tenant. The caller holds `lock_calendars`, so no other change of parents
+    runs meanwhile."""
+    return {id: parent for id, parent in s.execute(select(Calendar.id, Calendar.parent_id))}
+
+
+def placement_issues(
+    parents: Mapping[uuid.UUID, uuid.UUID | None], calendar_id: uuid.UUID | None, parent_id: uuid.UUID
+) -> list[Issue]:
+    """`calendar.cycle` or `calendar.too_deep` for hanging `calendar_id` (None: a new one) under `parent_id`; `parents`:
+    every calendar's.
+
+    The chain may hold at most `MAX_CHAIN` calendars, counting those below the one that moves (spec §3.2).
     """
-    parents: dict[uuid.UUID, uuid.UUID | None] = {
-        id: parent for id, parent in s.execute(select(Calendar.id, Calendar.parent_id))
-    }
     depth = 0
     current: uuid.UUID | None = parent_id
     while current is not None and depth <= len(parents):

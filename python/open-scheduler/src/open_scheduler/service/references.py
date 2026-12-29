@@ -17,6 +17,7 @@ __all__ = [
     "duplicate_issues",
     "listed_type_issues",
     "makes_unique",
+    "new_unique_issues",
     "reference_issues",
     "type_for_values",
     "unique_issues",
@@ -120,6 +121,27 @@ def unique_issues(
     return issues
 
 
+def new_unique_issues(
+    s: OSSession,
+    db: Database,
+    resource_type_id: uuid.UUID,
+    defs: Sequence[FieldDef],
+    values: Mapping[uuid.UUID, Mapping[str, object]],
+) -> list[Issue]:
+    """`unique_issues` of new resources of the type, by their ids: those of the first that has any. They are saved
+    already, so one query a field says that no two resources share a value, and only else each is asked about."""
+    keys = [d for d in defs if d.unique and any(each.get(d.key) not in (None, "") for each in values.values())]
+    if not keys:
+        return []
+    db.lock_unique(s, resource_type_id)
+    if len(values) > 1 and not any(_shared_value(s, resource_type_id, definition) for definition in keys):
+        return []
+    for id, each in values.items():
+        if issues := unique_issues(s, db, resource_type_id, defs, each, own_id=id, before={}, moved=True):
+            return issues
+    return []
+
+
 def duplicate_issues(
     s: OSSession, resource_type_id: uuid.UUID, stored: Sequence[FieldDef], new: Sequence[FieldDef]
 ) -> list[Issue]:
@@ -127,24 +149,28 @@ def duplicate_issues(
     another type) while two resources of the type share a value: a unique field must start unique. The caller holds
     the type's row (`lock_resource_type`), so no resource write slips a duplicate in meanwhile."""
     before = {d.key: d for d in stored}
-    lower = lowercase(s)
     issues: list[Issue] = []
     for index, definition in enumerate(new):
         old = before.get(definition.key)
         if not definition.unique or (old is not None and old.unique and old.type == definition.type):
             continue
-        raw = Resource.fields[definition.key].as_string()
-        value = _folded(lower, definition, raw)
-        repeated = (
-            select(value)
-            .where(Resource.resource_type_id == resource_type_id, raw.is_not(None), raw != "")
-            .group_by(value)
-            .having(func.count() > 1)
-            .limit(1)
-        )
-        if s.execute(repeated).first() is not None:
+        if _shared_value(s, resource_type_id, definition):
             issues.append(Issue("field.not_unique", ("field_defs", index, "unique"), {"key": definition.key}))
     return issues
+
+
+def _shared_value(s: OSSession, resource_type_id: uuid.UUID, definition: FieldDef) -> bool:
+    """Whether two resources of the type have one value of the field."""
+    raw = Resource.fields[definition.key].as_string()
+    value = _folded(lowercase(s), definition, raw)
+    repeated = (
+        select(value)
+        .where(Resource.resource_type_id == resource_type_id, raw.is_not(None), raw != "")
+        .group_by(value)
+        .having(func.count() > 1)
+        .limit(1)
+    )
+    return s.execute(repeated).first() is not None
 
 
 def makes_unique(stored: Sequence[FieldDef], new: Sequence[FieldDef]) -> bool:

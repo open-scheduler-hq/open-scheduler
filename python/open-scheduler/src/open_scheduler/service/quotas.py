@@ -7,7 +7,7 @@ characters), a group the quota covers (one of its `group_ids`), or "" for `per: 
 
 import copy as deep
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from functools import partial
 from typing import Any
@@ -61,6 +61,7 @@ from ..storage.models import (
 )
 from ..storage.tenant import OSSession
 from . import counted_people, events
+from .batches import in_batches
 from .context import (
     Context,
     check_filters,
@@ -179,17 +180,30 @@ def _pro_rate_in(stored: dict[str, Any] | None) -> ProRateIn | None:
 
 def _subject(s: OSSession, quota: Quota, subject: str, path: tuple[str | int, ...]) -> tuple[str, list[Issue]]:
     """`subject` in its stored form, and what's wrong with it for this quota."""
+    [(stored, issues)] = _subjects(s, quota, [subject], path)
+    return stored, issues
+
+
+def _subjects(
+    s: OSSession, quota: Quota, subjects: Sequence[str], path: tuple[str | int, ...]
+) -> list[tuple[str, list[Issue]]]:
+    """`_subject` of each, in their order, read together."""
+    there: set[uuid.UUID] = set()
+    if quota.per == "resource":
+        for ids in in_batches(id for subject in subjects if (id := _as_uuid(subject)) is not None):
+            there.update(s.scalars(select(Resource.id).where(Resource.id.in_(ids))))
+    return [_stored_subject(quota, subject, path, there) for subject in subjects]
+
+
+def _stored_subject(
+    quota: Quota, subject: str, path: tuple[str | int, ...], there: Collection[uuid.UUID]
+) -> tuple[str, list[Issue]]:
     if "\x00" in subject:  # query parameters reach here unchecked; PostgreSQL text can't hold NUL
         return subject, [Issue("value.invalid", path, {"reason": "nul_character"})]
     match quota.per:
         case "resource":
-            try:
-                id = uuid.UUID(subject)
-            except ValueError:
-                return subject, [Issue("reference.not_found", path)]
-            if s.get(Resource, id) is None:
-                return subject, [Issue("reference.not_found", path)]
-            return str(id), []
+            id = _as_uuid(subject)
+            return (subject, [Issue("reference.not_found", path)]) if id not in there else (str(id), [])
         case "user":
             return subject, [] if subject else [Issue("value.invalid", path, {"reason": "subject"})]
         case "group":
@@ -199,14 +213,17 @@ def _subject(s: OSSession, quota: Quota, subject: str, path: tuple[str | int, ..
             return subject, [Issue("value.invalid", path, {"reason": "subject"})] if subject else []
 
 
+def _as_uuid(subject: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(subject)
+    except ValueError:
+        return None
+
+
 def _filter_subject(quota: Quota, subject: str) -> str:
     """A subject to filter by: resource ids in their stored form, anything else as given."""
-    if quota.per == "resource":
-        try:
-            return str(uuid.UUID(subject))
-        except ValueError:
-            return subject
-    return subject
+    id = _as_uuid(subject) if quota.per == "resource" else None
+    return subject if id is None else str(id)
 
 
 def _days_after(
@@ -328,32 +345,45 @@ class _QuotaAccess:
         part: QuotaGrantOut | QuotaAllowanceOut | None = None,
         counting: bool = False,
         counted: tuple[BookingTypeOut, ...] | None = None,
+        more: Sequence[object] = (),
     ) -> Quota:
         """The quota, authorized for `quota.write` (M10 spec §3.1), locked, read again, and authorized again as it is
         now. `counting`: the write changes which types are counted, so it first holds its workspace's quota counting
-        exclusive (`Database.lock_quota_counting`)."""
+        exclusive (`Database.lock_quota_counting`). `more`: the other bodies of a write of several parts, each asked
+        about like `body`."""
         quota = get_or_404(s, Quota, quota_id)
         get_or_404(s, Workspace, quota.workspace_id)
-        ask = partial(self._quota_write, s, op=op, body=body, part_of_quota=part_of_quota, part=part, counted=counted)
+        ask = partial(self._quota_write, s, op=op, part_of_quota=part_of_quota, part=part)
         if op == "copy":
             ask = partial(ask, source_counted=types_out(s, quota.booking_type_ids))
-        self._ctx.authorize("quota.write", ask(quota))
+
+        def authorize() -> None:
+            types = types_out(s, quota.booking_type_ids) if more else counted  # read once for all of them
+            for each in (body, *more):
+                self._ctx.authorize("quota.write", ask(quota, body=each, counted=types))
+
+        authorize()
         if counting:
             self._ctx.db.lock_quota_counting(s, quota.workspace_id, exclusive=True)
         self._ctx.db.lock_quotas(s, [quota.id])
         s.refresh(quota)
-        self._ctx.authorize("quota.write", ask(quota))
+        authorize()
         return quota
 
     def _require_subject(
         self, s: OSSession, quota: Quota, subject: str, private: Callable[[PrivateDays], bool]
     ) -> None:
-        """403 unless the user may see the subject's numbers of the quota (M3 spec §4.5): reading a grant or an
+        self._require_subjects(s, quota, [subject], private)
+
+    def _require_subjects(
+        self, s: OSSession, quota: Quota, subjects: Sequence[str], private: Callable[[PrivateDays], bool]
+    ) -> None:
+        """403 unless the user may see the subjects' numbers of the quota (M3 spec §4.5): reading a grant or an
         allowance, and writing one, since nobody changes what they can't see (§4.2). `private`: whether what is read or
         written tells about private bookings."""
         visibility, shown = Visibility(self._ctx, s), quota_out(quota)
         days = visibility.private_days(shown)
-        visibility.require_quota_subject(shown, subject, lambda _: private(days))
+        visibility.require_quota_subjects(shown, subjects, lambda _: private(days))
 
     def _require_grant(self, s: OSSession, quota: Quota, subject: str, *windows: GrantDays) -> None:
         """`_require_subject` for a grant that holds, or would hold, in these days."""
@@ -979,7 +1009,11 @@ def _range_issues(valid_from: date, valid_until: date | None) -> list[Issue]:
 
 class QuotaAllowances(_QuotaAccess):
     def _allowance_facts(self, s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
-        return subject_facts(s, quota, subject, private=self._tells_from_now(s, quota)(private_days(s, quota)))
+        return self._facts_of(s, quota, [subject])[subject]
+
+    def _facts_of(self, s: OSSession, quota: Quota, subjects: Sequence[str]) -> dict[str, dict[str, Any]]:
+        private = self._tells_from_now(s, quota)(private_days(s, quota))
+        return facts_of_subjects(s, quota, subjects, private=private)
 
     def get(self, id: uuid.UUID) -> QuotaAllowanceOut:
         with self._ctx.read() as s:
@@ -988,25 +1022,47 @@ class QuotaAllowances(_QuotaAccess):
             return quota_allowance_out(row)
 
     def create(self, quota_id: uuid.UUID, data: QuotaAllowanceIn) -> QuotaAllowanceOut:
+        return self.create_many(quota_id, [data])[0]
+
+    def create_many(self, quota_id: uuid.UUID, items: Sequence[QuotaAllowanceIn]) -> Sequence[QuotaAllowanceOut]:
+        """Create them all in one write, each checked as `create` checks one, with a few queries however many there are.
+        The first that can't be made raises, and none is made."""
+        if not items:
+            return []
         with self._ctx.write() as s:
-            quota = self._writable(s, quota_id, op="create", body=data, part_of_quota=True)
-            subject, issues = _subject(s, quota, data.subject, ("subject",))
-            raise_issues(issues)
-            self._require_allowance(s, quota, subject)
-            raise_issues(_duplicate_issues(s, quota.id, subject, data.valid_from))
-            row = QuotaAllowance(
-                quota_id=quota.id,
-                subject=subject,
-                amount=data.amount,
-                valid_from=data.valid_from,
-                pro_rate=data.pro_rate,
-            )
-            s.add(row)
+            quota = self._writable(s, quota_id, op="create", body=items[0], part_of_quota=True, more=items[1:])
+            subjects: list[str] = []
+            for subject, issues in _subjects(s, quota, [data.subject for data in items], ("subject",)):
+                raise_issues(issues)
+                subjects.append(subject)
+            self._require_subjects(s, quota, subjects, self._tells_from_now(s, quota))
+            taken: set[tuple[str, date]] = set()
+            for some in in_batches(subjects):
+                there = select(QuotaAllowance.subject, QuotaAllowance.valid_from).where(
+                    QuotaAllowance.quota_id == quota.id, QuotaAllowance.subject.in_(some)
+                )
+                taken.update((subject, valid_from) for subject, valid_from in s.execute(there))
+            rows: list[QuotaAllowance] = []
+            for data, subject in zip(items, subjects, strict=True):
+                if (subject, data.valid_from) in taken:
+                    raise_issues([_duplicate()])
+                taken.add((subject, data.valid_from))
+                rows.append(
+                    QuotaAllowance(
+                        quota_id=quota.id,
+                        subject=subject,
+                        amount=data.amount,
+                        valid_from=data.valid_from,
+                        pro_rate=data.pro_rate,
+                    )
+                )
+            s.add_all(rows)
             s.flush()
-            out = quota_allowance_out(row)
-            facts = self._allowance_facts(s, quota, subject)
-            events.created(s, "quota_allowance", out, workspace_id=quota.workspace_id, facts=facts)
-            return out
+            facts = self._facts_of(s, quota, subjects)
+            outs = [quota_allowance_out(row) for row in rows]
+            for subject, out in zip(subjects, outs, strict=True):
+                events.created(s, "quota_allowance", out, workspace_id=quota.workspace_id, facts=facts[subject])
+            return outs
 
     def update(self, id: uuid.UUID, patch: QuotaAllowancePatch) -> QuotaAllowanceOut:
         with self._ctx.write() as s:
@@ -1068,20 +1124,36 @@ def _duplicate_issues(
     )
     if own_id is not None:
         statement = statement.where(QuotaAllowance.id != own_id)
-    if s.scalar(statement.limit(1)) is None:
-        return []
-    return [Issue("value.invalid", ("valid_from",), {"reason": "duplicate"})]
+    return [] if s.scalar(statement.limit(1)) is None else [_duplicate()]
+
+
+def _duplicate() -> Issue:
+    return Issue("value.invalid", ("valid_from",), {"reason": "duplicate"})
 
 
 def subject_facts(s: OSSession, quota: Quota, subject: str, *, private: bool) -> dict[str, Any]:
     """What reading the log needs to hide a grant's or an allowance's event (M3 spec §4.5, §5.3): whether it tells
     about private bookings (`private`) or its quota keeps balances to their own (M8 spec §4.5), the user the subject is,
     and the quota, which may be gone by then."""
+    return facts_of_subjects(s, quota, [subject], private=private)[subject]
+
+
+def facts_of_subjects(
+    s: OSSession, quota: Quota, subjects: Sequence[str], *, private: bool
+) -> dict[str, dict[str, Any]]:
+    """`subject_facts` of each, read together."""
+    shown = quota_out(quota).model_dump(mode="json")
+    users: dict[str, str] = {}
+    for some in in_batches(subjects):
+        users |= subject_users(s, quota.per, some)
     return {
-        "counts_private": private,
-        "balances_own": quota.balances == "own",
-        "user_id": subject_users(s, quota.per, [subject]).get(subject),
-        "quota": quota_out(quota).model_dump(mode="json"),
+        subject: {
+            "counts_private": private,
+            "balances_own": quota.balances == "own",
+            "user_id": users.get(subject),
+            "quota": shown,
+        }
+        for subject in subjects
     }
 
 

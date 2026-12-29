@@ -10,6 +10,7 @@ from sqlalchemy import and_, or_, select
 from ..hooks import BookingFacts, User
 from ..storage.models import BookingType, Resource, ResourceType, Role, RoleAssignment
 from ..storage.tenant import OSSession
+from .batches import in_batches
 
 __all__ = [
     "Assignments",
@@ -30,11 +31,11 @@ Assignments = list[tuple[uuid.UUID | None, frozenset[str]]]
 
 def users_of(s: OSSession, resource_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, str]:
     """The user each of these resources is, for those that are users."""
-    ids = list(dict.fromkeys(resource_ids))
-    if not ids:
-        return {}
-    rows = s.execute(select(Resource.id, Resource.user_id).where(Resource.id.in_(ids), Resource.user_id.is_not(None)))
-    return {id: user for id, user in rows if user is not None}
+    found: dict[uuid.UUID, str] = {}
+    for ids in in_batches(resource_ids):
+        rows = select(Resource.id, Resource.user_id).where(Resource.id.in_(ids), Resource.user_id.is_not(None))
+        found |= {id: user for id, user in s.execute(rows) if user is not None}
+    return found
 
 
 def unlinked_people(s: OSSession, resource_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:

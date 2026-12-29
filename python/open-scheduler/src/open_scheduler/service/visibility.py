@@ -282,8 +282,14 @@ class Visibility:
 
     def require_quota_subject(self, quota: QuotaOut, subject: str, private: Callable[[str], bool]) -> None:
         """403 unless the user may see the subject's numbers of the quota (M3 spec §4.5, M8 spec §4.5)."""
-        if subject not in self.quota_subjects(quota, [subject], private):
-            raise Forbidden(f"{self.quota_action(quota, subject, private)} is not allowed")
+        self.require_quota_subjects(quota, [subject], private)
+
+    def require_quota_subjects(self, quota: QuotaOut, subjects: Sequence[str], private: Callable[[str], bool]) -> None:
+        """`require_quota_subject` for each, read together."""
+        allowed = self.quota_subjects(quota, subjects, private)
+        for subject in subjects:
+            if subject not in allowed:
+                raise Forbidden(f"{self.quota_action(quota, subject, private)} is not allowed")
 
     def usage(self, quotas: Iterable[QuotaOut], items: Sequence[UsageOut]) -> list[UsageOut]:
         """A dry run's `usage` without the lines whose numbers the user may not see (M3 spec §4.5): a subject's, in a
