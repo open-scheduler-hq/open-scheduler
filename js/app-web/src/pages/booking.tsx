@@ -32,7 +32,7 @@ import { useClients, useSignedIn } from '../session/session';
 import { approvalsChanged } from '../shell/approvals-count';
 import { Quote } from '../ui/quote';
 import { Tag } from '../ui/tag';
-import { personOf, useVisitors, type Visitor, VisitorData } from '../visitors/people';
+import { actorOf, personOf, useVisitors, type Visitor, VisitorData } from '../visitors/people';
 
 export const HISTORY_PAGE = 200;
 
@@ -271,6 +271,7 @@ function BookingView(props: {
             history: (heading) => (
               <History
                 heading={heading}
+                booking={booking}
                 history={data.history}
                 names={data.names}
                 visitor={visitor}
@@ -329,6 +330,7 @@ interface HistoryEntry {
  * Team lead"), and a substitute's says for whom ("for Dana").
  */
 function History(props: {
+  booking: Booking;
   history: HistoryEntry[];
   names: Names;
   visitor: Visitor | undefined;
@@ -340,7 +342,8 @@ function History(props: {
   const { session } = useSignedIn();
   if (props.history.length === 0) return null;
   const when = new Intl.DateTimeFormat(tag, { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' });
-  const who = (id: string | null | undefined) => {
+  const who = (actor: string | null | undefined) => {
+    const id = actorOf(actor, props.booking);
     if (!id) return t('app.history.system');
     if (id === session.user.id) return session.user.display_name || session.user.email;
     return personOf(t, id, props.names.user(id), props.visitor) ?? t('app.history.someone');

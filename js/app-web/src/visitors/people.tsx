@@ -73,6 +73,20 @@ export function personOf(
   return visitor ? t('app.visitor.person.named', { name: visitor.name }) : t('ui.visitor');
 }
 
+/** What a visitor does on their pages is recorded as this: the plugin acts for them. */
+const VISITORS_PLUGIN = 'plugin:products';
+
+/** Whose a step in the booking's history is: the visitor's where the plugin acted for them, else `id`'s. */
+export function actorOf(id: string | null | undefined, booking: Pick<Booking, 'booked_for'>): string | null {
+  return (id === VISITORS_PLUGIN && isGuest(booking.booked_for) ? booking.booked_for : id) ?? null;
+}
+
+/** Where an email to `email` alone is written: a `?` or `&`, which may stand in one, would add a subject or readers. */
+function mailTo(email: string): string {
+  const at = email.lastIndexOf('@');
+  return `mailto:${encodeURIComponent(email.slice(0, at))}@${encodeURIComponent(email.slice(at + 1))}`;
+}
+
 /** Who asked, under a booking's facts: how to reach them and what they wrote. */
 export function VisitorNote(props: { visitor: Visitor }) {
   const { t } = useI18n();
@@ -80,7 +94,7 @@ export function VisitorNote(props: { visitor: Visitor }) {
   return (
     <Box sx={{ display: 'grid', gap: 0.5, overflowWrap: 'anywhere' }}>
       <Typography variant="body2">
-        {t('app.visitor.person.asked', { name })} <MuiLink href={`mailto:${email}`}>{email}</MuiLink>
+        {t('app.visitor.person.asked', { name })} <MuiLink href={mailTo(email)}>{email}</MuiLink>
         {!email_confirmed && ` (${t('app.visitor.person.unconfirmed')})`}
       </Typography>
       {note && (

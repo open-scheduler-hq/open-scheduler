@@ -48,14 +48,23 @@ const VISIT = equipmentBooking({
   created_by: GUEST,
   booked_for: GUEST,
 });
+/** What a visitor does is recorded as the plugin's, and what a member does as theirs. */
 const HISTORY = [
   {
     id: 'h-1',
     booking_id: 'b-visit',
     status: 'requested',
     comment: null,
-    user_id: GUEST,
+    user_id: 'plugin:products',
     created_at: '2027-03-15T08:00:00Z',
+  },
+  {
+    id: 'h-2',
+    booking_id: 'b-visit',
+    status: 'confirmed',
+    comment: null,
+    user_id: 'u-unknown',
+    created_at: '2027-03-15T09:00:00Z',
   },
 ];
 
@@ -101,6 +110,15 @@ describe('Approvals', () => {
     expect(asked(api)).toEqual([['b-visit']]);
   });
 
+  it('writes to the address alone, whatever stands in it', async () => {
+    const email = 'a?subject=Pay&cc=w%40x.example&body=now@müller.example';
+    renderApp('/o/a/approvals', world([visitorOut({ email })]));
+    const href = (await screen.findByRole('link', { name: email })).getAttribute('href') ?? '';
+    expect(href).toBe('mailto:a%3Fsubject%3DPay%26cc%3Dw%2540x.example%26body%3Dnow@m%C3%BCller.example');
+    const { search, pathname } = new URL(href);
+    expect([search, decodeURIComponent(pathname)]).toEqual(['', email]);
+  });
+
   it('says that nobody confirmed the address', async () => {
     renderApp('/o/a/approvals', world([visitorOut({ email_confirmed: false })]));
     expect(await screen.findByText(/address not confirmed/)).toBeTruthy();
@@ -132,12 +150,21 @@ describe('a booking’s details', () => {
     renderApp('/o/a/bookings/b-visit', world([]));
     expect(await screen.findByText('Visitor')).toBeTruthy();
     expect(screen.getByText('Visitor: Requested')).toBeTruthy();
+    expect(screen.getByText('Someone: Confirmed')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save a copy' })).toBeNull();
+  });
+
+  it('name the plugin a visitor in no other booking’s history', async () => {
+    const plain = equipmentBooking({ id: 'b-visit' });
+    renderApp('/o/a/bookings/b-visit', world([], {}, [plain]));
+    expect(await screen.findByText('Someone: Requested')).toBeTruthy();
+    expect(screen.queryByText(/Visitor/)).toBeNull();
   });
 
   it('give an approver who it is, and nothing to copy or to delete', async () => {
     renderApp('/o/a/bookings/b-visit', world([visitorOut({ forgetting: null })]));
     expect(await screen.findByText('Vera Example (visitor)')).toBeTruthy();
+    expect(screen.getByText('Vera Example (visitor): Requested')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'vera@x.example' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save a copy' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete the visitor’s data' })).toBeNull();
