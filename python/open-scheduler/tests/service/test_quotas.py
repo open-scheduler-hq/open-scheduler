@@ -373,6 +373,7 @@ def test_one_subjects_balance(s: SchedulerSession, office: Office) -> None:
     found = balance_of(s, quota, office.alice, date(2027, 2, 1))
     assert found.model_dump(mode="json") == {
         "subject": alice,
+        "subject_name": None,
         "period_start": "2027-01-01",
         "period_end": "2027-12-31",
         "allowance": 25,

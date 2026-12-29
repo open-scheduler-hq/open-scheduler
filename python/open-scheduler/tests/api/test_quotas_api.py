@@ -133,6 +133,7 @@ def test_balances_and_recompute(client: TestClient) -> None:
     assert balances["items"] == [
         {
             "subject": team.resource,
+            "subject_name": None,
             "period_start": "2027-01-01",
             "period_end": "2027-12-31",
             "allowance": 25,

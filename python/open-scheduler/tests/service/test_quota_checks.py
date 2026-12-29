@@ -178,6 +178,7 @@ def test_dry_runs_answer_the_usage_per_quota_subject_and_period(s: SchedulerSess
         {
             "quota_id": str(quota.id),
             "subject": alice,
+            "subject_name": None,
             "period_start": "2027-01-01",
             "period_end": "2027-12-31",
             "amount": 2,
@@ -186,6 +187,7 @@ def test_dry_runs_answer_the_usage_per_quota_subject_and_period(s: SchedulerSess
         {
             "quota_id": str(quota.id),
             "subject": alice,
+            "subject_name": None,
             "period_start": "2028-01-01",
             "period_end": "2028-12-31",
             "amount": 3,
