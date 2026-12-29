@@ -20,6 +20,7 @@ __all__ = [
     "ctrl_c_ends",
     "ctrl_c_interrupts",
     "interrupted",
+    "stops_begin",
     "stops_end",
     "stops_ignored",
     "stops_raise",
@@ -27,7 +28,7 @@ __all__ = [
 
 _AGAIN_S: Final = 0.01
 _LOCK_NOT_HELD: Final = {"release unlocked lock", "cannot release un-acquired lock"}  # a Lock's words, and an RLock's
-_stopped = False  # whether a stop was raised in this process
+_stopped = False  # whether a stop was raised since `stops_begin`
 
 
 class Stopped(KeyboardInterrupt):
@@ -55,6 +56,7 @@ def _alarm(every: float) -> None:
 
 
 def _not_begun(*_: object) -> None:
+    _ignored()  # a second one right behind would say it twice
     os.write(2, b"error: stopped\n")
     os._exit(130)
 
@@ -169,6 +171,12 @@ def _ignored(*_: object) -> None:
             signal.signal(signum, signal.SIG_IGN)
 
 
+def stops_begin() -> None:
+    """For a command that `stops_end` ends: a stop taken in this process before has nothing to do with it."""
+    global _stopped
+    _stopped = False
+
+
 def stops_end(code: int, says: str | None = None) -> None:
     """For a command whose exit code is settled, with the last line it says: SIGTERM and SIGINT no longer change either.
     One that comes while Python itself ends (a second Ctrl+C, or a wrapper's stop beside the terminal's) would replace
@@ -184,15 +192,18 @@ def stops_end(code: int, says: str | None = None) -> None:
         return
 
     def leave(*_: object) -> None:
-        atexit._run_exitfuncs()  # pyright: ignore[reportPrivateUsage] - as Python's own multiprocessing ends a process
+        # Not a public call, though Python 3.15's multiprocessing uses it. Without it the process still ends.
+        run_exitfuncs = getattr(atexit, "_run_exitfuncs", None)
+        if run_exitfuncs is not None:
+            run_exitfuncs()
         for stream in (sys.stdout, sys.stderr):
             with contextlib.suppress(Exception):  # closed, or in the middle of a line
                 stream.flush()
         os._exit(code)
 
-    atexit.register(_ignored)  # what is registered last runs first, right after the threads have ended
     if _stopped:
         leave()
+    atexit.register(_ignored)  # what is registered last runs first, right after the threads have ended
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, leave)
 

@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, NamedTuple, TypeAlias, TypeVar, cast
 from . import __version__, env
 from .env import Retention as _Retention
 from .env import Timeout as _Timeout
-from .stopping import ctrl_c_interrupts, stops_end, stops_ignored, stops_raise
+from .stopping import ctrl_c_interrupts, stops_begin, stops_end, stops_ignored, stops_raise
 
 if TYPE_CHECKING:
     from sqlalchemy import Connection, Engine
@@ -1102,6 +1102,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 def run() -> None:
     """The `open-scheduler` command, once this module has loaded (`__main__`): `main`, whose exit code no late stop
     changes. Ctrl+C where the command itself doesn't take it is a line and the exit code shells know, 130."""
+    stops_begin()
     try:
         code = main()
         stops_end(code)

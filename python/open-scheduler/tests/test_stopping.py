@@ -219,20 +219,22 @@ from open_scheduler import cli
 from open_scheduler.stopping import stops_ignored, stops_raise
 stop = signal.{stop}
 before = signal.getsignal(stop)
-try:
-    with stops_raise():
-        if {stopped}:
+def main():
+    try:
+        with stops_raise():
+            if {stopped}:
+                signal.raise_signal(stop)
+    except KeyboardInterrupt:
+        with stops_ignored():
             signal.raise_signal(stop)
-except KeyboardInterrupt:
-    with stops_ignored():
-        signal.raise_signal(stop)
-    assert signal.getsignal(stop) == before
-    print("cleaned up", flush=True)
+        assert signal.getsignal(stop) == before
+        print("cleaned up", flush=True)
+    return 3
 class Late:
     def __del__(self): signal.raise_signal(stop)
 late = Late()  # goes as Python ends, after what atexit runs
 atexit.register(signal.raise_signal, stop)
-cli.main = lambda: 3
+cli.main = main
 cli.run()
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
@@ -270,11 +272,14 @@ cli.run()
 
 
 @both
-def test_a_command_that_was_stopped_waits_for_no_thread(stop: str) -> None:
+@pytest.mark.parametrize("private", [True, False], ids=["atexit's own call", "a Python without it"])
+def test_a_command_that_was_stopped_waits_for_no_thread(stop: str, private: bool) -> None:
     """It gave them their time, so one stop is enough. What runs as Python ends still does, such as the AI plugin's
-    line about the calls it couldn't count."""
-    script = """
+    line about the calls it couldn't count, as long as Python has the call for that, which isn't a public one."""
+    script = f"""
 import atexit, signal, threading
+if not {private}:
+    del atexit._run_exitfuncs
 from open_scheduler import cli
 from open_scheduler.stopping import stops_raise
 threading.Thread(target=threading.Event().wait).start()  # for good, as a request's may
@@ -295,9 +300,50 @@ cli.run()
         try:
             assert process.stdout is not None and process.stdout.readline() == b"serving\n"
             process.send_signal(getattr(signal, stop))
-            assert (process.wait(10), process.communicate()) == (3, (b"stopped as Python ends", b""))
+            says = b"stopped as Python ends" if private else b"stopped "
+            assert (process.wait(10), process.communicate()) == (3, (says, b""))
         finally:
             process.kill()
+
+
+@both
+def test_a_command_after_a_stop_in_the_same_process_ends_as_any_other(stop: str) -> None:
+    """A host or a test may call `run()` in its own process, which goes on after it. Once any stop had been taken there,
+    the next command ended the whole process."""
+    script = f"""
+import signal
+from open_scheduler import cli
+from open_scheduler.stopping import stops_raise
+try:
+    with stops_raise():
+        signal.raise_signal(signal.{stop})
+except KeyboardInterrupt:
+    print("stopped")
+cli.main = lambda: 3
+try:
+    cli.run()
+except SystemExit as ended:
+    print("ended with", ended.code)
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "stopped\nended with 3\n", "")
+
+
+def test_two_ctrl_c_before_a_command_takes_them_are_one_line() -> None:
+    """A second one, within the same millisecond, came between the line and the end."""
+    script = """
+import os, signal
+from open_scheduler.stopping import ctrl_c_ends
+write = os.write
+def written(*args):
+    write(*args)
+    signal.raise_signal(signal.SIGINT)
+os.write = written
+ctrl_c_ends()
+signal.raise_signal(signal.SIGINT)
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+    assert (done.returncode, done.stdout, done.stderr) == (130, "", "error: stopped\n")
 
 
 def test_ctrl_c_before_a_command_takes_it_is_a_line() -> None:
