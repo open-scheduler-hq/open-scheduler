@@ -612,7 +612,7 @@ export interface paths {
         };
         /**
          * List People
-         * @description The members of the organization the request acts in, by id: their ids and display names (no emails), those
+         * @description The members of the organization the request acts in, by name: their ids and display names (no emails), those
          *     whose name contains `q` (any case).
          */
         get: operations["list_people"];
@@ -659,7 +659,7 @@ export interface paths {
         };
         /**
          * List Members
-         * @description The organization's members by id, disabled ones flagged, those whose name or email contains `q` (any case):
+         * @description The organization's members by name, disabled ones flagged, those whose name or email contains `q` (any case):
          *     their emails, groups, whether they have a second factor, and when and how they last signed in.
          */
         get: operations["list_members"];
@@ -1098,7 +1098,7 @@ export interface paths {
         };
         /**
          * List Users
-         * @description Every account by id, those whose name or email contains `q` (any case), with its organizations.
+         * @description Every account by name, those whose name or email contains `q` (any case), with its organizations.
          */
         get: operations["list_users"];
         put?: never;

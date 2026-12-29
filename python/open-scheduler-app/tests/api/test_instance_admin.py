@@ -356,7 +356,7 @@ def test_giving_an_organization_an_owner_again(inst: Inst) -> None:
 
 def test_listing_users(inst: Inst) -> None:
     items = inst.ok("GET", "/instance/users")["items"]
-    assert [item["id"] for item in items] == sorted(str(user.id) for user in (inst.ivan, inst.alice, inst.bob))
+    assert [item["id"] for item in items] == [str(user.id) for user in (inst.alice, inst.bob, inst.ivan)]  # by name
     bob = next(item for item in items if item["id"] == str(inst.bob.id))
     assert set(bob) == {
         "id",

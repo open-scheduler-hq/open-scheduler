@@ -1,16 +1,19 @@
 """Accounts, passwords, organizations and their people (M7 spec §4.3, §4.5)."""
 
+import base64
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from argon2 import PasswordHasher
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from open_scheduler.storage import Database
+from open_scheduler.storage import Database, lowercase
 from open_scheduler_app import passwords
 from open_scheduler_app.accounts import (
     change_password,
@@ -27,9 +30,10 @@ from open_scheduler_app.accounts import (
 )
 from open_scheduler_app.codes import consume, issue
 from open_scheduler_app.errors import CODES, AppError
-from open_scheduler_app.organizations import add_member, group_ids, member, memberships, people
+from open_scheduler_app.organizations import add_member, group_ids, member, members, memberships, people
 from open_scheduler_app.passwords import hash_password, verify_password
 from open_scheduler_app.storage import GroupMemberRow, GroupRow, SessionRow, UserRow, reading, writing
+from open_scheduler_app.users import users_page
 
 from .conftest import FakeClock
 from .helpers import PASSWORD, make_organization, make_user, raw_session
@@ -316,7 +320,7 @@ def test_people_are_the_organizations_members_only(database: Database, clock: Fa
             everyone += [person.display_name for person in page]
             if cursor is None:
                 break
-        assert sorted(everyone) == sorted(["Alice Archer", *names])
+        assert everyone == ["100% Erin", "Alice Archer", "Bob Baker", "Carol Cook", "Dave Diver", "Fay_Fisher"]
         assert [p.display_name for p in people(s, acme.id, q="BAKER", cursor=None, limit=50)[0]] == ["Bob Baker"]
         assert [p.display_name for p in people(s, acme.id, q="%", cursor=None, limit=50)[0]] == ["100% Erin"]
         assert [p.display_name for p in people(s, acme.id, q="_", cursor=None, limit=50)[0]] == ["Fay_Fisher"]
@@ -325,6 +329,106 @@ def test_people_are_the_organizations_members_only(database: Database, clock: Fa
         assert not hasattr(person, "email")
     with pytest.raises(AppError) as raised, reading(database) as s:
         people(s, acme.id, q=None, cursor="not-a-cursor", limit=50)
+    assert (raised.value.status, raised.value.code) == (422, "cursor.invalid")
+
+
+Lister = Callable[[Session, uuid.UUID, str | None], tuple[list[str], str | None]]
+
+
+def _people(s: Session, organization_id: uuid.UUID, cursor: str | None) -> tuple[list[str], str | None]:
+    page, following = people(s, organization_id, q=None, cursor=cursor, limit=2)
+    return [person.display_name for person in page], following
+
+
+def _members(s: Session, organization_id: uuid.UUID, cursor: str | None) -> tuple[list[str], str | None]:
+    page, following = members(s, organization_id, cursor=cursor, limit=2)
+    return [member.display_name for member in page], following
+
+
+def _users(s: Session, organization_id: uuid.UUID, cursor: str | None) -> tuple[list[str], str | None]:
+    page, following = users_page(s, q=None, cursor=cursor, limit=2)
+    return [user.display_name for user in page], following
+
+
+@pytest.mark.parametrize("lister", [_people, _members, _users], ids=["people", "members", "users"])
+def test_accounts_are_listed_by_name_in_any_case_then_by_id(
+    lister: Lister, database: Database, clock: FakeClock
+) -> None:
+    """They came by id, so by when each account was made. Two of one name are told apart by the id, on both sides of a
+    page's end; a longest name in letters of four bytes fits into a cursor the API takes."""
+    longest = "𝒵" * 100
+    made = [make_user(database, clock, "zoe@x.example", "zoe")]
+    acme = make_organization(database, clock, "Acme", made[0])
+    for number, name in enumerate(["Bob", "anna", "Bob", "ÄNNE", "bob", "änne", "Carl", longest]):
+        user = make_user(database, clock, f"user{number}@x.example", name)
+        made.append(user)
+        with writing(database) as s:
+            add_member(s, acme.id, user.id, clock=clock)
+    with reading(database) as s:
+        lower = lowercase(s)(UserRow.display_name)
+        wanted = list(s.scalars(select(UserRow.display_name).order_by(lower, UserRow.id)))
+        found: list[str] = []
+        cursor = None
+        while True:
+            page, cursor = lister(s, acme.id, cursor)
+            assert len(page) <= 2 and len(cursor or "") <= 1000
+            found += page
+            if cursor is None:
+                break
+    assert found == wanted and len(found) == len(made)
+    plain = [name for name in found if name.isascii()]
+    assert [name.lower() for name in plain] == ["anna", "bob", "bob", "bob", "carl", "zoe"]
+
+
+@pytest.mark.parametrize("lister", [_people, _members, _users], ids=["people", "members", "users"])
+def test_the_next_page_holds_though_the_last_one_shown_was_renamed_or_went(
+    lister: Lister, database: Database, clock: FakeClock
+) -> None:
+    anna = make_user(database, clock, "anna@x.example", "Anna")
+    acme = make_organization(database, clock, "Acme", anna)
+    ids = {}
+    for name in ("Bob", "Carl", "Dora"):
+        ids[name] = make_user(database, clock, f"{name}@x.example", name).id
+        with writing(database) as s:
+            add_member(s, acme.id, ids[name], clock=clock)
+    with reading(database) as s:
+        page, cursor = lister(s, acme.id, None)
+        assert page == ["Anna", "Bob"]
+    with writing(database) as s:
+        s.get_one(UserRow, ids["Bob"]).display_name = "Zeno"
+    with reading(database) as s:
+        assert lister(s, acme.id, cursor)[0] == ["Carl", "Dora"]
+
+
+@pytest.mark.parametrize("lister", [_people, _members, _users], ids=["people", "members", "users"])
+def test_a_cursor_of_the_lists_by_id_starts_the_one_by_name_again(
+    lister: Lister, database: Database, clock: FakeClock
+) -> None:
+    """A client that was between two pages at the upgrade: it gets some again, and misses nobody."""
+    anna = make_user(database, clock, "anna@x.example", "Anna")
+    acme = make_organization(database, clock, "Acme", anna)
+    with reading(database) as s:
+        assert lister(s, acme.id, str(anna.id)) == (["Anna"], None)
+
+
+@pytest.mark.parametrize(
+    "inside",
+    [
+        '["Anna"]',
+        '["Anna", "no-id"]',
+        '["Anna", 5]',
+        '[5, "01890a5d-ac96-774b-bcce-b302099a8057"]',
+        '["A\\u0000", "01890a5d-ac96-774b-bcce-b302099a8057"]',
+        '["\\ud800", "01890a5d-ac96-774b-bcce-b302099a8057"]',
+        "{}",
+        "7",
+        "[" * 700,
+    ],
+)
+def test_a_cursor_nobody_gave_is_refused_whatever_it_holds(inside: str, database: Database, clock: FakeClock) -> None:
+    cursor = base64.urlsafe_b64encode(inside.encode()).decode()
+    with pytest.raises(AppError) as raised, reading(database) as s:
+        users_page(s, q=None, cursor=cursor, limit=50)
     assert (raised.value.status, raised.value.code) == (422, "cursor.invalid")
 
 

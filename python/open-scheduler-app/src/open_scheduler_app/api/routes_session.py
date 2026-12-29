@@ -52,6 +52,7 @@ from .schemas import (
     ConfirmedOut,
     ConfirmIn,
     CreateOrganizationIn,
+    CursorText,
     EnrollmentOut,
     MemberLookupIn,
     MemberLookupOut,
@@ -519,10 +520,10 @@ def list_people(
     state: State,
     caller: OrgMember,
     q: Annotated[QueryText | None, Query()] = None,
-    cursor: Annotated[QueryText | None, Query()] = None,
+    cursor: Annotated[CursorText | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> PeopleOut:
-    """The members of the organization the request acts in, by id: their ids and display names (no emails), those
+    """The members of the organization the request acts in, by name: their ids and display names (no emails), those
     whose name contains `q` (any case)."""
     if caller.organization_id is None:
         raise AppError(403, "organization.none")

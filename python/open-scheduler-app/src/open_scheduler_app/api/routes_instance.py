@@ -52,6 +52,7 @@ from ..users import (
 from ..web import Caller
 from .deps import InstanceAdmin, InstanceWrite, State, user_id
 from .schemas import (
+    CursorText,
     InstanceOrganizationCreatedOut,
     InstanceOrganizationIn,
     InstanceOrganizationOut,
@@ -297,7 +298,7 @@ def list_organizations(
     state: State,
     caller: InstanceAdmin,
     q: Annotated[QueryText | None, Query()] = None,
-    cursor: Annotated[QueryText | None, Query()] = None,
+    cursor: Annotated[CursorText | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> InstanceOrganizationsOut:
     """Every organization by id, those whose name contains `q` (any case), with its member count."""
@@ -430,10 +431,10 @@ def list_users(
     state: State,
     caller: InstanceAdmin,
     q: Annotated[QueryText | None, Query()] = None,
-    cursor: Annotated[QueryText | None, Query()] = None,
+    cursor: Annotated[CursorText | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> InstanceUsersOut:
-    """Every account by id, those whose name or email contains `q` (any case), with its organizations."""
+    """Every account by name, those whose name or email contains `q` (any case), with its organizations."""
     with reading(state.database) as s:
         found, following = users_page(s, q=q, cursor=cursor, limit=limit)
         organizations = user_organizations(s, [user.id for user in found])

@@ -52,6 +52,7 @@ from ..storage import GroupMemberRow, GroupRow, InvitationRow, OrganizationRow, 
 from ..web import Caller
 from .deps import OrgAdmin, OrgMember, State
 from .schemas import (
+    CursorText,
     GroupIn,
     GroupMembersIn,
     GroupOut,
@@ -219,10 +220,10 @@ def list_members(
     state: State,
     caller: OrgAdmin,
     q: Annotated[QueryText | None, Query()] = None,
-    cursor: Annotated[QueryText | None, Query()] = None,
+    cursor: Annotated[CursorText | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> MembersOut:
-    """The organization's members by id, disabled ones flagged, those whose name or email contains `q` (any case):
+    """The organization's members by name, disabled ones flagged, those whose name or email contains `q` (any case):
     their emails, groups, whether they have a second factor, and when and how they last signed in."""
     with reading(state.database) as s:
         found, following = members(s, _organization(caller), q=q, cursor=cursor, limit=limit)

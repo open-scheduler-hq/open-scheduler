@@ -28,6 +28,7 @@ __all__ = [
     "ConfirmIn",
     "ConfirmedOut",
     "CreateOrganizationIn",
+    "CursorText",
     "EmailIn",
     "EnrollmentOut",
     "GroupIn",
@@ -123,7 +124,8 @@ OptionalCode = Annotated[_CodeText | None, Field(repr=False)]
 DisplayName = Annotated[str, StringConstraints(max_length=200), NoNul]  # 1 to 100 after trimming, by the service
 Locale = Annotated[str, StringConstraints(max_length=35, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")]  # BCP 47
 Zone = Annotated[TimeZoneName, NoNul]
-QueryText = Annotated[str, StringConstraints(max_length=100), NoNul]  # a query's text: `q`, `cursor`
+QueryText = Annotated[str, StringConstraints(max_length=100), NoNul]  # a query's text: `q`
+CursorText = Annotated[str, StringConstraints(max_length=1000), NoNul]  # `cursor`: some hold a name of 100 letters
 Description = Annotated[str, StringConstraints(max_length=500), NoNul]
 Require2fa = Literal["off", "admins", "everyone"]
 Language = Literal["en", "de"]  # the languages of the app's emails

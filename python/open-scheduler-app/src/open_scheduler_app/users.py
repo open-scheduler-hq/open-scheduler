@@ -17,6 +17,7 @@ from open_scheduler.storage import lowercase
 from .admins import admin_people, admin_principals, lock_organization
 from .clock import Clock
 from .errors import AppError
+from .paging import page_by_name
 from .second_factor import disable
 from .sessions import end_sessions
 from .storage import MembershipRow, OrganizationRow, UserRow, reading, writing
@@ -37,7 +38,6 @@ __all__ = [
 ]
 
 _log: Final = logging.getLogger("open_scheduler_app")
-MAX_PAGE: Final = 200
 
 
 def find_user(s: Session, user_id: uuid.UUID) -> UserRow:
@@ -121,7 +121,7 @@ def remove_second_factor(s: Session, user_id: uuid.UUID, *, clock: Clock) -> boo
 
 
 def users_page(s: Session, *, q: str | None, cursor: str | None, limit: int) -> tuple[list[UserRow], str | None]:
-    """A page of the installation's accounts by id, those whose name or email contains `q` (any case); the cursor
+    """A page of the installation's accounts by name, those whose name or email contains `q` (any case); the cursor
     of the next page (None at the end); 422 `cursor.invalid`."""
     statement = select(UserRow)
     if q:
@@ -133,14 +133,8 @@ def users_page(s: Session, *, q: str | None, cursor: str | None, limit: int) -> 
                 lower(UserRow.email).like(pattern, escape="\\"),
             )
         )
-    if cursor is not None:
-        try:
-            statement = statement.where(UserRow.id > uuid.UUID(cursor))
-        except ValueError:
-            raise AppError(422, "cursor.invalid") from None
-    size = max(1, min(limit, MAX_PAGE))
-    rows = list(s.scalars(statement.order_by(UserRow.id).limit(size + 1)))
-    return rows[:size], str(rows[size - 1].id) if len(rows) > size else None
+    rows, following = page_by_name(s, statement, cursor=cursor, limit=limit)
+    return [row[0] for row in rows], following
 
 
 def user_organizations(s: Session, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[OrganizationRow]]:

@@ -974,7 +974,7 @@
     "/v1/organization/people": {
       "get": {
         "summary": "List People",
-        "description": "The members of the organization the request acts in, by id: their ids and display names (no emails), those\nwhose name contains `q` (any case).",
+        "description": "The members of the organization the request acts in, by name: their ids and display names (no emails), those\nwhose name contains `q` (any case).",
         "operationId": "list_people",
         "parameters": [
           {
@@ -1002,7 +1002,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 100
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
@@ -1116,7 +1116,7 @@
           "organization"
         ],
         "summary": "List Members",
-        "description": "The organization's members by id, disabled ones flagged, those whose name or email contains `q` (any case):\ntheir emails, groups, whether they have a second factor, and when and how they last signed in.",
+        "description": "The organization's members by name, disabled ones flagged, those whose name or email contains `q` (any case):\ntheir emails, groups, whether they have a second factor, and when and how they last signed in.",
         "operationId": "list_members",
         "parameters": [
           {
@@ -1144,7 +1144,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 100
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
@@ -2016,7 +2016,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 100
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
@@ -2216,7 +2216,7 @@
           "instance"
         ],
         "summary": "List Users",
-        "description": "Every account by id, those whose name or email contains `q` (any case), with its organizations.",
+        "description": "Every account by name, those whose name or email contains `q` (any case), with its organizations.",
         "operationId": "list_users",
         "parameters": [
           {
@@ -2244,7 +2244,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 100
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"

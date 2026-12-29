@@ -21,6 +21,7 @@ from .clock import Clock
 from .domains import ascii_domain, email_domain
 from .errors import AppError
 from .org_settings import organization_settings
+from .paging import MAX_PAGE, page_by_name
 from .second_factor import has_second_factor
 from .storage import (
     GroupMemberRow,
@@ -84,8 +85,6 @@ TENANT_KEPT: Final = timedelta(hours=24)
 MAX_DOMAINS: Final = 50
 
 _log: Final = logging.getLogger("open_scheduler_app")
-
-MAX_PAGE: Final = 200
 
 
 @dataclass(frozen=True)
@@ -173,7 +172,7 @@ def _escaped(text: str) -> str:
 def people(
     s: Session, organization_id: uuid.UUID, *, q: str | None, cursor: str | None, limit: int
 ) -> tuple[list[Person], str | None]:
-    """A page of the organization's active members by id (disabled ones aren't anyone's to pick, part C's M10), their
+    """A page of the organization's active members by name (disabled ones aren't anyone's to pick, part C's M10), their
     names containing `q` (any case), and the cursor of the next page (None at the end); 422 `cursor.invalid` for a
     cursor this didn't give."""
     statement = (
@@ -184,16 +183,8 @@ def people(
     if q:
         pattern = f"%{_escaped(q.lower())}%"
         statement = statement.where(lowercase(s)(UserRow.display_name).like(pattern, escape="\\"))
-    if cursor is not None:
-        try:
-            after = uuid.UUID(cursor)
-        except ValueError:
-            raise AppError(422, "cursor.invalid") from None
-        statement = statement.where(UserRow.id > after)
-    size = max(1, min(limit, MAX_PAGE))
-    rows = s.execute(statement.order_by(UserRow.id).limit(size + 1)).all()
-    page = [Person(id=row.id, display_name=row.display_name) for row in rows[:size]]
-    return page, str(page[-1].id) if len(rows) > size else None
+    rows, following = page_by_name(s, statement, cursor=cursor, limit=limit)
+    return [Person(id=row.id, display_name=row.display_name) for row in rows], following
 
 
 def _after(cursor: str | None) -> uuid.UUID | None:
@@ -248,7 +239,7 @@ def members(
     limit: int = 50,
     user_id: uuid.UUID | None = None,
 ) -> tuple[list[Member], str | None]:
-    """A page of the organization's members by id, disabled ones too, those whose name or email contains `q` (any
+    """A page of the organization's members by name, disabled ones too, those whose name or email contains `q` (any
     case); or only `user_id`. The cursor of the next page (None at the end); 422 `cursor.invalid`."""
     statement = (
         select(UserRow, MembershipRow.joined_at)
@@ -266,12 +257,8 @@ def members(
                 lower(UserRow.email).like(pattern, escape="\\"),
             )
         )
-    after = _after(cursor)
-    if after is not None:
-        statement = statement.where(UserRow.id > after)
-    size = max(1, min(limit, MAX_PAGE))
-    rows = s.execute(statement.order_by(UserRow.id).limit(size + 1)).all()
-    groups = member_groups(s, organization_id, [row[0].id for row in rows[:size]])
+    rows, following = page_by_name(s, statement, cursor=cursor, limit=limit)
+    groups = member_groups(s, organization_id, [row[0].id for row in rows])
     page = [
         Member(
             id=user.id,
@@ -284,9 +271,9 @@ def members(
             last_sign_in_how=user.last_sign_in_how,
             joined_at=joined_at,
         )
-        for user, joined_at in rows[:size]
+        for user, joined_at, *_ in rows
     ]
-    return page, str(page[-1].id) if len(rows) > size else None
+    return page, following
 
 
 def active_members(s: Session, organization_id: uuid.UUID, user_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
