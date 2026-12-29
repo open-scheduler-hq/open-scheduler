@@ -109,6 +109,9 @@ differently there too: see the end of Changed, and Fixed.
   resized booking is saved: `preventDefault()` refuses it. A plugin's `resourceNote` says a few words under a resource's
   name and in its tooltip, and `preventDefault()` on `os-booking-rejected` and `os-error` lets your page say a refusal
   itself.
+- **`os-loaded`** (React: `onLoaded`): a timeline, calendar, list or balances tell your page that they have read what
+  they show, so that a message about a failed read can go. **`resources-if-booked`** (React: `resourcesIfBooked`) on
+  `<os-timeline>` names rows that show only while something is booked in them.
 
 - **For plugins: guests and `VisitorHost`** (experimental). A plugin books for people the host has no account for; a
   host that takes visitors answers the new hooks.
@@ -566,6 +569,13 @@ differently there too: see the end of Changed, and Fixed.
   and "Find & book" cuts no day.
 - **The question before a move or a deletion closes, and says why, once somebody else has changed the booking.**
 - **A limit per group says when there are no groups yet**, and where to make one.
+- **A booking dragged one row up right after pointing at it is moved.** Its own fading tip caught the pointer, and the
+  booking went back without a word.
+- **Rooms and All bookings: nothing is booked past an item's last day**, also with "Book" and in the form, and a booking
+  there can't be made longer or moved later than that. An item no longer offered, or of an archived category, has a row
+  only while something is booked in it.
+- **A message that something couldn't be loaded goes once it could be**, and a change refused twice is said twice.
+- **A booking link's dialog says why nobody can book through it**, as the list in Settings does.
 
 ## [0.1.1] - 2026-12-24
 
