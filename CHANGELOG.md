@@ -26,6 +26,11 @@ differently there too: see the end of Changed, and Fixed.
   day or week, so it's easy to see which is free; drawing on a room's row books it. It opens in a day. A week has days
   wide enough to see an hour and to point at it, and scrolls to those that don't fit; a booking's tooltip says whom it
   is for, to those who may see that. The browser remembers which of the two you used last.
+- **Equipment & rooms has "All bookings"**: the desk sees every item on one timeline, by day, week or month, under the
+  catalogue's sites and groups. A category and a search narrow it, and the address keeps both; drawing on a row books the
+  item, for others too, and a click on a booking opens it. The calendar feeds offer it as well.
+- **"Export CSV" on All bookings and on Rooms** saves the bookings shown. In the API, `POST /v1/plugins/csv/bookings`
+  takes up to 10,000 resources, whose ids are too long for an address.
 - **The calendar shows when a room or a person is closed.** With one picked, its day and week shade the hours it isn't
   open, a holiday and a blocked period with their names, as the timeline does behind a row; the month marks the days it's
   closed or blocked all day. Rooms has it for the room it shows. The weekend is no longer gray for a room that is open.
