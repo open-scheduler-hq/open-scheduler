@@ -260,8 +260,8 @@ def add_equipment_routes(found: APIRouter) -> None:
             _catalogue(session)
             row = category_row(s, resource_type_id)
             with session.as_plugin():
+                drop_links_of(session, resource_type_id)  # before the engine's rows, as every writer of links
                 delete_category(session, row)
-                drop_links_of(session, resource_type_id)
         return Response(status_code=204)
 
     # --- import and groups (M10 D3) ---

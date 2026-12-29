@@ -25,17 +25,15 @@ from open_scheduler.storage.models import ResourceType
 
 from ..leave.presets import fold
 from ..models import (
-    BookingLinkRow,
     EquipmentCategoryRow,
     EquipmentItemRow,
     EquipmentReminderRow,
-    LinkCodeRow,
     QualificationRow,
-    VisitRow,
 )
 from .categories import EQUIPMENT, MAINTENANCE_ID, add_category, adopt_categories, category_external_id
 from .hours import HOURS_ID
 from .presets import PRESET_NAMES, Preset, booking_type, category_names, match_categories, resource_type
+from .visitors.links import drop_all
 
 __all__ = [
     "EQUIPMENT_PRODUCT_TEMPLATE",
@@ -282,14 +280,7 @@ def teardown(session: SchedulerSession, workspace: WorkspaceOut) -> None:
     """The plugin's Equipment rows go with the workspace, qualifications, booking links and what is kept of visitors
     included; the items and their types stay."""
     del workspace
+    drop_all(session)
     with session.write() as s:
-        for model in (
-            EquipmentCategoryRow,
-            EquipmentItemRow,
-            EquipmentReminderRow,
-            QualificationRow,
-            BookingLinkRow,
-            VisitRow,
-        ):
+        for model in (EquipmentCategoryRow, EquipmentItemRow, EquipmentReminderRow, QualificationRow):
             s.execute(delete(model))
-        s.execute(delete(LinkCodeRow).where(LinkCodeRow.tenant_id == session.tenant_id))  # outside the tenant filter

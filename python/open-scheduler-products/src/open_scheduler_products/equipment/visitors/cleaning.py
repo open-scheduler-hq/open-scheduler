@@ -16,7 +16,7 @@ from open_scheduler.storage.models import Resource
 
 from ...models import BookingLinkRow, EquipmentCategoryRow, VisitRow
 from .codes import drop_codes, wipe
-from .links import drop_links
+from .links import drop_links, lock_visits
 from .visits import booking_of, kept_until
 
 __all__ = ["clean", "job_kinds", "schedules"]
@@ -29,16 +29,14 @@ _CHUNK: Final = 200
 def clean(session: SchedulerSession) -> None:
     now = session.now()
     with session.write() as s:
-        s.execute(
-            update(VisitRow)
-            .where(VisitRow.client.is_not(None), VisitRow.created_at <= now - DAY)
-            .values(client=None)
-            .execution_options(synchronize_session=False)
-        )
         known = select(EquipmentCategoryRow.resource_type_id)
         items = select(Resource.id).where(Resource.resource_type_id.in_(known))
         lost = BookingLinkRow.target_id.not_in(union(known, items))
         drop_links(session, lost)
+    with session.write() as s:
+        counted = VisitRow.client.is_not(None), VisitRow.created_at <= now - DAY
+        lock_visits(s, *counted)
+        s.execute(update(VisitRow).where(*counted).values(client=None).execution_options(synchronize_session=False))
     after = None
     while True:
         with session.read() as s:
@@ -53,6 +51,7 @@ def clean(session: SchedulerSession) -> None:
                     gone.append(row.id)
         if gone:
             with session.write() as s:
+                lock_visits(s, VisitRow.id.in_(gone))
                 left = list(s.scalars(select(VisitRow).where(VisitRow.id.in_(gone), VisitRow.created_at > now - DAY)))
                 wipe(s, session.tenant_id, left)  # the row itself stays a day, for the limits
                 old = VisitRow.id.in_(gone), VisitRow.created_at <= now - DAY

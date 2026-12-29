@@ -111,11 +111,9 @@ class LinkShown(BaseModel):
     """`kind`: `item`, whose id is `item_id`, or `category`, whose free items `POST /visitors/items` lists. `shortest`,
     `longest`, `soonest` and `farthest`: the category's rules as ISO 8601 durations, `farthest` and `longest` narrowed
     by the link's; an item of a category may have others of its own. `by_email`: the visitor confirms their address
-    before anything is booked. `needs_approval`: an approver decides. `tenant_id`: for the address of the item's own
-    page, which a printed QR code holds too, for whoever has an account."""
+    before anything is booked. `needs_approval`: an approver decides."""
 
     organization: str
-    tenant_id: str
     kind: Literal["item", "category"]
     name: str
     category: str
@@ -188,6 +186,10 @@ class Usable:
         return self.link.needs_approval or self.booking_type.approval != "none"
 
 
+def _retired(item: Resource, day: date) -> bool:
+    return item.active_until is not None and item.active_until < day
+
+
 def usable_link(session: SchedulerSession, link_id: uuid.UUID) -> Usable:
     """404 `products.link_gone`, whatever keeps it from being used."""
     workspace_id = session.products.workspace_ids().get(EQUIPMENT)
@@ -201,11 +203,10 @@ def usable_link(session: SchedulerSession, link_id: uuid.UUID) -> Usable:
             raise LinkGone
         kind = link.target_id
         if link.kind == "item":
-            held = select(Resource.resource_type_id).where(Resource.id == link.target_id, Resource.user_id.is_(None))
-            found = s.scalars(held).first()
-            if found is None:
+            item = s.get(Resource, link.target_id)
+            if item is None or item.user_id is not None or _retired(item, today):
                 raise LinkGone
-            kind = found
+            kind = item.resource_type_id
             marked = select(EquipmentItemRow.id).where(EquipmentItemRow.resource_id == link.target_id)
             if s.scalars(marked).first() is not None:
                 raise LinkGone
@@ -283,7 +284,6 @@ def show_link(session: SchedulerSession, opened: Opened, *, by_email: bool) -> L
     item = session.resources.get(link.target_id) if link.kind == "item" else None
     return LinkShown(
         organization=opened.organization,
-        tenant_id=opened.tenant_id,
         kind="item" if item is not None else "category",
         name=item.name if item is not None else usable.category_name,
         category=usable.category_name,
@@ -343,10 +343,12 @@ def _once(issues: Sequence[FreeIssueOut]) -> list[FreeIssueOut]:
 
 
 def _leads_to(s: OSSession, usable: Usable, item_id: uuid.UUID) -> Resource:
-    """The item, when the link leads to it: the link's own, or one of its category's that is in Equipment's tree and
-    needs no qualification; else 404 `products.link_gone`."""
+    """The item, when the link leads to it: the link's own, or one of its category's that is in Equipment's tree, still
+    in use and needs no qualification; else 404 `products.link_gone`."""
     item = s.get(Resource, item_id)
     if item is None or item.user_id is not None or item.resource_type_id != usable.category.resource_type_id:
+        raise LinkGone
+    if _retired(item, usable.today):
         raise LinkGone
     if usable.link.kind == "item" and item.id != usable.link.target_id:
         raise LinkGone
@@ -365,14 +367,14 @@ def problems(
     start: datetime,
     end: datetime,
     amount: Decimal | None,
-) -> tuple[FoundItem, list[FreeIssueOut]]:
+) -> tuple[FoundItem | None, list[FreeIssueOut]]:
     """The item at that time, with everything that keeps it from being booked then through the link; empty: it can be.
-    404 `products.link_gone` for an item the link doesn't lead to."""
+    None after the item's last day. 404 `products.link_gone` for an item the link doesn't lead to."""
     with session.read() as s:
         _leads_to(s, usable, item_id)
         found = _find(session, usable, start, end, amount, only=item_id)
-    if not found.items:  # no longer in use on that day
-        raise LinkGone
+    if not found.items:
+        return None, [FreeIssueOut(code=_NOT_FREE, params={})]
     [item] = found.items
     shown = [plain_issue(issue.code, issue.params) for issue in item.issues]
     return item, _once([*_own_limits(usable, start, end, session.now()), *shown])
@@ -427,7 +429,7 @@ def free_items(
     issues: list[FreeIssueOut]
     if usable.link.kind == "item":
         one, issues = problems(session, usable, usable.link.target_id, start, end, amount)
-        listed, more = [one], None
+        listed, more = [one] if one is not None else [], None
     else:
         issues = _own_limits(usable, start, end, now)
         page = (
@@ -482,7 +484,8 @@ def free_spans(
     midnight = to_utc(datetime.combine(day, time(0)), tz)
     end = to_utc(datetime.combine(day + timedelta(days=1), time(0)), tz)
     with session.read() as s:
-        _leads_to(s, usable, item_id)
+        if _retired(_leads_to(s, usable, item_id), day):
+            return FreeSpans(spans=[])
     length, step = _slots(usable.booking_type, _bounds(session, usable, item_id)[0])
     spans: list[FreeSpan] = []
     start = max(midnight, now)

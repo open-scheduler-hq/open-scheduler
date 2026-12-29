@@ -18,7 +18,7 @@ from open_scheduler.secrets import SecretStore
 from open_scheduler.service import SchedulerSession
 from open_scheduler.storage.models import Booking, BookingType, Resource, ResourceType
 
-from ...models import BookingLinkRow, EquipmentCategoryRow, EquipmentItemRow, VisitRow
+from ...models import BookingLinkRow, EquipmentCategoryRow, EquipmentItemRow, LinkCodeRow, VisitRow
 from ..categories import category_row, equipment_workspace_id, item_of
 from .codes import address, drop_codes, give_code, read_code, wipe
 
@@ -29,10 +29,12 @@ __all__ = [
     "BookingLinks",
     "change_link",
     "delete_link",
+    "drop_all",
     "drop_links",
     "drop_links_of",
     "list_links",
     "lock_links",
+    "lock_visits",
     "make_link",
     "new_address",
     "takes_visitors",
@@ -126,7 +128,7 @@ class BookingLinkOut(BaseModel):
     name: str  # the item's, or the category's
     url: str | None  # null: the host's key no longer opens it; a new address can be made
     active: bool
-    ended: bool  # its last day is over
+    ended: bool  # its last day is over, or its item's
     needs_approval: bool
     category_needs_approval: bool  # then its visitors' bookings do, whatever `needs_approval` says
     qualification_required: bool  # since the link was made: nobody can book through it
@@ -157,8 +159,15 @@ def takes_visitors(session: SchedulerSession) -> tuple[VisitorHost, SecretStore]
 
 
 def lock_links(s: Session) -> None:
-    """Every writer of a visit takes its turn here, so that two at once can't both pass a limit."""
+    """Whoever asks or confirms takes their turn here, so that two at once can't both pass a limit.
+
+    Every writer takes its rows in one order, or two could wait for each other: the links by their ids, the visits by
+    theirs, then the engine's."""
     s.scalars(select(BookingLinkRow.id).order_by(BookingLinkRow.id).with_for_update()).all()
+
+
+def lock_visits(s: Session, *which: ColumnElement[bool]) -> None:
+    s.scalars(select(VisitRow.id).where(*which).order_by(VisitRow.id).with_for_update()).all()
 
 
 def waiting_of(s: Session, link_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
@@ -177,9 +186,9 @@ def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorH
     today = session.now().astimezone(zone(session.workspaces.get(equipment_workspace_id(session)).time_zone)).date()
     with session.read() as s:
         items = {
-            id: (name, kind)
-            for id, name, kind in s.execute(
-                select(Resource.id, Resource.name, Resource.resource_type_id).where(
+            id: (name, kind, last)
+            for id, name, kind, last in s.execute(
+                select(Resource.id, Resource.name, Resource.resource_type_id, Resource.active_until).where(
                     Resource.id.in_([row.target_id for row in rows if row.kind == "item"]), Resource.user_id.is_(None)
                 )
             )
@@ -195,7 +204,9 @@ def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorH
         waiting = waiting_of(s, [row.id for row in rows])
         found: list[BookingLinkOut] = []
         for row in rows:
-            name, kind_id = items.get(row.target_id, ("", None)) if row.kind == "item" else ("", row.target_id)
+            name, kind_id, last = "", row.target_id, None
+            if row.kind == "item":
+                name, kind_id, last = items.get(row.target_id, ("", None, None))
             category = kinds.get(kind_id) if kind_id is not None else None
             if category is None:
                 continue
@@ -208,7 +219,7 @@ def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorH
                     name=name if row.kind == "item" else names.get(category.resource_type_id, ""),
                     url=host.visitor_url(address("link", code)) if code is not None else None,
                     active=row.active,
-                    ended=row.last_day is not None and row.last_day < today,
+                    ended=any(day is not None and day < today for day in (row.last_day, last)),
                     needs_approval=row.needs_approval,
                     category_needs_approval=approvals.get(category.booking_type_id) != "none",
                     qualification_required=category.qualification_required
@@ -325,3 +336,13 @@ def drop_links(session: SchedulerSession, which: ColumnElement[bool]) -> None:
 
 def drop_links_of(session: SchedulerSession, target_id: uuid.UUID) -> None:
     drop_links(session, BookingLinkRow.target_id == target_id)
+
+
+def drop_all(session: SchedulerSession) -> None:
+    """Every link and all that is kept of visitors, before Equipment goes."""
+    with session.write() as s:
+        lock_links(s)
+        lock_visits(s)
+        s.execute(delete(VisitRow))
+        s.execute(delete(BookingLinkRow))
+        s.execute(delete(LinkCodeRow).where(LinkCodeRow.tenant_id == session.tenant_id))  # outside the tenant filter

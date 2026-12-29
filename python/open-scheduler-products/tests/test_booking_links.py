@@ -160,7 +160,7 @@ def test_a_link_shows_the_item_and_nothing_else_of_it(front: Front) -> None:
     link = front.code(camera, privacy_url="https://acme.example/privacy")
     shown = front.send("/link", {"link": link}, status=200)
     assert (shown["organization"], shown["name"], shown["description"]) == ("Acme", "Camera", "With a bag")
-    assert (shown["tenant_id"], shown["item_id"]) == ("acme", camera)
+    assert (shown["item_id"], "tenant_id" in shown) == (camera, False)
     assert (shown["place"], shown["picture"], shown["time_zone"]) == (["North"], False, "Europe/Berlin")
     assert (shown["longest"], shown["farthest"], shown["privacy_url"]) == (
         "P14D",
@@ -176,6 +176,37 @@ def test_a_link_shows_the_item_and_nothing_else_of_it(front: Front) -> None:
     )
     for secret in ("SN-1", "Cupboard", "mia", "Mia", "Max", "Lens", "out_of_service"):
         assert secret not in everything, secret
+
+
+def test_an_item_has_no_free_times_after_its_last_day_and_no_link_leads_to_it_then(front: Front) -> None:
+    room = front.shop.item("Blue room", "room", active_until="2027-03-12")
+    other = front.shop.item("Red room", "room")
+    made = front.link(room)
+    own, category = code_of(made["url"]), front.code(front.shop.types["room"], "category")
+    friday = "2027-03-12T09:00:00Z", "2027-03-12T10:00:00Z"
+    for link in (own, category):
+        times = [
+            front.send("/times", {"link": link, "item_id": room, "day": day}, status=200)["spans"]
+            for day in ("2027-03-12", "2027-03-15")
+        ]
+        assert [len(spans) for spans in times] == [1, 0]
+        refused = front.ask(link, room, status=409)
+        assert refused["code"] == "products.visit_taken"
+    answer = front.send("/items", {"link": own, "start": TEN, "end": ELEVEN}, status=200)
+    assert (answer["items"], [issue["code"] for issue in answer["issues"]]) == ([], ["products.visit_taken"])
+    front.ask(own, room, *friday)
+    [email] = front.mail()
+    assert not front.shop.call("GET", f"{API}/links", status=200)["items"][0]["ended"]
+    front.clock.on(days=3)  # the 13th
+    front.send("/link", {"link": own}, status=404)
+    for path, body in (("/times", {"day": "2027-03-15"}), ("/picture", {})):
+        front.send(path, {"link": category, "item_id": room, **body}, status=404)
+    front.ask(category, room, status=404)
+    front.send("/visit/confirm", {"visit": code_of(email.url)}, status=404)
+    listed = {link["id"]: link["ended"] for link in front.shop.call("GET", f"{API}/links", status=200)["items"]}
+    assert listed.pop(made["id"]) is True and list(listed.values()) == [False]
+    front.send("/link", {"link": category}, status=200)
+    front.ask(category, other)
 
 
 def test_the_free_times_of_a_day_are_joined_and_leave_out_what_is_booked(front: Front, room: str) -> None:

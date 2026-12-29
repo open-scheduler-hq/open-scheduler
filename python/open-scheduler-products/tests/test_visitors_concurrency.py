@@ -1,21 +1,28 @@
 """Visitors at the same moment (M10 spec §6.5): the last free piece goes to one of two, a link's limits hold for asks
-that arrive together, and one visit confirmed twice at once is one booking. On both databases: SQLite makes the second
-writer wait, PostgreSQL holds rows."""
+that arrive together, one visit confirmed twice at once is one booking, and nothing of a person is left by a request
+confirmed while they delete their data. On both databases: SQLite makes the second writer wait, PostgreSQL holds rows,
+always in one order: the links, the visits, then the engine's."""
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 
 from open_scheduler.errors import SchedulerError
+from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
+from open_scheduler_products.equipment.categories import delete_category
 from open_scheduler_products.equipment.visitors import visits
+from open_scheduler_products.equipment.visitors.cleaning import clean
 from open_scheduler_products.equipment.visitors.codes import opened_link, opened_visit
-from open_scheduler_products.models import VisitRow
+from open_scheduler_products.models import BookingLinkRow, EquipmentCategoryRow, VisitRow
 
-from .visitor_helpers import ELEVEN, TEN, Front, code_of, front_at
+from .equipment_helpers import API, EQUIPMENT
+from .visitor_helpers import ELEVEN, NOON, TEN, Front, code_of, front_at
 
 
 @pytest.fixture
@@ -90,3 +97,104 @@ def test_asks_that_arrive_together_pass_no_limit(front: Front, monkeypatch: pyte
     assert refusals(outcomes) == ["products.visit_too_many"] * 2
     with front.shop.place.session() as session, session.read() as s:
         assert s.scalar(select(func.count()).select_from(VisitRow)) == 2
+
+
+def forgetting(front: Front, visit: str) -> Callable[[], Any]:
+    scheduler = front.shop.place.scheduler
+    return lambda: visits.forget(scheduler, opened_visit(scheduler, visit))
+
+
+def kept(front: Front) -> int:
+    with front.shop.place.session() as session, session.read() as s:
+        return s.scalar(select(func.count()).select_from(VisitRow).where(VisitRow.name.is_not(None))) or 0
+
+
+def test_two_pages_of_one_person_deleted_at_once(front: Front) -> None:
+    room = front.shop.item("Blue room", "room")
+    link = front.code(room)
+    pages = [front.confirmed(link, room), front.confirmed(link, room, ELEVEN, NOON)]
+    outcomes = at_once(*(forgetting(front, visit) for visit in pages))
+    assert refusals(outcomes) in ([], ["products.visit_gone"])  # the second had nothing left to do, or wasn't there
+    assert kept(front) == 0 and [b["status"] for b in front.bookings()] == ["cancelled"] * 2
+
+
+def test_a_request_confirmed_while_its_person_deletes_their_data_leaves_nothing(front: Front) -> None:
+    room = front.shop.item("Blue room", "room")
+    link = front.code(room)
+    first = front.confirmed(link, room)
+    front.ask(link, room, ELEVEN, NOON)
+    [email] = front.mail()
+    outcomes = at_once(forgetting(front, first), confirming(front, code_of(email.url)))
+    assert set(refusals(outcomes)) <= {"products.visit_gone"}
+    assert kept(front) == 0 and {b["status"] for b in front.bookings()} == {"cancelled"}
+
+
+def links_are_held(front: Front) -> bool:
+    """Whether some transaction holds the links' rows now."""
+    held = select(BookingLinkRow.id).with_for_update(nowait=True)
+    with front.shop.place.scheduler.db.engine.connect() as connection:
+        try:
+            connection.execute(held).all()
+        except OperationalError:
+            return True
+    return False
+
+
+def test_deleting_a_category_takes_its_links_before_the_engines_rows(
+    front: Front, db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Confirming holds the links, then waits for the engine's rows: whoever took them the other way round could each
+    wait for the other."""
+    if db.engine.dialect.name == "sqlite":
+        pytest.skip("SQLite has one writer")
+    front.code(front.shop.types["loan"], "category")
+    assert not links_are_held(front)
+    seen: list[bool] = []
+
+    def removing(session: SchedulerSession, row: EquipmentCategoryRow) -> None:
+        seen.append(links_are_held(front))
+        delete_category(session, row)
+
+    monkeypatch.setattr("open_scheduler_products.equipment.routes.delete_category", removing)
+    front.shop.call("DELETE", f"{API}/categories/{front.shop.types['loan']}", status=204, user="ada")
+    assert seen == [True]
+
+
+@pytest.mark.parametrize("writer", ["the clean-up", "removing Equipment"])
+def test_a_writer_of_links_and_visits_waits_for_the_links_first(front: Front, db: Database, writer: str) -> None:
+    """While somebody confirms, holding the links, it holds no visit yet: else the one who confirms waits for it."""
+    if db.engine.dialect.name == "sqlite":
+        pytest.skip("SQLite has one writer")
+    room = front.shop.item("Blue room", "room")
+    front.confirmed(front.code(room), room)
+    place = front.shop.place
+    gone = front.shop.item("Red room", "room")
+    front.code(gone)
+    place.call("DELETE", f"/resources/{gone}", status=204)
+    front.clock.on(days=2)
+
+    def work() -> None:
+        with place.session() as session:
+            if writer == "the clean-up":
+                clean(session)
+            else:
+                session.products.remove(EQUIPMENT)
+
+    other = threading.Thread(target=work)
+    with place.scheduler.db.engine.connect() as confirming:
+        confirming.execute(select(BookingLinkRow.__table__.c.id).with_for_update()).all()
+        other.start()
+        waiting = text(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        )
+        for _ in range(100):
+            with place.scheduler.db.engine.connect() as watching:
+                if watching.execute(waiting).scalar():
+                    break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("nobody waited for the links")
+        confirming.execute(select(VisitRow.__table__.c.id).with_for_update(nowait=True)).all()
+    other.join()
+    with place.session() as session, session.read() as s:
+        assert s.scalar(select(func.count()).select_from(BookingLinkRow)) == (1 if writer == "the clean-up" else 0)
