@@ -248,7 +248,7 @@ class Visibility:
         action = self.quota_action(quota, own_balances=own_balances)
         if action is None:
             return True
-        return self._ask(action, QuotaSubject(quota=quota, subject=subject, user_id=user_id))
+        return self._ask(action, _quota_subject(quota, subject, user_id))
 
     def quota_subject_then(
         self, quota: QuotaOut, subject: str, user_id: str | None, *, counted_private: bool, balances_own: bool = False
@@ -258,7 +258,7 @@ class Visibility:
         if self._ctx.hooks is None or not (counted_private or balances_own):
             return True
         action = "quota.view_private" if counted_private else "quota.view_balance"
-        return self._ctx.allowed(action, QuotaSubject(quota=quota, subject=subject, user_id=user_id))
+        return self._ctx.allowed(action, _quota_subject(quota, subject, user_id))
 
     def publishes_quota(self, before: Sequence[uuid.UUID], after: Sequence[uuid.UUID]) -> bool:
         """Whether a quota that counts the booking types `before`, at least one of them private, would count none once
@@ -365,9 +365,14 @@ def _key(action: str, target: object) -> tuple[object, ...] | None:
     return None
 
 
+def _quota_subject(quota: QuotaOut, subject: str, user_id: str | None) -> QuotaSubject:
+    group_id = subject if quota.per == "group" else None
+    return QuotaSubject(quota=quota, subject=subject, user_id=user_id, group_id=group_id)
+
+
 def subject_users(s: OSSession, per: str, subjects: Sequence[str]) -> dict[str, str]:
     """The user each quota subject is (M3 spec §4.5): the subject itself for `per: user`, the user the resource is for
-    `per: resource`, nobody for `per: workspace`."""
+    `per: resource`, nobody for `per: group` and `per: workspace`."""
     if per == "user":
         return {subject: subject for subject in subjects if subject}
     if per != "resource":

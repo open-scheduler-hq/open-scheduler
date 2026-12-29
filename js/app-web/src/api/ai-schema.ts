@@ -855,6 +855,11 @@ export interface components {
       quota_id: string;
       /** Subject */
       subject: string;
+      /**
+       * Subject Name
+       * @description The group's name for a quota `per: group`, its id where the host names none; null for others.
+       */
+      subject_name?: string | null;
       /** Period Start */
       period_start: string | null;
       /** Period End */

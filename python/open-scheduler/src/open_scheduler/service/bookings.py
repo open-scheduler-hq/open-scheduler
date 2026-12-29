@@ -63,6 +63,7 @@ from .context import (
 )
 from .convert import booking_out, status_change_out, workspace_out
 from .event_facts import facts, of_booking, pair
+from .person_groups import PersonGroups
 from .quota_usage import Usage, drop_usage, lock_booking_quotas, stored_usage, write_usage
 from .timeline import booking_actions
 from .users import name_users
@@ -178,7 +179,10 @@ class Bookings:
             visibility = Visibility(self._ctx, s)
             visibility.require(draft)  # creators are involved, so the ready-made model allows it (M3 spec §4.2)
             steps.lock_for_rules(self._ctx, s, booking_type.workspace_id, [booking_type.id])
-            quotas = lock_booking_quotas(self._ctx.db, s, booking_type.workspace_id, [booking_type.id])
+            people = PersonGroups(self._ctx, s)
+            quotas = lock_booking_quotas(
+                self._ctx.db, s, booking_type.workspace_id, [booking_type.id], people=people, booked_for=booked_for
+            )
             self._ctx.db.lock_resources(s, list(resources))
             raise_issues(
                 [

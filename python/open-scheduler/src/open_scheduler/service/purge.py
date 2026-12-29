@@ -19,6 +19,7 @@ from ..storage.tenant import OSSession
 from . import events
 from .context import Context, field_defs
 from .convert import resource_out
+from .quotas import remove_group
 from .resources import resource_event_facts
 from .roles import remove_user_assignments, users_admin_assignments
 from .substitutes import remove_user_substitutes
@@ -122,8 +123,10 @@ def purge_user(ctx: Context, user_id: str) -> PurgeReport:
 def purge_group(ctx: Context, group_id: str) -> int:
     """Take the group `group_id`, which the host deleted, out of every resource's `principals` fields of `ctx`'s
     tenant, as `purge_user` does a user: a field stage then falls back to the holders of
-    `booking.approve` (M8 spec §3.2) instead of waiting for a group nobody is in. How many resources changed."""
+    `booking.approve` (M8 spec §3.2) instead of waiting for a group nobody is in. And out of every quota that counts
+    per group, with what the quota holds of it (M8 spec §14.9). How many resources changed."""
     with ctx.write() as s:
+        remove_group(ctx, s, group_id)  # quotas before resources, as every write locks them (M2 spec §8.3)
         changed = _remove_from_principal_fields(s, {"kind": "group", "id": group_id})
         s.flush()
     return changed

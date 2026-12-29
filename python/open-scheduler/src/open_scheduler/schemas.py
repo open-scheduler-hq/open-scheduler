@@ -320,6 +320,7 @@ Name = Annotated[str, Field(min_length=1, max_length=200)]
 Description = Annotated[str, Field(max_length=10_000)]
 ExternalId = Annotated[str, Field(min_length=1, max_length=255)]
 UserId = Annotated[str, Field(min_length=1, max_length=255)]  # a user as the host knows them (M3 spec §2)
+GroupId = Annotated[str, Field(min_length=1, max_length=255)]  # a group as the host knows it (M3 spec §3.2)
 Metadata = Annotated[dict[str, Any], AfterValidator(_metadata_size)]
 Fields = dict[str, Any]
 Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -423,7 +424,7 @@ BookingStatusName = Literal["requested", "confirmed", "declined", "cancelled"]
 ChosenStatus = Literal["requested", "confirmed"]  # what a create or update may ask for (M2 spec §5.2)
 Comment = Annotated[str, Field(max_length=2000)]
 QuotaUnitName = Literal["days", "hours", "working_hours", "bookings"]
-QuotaPerName = Literal["resource", "user", "workspace"]
+QuotaPerName = Literal["resource", "user", "group", "workspace"]
 QuotaWeightName = Literal["time", "share"]  # M8 spec §4.4
 QuotaBalancesName = Literal["everyone", "own"]  # M8 spec §4.5
 ProRateBy = Literal["full_months", "months_15", "days"]  # M8 spec §4.3
@@ -437,7 +438,8 @@ CarryMax = Annotated[
     WithJsonSchema({"type": "number", "minimum": 0, "maximum": 99999999.9999}),  # both ways: quotas send it back
 ]
 QuotaPeriodName = Literal["year", "quarter", "month", "week", "day", "none"]
-# Whose balance: a resource id (`per: resource`), a user id (`per: user`) or "" (`per: workspace`).
+# Whose balance: a resource id (`per: resource`), a user id (`per: user`), a group id (`per: group`) or "" (`per:
+# workspace`).
 Subject = Annotated[str, Field(max_length=255)]
 YearStartMonth = Annotated[int, Field(strict=True, ge=1, le=12)]
 
@@ -1421,15 +1423,25 @@ class ProRateIn(_In):
     round: ProRateRound = "half_or_more_up"
 
 
+_GROUP_IDS_DOC = (
+    "The groups a quota `per: group` covers, by the host's ids: 1 to 50, and none for any other quota. A booking "
+    "counts whole in the balance of every one of them that the person it's for is in, and is refused as soon as one "
+    "is full; a person in none of them isn't limited (M8 spec §14.9). Empty for a quota whose groups were all deleted: "
+    "it limits nobody."
+)
+_SUBJECT_NAME_DOC = "The group's name for a quota `per: group`, its id where the host names none; null for others."
+
+
 class QuotaIn(_In):
-    """How much bookings of `booking_type_ids` may use per `period`, per resource, user or workspace (M2 spec §6.1).
-    `allowance` is what each subject gets per period; null: only what grants give."""
+    """How much bookings of `booking_type_ids` may use per `period`, per resource, user, group or workspace (M2 spec
+    §6.1). `allowance` is what each subject gets per period; null: only what grants give."""
 
     workspace_id: uuid.UUID
     name: Name
     booking_type_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
     unit: QuotaUnitName
     per: QuotaPerName
+    group_ids: list[GroupId] = Field(default_factory=list[str], max_length=50, description=_GROUP_IDS_DOC)
     period: QuotaPeriodName
     year_start_month: YearStartMonth = 1
     allowance: NonNegativeAmount | None = None
@@ -1451,6 +1463,7 @@ class QuotaPatch(_Patch):
     booking_type_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=50)
     unit: QuotaUnitName | None = None
     per: QuotaPerName | None = None
+    group_ids: list[GroupId] | None = Field(default=None, max_length=50, description=_GROUP_IDS_DOC)
     period: QuotaPeriodName | None = None
     year_start_month: YearStartMonth | None = None
     allowance: NonNegativeAmount | None = None
@@ -1469,6 +1482,7 @@ class QuotaPatch(_Patch):
         "booking_type_ids",
         "unit",
         "per",
+        "group_ids",
         "period",
         "year_start_month",
         "on_exceed",
@@ -1495,6 +1509,7 @@ class QuotaOut(_Out):
     booking_type_ids: list[uuid.UUID]
     unit: QuotaUnitName
     per: QuotaPerName
+    group_ids: list[str] = Field(default_factory=list[str], description=_GROUP_IDS_DOC)
     period: QuotaPeriodName
     year_start_month: int
     allowance: Number | None
@@ -1592,6 +1607,7 @@ class BalanceOut(_Out):
     (`used − requested`) by whether its booking had ended at the time of the read (M10 spec §3.10)."""
 
     subject: str
+    subject_name: str | None = Field(default=None, description=_SUBJECT_NAME_DOC)
     period_start: date | None
     period_end: date | None
     allowance: Number | None
@@ -1609,7 +1625,7 @@ class BalanceOut(_Out):
 
 class QuotaRecomputeIn(_In):
     """Recompute the stored usage of the quota's bookings (of `subject`, or all) from `from` on (null: all dates),
-    with today's calendars (M2 spec §6.2)."""
+    with today's calendars (M2 spec §6.2) and, for a quota per group, the groups people are in today."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
 
@@ -1740,11 +1756,13 @@ class BookingDraft(_Out):
 class QuotaSubject(_Out):
     """One subject of a quota, the target of `quota.view_private` (M3 spec §4.5). `subject` is as balances name it;
     `user_id` is the user it is: the subject itself for `per: user`, the resource's `user_id` for `per: resource`, None
-    for `per: workspace`. It's asked in its quota's workspace."""
+    for `per: group` and `per: workspace`; `group_id` the group it is, for `per: group`. It's asked in its quota's
+    workspace."""
 
     quota: QuotaOut
     subject: str
     user_id: str | None
+    group_id: str | None = None
 
     @property
     def workspace_id(self) -> uuid.UUID:
@@ -1808,6 +1826,7 @@ class UsageOut(_Out):
 
     quota_id: uuid.UUID
     subject: str
+    subject_name: str | None = Field(default=None, description=_SUBJECT_NAME_DOC)
     period_start: date | None
     period_end: date | None
     amount: Number

@@ -64,7 +64,8 @@ __all__ = [
 # - `workspace.view_private`: the workspace, before making private data public (M3 spec §4.8).
 # - `quota.view_private`: a `QuotaSubject`, before showing a subject's numbers of a quota that counts a private type.
 # - `quota.view_balance`: a `QuotaSubject`, before showing a subject's numbers of a quota with `balances: "own"`
-#   that counts no private type (M8 spec §4.5).
+#   that counts no private type (M8 spec §4.5). A group's (`group_id`, M8 spec §14.9) is its members' to see here, and
+#   not before `quota.view_private`: in a small group, the total less one's own tells a colleague's.
 # - `resource.view_private`: the `ResourceOut`, before showing its private fields.
 # - `resource.write`, `resource_type.write`, `calendar.write`: a `Write` (M10 spec §3.1): the record as the user may
 #   see it (None for a create), the body, the keys whose value changes. Tenant-wide.

@@ -117,7 +117,7 @@ class Handover:
             if booking.end_at != before.end:
                 one = select(Booking.id).where(Booking.id == booking.id)
                 for quota in quotas:
-                    recount(s, quota, one)
+                    recount(self._ctx, s, quota, one)
             after = booking_out(booking)
             known = of_booking(s, booking)
             events.acted(

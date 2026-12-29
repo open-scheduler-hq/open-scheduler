@@ -42,6 +42,8 @@ from .booking_types import type_rules
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context, calendar_range_issues, get_or_404, raise_issues
 from .convert import booking_out, quota_out
+from .names import name_groups
+from .person_groups import PersonGroups
 from .quota_usage import (
     QuotaLedger,
     Usage,
@@ -466,7 +468,8 @@ def check(
     resolved = shared.calendars(used) if shared is not None else resolved_calendars(s, used)
     calendars = {str(r): None if c is None else resolved.get(c) for r, c in uses.items()}
     specs = quota_specs(quotas)
-    usage = usage_of(specs, candidate, calendars, zone(workspace.time_zone), capacities) if specs else {}
+    tz, people = zone(workspace.time_zone), PersonGroups(ctx, s)
+    usage = usage_of(specs, candidate, calendars, tz, capacities, people) if specs else {}
     if not specs:
         quota_inputs: list[QuotaCheck] = []
     elif shared is not None:
@@ -493,7 +496,7 @@ def check(
         tables=s,  # the plugins' own tables, filtered to the tenant (M10 spec §3.8)
     )
     visibility = Visibility(ctx, s)
-    findings = _quota_shown(visibility, quotas, ctx.plugins.validate_booking(booking_check))
+    findings = _quota_shown(ctx, visibility, quotas, ctx.plugins.validate_booking(booking_check))
     over = plan.override_rules and s.info.get(events.AS_PLUGIN_KEY) is not None  # M10 spec §3.3
     rejecting = [
         f
@@ -560,32 +563,67 @@ class SeriesReads:
 _QUOTA_KEPT = ("quota_id", "name", "period_start", "period_end")
 
 
-def _quota_shown(visibility: Visibility, quotas: Sequence[Quota], findings: Sequence[Finding]) -> list[Finding]:
+def _quota_shown(
+    ctx: Context, visibility: Visibility, quotas: Sequence[Quota], findings: Sequence[Finding]
+) -> list[Finding]:
     """Findings about a quota subject whose numbers the user may not see keep only the quota and the period (M3 spec
-    §4.5). A finding is about a subject when its params name the `quota_id` of one of `quotas` and a `subject`."""
+    §4.5). A finding is about a subject when its params name the `quota_id` of one of `quotas` and a `subject`.
+
+    One about a group names it (M8 spec §14.9): `group_id` and `group_name`. A group whose numbers the user may not see
+    is named to its own members only: naming it to anyone else would tell which group the person booked for is in. So
+    of the groups not named, a quota says at most once that it's exceeded, and not at all beside a group it names: how
+    often it says so would tell of groups too."""
     known = {str(quota.id): quota for quota in quotas}
 
     def about(finding: Finding) -> tuple[str, str] | None:
         quota_id, subject = str(finding.params.get("quota_id")), finding.params.get("subject")
         return (quota_id, subject) if quota_id in known and isinstance(subject, str) else None
 
+    subjects = [about(finding) for finding in findings]
     named: dict[str, list[str]] = {}
-    for finding in findings:
-        if (found := about(finding)) is not None:
+    for found in subjects:
+        if found is not None:
             named.setdefault(found[0], []).append(found[1])
     allowed = {
-        id: visibility.quota_subjects(quota_out(known[id]), subjects, own_balances=False)  # M8 spec §4.5's last point
-        for id, subjects in named.items()
+        id: visibility.quota_subjects(quota_out(known[id]), about_it, own_balances=False)  # M8 spec §4.5's last point
+        for id, about_it in named.items()
     }
+    told = {
+        (id, group)
+        for id, groups in named.items()
+        if known[id].per == "group"
+        for group in groups
+        if group in allowed[id] or group in ctx.user.groups
+    }
+    names = {g.id: g.name for g in name_groups(ctx.hooks, ctx.tenant_id, {group for _, group in told})}
     shown: list[Finding] = []
-    for finding in findings:
-        found = about(finding)
-        if found is not None and found[1] not in allowed[found[0]]:
-            finding = replace(
-                finding, params={key: finding.params[key] for key in _QUOTA_KEPT if key in finding.params}
-            )
-        shown.append(finding)
+    unnamed: dict[tuple[str, str], int] = {}  # by quota and code: where the one finding about its other groups stands
+    for finding, found in zip(findings, subjects, strict=True):
+        if found is None:
+            shown.append(finding)
+            continue
+        id, subject = found
+        params = dict(finding.params)
+        if subject not in allowed[id]:
+            params = {key: params[key] for key in _QUOTA_KEPT if key in params}
+        if found in told:
+            params |= {"group_id": subject, "group_name": names.get(subject, subject)}
+        elif known[id].per == "group":
+            if any(quota_id == id for quota_id, _ in told):
+                continue
+            key = (id, finding.code)
+            if key in unnamed:  # the first period of any of them
+                at = unnamed[key]
+                shown[at] = min(shown[at], replace(finding, params=params), key=_first_day)
+                continue
+            unnamed[key] = len(shown)
+        shown.append(replace(finding, params=params))
     return shown
+
+
+def _first_day(finding: Finding) -> date:
+    day = finding.params.get("period_start")
+    return day if isinstance(day, date) else date.min
 
 
 def shown_usage(
@@ -605,7 +643,15 @@ def shown_usage(
             day = min(max(day, period[0]), period[1])
         return subject_balances(s, quota, day, [subject], now=ctx.now())[0].remaining
 
-    return visibility.usage([quota_out(quota) for quota in quotas], usage_out(quota_specs(quotas), usage, remaining))
+    items = visibility.usage([quota_out(quota) for quota in quotas], usage_out(quota_specs(quotas), usage, remaining))
+    groups = {item.subject for item in items if by_id[str(item.quota_id)].per == "group"}
+    names = {group.id: group.name for group in name_groups(ctx.hooks, ctx.tenant_id, groups)}
+    return [
+        item.model_copy(update={"subject_name": names.get(item.subject, item.subject)})
+        if by_id[str(item.quota_id)].per == "group"
+        else item
+        for item in items
+    ]
 
 
 def _split(

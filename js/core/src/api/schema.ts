@@ -2187,6 +2187,11 @@ export interface components {
         BalanceOut: {
             /** Subject */
             subject: string;
+            /**
+             * Subject Name
+             * @description The group's name for a quota `per: group`, its id where the host names none; null for others.
+             */
+            subject_name?: string | null;
             /** Period Start */
             period_start: string | null;
             /** Period End */
@@ -4880,8 +4885,8 @@ export interface components {
         };
         /**
          * QuotaIn
-         * @description How much bookings of `booking_type_ids` may use per `period`, per resource, user or workspace (M2 spec §6.1).
-         *     `allowance` is what each subject gets per period; null: only what grants give.
+         * @description How much bookings of `booking_type_ids` may use per `period`, per resource, user, group or workspace (M2 spec
+         *     §6.1). `allowance` is what each subject gets per period; null: only what grants give.
          */
         QuotaIn: {
             /**
@@ -4902,7 +4907,12 @@ export interface components {
              * Per
              * @enum {string}
              */
-            per: "resource" | "user" | "workspace";
+            per: "resource" | "user" | "group" | "workspace";
+            /**
+             * Group Ids
+             * @description The groups a quota `per: group` covers, by the host's ids: 1 to 50, and none for any other quota. A booking counts whole in the balance of every one of them that the person it's for is in, and is refused as soon as one is full; a person in none of them isn't limited (M8 spec §14.9). Empty for a quota whose groups were all deleted: it limits nobody.
+             */
+            group_ids?: string[];
             /**
              * Period
              * @enum {string}
@@ -4975,7 +4985,12 @@ export interface components {
              * Per
              * @enum {string}
              */
-            per: "resource" | "user" | "workspace";
+            per: "resource" | "user" | "group" | "workspace";
+            /**
+             * Group Ids
+             * @description The groups a quota `per: group` covers, by the host's ids: 1 to 50, and none for any other quota. A booking counts whole in the balance of every one of them that the person it's for is in, and is refused as soon as one is full; a person in none of them isn't limited (M8 spec §14.9). Empty for a quota whose groups were all deleted: it limits nobody.
+             */
+            group_ids?: string[];
             /**
              * Period
              * @enum {string}
@@ -5041,7 +5056,12 @@ export interface components {
             /** Unit */
             unit?: ("days" | "hours" | "working_hours" | "bookings") | null;
             /** Per */
-            per?: ("resource" | "user" | "workspace") | null;
+            per?: ("resource" | "user" | "group" | "workspace") | null;
+            /**
+             * Group Ids
+             * @description The groups a quota `per: group` covers, by the host's ids: 1 to 50, and none for any other quota. A booking counts whole in the balance of every one of them that the person it's for is in, and is refused as soon as one is full; a person in none of them isn't limited (M8 spec §14.9). Empty for a quota whose groups were all deleted: it limits nobody.
+             */
+            group_ids?: string[] | null;
             /** Period */
             period?: ("year" | "quarter" | "month" | "week" | "day" | "none") | null;
             /** Year Start Month */
@@ -5073,7 +5093,7 @@ export interface components {
         /**
          * QuotaRecomputeIn
          * @description Recompute the stored usage of the quota's bookings (of `subject`, or all) from `from` on (null: all dates),
-         *     with today's calendars (M2 spec §6.2).
+         *     with today's calendars (M2 spec §6.2) and, for a quota per group, the groups people are in today.
          */
         QuotaRecomputeIn: {
             /** Subject */
@@ -6167,6 +6187,11 @@ export interface components {
             quota_id: string;
             /** Subject */
             subject: string;
+            /**
+             * Subject Name
+             * @description The group's name for a quota `per: group`, its id where the host names none; null for others.
+             */
+            subject_name?: string | null;
             /** Period Start */
             period_start: string | null;
             /** Period End */

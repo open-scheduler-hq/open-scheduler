@@ -209,9 +209,10 @@ def decide(check: AuthCheck) -> bool:
       `booking.view_private` (M3 part B).
     - `booking.view_private`: `workspace.view`, and they're involved or `booking.view_private`.
     - `workspace.view_private`: `workspace.view` and `booking.view_private`.
-    - `quota.view_private`: the subject is the user, or `workspace.view` and `booking.view_private`.
-    - `quota.view_balance`: `workspace.view`, and the subject is the user, or `workspace.admin`, or
-      `booking.view_private` (M8 spec §4.5).
+    - `quota.view_private`: the subject is the user, or `workspace.view` and `booking.view_private`. A group's members
+      don't see their group's (M8 spec §14.9): in a small group, the total less one's own tells a colleague's.
+    - `quota.view_balance`: `workspace.view`, and the subject is the user or one of their groups, or `workspace.admin`,
+      or `booking.view_private` (M8 spec §4.5).
     - `resource.view_private`: `tenant.admin` (tenant-wide), or the resource is the user.
     - `resource.write`, `resource_type.write`, `calendar.write`, `file.write` (M10 spec §3.1): `tenant.admin`,
       tenant-wide.
@@ -294,8 +295,11 @@ def _core(check: AuthCheck) -> bool:
         target = check.target
         if "workspace.view" not in held:
             return False
-        if isinstance(target, QuotaSubject) and target.user_id is not None and target.user_id == check.user.id:
-            return True
+        if isinstance(target, QuotaSubject):
+            if target.user_id is not None and target.user_id == check.user.id:
+                return True
+            if target.group_id is not None and target.group_id in check.user.groups:
+                return True
         return "workspace.admin" in held or "booking.view_private" in held
     if action == "workspace.view_private":
         return "workspace.view" in held and "booking.view_private" in held

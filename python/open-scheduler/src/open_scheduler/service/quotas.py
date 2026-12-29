@@ -2,19 +2,19 @@
 §3.1; `workspace.admin` on the quota's workspace by default) and lock the quota's row; reads need `workspace.view`.
 
 Subjects follow the quota's `per`: a resource id of the tenant (stored in its canonical form), a user id (1–255
-characters), or "" for `per: workspace`.
+characters), a group the quota covers (one of its `group_ids`), or "" for `per: workspace`.
 """
 
 import copy as deep
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import date
 from functools import partial
 from typing import Any
 
 import sqlalchemy as sa
 from pydantic import BaseModel
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, select
 
 from ..engine.carry import check_expiry
 from ..engine.fields import Issue
@@ -81,11 +81,13 @@ from .convert import (
     quota_out,
     workspace_out,
 )
+from .names import name_groups
+from .person_groups import require_group_lookup
 from .quota_usage import recount, subject_balances
 from .visibility import Visibility, subject_users
 from .write_targets import changed_keys
 
-__all__ = ["QuotaAllowances", "QuotaGrants", "Quotas"]
+__all__ = ["QuotaAllowances", "QuotaGrants", "Quotas", "remove_group"]
 
 _COLUMNS = {"metadata": "meta"}
 _FIXED = ("unit", "per", "weight")
@@ -134,6 +136,15 @@ def _settings_issues(
     return issues
 
 
+def _group_issues(per: str, group_ids: Sequence[str]) -> list[Issue]:
+    """A quota per group names the groups it covers, and no other quota names any (M8 spec §14.9)."""
+    if per == "group" and not group_ids:
+        return [Issue("value.invalid", ("group_ids",), {"reason": "groups_required"})]
+    if per != "group" and group_ids:
+        return [Issue("value.invalid", ("group_ids",), {"reason": "groups_only_per_group"})]
+    return []
+
+
 def _quota_prototype_issues(
     s: OSSession, workspace_id: uuid.UUID, ids: Sequence[uuid.UUID], prototype: bool, own_id: uuid.UUID | None
 ) -> list[Issue]:
@@ -175,6 +186,9 @@ def _subject(s: OSSession, quota: Quota, subject: str, path: tuple[str | int, ..
             return str(id), []
         case "user":
             return subject, [] if subject else [Issue("value.invalid", path, {"reason": "subject"})]
+        case "group":
+            covered = subject in quota.group_ids
+            return subject, [] if covered else [Issue("value.invalid", path, {"reason": "group_not_covered"})]
         case _:
             return subject, [Issue("value.invalid", path, {"reason": "subject"})] if subject else []
 
@@ -189,8 +203,10 @@ def _filter_subject(quota: Quota, subject: str) -> str:
     return subject
 
 
-def _type_uuids(quota: Quota) -> list[uuid.UUID]:
-    return [uuid.UUID(id) for id in quota.booking_type_ids]
+def _bookings_of(quota: Quota, type_ids: Iterable[str]) -> Select[uuid.UUID]:
+    """The ids of the bookings of these types in the quota's workspace."""
+    types = [uuid.UUID(id) for id in type_ids]
+    return select(Booking.id).where(Booking.workspace_id == quota.workspace_id, Booking.booking_type_id.in_(types))
 
 
 def _first_shown(visibility: Visibility, quota: QuotaOut, ordered: Sequence[str], limit: int) -> tuple[list[str], bool]:
@@ -344,9 +360,12 @@ class Quotas(_QuotaAccess):
                 [
                     *_type_issues(s, workspace.id, data.booking_type_ids),
                     *_settings_issues(data.unit, data.per, data.period, data.carry_over, data.pro_rate, data.weight),
+                    *_group_issues(data.per, data.group_ids),
                     *_quota_prototype_issues(s, workspace.id, data.booking_type_ids, data.prototype, None),
                 ]
             )
+            if data.per == "group":
+                require_group_lookup(self._ctx.hooks)
             ensure_external_id_free(s, Quota, data.external_id)
             quota = Quota(
                 workspace_id=workspace.id,
@@ -354,6 +373,7 @@ class Quotas(_QuotaAccess):
                 booking_type_ids=[str(id) for id in data.booking_type_ids],
                 unit=data.unit,
                 per=data.per,
+                group_ids=list(dict.fromkeys(data.group_ids)),
                 period=data.period,
                 year_start_month=data.year_start_month,
                 allowance=data.allowance,
@@ -372,7 +392,7 @@ class Quotas(_QuotaAccess):
             ids = select(Booking.id).where(
                 Booking.workspace_id == workspace.id, Booking.booking_type_id.in_(data.booking_type_ids)
             )
-            recount(s, quota, ids, since=counts_from)
+            recount(self._ctx, s, quota, ids, since=counts_from)
             s.flush()
             out = quota_out(quota)
             events.created(s, "quota", out, workspace_id=quota.workspace_id)
@@ -380,8 +400,10 @@ class Quotas(_QuotaAccess):
 
     def update(self, id: uuid.UUID, patch: QuotaPatch, *, counts_from: date | None = None) -> QuotaOut:
         """A change of `booking_type_ids` drops the usage of the types that left and counts the active bookings of the
-        types that joined, with today's calendars. Nothing is checked again (M2 spec §6.4). With `counts_from`, usage
-        before that day stays as it was, so an earlier period's balance and what it carried over don't change."""
+        types that joined, with today's calendars; a change of `group_ids` does the same with the groups, by today's
+        members, and keeps the grants and allowances of a group that left, for when it's back (M8 spec §14.9). Nothing
+        is checked again (M2 spec §6.4). With `counts_from`, the types' usage before that day stays as it was, so an
+        earlier period's balance and what it carried over don't change."""
         changes = patch.changes()
         with self._ctx.write() as s:
             counting = bool(changes.keys() & {"booking_type_ids", "prototype"})  # the prototype check reads the others
@@ -400,6 +422,9 @@ class Quotas(_QuotaAccess):
             ]
             if "booking_type_ids" in changes:
                 issues.extend(_type_issues(s, quota.workspace_id, changes["booking_type_ids"]))
+            if "group_ids" in changes:
+                changes["group_ids"] = list(dict.fromkeys(changes["group_ids"]))
+                issues.extend(_group_issues(quota.per, changes["group_ids"]))
             if changes.keys() & {"booking_type_ids", "prototype"}:
                 ids = changes.get("booking_type_ids", [uuid.UUID(t) for t in quota.booking_type_ids])
                 prototype = changes.get("prototype", quota.prototype)
@@ -429,9 +454,11 @@ class Quotas(_QuotaAccess):
                     )
                 )
             raise_issues(issues)
+            if changes.get("group_ids"):
+                require_group_lookup(self._ctx.hooks)
             if "external_id" in changes:
                 ensure_external_id_free(s, Quota, changes["external_id"], quota.id)
-            before = set(quota.booking_type_ids)
+            before, groups_before = set(quota.booking_type_ids), set(quota.group_ids)
             for name, value in changes.items():
                 if name in _FIXED:
                     continue
@@ -452,15 +479,18 @@ class Quotas(_QuotaAccess):
                         gone = gone.where(QuotaUsage.date >= counts_from)
                     s.execute(gone.execution_options(**_NO_SYNC))
                 if joined := after - before:
-                    recount(
-                        s,
-                        quota,
-                        select(Booking.id).where(
-                            Booking.workspace_id == quota.workspace_id,
-                            Booking.booking_type_id.in_([uuid.UUID(t) for t in joined]),
-                        ),
-                        since=counts_from,
+                    recount(self._ctx, s, quota, _bookings_of(quota, joined), since=counts_from)
+                s.flush()
+            if "group_ids" in changes:
+                groups_after = set(quota.group_ids)
+                if left := groups_before - groups_after:
+                    s.execute(
+                        delete(QuotaUsage)
+                        .where(QuotaUsage.quota_id == quota.id, QuotaUsage.subject.in_(left))
+                        .execution_options(**_NO_SYNC)
                     )
+                if joined := groups_after - groups_before:
+                    recount(self._ctx, s, quota, _bookings_of(quota, quota.booking_type_ids), subjects=joined)
                 s.flush()
             out = quota_out(quota)
             events.updated(s, "quota", before_out, out, workspace_id=quota.workspace_id)
@@ -500,7 +530,7 @@ class Quotas(_QuotaAccess):
             ids = select(Booking.id).where(
                 Booking.workspace_id == made.workspace_id, Booking.booking_type_id == found.id
             )
-            recount(s, made, ids)
+            recount(self._ctx, s, made, ids)
             s.flush()
             out = quota_out(made)
             events.created(s, "quota", out, workspace_id=made.workspace_id)
@@ -517,9 +547,10 @@ class Quotas(_QuotaAccess):
             s.delete(quota)
 
     def recompute(self, id: uuid.UUID, data: QuotaRecomputeIn) -> QuotaRecomputeOut:
-        """Count the quota's active bookings again with today's calendars (M2 spec §6.2): those of `subject` (all if
-        None) that end after `from`, replacing their rows dated `from` or later (all if None). The answer counts the
-        subject's bookings, so naming one the user may not see is 403 (M3 spec §4.5)."""
+        """Count the quota's active bookings again with today's calendars (M2 spec §6.2) and, per group, today's
+        members (M8 spec §14.9): those of `subject` (all if None) that end after `from`, replacing their rows dated
+        `from` or later (all if None). The answer counts the subject's bookings, or for a group those it may be in, so
+        naming one the user may not see is 403 (M3 spec §4.5)."""
         with self._ctx.write() as s:
             quota = self._writable(s, id, op="run", body=data, part_of_quota=False)
             subject: str | None = None
@@ -528,9 +559,7 @@ class Quotas(_QuotaAccess):
                 raise_issues(issues)
                 self._require_subject(s, quota, subject)
             workspace = get_or_404(s, Workspace, quota.workspace_id)
-            ids = select(Booking.id).where(
-                Booking.workspace_id == quota.workspace_id, Booking.booking_type_id.in_(_type_uuids(quota))
-            )
+            ids = _bookings_of(quota, quota.booking_type_ids)
             if data.from_ is not None:
                 ids = ids.where(Booking.end_at > at(data.from_, 0, zone(workspace.time_zone)))
             if subject is not None and quota.per == "resource":
@@ -538,7 +567,8 @@ class Quotas(_QuotaAccess):
                 ids = ids.where(Booking.id.in_(holding))
             elif subject is not None and quota.per == "user":
                 ids = ids.where(Booking.booked_for == subject)
-            counted = recount(s, quota, ids, subject=subject, since=data.from_)
+            subjects = None if subject is None else [subject]
+            counted = recount(self._ctx, s, quota, ids, subjects=subjects, since=data.from_)
             s.flush()
             return QuotaRecomputeOut(bookings=counted)
 
@@ -579,7 +609,8 @@ class Quotas(_QuotaAccess):
     ) -> Page[BalanceOut]:
         """Balances for the period that contains `day` (default: today in the workspace's zone), one per subject:
         `subjects`, or else every resource of the workspace's tree (`per: resource`), every user with usage, grants
-        or allowances (`per: user`), or the one balance (`per: workspace`). Sorted by subject (M2 spec §6.5)."""
+        or allowances (`per: user`), every group the quota covers, named (`per: group`), or the one balance (`per:
+        workspace`). Sorted by subject (M2 spec §6.5)."""
         check_limit(limit)
         if day is not None and not EARLIEST_DATE <= day <= LATEST_DATE:
             raise_issues([Issue("value.invalid", ("date",), {"reason": "out_of_range"})])
@@ -608,6 +639,11 @@ class Quotas(_QuotaAccess):
             ordered = sorted(name for name in names if after is None or name > after)
             page, more = _first_shown(visibility, shown, ordered, limit)
             items = subject_balances(s, quota, day, page, now=self._ctx.now())
+            if quota.per == "group":
+                found = {group.id: group.name for group in name_groups(self._ctx.hooks, self._ctx.tenant_id, page)}
+                items = [
+                    item.model_copy(update={"subject_name": found.get(item.subject, item.subject)}) for item in items
+                ]
             return Page[BalanceOut](items=items, next_cursor=encode_text_cursor(page[-1]) if more else None)
 
     # `list` comes last: as a class attribute it would shadow the builtin in the signatures above.
@@ -650,8 +686,34 @@ def every_subject(s: OSSession, quota: Quota) -> set[str]:
             for model in (QuotaUsage, QuotaGrant, QuotaAllowance):
                 found.update(s.scalars(select(model.subject).where(model.quota_id == quota.id).distinct()))
             return found
+        case "group":
+            return set(quota.group_ids)
         case _:
             return {""}
+
+
+def remove_group(ctx: Context, s: OSSession, group_id: str) -> None:
+    """Take a group the host deleted out of every quota per group of the tenant (M8 spec §14.9), with its usage, its
+    grants and its allowances, those of a quota it was taken out of before too; each quota it was in gets its
+    `quota.updated`. One left without groups stays, and limits nobody. Under the quotas' locks, taken in id order."""
+    per_group = select(Quota).where(Quota.per == "group")
+    holding = {quota.id for quota in s.scalars(per_group) if group_id in quota.group_ids}
+    for model in (QuotaGrant, QuotaAllowance):
+        rows = select(model.quota_id).join(Quota, Quota.id == model.quota_id)
+        holding.update(s.scalars(rows.where(Quota.per == "group", model.subject == group_id)))
+    if not holding:
+        return
+    ctx.db.lock_quotas(s, sorted(holding))
+    locked = per_group.where(Quota.id.in_(holding)).order_by(Quota.id).execution_options(populate_existing=True)
+    for quota in s.scalars(locked).all():
+        for model in (QuotaUsage, QuotaGrant, QuotaAllowance):
+            theirs = delete(model).where(model.quota_id == quota.id, model.subject == group_id)
+            s.execute(theirs.execution_options(**_NO_SYNC))
+        if group_id in quota.group_ids:
+            before = quota_out(quota)
+            quota.group_ids = [id for id in quota.group_ids if id != group_id]
+            s.flush()
+            events.updated(s, "quota", before, quota_out(quota), workspace_id=quota.workspace_id)
 
 
 class QuotaGrants(_QuotaAccess):

@@ -325,6 +325,7 @@ def quota_out(q: Quota) -> QuotaOut:
         booking_type_ids=q.booking_type_ids,  # pyright: ignore[reportArgumentType]
         unit=q.unit,  # pyright: ignore[reportArgumentType]
         per=q.per,  # pyright: ignore[reportArgumentType]
+        group_ids=q.group_ids,
         period=q.period,  # pyright: ignore[reportArgumentType]
         year_start_month=q.year_start_month,
         allowance=q.allowance,

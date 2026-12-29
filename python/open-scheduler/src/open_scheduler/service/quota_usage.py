@@ -1,8 +1,9 @@
 """Stored quota usage (M2 spec §6.2) and the inputs of the quota check (§6.4).
 
 `Usage` maps quota id → subject → local date → amount. A booking's rows are written when it's created and rewritten
-when its times, resources, type or status change, with the calendars of that moment; declining, cancelling or
-deleting it drops them. A quota's rows are rewritten when its types change, and on `recompute`.
+when its times, resources, type or status change, with the calendars of that moment, and for a quota per group with
+its person's groups of that moment (M8 spec §14.9); declining, cancelling or deleting it drops them. A quota's rows are
+rewritten when its types or groups change, and on `recompute`.
 
 Locks: a booking write locks the quotas it touches after the booking's row and before the resources'
 (`lock_booking_quotas`); quota, grant and allowance writes lock their quota's row. So everything that reads or writes
@@ -11,7 +12,7 @@ the workspace's quota counting shared, and a quota write that adds a type to a q
 """
 
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -47,7 +48,9 @@ from ..storage import Database
 from ..storage.models import Booking, BookingType, Quota, QuotaAllowance, QuotaGrant, QuotaUsage, Resource, Workspace
 from ..storage.tenant import OSSession
 from .calendars import resolved_calendars, resource_calendar_id
+from .context import Context
 from .convert import carry_over_in
+from .person_groups import PersonGroups, counted_groups
 
 __all__ = [
     "QuotaLedger",
@@ -90,14 +93,23 @@ def lock_booking_quotas(
     workspace_id: uuid.UUID,
     type_ids: Iterable[uuid.UUID],
     booking_ids: Iterable[uuid.UUID] = (),
+    *,
+    people: PersonGroups | None = None,
+    booked_for: str | None = None,
 ) -> list[Quota]:
     """Lock, in id order, the quotas a booking write touches: those of `type_ids` (the old and the new type), plus
     those the bookings `booking_ids` have usage in. Returns them as they are once locked.
 
     First it holds the workspace's quota counting shared (`Database.lock_quota_counting`), so no quota starts
-    counting one of these types until the write ends."""
+    counting one of these types until the write ends.
+
+    `people`: on a create, who then looks up the groups of `booked_for`, if one of the quotas counts per group, before
+    the quotas are locked: a slow host holds up nobody else's booking."""
     db.lock_quota_counting(s, workspace_id, exclusive=False)
-    ids = {quota.id for quota in quotas_of(s, workspace_id, type_ids)}
+    counting = quotas_of(s, workspace_id, type_ids)
+    if people is not None and booked_for is not None and any(q.per == "group" and q.group_ids for q in counting):
+        people.of(booked_for)
+    ids = {quota.id for quota in counting}
     if booking_ids := list(booking_ids):
         used = select(QuotaUsage.quota_id).where(QuotaUsage.booking_id.in_(booking_ids)).distinct()
         ids.update(s.scalars(used))
@@ -125,6 +137,7 @@ def quota_spec(quota: Quota) -> QuotaSpec:
         weight="share" if quota.weight == "share" else "time",
         carry_over=None if carry is None else CarryOver(carry.max, carry.expires_after),
         balances="own" if quota.balances == "own" else "everyone",
+        group_ids=frozenset(quota.group_ids),
     )
 
 
@@ -133,15 +146,17 @@ def usage_of(
     booking: BookingSpec,
     calendars: Mapping[str, Calendar | None],
     tz: ZoneInfo,
-    capacities: Mapping[str, Decimal] | None = None,
+    capacities: Mapping[str, Decimal] | None,
+    people: PersonGroups,
 ) -> Usage:
     """What `booking` would use of each of `quotas`; quotas it doesn't use are left out. `capacities`, by resource id,
-    weigh quotas counted by share (M8 spec §4.4)."""
-    return {
-        quota.id: found
-        for quota in quotas
-        if (found := booking_usage(quota, booking, calendars, tz, capacities=capacities))
-    }
+    weigh quotas counted by share (M8 spec §4.4); `people` say the groups of whom it's for to quotas per group."""
+    found: Usage = {}
+    for quota in quotas:
+        groups = counted_groups(quota, booking, people)
+        if subjects := booking_usage(quota, booking, calendars, tz, capacities=capacities, groups=groups):
+            found[quota.id] = subjects
+    return found
 
 
 def employments(s: OSSession, quota: QuotaSpec, subjects: Sequence[str]) -> dict[str, Employment]:
@@ -482,20 +497,21 @@ def usage_out(
 
 
 def recount(
+    ctx: Context,
     s: OSSession,
     quota: Quota,
     bookings: Select[uuid.UUID],
     *,
-    subject: str | None = None,
+    subjects: Collection[str] | None = None,
     since: date | None = None,
 ) -> int:
-    """Write what the active bookings among `bookings` use of `quota`, with today's calendars, replacing their rows:
-    only `subject`'s if given, and only those dated `since` or later if given. Returns how many bookings it counted.
-    The caller holds the quota's lock."""
+    """Write what the active bookings among `bookings` use of `quota`, with today's calendars and, per group, today's
+    members, replacing their rows: only those of `subjects` if given, and only those dated `since` or later if given.
+    Returns how many bookings it counted. The caller holds the quota's lock."""
     workspace = s.get(Workspace, quota.workspace_id)
     assert workspace is not None  # a quota's workspace is a foreign key
     tz = zone(workspace.time_zone)
-    spec = quota_spec(quota)
+    spec, people = quota_spec(quota), PersonGroups(ctx, s)
     active = [status.value for status in ACTIVE_STATUSES]
     ids = list(s.scalars(bookings.where(Booking.status.in_(active)).order_by(Booking.id)))
     for start in range(0, len(ids), _BATCH):
@@ -510,17 +526,19 @@ def recount(
         calendars = resource_calendars(s, held)
         capacities = _capacities(s, held) if spec.weight == "share" else None
         stale = delete(QuotaUsage).where(QuotaUsage.quota_id == quota.id, QuotaUsage.booking_id.in_(batch))
-        if subject is not None:
-            stale = stale.where(QuotaUsage.subject == subject)
+        if subjects is not None:
+            stale = stale.where(QuotaUsage.subject.in_(list(subjects)))
         if since is not None:
             stale = stale.where(QuotaUsage.date >= since)
         s.execute(stale.execution_options(**_NO_SYNC))
         for booking, booking_type in rows:
-            found = booking_usage(spec, _booking_spec(booking, booking_type), calendars, tz, capacities=capacities)
+            item = _booking_spec(booking, booking_type)
+            groups = counted_groups(spec, item, people)
+            found = booking_usage(spec, item, calendars, tz, capacities=capacities, groups=groups)
             kept = {
                 who: {day: amount for day, amount in days.items() if since is None or day >= since}
                 for who, days in found.items()
-                if subject is None or who == subject
+                if subjects is None or who in subjects
             }
             s.add_all(_rows(booking.id, {spec.id: kept}))
     return len(ids)
