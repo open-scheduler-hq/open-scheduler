@@ -127,11 +127,14 @@ describe('its cells', () => {
     ]);
   });
 
-  it('say by the status’ type which assets can’t be lent, whatever its name', () => {
-    const out = ['Broken (archived)', 'Retired (undeployable)', 'In Repair (undeployable)', 'Kaputt (Undeployable)'];
+  it('say by the status’ type which assets can’t be lent, and a pending one by its name too', () => {
+    const out = [
+      ...['Broken (archived)', 'Retired (undeployable)', 'In Repair (undeployable)', 'Kaputt (Undeployable)'],
+      ...['Sold (pending)', 'Lost/Stolen (pending)', 'Verkauft (Pending)'],
+    ];
     const comeIn = [
-      ...['Ready to Deploy (deployable)', 'With somebody (deployed)', 'Ordered (pending)'],
-      ...['In Archive Room (deployable)', 'Sold out elsewhere (pending)', 'Lost & found desk (deployed)'],
+      ...['Ready to Deploy (deployable)', 'With somebody (deployed)', 'Ordered (pending)', 'Pending (pending)'],
+      ...['In Archive Room (deployable)', 'Lost & found desk (deployed)', 'Unsold (pending)'],
     ];
     expect(out.filter((status) => !isGone(status))).toEqual([]);
     expect(comeIn.filter(isGone)).toEqual([]);

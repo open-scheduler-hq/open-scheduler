@@ -158,10 +158,10 @@ const GONE = new RegExp(
 );
 
 /**
- * Whether a status says that an asset is gone or can't be lent: by its type, which the report gives, and only where
- * there is none, as in the asset list, by its name.
+ * Whether a status says that an asset is gone or can't be lent: by its type, which the report gives, and by its name
+ * where there is none, as in the asset list, or where the type is "pending", which says only that it isn't ready.
  */
 export function isGone(status: string): boolean {
   const type = TYPE.exec(status)?.[1]?.toLowerCase();
-  return type === undefined ? GONE.test(status) : NOT_LENT.has(type);
+  return type === undefined || type === 'pending' ? GONE.test(status) : NOT_LENT.has(type);
 }

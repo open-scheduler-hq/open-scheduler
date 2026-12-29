@@ -239,9 +239,9 @@ characters has to be shortened first: the check names its row.
    | anything else | left out; a custom field that is named like a field of yours goes into it |
 
 4. **Categories and places.** What is gone or can't be lent starts out unticked: deleted assets, and every status that
-   Snipe-IT's report calls archived or undeployable. The export of the list doesn't say that of a status, so there its
-   name decides: archived, retired, lost, stolen, sold, scrapped and the like. Tick a status to import its assets all
-   the same. What you import can be booked, so look for broken or missing ones among the rest and untick them. Each of
+   Snipe-IT's report calls archived or undeployable. Of a status the report calls pending the name decides: archived,
+   retired, lost, stolen, sold, scrapped and the like. So it does in the export of the list, which says no more about
+   a status. Tick a status to import its assets all the same. What you import can be booked, so look for broken or missing ones among the rest and untick them. Each of
    Snipe-IT's categories goes into yours of the same name; one you don't have is made, for loan items unless you choose
    another kind, or left out. A location is looked for in the tree by its name; the ones that are missing become sites,
    or groups inside a site you choose, or aren't added.
@@ -268,9 +268,9 @@ A new category has the usual rules of its kind. Look at them in Settings before 
 - At most 5,000 rows, 5 MB and 100 categories in one file, and 500 new places. Split a larger one, for example by
   company or category in Snipe-IT's report, and import the parts one after the other.
 - **On SQLite nobody else can save anything while a check or an import runs.** Whoever tries waits, and after half a
-  minute is asked to try again in a minute; reading goes on. Import thousands of rows when few people work, or run Open
-  Scheduler on PostgreSQL: there people go on booking, and only other changes of the catalogue's tree and categories
-  wait.
+  minute at most is asked to try again in a minute; reading goes on. Import thousands of rows when few people work, or
+  run Open Scheduler on PostgreSQL: there people go on booking, and only two kinds of change wait: those of the
+  catalogue's tree and categories, and those of an item that the import itself changes, its bookings too.
 - **A reverse proxy** may give up earlier than the import: many wait 60 seconds for an answer. The page then says that
   the server couldn't be reached or answered with an error, but the import goes on to its end. Look into the Catalogue
   before you import again. To avoid it, let the proxy wait five minutes for Open Scheduler (nginx:
