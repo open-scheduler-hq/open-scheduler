@@ -343,7 +343,7 @@ is wanted: Notification settings, in the menu behind their initials at the top r
 
 ## Data out
 
-- **"Export CSV"** on All bookings and on Rooms saves the bookings of the items shown, in the day, week or month shown,
+- **"Export CSV"** on All bookings and on Rooms saves the bookings of the items shown, in the period named over the plan,
   one line for each. On Rooms' calendar that is the one room, on its timeline all rooms. On a phone, and in a smaller
   window, it is behind "…", with "Subscribe".
 - **"Export CSV"** on Reports saves the use per item and category over the period.
@@ -356,7 +356,7 @@ is wanted: Notification settings, in the menu behind their initials at the top r
   has; its buttons make one of all rooms, of My bookings or, for desk staff, of All bookings. A room added later isn't
   in a feed made before: make a new one.
 - **"Subscribe", on All bookings**, does the same for every item, those added later too. With a category or a search it
-  is a feed of the items shown then.
+  is a feed of the items shown then, 1,000 at most. "Only my bookings" is off here at first.
 - **"Subscribe", on My bookings**, does the same for the bookings that are yours, loans and rooms alike. What the desk
   enters for others isn't in its feed, unless it ticks "Also bookings I entered for others", which only those who may
   book for others see; then the time an item it took out of service is in the feed too. The same choice is on Rooms,
