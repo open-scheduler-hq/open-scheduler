@@ -6,10 +6,23 @@
  */
 
 import { openFromMenu, openSection } from './admin';
-import { e2ePersonType, invite, linkIn, mails, PEOPLE, personFor, readSeed, seedWorkspace, signedIn } from './api';
+import {
+  asPerson,
+  e2ePersonType,
+  invite,
+  linkIn,
+  mails,
+  PEOPLE,
+  personFor,
+  readSeed,
+  seedWorkspace,
+  signedIn,
+} from './api';
 import { bookToday } from './booking';
 import { choose } from './controls';
 import { expect, test, watch } from './fixtures';
+import { measured } from './look';
+import { tagOf } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
 
@@ -168,4 +181,27 @@ test("Ivy, who holds only tenant.admin, can't put herself in a group that gives 
     organization,
   );
   expect(groups.items.find((item) => item.id === group.id)?.member_ids).toEqual([]);
+});
+
+test('the invitations fit beside the administration’s navigation, also with roles in the whole organization', async ({
+  page,
+}, info) => {
+  await signIn(page, PEOPLE.alice, t);
+  const alice = await asPerson(page);
+  const { id } = await alice.app<{ id: string }>('POST', '/organizations', { name: `Invited ${tagOf('en', info)}` });
+  const roles = await alice.library<{ id: string }[]>('POST', '/roles/presets', undefined, id);
+  await alice.app(
+    'POST',
+    '/organization/invitations',
+    {
+      email: 'a.rather.long.address@subsidiary.company.example',
+      roles: roles.slice(0, 2).map((role) => ({ role_id: role.id, workspace_id: null })),
+    },
+    id,
+  );
+  await measured(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/o/${id}/admin/members`);
+  await expect(page.getByRole('table', { name: t('app.invitations.title') }).getByRole('listitem')).toHaveCount(2);
+  expect(await page.evaluate(() => window.__osLook.squeezed())).toEqual([]);
 });

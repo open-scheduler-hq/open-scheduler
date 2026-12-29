@@ -207,7 +207,7 @@ export function Invitations(props: { names: AdminNames }) {
             ]}
             actions={(item) => (
               <>
-                <RowActions name={item.email}>
+                <RowActions name={item.email} menu>
                   <Button onClick={() => void renew(item)}>{t('app.invitations.newLink')}</Button>
                   <ConfirmButton
                     label={t('app.invitations.withdraw')}

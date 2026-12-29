@@ -436,8 +436,9 @@ describe('the invitations', () => {
     const ivy = invitationRow(table, 'ivy@x.example');
     expect(within(ivy).getByText('Ended')).toBeTruthy();
     for (const row of [hank, ivy]) {
-      expect(within(row).getByRole('button', { name: 'New link' })).toBeTruthy();
-      expect(within(row).getByRole('button', { name: 'Withdraw' })).toBeTruthy();
+      await openRowMenu(row);
+      expect(menuEntry('New link')).toBeTruthy();
+      expect(menuEntry('Withdraw')).toBeTruthy();
     }
   });
 
@@ -485,7 +486,7 @@ describe('the invitations', () => {
     // The dialog has gone, and the focus goes to the new one's row.
     await waitFor(() => expect(inviteDialog()).toBeNull());
     const row = invitationRow(await invitationsTable(), 'judy@x.example');
-    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole('button', { name: 'New link' })));
+    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole('button', { name: /^Actions for/ })));
   });
 
   it('keep the list under the dialog, and go back to its button when nothing is invited', async () => {
@@ -576,7 +577,7 @@ describe('the invitations', () => {
     await waitFor(() => expect(inviteDialog()).toBeNull());
     expect(screen.getByRole('alert').textContent).toMatch(/only give or take away what you hold/);
     const row = invitationRow(await invitationsTable(), 'judy@x.example');
-    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole('button', { name: 'New link' })));
+    await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole('button', { name: /^Actions for/ })));
   });
 
   it.each([
@@ -634,9 +635,8 @@ describe('the invitations', () => {
         json({ link: 'https://x.example/invitation#code=new' }),
     });
     const rendered = renderApp('/o/a/admin/members', app);
-    fireEvent.click(
-      within(invitationRow(await invitationsTable(), 'ivy@x.example')).getByRole('button', { name: 'New link' }),
-    );
+    await openRowMenu(invitationRow(await invitationsTable(), 'ivy@x.example'));
+    await pressInMenu('New link');
     const link = (await screen.findByLabelText('Invitation link for ivy@x.example')) as HTMLInputElement;
     expect(link.value).toBe('https://x.example/invitation#code=new');
     expect(link.readOnly && !link.disabled).toBe(true); // it can be selected by hand where it can't be copied
@@ -649,7 +649,8 @@ describe('the invitations', () => {
       api({ 'POST /api/app/v1/organization/invitations/{invitation_id}/link': () => refused(403, 'forbidden') }),
     );
     const row = invitationRow(await invitationsTable(), 'hank@x.example');
-    fireEvent.click(within(row).getByRole('button', { name: 'New link' }));
+    await openRowMenu(row);
+    await pressInMenu('New link');
     expect((await within(row).findByRole('alert')).textContent).toMatch(/only give or take away what you hold/);
   });
 
@@ -665,8 +666,9 @@ describe('the invitations', () => {
       }),
     );
     const row = invitationRow(await invitationsTable(), 'hank@x.example');
-    fireEvent.click(within(row).getByRole('button', { name: 'Withdraw' }));
-    fireEvent.click(within(row).getByRole('button', { name: 'Yes, withdraw it' }));
+    await openRowMenu(row);
+    await pressInMenu('Withdraw');
+    await pressInMenu('Yes, withdraw it');
     await waitFor(() => expect(screen.queryByText('hank@x.example')).toBeNull());
     expect(seen.map((request) => request.params.invitation_id)).toEqual(['i-hank']);
     // The focus goes on to a row next to the one withdrawn.
