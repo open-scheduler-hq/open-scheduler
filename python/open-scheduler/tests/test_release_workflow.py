@@ -451,6 +451,19 @@ def test_the_apps_browser_jobs_run_every_project() -> None:
     assert len({job["report"] for job in jobs}) == len(jobs), "each keeps its report under a name of its own"
 
 
+def test_the_apps_browser_jobs_install_the_browsers_they_run() -> None:
+    """And no other: WebKit alone brings 140 MB of Ubuntu's packages, for which a job that never starts it once waited a
+    quarter of an hour."""
+    engines = {"chromium": "chromium", "german": "chromium", "phone": "chromium", "firefox": "firefox"}
+    engines["mobile-safari"] = "webkit"
+    [step] = ci_runs("app-e2e", "playwright install")
+    assert "playwright install --with-deps ${{ matrix.install }})" in step["run"]
+    for job in CI["app-e2e"]["strategy"]["matrix"]["include"]:
+        projects = re.findall(r"--project=(\S+)", job["projects"])
+        used = {"chromium", *(engines[name] for name in projects)}  # `setup`: Chromium
+        assert job["install"].split() == sorted(used), job
+
+
 def test_no_more_jobs_start_at_once_than_github_runs() -> None:
     """GitHub Free runs 20 of an organization's jobs at once: with more, a long one may wait for a place. The short
     ones come after the lint, whatever it finds."""

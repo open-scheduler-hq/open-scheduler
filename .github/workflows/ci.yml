@@ -275,18 +275,23 @@ jobs:
         include:
           - browsers: Chromium on a desktop, 1 of 2
             projects: --project=chromium --shard=1/2
+            install: chromium
             report: desktop-1
           - browsers: Chromium on a desktop, 2 of 2
             projects: --project=chromium --shard=2/2
+            install: chromium
             report: desktop-2
           - browsers: German and Firefox
             projects: --project=german --project=firefox
+            install: chromium firefox
             report: german-firefox
           - browsers: phones (Chromium and WebKit), 1 of 2
             projects: --project=phone --project=mobile-safari --shard=1/2
+            install: chromium webkit
             report: phones-1
           - browsers: phones (Chromium and WebKit), 2 of 2
             projects: --project=phone --project=mobile-safari --shard=2/2
+            install: chromium webkit
             report: phones-2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -311,7 +316,7 @@ jobs:
         run: |
           (cd js && pnpm install --frozen-lockfile)
           (cd python && uv sync)
-          (cd js/e2e && pnpm exec playwright install --with-deps chromium firefox webkit)
+          (cd js/e2e && pnpm exec playwright install --with-deps ${{ matrix.install }})
       - name: Build the web app
         run: just app-web
       - name: The app's wheel carries the web app
