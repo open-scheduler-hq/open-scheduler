@@ -256,28 +256,31 @@ describe('ViewSession: edits', () => {
     }
   });
 
-  it('asks nothing about a booking that changed while it was dragged, nor sends it once the answer comes late', async () => {
+  it('asks nothing about a booking that changed while it was dragged, and leaves a yes to the server', async () => {
     const { host, session, stream } = await setUp();
     session.startLive(true, true);
     host.calls.length = 0;
     const dropped = session.hold(B1);
     stream.runs[0]?.handlers.ops(8, [shown(booking({ version: 6 }))]);
-    const [ask, send, finalize] = [vi.fn(), vi.fn(), vi.fn()];
+    const refused = { ok: false, problem: { code: 'booking.stale' }, reload: false } as unknown as EditResult;
+    const [send, finalize] = [vi.fn(async () => refused), vi.fn()];
+    // A question that is taken back before it opens is a no.
+    const ask = vi.fn(async (changed: AbortSignal) => !changed.aborted);
     const editing = session.edit(send, finalize, { held: B1, ask });
     dropped();
     await editing;
-    expect([ask.mock.calls, send.mock.calls, finalize.mock.calls]).toEqual([[], [], [[false]]]);
+    expect([ask.mock.calls.length, send.mock.calls, finalize.mock.calls]).toEqual([1, [], [[false]]]);
     expect(host.told).toEqual([
       ['refused', 'booking.stale'],
       ['put', B1, 6],
     ]);
-    // A question that didn't listen, and a yes to it.
+    // Nothing to ask, or a yes just before: the server compares the versions, and its answer is the one shown.
     const answer = deferred<boolean>();
     const late = session.edit(send, finalize, { held: B1, ask: () => answer.promise });
     stream.runs[0]?.handlers.ops(9, [shown(booking({ version: 7 }))]);
     answer.resolve(true);
     await late;
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
     expect(host.told.slice(2)).toEqual([
       ['refused', 'booking.stale'],
       ['put', B1, 7],

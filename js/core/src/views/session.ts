@@ -83,7 +83,7 @@ const RELOAD_EVERY_MS = 1000;
 
 /**
  * Asks the user before an edit of a booking; no: nothing is sent. `changed` aborts once somebody else changed the
- * booking: what the question says is out of date then, so it goes, and the user is told why.
+ * booking, or is aborted already: what the question says is out of date then, so it goes, and the user is told why.
  */
 export type AskFirst = (changed: AbortSignal) => Promise<boolean>;
 
@@ -222,20 +222,18 @@ export class ViewSession {
   }
 
   /**
-   * The answer to `ask` about the held booking `id`, or why there is none to give: somebody else changed the booking
-   * while the user dragged it, or while the question was open. A yes to what is no longer so would be refused by the
-   * server too, and a question that stays open reads as if nothing had happened.
+   * The answer to `ask` about the held booking `id`: a no, or why the question was taken back, as somebody else changed
+   * the booking while the user dragged it or read the question. A yes, or nothing to ask, goes to the server, which
+   * compares the versions itself.
    */
   async #asked(controller: TimelineController, id: string | undefined, ask?: AskFirst): Promise<boolean | Failure> {
     if (!ask) return true;
     const outdated = () => (id === undefined ? undefined : controller.outdated(id));
-    const before = outdated();
-    if (before) return before;
     const question = { id: id ?? '', changed: new AbortController() };
     this.#questions.add(question);
+    if (outdated()) question.changed.abort();
     try {
-      const yes = await ask(question.changed.signal);
-      return outdated() ?? yes;
+      return (await ask(question.changed.signal)) || (outdated() ?? false);
     } finally {
       this.#questions.delete(question);
     }

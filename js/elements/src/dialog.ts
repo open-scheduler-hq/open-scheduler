@@ -11,13 +11,14 @@ let dialogs = 0;
  * Opens the dialog in `host` and answers the id of the action whose button closed it, the primary action's when the
  * form is submitted (Enter in a field), or `null` when it closes any other way (Escape). Buttons in the body are the
  * plugin's: they run its handlers and never answer the dialog (one without a type is made a plain button). `signal`
- * takes it away unanswered.
+ * takes it away unanswered; aborted already, nothing opens.
  */
 export function openDialog(
   host: ShadowRoot | HTMLElement,
   options: DialogOptions,
   signal?: AbortSignal,
 ): Promise<string | null> {
+  if (signal?.aborted) return Promise.resolve(null);
   const document = host.ownerDocument ?? globalThis.document;
   const dialog = document.createElement('dialog');
   dialog.className = 'os-dialog';

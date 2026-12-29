@@ -143,6 +143,11 @@ describe('the question before a booking is moved or deleted', () => {
       changed.abort();
       expect(await asked).toBe(false);
       expect(dialog()).toBeNull();
+      // Changed while the bar was still dragged: nothing opens.
+      const late = ask(changed.signal);
+      await Promise.resolve();
+      expect(dialog()).toBeNull();
+      expect(await late).toBe(false);
     }
   });
 
