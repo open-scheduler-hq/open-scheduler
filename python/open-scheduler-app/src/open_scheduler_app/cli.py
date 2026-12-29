@@ -222,32 +222,35 @@ def _serve(args: argparse.Namespace, context: "CommandContext") -> int:
 
 
 def _migrate(args: argparse.Namespace, context: "CommandContext") -> int:
-    from open_scheduler.server import DatabaseNotReady
-    from open_scheduler.stopping import stops_raise
+    from open_scheduler.stopping import stops_ignored, stops_raise
 
-    from .secrets import SecretError
-    from .start import migrate_app
-
-    settings = _settings()
-    if settings is None or not _usable(settings, make=True):
-        return 1
     try:
-        with stops_raise():
-            warnings = migrate_app(settings)
+        with stops_raise(once=True):
+            from open_scheduler.server import DatabaseNotReady
+
+            from .secrets import SecretError
+            from .start import migrate_app
+
+            settings = _settings()
+            if settings is None or not _usable(settings, make=True):
+                return 1
+            try:
+                warnings = migrate_app(settings)
+            except DatabaseNotReady as error:
+                _error(error.reason)
+                return 1
+            except (SecretError, ValueError) as error:
+                _error(str(error))
+                return 1
     except KeyboardInterrupt:
         _error(
             "stopped before the database was ready: no migration is half applied; run `open-scheduler app migrate` "
             "again to finish"
         )
         return 1
-    except DatabaseNotReady as error:
-        _error(error.reason)
-        return 1
-    except (SecretError, ValueError) as error:
-        _error(str(error))
-        return 1
-    _warn(warnings)
-    print(f"The database is migrated; the data directory is {settings.data_dir}.")
+    with stops_ignored():  # the work is done: a stop from here on comes too late
+        _warn(warnings)
+        print(f"The database is migrated; the data directory is {settings.data_dir}.")
     return 0
 
 

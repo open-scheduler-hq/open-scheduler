@@ -12,7 +12,7 @@ import threading
 import time
 import traceback
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from importlib import import_module
 from pathlib import Path
@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, Engine, create_engine, event, inspect, make_url, select, text
+from sqlalchemy.engine.default import DefaultDialect
 from sqlalchemy.exc import IntegrityError
 from standardwebhooks.webhooks import Webhook as StandardWebhook
 
@@ -99,23 +100,40 @@ def test_db_upgrade_creates_the_tables_and_can_run_again(tmp_path: Path, capsys:
 
 @pytest.fixture
 def stops_fail_one_test() -> Iterator[None]:
-    """A SIGTERM the command doesn't take ends it with 143, as it would its process: one test fails, not the run."""
+    """A SIGTERM the command doesn't take ends it with 143, as it would its process: one test fails, not the run. A
+    stopped command leaves both signals ignored, for its process ends: the run goes on, and takes them again."""
 
     def end(*args: object) -> None:
         sys.exit(143)
 
-    before = signal.signal(signal.SIGTERM, end)
+    before = {signal.SIGTERM: signal.signal(signal.SIGTERM, end), signal.SIGINT: signal.getsignal(signal.SIGINT)}
     yield
-    signal.signal(signal.SIGTERM, before)
+    for signum, handler in before.items():
+        signal.signal(signum, handler)
 
 
 def stopped_at(statement: str, stop: signal.Signals, *argv: str) -> int:
-    """The command's exit code when `stop` comes as it runs `statement`, and again while it cleans up."""
-    dispose = Engine.dispose
+    """The command's exit code when `stop` comes as it runs `statement`, and again while it rolls back, says so and
+    cleans up."""
+    dispose, close_connection = Engine.dispose, DefaultDialect.do_close
+    stopped = False
 
     def stop_there(*args: object) -> None:  # (connection, cursor, statement, ...)
+        nonlocal stopped
         if str(args[2]).strip().startswith(statement):
+            stopped = True
             signal.raise_signal(stop)
+
+    def stop_as_it_closes(self: DefaultDialect, connection: Any) -> None:
+        if stopped:
+            signal.raise_signal(stop)
+        close_connection(self, connection)
+
+    class Said(io.StringIO):
+        def write(self, text: str) -> int:
+            if stopped:
+                signal.raise_signal(stop)
+            return printed.write(text)
 
     def stop_again(self: Engine, close: bool = True) -> None:
         signal.raise_signal(stop)
@@ -125,6 +143,9 @@ def stopped_at(statement: str, stop: signal.Signals, *argv: str) -> int:
     try:
         with pytest.MonkeyPatch.context() as patched:
             patched.setattr(Engine, "dispose", stop_again)
+            patched.setattr(DefaultDialect, "do_close", stop_as_it_closes)
+            printed = sys.stderr
+            patched.setattr(sys, "stderr", Said())
             return main(argv)
     except KeyboardInterrupt:  # it would end pytest itself
         pytest.fail("the stop escaped the command")
@@ -150,6 +171,112 @@ def test_a_stop_as_db_upgrade_migrates_is_a_line_and_exit_code_1(
     )
     assert tables(url) == set()
     assert main(["db", "upgrade", "--url", url]) == 0
+
+
+@pytest.fixture
+def stop_at_commit(monkeypatch: pytest.MonkeyPatch) -> Callable[[int, str, signal.Signals], list[int]]:
+    """Has a stop come right before or after the commit of that number; the list gets each commit's number."""
+
+    def at(number: int, when: str, stop: signal.Signals) -> list[int]:
+        commit, seen = DefaultDialect.do_commit, list[int]()
+
+        def do_commit(self: DefaultDialect, connection: Any) -> None:
+            seen.append(len(seen) + 1)
+            if seen[-1] == number and when == "before":
+                signal.raise_signal(stop)
+            commit(self, connection)
+            if seen[-1] == number and when == "after":
+                signal.raise_signal(stop)
+
+        monkeypatch.setattr(DefaultDialect, "do_commit", do_commit)
+        return seen
+
+    return at
+
+
+StopAtCommit = Callable[[int, str, signal.Signals], list[int]]
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize(
+    ("back", "when", "code"), [(0, "after", 0), (0, "before", 1), (1, "after", 1)], ids=["done", "undone", "earlier"]
+)
+def test_a_stop_as_db_upgrade_commits_says_what_became_of_it(
+    back: int,
+    when: str,
+    code: int,
+    stop: signal.Signals,
+    stop_at_commit: StopAtCommit,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Once the last history had committed, it still said to run it again, though there was nothing left to do."""
+    commits = stop_at_commit(0, "never", stop)
+    assert main(["db", "upgrade", "--url", f"sqlite:///{tmp_path / 'other.db'}"]) == 0
+    capsys.readouterr()
+    stop_at_commit(len(commits) - back, when, stop)
+    assert len(commits) > 1
+    assert main(["db", "upgrade", "--url", f"sqlite:///{tmp_path / 'scheduler.db'}"]) == code
+    printed = capsys.readouterr()
+    if code == 0:
+        assert printed.out.startswith("database is up to date (") and printed.err == ""
+    else:
+        assert printed.out == "" and printed.err.startswith("error: stopped before the database was up to date: ")
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize(("when", "code"), [("before", 1), ("after", 0)])
+def test_a_stop_as_db_downgrade_commits_says_what_became_of_it(
+    when: str,
+    code: int,
+    stop: signal.Signals,
+    stop_at_commit: StopAtCommit,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It said that the tables were as before, though they were gone."""
+    url = f"sqlite:///{tmp_path / 'scheduler.db'}"
+    plugin = ("--url", url, "--plugin", NOTES_PLUGIN)
+    assert main(["db", "upgrade", *plugin]) == 0
+    capsys.readouterr()
+    stop_at_commit(1, when, stop)
+    assert main(["db", "downgrade", *plugin, "--plugin", "notes", "base"]) == code
+    printed = capsys.readouterr()
+    assert (tables(url) >= NOTES_TABLES) == (code == 1)
+    if code == 0:
+        assert (printed.out, printed.err) == ("downgraded notes to base: its tables are dropped\n", "")
+    else:
+        assert (printed.out, printed.err) == (
+            "",
+            "error: stopped before notes was downgraded: its tables are as they were\n",
+        )
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("command", [("upgrade",), ("downgrade", "--plugin", "notes", "base")], ids=["up", "down"])
+def test_a_stop_while_the_plugins_load_is_a_line_too(
+    command: tuple[str, ...],
+    stop: signal.Signals,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def stopped(*args: object, **options: object) -> object:
+        signal.raise_signal(stop)
+        raise AssertionError("the stop was lost")
+
+    monkeypatch.setattr("open_scheduler.plugins.Plugins", stopped)
+    path = tmp_path / "scheduler.db"
+    try:
+        assert main(["db", *command, "--url", f"sqlite:///{path}"]) == 1
+    except KeyboardInterrupt:
+        pytest.fail("the stop escaped the command")
+    printed = capsys.readouterr()
+    assert printed.out == "" and printed.err.startswith("error: stopped before ") and printed.err.count("\n") == 1
+    assert not path.exists()
 
 
 @pytest.mark.usefixtures("stops_fail_one_test")

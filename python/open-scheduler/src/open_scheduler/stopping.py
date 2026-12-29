@@ -44,7 +44,7 @@ def _alarm(every: float) -> None:
 
 
 @contextlib.contextmanager
-def stops_raise() -> Generator[None]:
+def stops_raise(*, once: bool = False) -> Generator[None]:
     """SIGTERM and SIGINT raise `Stopped` meanwhile; SIGINT too, since a process started with it ignored (a shell's
     background job) would otherwise not stop on it. It may come at any point, also while the handlers change, so catch
     it around the `with`. Outside the main thread, where handlers can't be set, it changes nothing.
@@ -52,18 +52,23 @@ def stops_raise() -> Generator[None]:
     Python drops an exception raised in a finalizer or in a weak reference's callback, and a garbage collection runs
     those anywhere. A stop dropped there is sent again a moment later, or the command would run on. By a timer rather
     than a thread, which can't be started safely in the middle of a collection. A stop that Python's lock code hides
-    behind an error of its own (see `interrupted`) comes out as itself."""
+    behind an error of its own (see `interrupted`) comes out as itself.
+
+    `once` is for a command that ends once the block was stopped: a wrapper's stop can follow Ctrl+C within a
+    millisecond, and would cut off the rollback or the line that says so. So only the first one raises, and from there
+    on both signals do nothing, after the block too."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
     owed: int | None = None  # the stop to send again
     ticked = False  # whether the timer ran
     came: int | None = None  # the last stop raised
+    over = False  # whether the block has ended
     report = sys.unraisablehook
 
     def later(signum: int) -> None:
-        nonlocal owed, ticked
-        owed, ticked = signum, True
+        nonlocal owed, ticked, came
+        owed, ticked, came = signum, True, None
         _alarm(_AGAIN_S)
 
     def dropped(unraisable: "UnraisableHookArgs") -> None:
@@ -80,6 +85,8 @@ def stops_raise() -> Generator[None]:
 
     def stop(signum: int, frame: FrameType | None) -> None:
         nonlocal came
+        if once and (over or came is not None):
+            return
         if in_dropped(frame):
             later(signum)
         else:
@@ -105,18 +112,22 @@ def stops_raise() -> Generator[None]:
             signal.signal(signum, handler)
         yield
         if owed is not None:
+            came = owed
             raise Stopped(owed)
     except RuntimeError as error:
         if came is None or not interrupted(error):
             raise
         raise Stopped(came) from error
     finally:
+        over = True
         owed = None  # a tick from here on has nothing to send
         sys.unraisablehook = report
         _alarm(0)
         if ticked:  # macOS can deliver one last tick just after that, which mustn't meet SIGALRM's default action
             with contextlib.suppress(Stopped):  # a second stop is one with the first
                 time.sleep(0.002)
+        if once and came is not None:
+            previous |= {signal.SIGTERM: signal.SIG_IGN, signal.SIGINT: signal.SIG_IGN}
         for signum, before in reversed(previous.items()):
             signal.signal(signum, before if before is not None else signal.SIG_DFL)
 

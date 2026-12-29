@@ -18,24 +18,26 @@ class Collected:
 def held():
     return [sys.unraisablehook, *map(signal.getsignal, (signal.SIGTERM, signal.SIGINT, signal.SIGALRM))]
 
-stop, before = signal.{stop}, held()
+stop, after = signal.{stop}, held()
 try:
-    with stops_raise():
+    with stops_raise(once={once}):
 {body}
         print("went on", flush=True)
     print("next step", flush=True)
 except KeyboardInterrupt:
     print("stopped", flush=True)
+    if {once}:
+        after[1:3] = signal.SIG_IGN, signal.SIG_IGN
 except ValueError as error:
     print(error, flush=True)
-assert held() == before, "the handlers and the hook aren't as they were"
+assert held() == after, "the handlers and the hook aren't as they should be"
 time.sleep(0.1)  # the command cleans up: nothing may interrupt that
 print("cleaned up", flush=True)
 """
 
 
-def ended(stop: str, *body: str) -> tuple[int, str, str]:
-    script = SCRIPT.format(stop=stop, body="\n".join(f"        {line}" for line in body))
+def ended(stop: str, *body: str, once: bool = False) -> tuple[int, str, str]:
+    script = SCRIPT.format(stop=stop, once=once, body="\n".join(f"        {line}" for line in body))
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
     return done.returncode, done.stdout, done.stderr
 
@@ -166,6 +168,44 @@ def test_a_failed_reset_is_still_logged() -> None:
 
 
 @both
+def test_where_one_stop_counts_a_dropped_one_still_comes_again(stop: str) -> None:
+    assert ended(stop, "Collected(stop)", "time.sleep(10)", once=True) == STOPPED
+
+
+def test_where_one_stop_counts_nothing_changes_without_one() -> None:
+    assert ended("SIGTERM", "pass", once=True) == (0, "went on\nnext step\ncleaned up\n", "")
+
+
+@both
+def test_where_one_stop_counts_no_other_cuts_off_what_it_started(stop: str) -> None:
+    """A wrapper's stop, a millisecond after Ctrl+C, met the rollback, the line that says so, or Python's own action
+    for the signal, where the handlers had just been given back."""
+    script = f"""
+import signal
+from open_scheduler.stopping import stops_ignored, stops_raise
+def again():
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.raise_signal(signum)
+try:
+    with stops_raise(once=True):
+        try:
+            signal.raise_signal(signal.{stop})
+        finally:
+            again()
+            print("rolled back", flush=True)
+except KeyboardInterrupt:
+    again()
+    print("stopped", flush=True)
+with stops_ignored():
+    print("cleaned up", flush=True)
+again()
+print("ended", flush=True)
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "rolled back\nstopped\ncleaned up\nended\n", "")
+
+
+@both
 def test_a_second_stop_as_a_command_ends_changes_nothing(stop: str) -> None:
     """The terminal's and a wrapper's come milliseconds apart, so the second one may find the command cleaning up, or
     Python itself ending. It ended with 143, or with 130 and a traceback."""
@@ -192,6 +232,21 @@ cli.run()
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
     assert (done.returncode, done.stdout, done.stderr) == (3, "cleaned up\n", "")
+
+
+def test_ctrl_c_before_a_command_takes_it_is_a_line() -> None:
+    """The command line takes up to a second to load, and nothing catches a Ctrl+C there: it was a traceback."""
+    script = """
+import signal
+from open_scheduler import cli
+class Late:
+    def __del__(self): signal.raise_signal(signal.SIGINT)
+late = Late()  # a second one, as Python ends
+cli.main = lambda: signal.raise_signal(signal.SIGINT)
+cli.run()
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+    assert (done.returncode, done.stdout, done.stderr) == (130, "", "error: stopped\n")
 
 
 def test_the_installed_command_is_the_one_whose_exit_code_no_late_stop_changes() -> None:

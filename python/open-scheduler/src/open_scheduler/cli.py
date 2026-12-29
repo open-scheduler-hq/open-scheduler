@@ -39,7 +39,7 @@ from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, NamedTuple, TypeAlias, TypeVar, cast
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, create_engine, inspect
+from sqlalchemy import Connection, Engine, create_engine, event, inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from . import __version__, env
@@ -651,26 +651,39 @@ def _upgrade(url: str, plugins: _Plugins) -> int:
     from .plugins import Plugins
     from .storage.migrate import migrate_histories, revisions
 
-    registry = Plugins(plugins.given, disabled=plugins.disabled)
-    engine = _migration_engine(url)
+    engine: Engine | None = None
+    registry: Plugins | None = None
+    commits: list[Connection] = []
+    stopped = False
     try:
-        with stops_raise():
-            migrate_histories(engine, registry)
-        with stops_ignored():  # the work is done: a stop from here on comes too late
-            found = revisions(engine, registry)
-    except KeyboardInterrupt:
-        print(
-            "error: stopped before the database was up to date: no migration is half applied; run "
-            "`open-scheduler db upgrade` again to finish",
-            file=sys.stderr,
-        )
-        return 1
+        try:
+            with stops_raise(once=True):
+                registry = Plugins(plugins.given, disabled=plugins.disabled)
+                engine = _migration_engine(url)
+                event.listen(engine, "commit", commits.append)
+                migrate_histories(engine, registry)
+        except KeyboardInterrupt:
+            stopped = True
+        with stops_ignored():  # the work is done, or a line says why not: another stop comes too late
+            found: dict[str, tuple[str | None, str | None]] = {}
+            # A stop as the last history commits comes too late as well, though it was raised. Before that the database
+            # isn't asked: that it doesn't answer may be why the command was stopped.
+            if engine is not None and registry is not None and (not stopped or len(commits) > len(registry.migrations)):
+                found = revisions(engine, registry)
+            if stopped and (not found or any(current != head for current, head in found.values())):
+                print(
+                    "error: stopped before the database was up to date: no migration is half applied; run "
+                    "`open-scheduler db upgrade` again to finish",
+                    file=sys.stderr,
+                )
+                return 1
+            histories = ", ".join(f"{name} {current or 'none'}" for name, (current, _) in found.items())
+            print(f"database is up to date ({histories})")
+            return 0
     finally:
         with stops_ignored():
-            engine.dispose()
-    histories = ", ".join(f"{name} {current or 'none'}" for name, (current, _) in found.items())
-    print(f"database is up to date ({histories})")
-    return 0
+            if engine is not None:
+                engine.dispose()
 
 
 def _downgrade(parser: argparse.ArgumentParser, url: str, plugins: _Plugins, name: str, revision: str) -> int:
@@ -679,27 +692,44 @@ def _downgrade(parser: argparse.ArgumentParser, url: str, plugins: _Plugins, nam
     from .plugins import Plugins
     from .storage.migrate import downgrade_plugin, revisions
 
-    registry = Plugins(plugins.given, disabled=plugins.disabled)
-    if name not in registry.migrations:
-        having = ", ".join(sorted(registry.migrations)) or "none"
-        parser.error(f"--plugin {name}: no plugin of that name runs with migrations (those that do: {having})")
-    engine = _migration_engine(url)
+    engine: Engine | None = None
+    registry: Plugins | None = None
+    was: str | None = None
+    commits: list[Connection] = []
+    stopped = False
     try:
-        with stops_raise():
-            downgrade_plugin(engine, registry, name, revision)
-        with stops_ignored():  # the work is done: a stop from here on comes too late
-            now = revisions(engine, registry)[name][0]
-    except CommandError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 1
-    except KeyboardInterrupt:
-        print(f"error: stopped before {name} was downgraded: its tables are as they were", file=sys.stderr)
-        return 1
+        try:
+            with stops_raise(once=True):
+                registry = Plugins(plugins.given, disabled=plugins.disabled)
+                if name not in registry.migrations:
+                    having = ", ".join(sorted(registry.migrations)) or "none"
+                    parser.error(
+                        f"--plugin {name}: no plugin of that name runs with migrations (those that do: {having})"
+                    )
+                engine = _migration_engine(url)
+                was = revisions(engine, registry)[name][0]
+                event.listen(engine, "commit", commits.append)
+                downgrade_plugin(engine, registry, name, revision)
+        except CommandError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            stopped = True
+        with stops_ignored():  # as in `_upgrade`
+            now = was
+            if engine is not None and registry is not None and (not stopped or commits):
+                now = revisions(engine, registry)[name][0]
+            if stopped and now == was:
+                print(f"error: stopped before {name} was downgraded: its tables are as they were", file=sys.stderr)
+                return 1
+            print(
+                f"downgraded {name} to base: its tables are dropped" if now is None else f"downgraded {name} to {now}"
+            )
+            return 0
     finally:
         with stops_ignored():
-            engine.dispose()
-    print(f"downgraded {name} to base: its tables are dropped" if now is None else f"downgraded {name} to {now}")
-    return 0
+            if engine is not None:
+                engine.dispose()
 
 
 def _listed(names: Sequence[str]) -> str:
@@ -1045,9 +1075,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run() -> None:
-    """The `open-scheduler` command: `main`, whose exit code no late stop changes."""
-    code = main()
-    stops_end()
+    """The `open-scheduler` command: `main`, whose exit code no late stop changes. Ctrl+C where the command itself
+    doesn't take it, such as in the second it takes to load, is a line and the exit code shells know, 130."""
+    try:
+        code = main()
+        stops_end()
+    except KeyboardInterrupt:
+        stops_end()
+        print("error: stopped", file=sys.stderr)
+        code = 130
     sys.exit(code)
 
 

@@ -13,13 +13,16 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, event, select
+from sqlalchemy.engine.default import DefaultDialect
 from starlette.testclient import TestClient
 
 from open_scheduler import cli
@@ -38,6 +41,7 @@ from open_scheduler.schemas import (
 from open_scheduler.server import prepare_database, readiness
 from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
+from open_scheduler_app import cli as app_cli
 from open_scheduler_app import create_app, read_app_settings
 from open_scheduler_app.hooks import AppHooks
 from open_scheduler_app.second_factor import TOTP_SECRET, begin
@@ -548,39 +552,142 @@ def test_a_stop_right_after_the_worker_started_is_graceful_too(
     assert out.getvalue().endswith("worker stopped\n")
 
 
-@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
-def test_a_stop_as_app_migrate_runs_is_a_line_and_exit_code_1(
-    stop: signal.Signals, tmp_path: Path, environ: Any, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """It ended with 143 without a word, or with a traceback and 130. Nothing is half migrated: the next run goes on."""
-    environ(fresh(tmp_path))
+@pytest.fixture
+def stops_fail_one_test() -> Iterator[None]:
+    """A SIGTERM nobody takes ends one test as it would a process, not the run; and a stopped command leaves both
+    signals ignored, for its process ends: the run goes on, and takes them again."""
 
     def end(*args: object) -> None:
-        sys.exit(143)  # as a SIGTERM nobody takes ends a process
+        sys.exit(143)
 
-    before = signal.signal(signal.SIGTERM, end)
+    before = {signal.SIGTERM: signal.signal(signal.SIGTERM, end), signal.SIGINT: signal.getsignal(signal.SIGINT)}
+    yield
+    for signum, handler in before.items():
+        signal.signal(signum, handler)
 
-    def stop_there(*args: object) -> None:  # (connection, cursor, statement, ...)
-        if str(args[2]).strip().startswith("CREATE TABLE osa_"):
-            signal.raise_signal(stop)
 
-    event.listen(Engine, "after_cursor_execute", stop_there)
+def migrated() -> int:
     try:
-        code = run("app", "migrate")
+        return run("app", "migrate")
     except KeyboardInterrupt:  # it would end pytest itself
         pytest.fail("the stop escaped the command")
+
+
+STOPPED_MIGRATING = (
+    "error: stopped before the database was ready: no migration is half applied; run `open-scheduler app migrate` "
+    "again to finish\n"
+)
+both = pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+@both
+def test_a_stop_as_app_migrate_runs_is_a_line_and_exit_code_1(
+    stop: signal.Signals,
+    tmp_path: Path,
+    environ: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It ended with 143 without a word, or with a traceback and 130, and so did a second stop as it rolled back or
+    said so. Nothing is half migrated: the next run goes on."""
+    environ(fresh(tmp_path))
+    close, error = DefaultDialect.do_close, app_cli._error  # pyright: ignore[reportPrivateUsage]
+    stopped = False
+
+    def stop_there(*args: object) -> None:  # (connection, cursor, statement, ...)
+        nonlocal stopped
+        if str(args[2]).strip().startswith("CREATE TABLE osa_"):
+            stopped = True
+            signal.raise_signal(stop)
+
+    def stop_again(self: DefaultDialect, connection: Any) -> None:
+        if stopped:
+            signal.raise_signal(stop)
+        close(self, connection)
+
+    def said(message: str) -> None:
+        signal.raise_signal(stop)
+        error(message)
+
+    monkeypatch.setattr(DefaultDialect, "do_close", stop_again)
+    monkeypatch.setattr(app_cli, "_error", said)
+    event.listen(Engine, "after_cursor_execute", stop_there)
+    try:
+        code = migrated()
     finally:
         event.remove(Engine, "after_cursor_execute", stop_there)
-        signal.signal(signal.SIGTERM, before)
     assert code == 1
     printed = capsys.readouterr()
     assert printed.out == ""
-    assert printed.err.endswith(
-        "error: stopped before the database was ready: no migration is half applied; run `open-scheduler app migrate` "
-        "again to finish\n"
-    )
-    assert "Traceback" not in printed.err
+    assert printed.err.endswith(STOPPED_MIGRATING) and "Traceback" not in printed.err
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    monkeypatch.undo()
+    environ(fresh(tmp_path))
     assert run("app", "migrate") == 0
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+@both
+@pytest.mark.parametrize(("when", "code"), [("before", 1), ("after", 0)])
+def test_a_stop_as_the_last_migration_commits_says_what_became_of_it(
+    when: str,
+    code: int,
+    stop: signal.Signals,
+    tmp_path: Path,
+    environ: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Once the last history had committed, it still said to run it again. The key is made then too."""
+    environ(fresh(tmp_path))
+    commit = DefaultDialect.do_commit
+    last = ScriptDirectory.from_config(APP_HISTORY.config(None)).get_current_head()
+    stopped = False
+
+    def do_commit(self: DefaultDialect, connection: Any) -> None:
+        nonlocal stopped
+        now: list[Any] = []
+        if (
+            not stopped
+            and connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = ?", (APP_HISTORY.version_table,)
+            ).fetchall()
+        ):
+            now = connection.execute(f"SELECT version_num FROM {APP_HISTORY.version_table}").fetchall()
+        stopping = now == [(last,)]
+        if stopping and when == "before":
+            stopped = True
+            signal.raise_signal(stop)
+        commit(self, connection)
+        if stopping and when == "after":
+            stopped = True
+            signal.raise_signal(stop)
+
+    monkeypatch.setattr(DefaultDialect, "do_commit", do_commit)
+    assert migrated() == code and stopped
+    printed = capsys.readouterr()
+    assert (tmp_path / "data" / "secret-key").exists() == (code == 0)
+    if code == 0:
+        assert printed.out.startswith("The database is migrated; ") and "stopped" not in printed.err
+    else:
+        assert printed.out == "" and printed.err.endswith(STOPPED_MIGRATING)
+
+
+@pytest.mark.usefixtures("stops_fail_one_test")
+@both
+def test_a_stop_while_app_migrate_reads_its_settings_is_a_line_too(
+    stop: signal.Signals,
+    tmp_path: Path,
+    environ: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environ(fresh(tmp_path))
+    monkeypatch.setattr(app_cli, "_settings", lambda: signal.raise_signal(stop))
+    assert migrated() == 1
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err) == ("", STOPPED_MIGRATING)
 
 
 def free_port() -> int:

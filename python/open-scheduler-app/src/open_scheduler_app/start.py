@@ -10,12 +10,14 @@ from pathlib import Path
 from typing import Final
 
 import anyio.to_thread
+from sqlalchemy import Connection, event
 from sqlalchemy.engine import make_url
 
 from open_scheduler import env
 from open_scheduler.plugins import Plugins
 from open_scheduler.server import ReadinessProbe, prepare_database, readiness
 from open_scheduler.server.settings import PREFIX
+from open_scheduler.stopping import stops_ignored
 from open_scheduler.storage import Database
 
 from .errors import StartError
@@ -142,15 +144,34 @@ def _keep_to_owner(path: Path) -> None:
 def migrate_app(settings: AppSettings, *, plugins: Sequence[object] = ()) -> list[str]:
     """`open-scheduler app migrate`: the database to this version (the library's tables, the plugins', the app's),
     the secret key made if missing and its fingerprint stored. It makes no setup code: the serving process logs the
-    one that works. Returns warnings; raises `DatabaseNotReady` or `SecretError` with what to do."""
+    one that works. Returns warnings; raises `DatabaseNotReady` or `SecretError` with what to do. A stop that comes as
+    the last migration commits, or after it, comes too late: what's left takes a moment, and the answer is that it's
+    done."""
     _data_dir(settings)
+    registry = migrations(settings, plugins)
     database = open_database(settings.engine.database_url)
-    try:
-        prepare_database(database, migrations(settings, plugins), migrate=True, extra=[APP_HISTORY])
+    commits: list[Connection] = []
+    event.listen(database.engine, "commit", commits.append)
+
+    def key() -> list[str]:
         warning = check_fingerprint(database, _box(settings, create=True))
         return [warning] if warning is not None else []
+
+    try:
+        prepare_database(database, registry, migrate=True, extra=[APP_HISTORY])
+        return key()
+    except KeyboardInterrupt:
+        with stops_ignored():
+            # The core's history, the plugins' and the app's each commit once. Before the last of them the database
+            # isn't asked: that it doesn't answer may be why the command was stopped.
+            if len(commits) < 2 + len(registry.migrations):
+                raise
+            if readiness(database, registry, extra=[APP_HISTORY]) is not None:
+                raise
+            return key()
     finally:
-        database.engine.dispose()
+        with stops_ignored():
+            database.engine.dispose()
 
 
 def start(state: AppState, *, migrate: bool) -> list[str]:
