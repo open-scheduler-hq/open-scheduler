@@ -1,6 +1,6 @@
 /**
- * What the views ask before a booking moves (`confirm-moves`) or is deleted (M10 spec §6.3): the timeline, the calendar
- * and the list. The bookings are of these tests alone: Lab equipment, in the weeks of 2027-06-14 and 2027-06-21.
+ * What the views ask before a booking moves (`confirm-moves`) or is deleted (M10 spec §6.3), and how a page refuses a
+ * move before that (`os-move-booking`): the timeline, the calendar and the list. The bookings are of these tests alone: Lab equipment, in the weeks of 2027-06-14 and 2027-06-21.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
@@ -120,6 +120,77 @@ test('with confirm-moves a pulled edge asks too, one’s own booking as well: it
   await answer(asked, 'Cancel').click();
   await expect.poll(async () => Math.round((await box(mine)).width - before.width)).toBe(0);
   expect((await now(page, made.id)).version).toBe(made.version);
+});
+
+/** The page refuses every move `element` tells it of, until `data-lets` is set; what it was told, by `movesOf`. */
+async function refuseMoves(element: Locator): Promise<void> {
+  await element.evaluate((view: HTMLElement) => {
+    const told: string[][] = [];
+    Object.assign(view, { told });
+    view.addEventListener('os-move-booking', (event) => {
+      const { booking, start, end, fromResourceId = '', toResourceId = '' } = (event as CustomEvent).detail;
+      told.push([booking.id, start.toISOString(), end.toISOString(), fromResourceId, toResourceId]);
+      if (!('lets' in view.dataset)) event.preventDefault();
+    });
+  });
+}
+
+const movesOf = (element: Locator) =>
+  element.evaluate((view) => (view as unknown as { told: string[][] }).told.splice(0));
+
+test('a page refuses a drop on another row: nothing is asked or sent, and the bar goes back', async ({ page }) => {
+  await open(page, WEEK, 'Bob');
+  const made = await bobs(page, 15, 'Microscope 1', 'Refused by the page');
+  await page.reload();
+  const timeline = page.locator('os-timeline');
+  await refuseMoves(timeline);
+  const sent = writes(page);
+  const mine = await bar(page, made, 'Microscope 1');
+  const from = await stillCenter(page, mine);
+  const other = await stillCenter(page, await row(page, 'Microscope 2'));
+  const microscope1 = made.resources[0]?.resource_id ?? '';
+  // Without `confirm-moves` and with it.
+  for (const asks of [false, true]) {
+    if (asks) await timeline.evaluate((element) => element.setAttribute('confirm-moves', ''));
+    await drag(page, from, { x: from.x + 3 * HOUR, y: other.y });
+    await expect
+      .poll(() => movesOf(timeline))
+      .toEqual([[made.id, '2027-06-15T11:00:00.000Z', '2027-06-15T13:00:00.000Z', microscope1, expect.any(String)]]);
+    await expect.poll(async () => await stillCenter(page, mine)).toEqual(from);
+    await expect(question(page, 'os-timeline')).toHaveCount(0);
+    expect(sent).toEqual([]);
+  }
+
+  // One the page lets pass is asked about as before; within the row it is told no rows.
+  await timeline.evaluate((element) => element.setAttribute('data-lets', ''));
+  await drag(page, from, { x: from.x + 3 * HOUR, y: from.y });
+  const moved = nextWrite(page, 'PATCH');
+  await answer(question(page, 'os-timeline'), 'Move').click();
+  expect((await moved).status()).toBe(200);
+  expect(await movesOf(timeline)).toEqual([[made.id, '2027-06-15T11:00:00.000Z', '2027-06-15T13:00:00.000Z', '', '']]);
+});
+
+test('a page refuses a move in the calendar: the entry goes back', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1400 }); // the whole day shows: nothing scrolls during a drag
+  const week = 'locale=en&view=week&date=2027-06-21';
+  await openPage(page, '/demo/calendar', week, 'Bob', 'os-calendar');
+  const made = await bobs(page, 24, 'Microscope 1', 'Refused in the calendar');
+  await page.reload();
+  const mine = page.locator(`os-calendar .b-cal-event-wrap[data-event-id="${made.id}"]`);
+  await expect(mine).toHaveCount(1);
+  const calendar = page.locator('os-calendar');
+  await refuseMoves(calendar);
+  const sent = writes(page);
+  const day = await box(page.locator('os-calendar .b-day-view-day-detail[data-date="2027-06-24"]'));
+  const before = await box(mine);
+  const from = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  await drag(page, from, { x: from.x, y: from.y + (2 * day.height) / 24 });
+  await expect
+    .poll(() => movesOf(calendar))
+    .toEqual([[made.id, '2027-06-24T10:00:00.000Z', '2027-06-24T12:00:00.000Z', '', '']]);
+  await expect(mine).toHaveAttribute('aria-label', /10 AM to 12 PM/);
+  await expect.poll(async () => Math.round((await box(mine)).y - before.y)).toBe(0);
+  expect([sent, (await now(page, made.id)).version]).toEqual([[], made.version]);
 });
 
 test('Delete in a bar’s menu asks first and names the booking; with deletable off it isn’t there', async ({

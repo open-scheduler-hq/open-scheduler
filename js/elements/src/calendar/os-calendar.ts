@@ -96,7 +96,7 @@ import { bookingTooltip, dayBased, recordWaiting, tipRecord } from '../views/boo
 import { putRows, type RowStores, removeRows } from '../views/bryntum-rows';
 import { FormSheet, type SheetHost } from '../views/form-sheet';
 import { ViewMessages } from '../views/messages';
-import { askDelete, askMove, type QuestionsHost } from '../views/questions';
+import { askDelete, mayMove, type QuestionsHost } from '../views/questions';
 import { type PluginsHost, ViewPlugins } from '../views/view-plugins';
 import { agendaTime } from './agenda';
 import { isAllDay } from './all-day';
@@ -1294,8 +1294,8 @@ export class OsCalendar extends HTMLElement {
 
   /**
    * A drop or a resize: the entry stays where the user left it until the server answers (Calendar awaits the promise);
-   * it keeps the change when the server agrees, and the server's version (its times on the type's grid) then shows. With
-   * `confirm-moves` the user is asked before the server is.
+   * it keeps the change when the server agrees, and the server's version (its times on the type's grid) then shows. The
+   * page is asked before the server is, and with `confirm-moves` the user too.
    */
   #onDragEnd = ({ eventRecord, newStartDate, newEndDate }: DragInfo): Promise<boolean> => {
     const id = String(eventRecord.id);
@@ -1308,7 +1308,7 @@ export class OsCalendar extends HTMLElement {
       void this.#session.edit(
         (controller) => controller.move(id, change),
         (ok) => resolve(ok),
-        { held: id, ...(this.#options?.confirmMoves ? { ask: () => askMove(this.#questions(), id, change) } : {}) },
+        { held: id, ask: () => mayMove(this.#questions(), id, change, this.#options?.confirmMoves === true) },
       );
     });
     this.#releaseDrag(); // the edit holds the booking now

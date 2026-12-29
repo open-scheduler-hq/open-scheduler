@@ -1,6 +1,6 @@
 /**
  * What the views ask before a booking is moved (`confirm-moves`) or deleted: the booking by its name, whose it is, on
- * what and when, and who will be told of it.
+ * what and when, and who will be told of it. Before a move the page is asked, which may refuse it (`os-move-booking`).
  *
  * The server tells the booking's people (M7 spec §2.3): who made it, whom it is for and the users its resources are,
  * but not whoever did it. So it is said only of others, only while the server's `notices` plugin is on, and only of
@@ -9,6 +9,7 @@
  */
 import { type Booking, isGuest, type MoveChange, type TimelineController } from '@open-scheduler/core';
 import { openDialog } from '../dialog';
+import { emit } from '../events';
 import type { ViewPlugins } from './view-plugins';
 
 /** What a question needs of its view. */
@@ -61,29 +62,51 @@ function toldByNotice({ controller, plugins }: QuestionsHost, booking: Booking):
   return [count > MOST_NAMED ? plugins.t('ui.told_many', { count }) : plugins.t('ui.told', { count, people })];
 }
 
-/** Asks before `change` moves booking `id`: "Move" is a yes, as is Enter. A drop that changes nothing asks nothing. */
-export async function askMove(host: QuestionsHost, id: string, change: MoveChange): Promise<boolean> {
-  const { controller, plugins } = host;
+/** What `change` makes of booking `id`: its times as they are saved, and the rows it goes between, if it does. */
+function moveOf({ controller }: QuestionsHost, id: string, change: MoveChange) {
   const booking = controller?.known(id);
   const times = controller?.movedTimes(id, change);
-  if (!controller || !booking || !times) return true; // the session says what is wrong
+  if (!controller || !booking || !times) return undefined;
   const { fromResourceId: from, toResourceId: to } = change;
-  const swapped = from !== undefined && to !== undefined && from !== to;
-  const [start, end] = [times.start.toISOString(), times.end.toISOString()];
-  const stays = Date.parse(booking.start) === Date.parse(start) && Date.parse(booking.end) === Date.parse(end);
-  if (stays && !swapped) return false;
-  const after = swapped
-    ? { ...booking, resources: booking.resources.map((r) => (r.resource_id === from ? { ...r, resource_id: to } : r)) }
-    : booking;
+  const rows = from !== undefined && to !== undefined && from !== to ? { from, to } : undefined;
+  const stays = Date.parse(booking.start) === times.start.getTime() && Date.parse(booking.end) === times.end.getTime();
+  return { controller, booking, times, rows, changes: rows !== undefined || !stays };
+}
+
+/**
+ * Whether `change` may move booking `id`: the page is asked first (`os-move-booking`), then, with `confirm-moves`
+ * (`confirm`), the user. A drop that changes nothing is no move: the page hears nothing of it.
+ */
+export async function mayMove(host: QuestionsHost, id: string, change: MoveChange, confirm: boolean): Promise<boolean> {
+  const move = moveOf(host, id, change);
+  if (move?.changes) {
+    const { booking, times, rows } = move;
+    const detail = { booking, ...times, ...(rows && { fromResourceId: rows.from, toResourceId: rows.to }) };
+    if (emit(host.root.host, 'os-move-booking', detail, { cancelable: true }).defaultPrevented) return false;
+  }
+  return confirm ? askMove(host, id, change) : true;
+}
+
+/** Asks before `change` moves booking `id`: "Move" is a yes, as is Enter. A drop that changes nothing asks nothing. */
+export async function askMove(host: QuestionsHost, id: string, change: MoveChange): Promise<boolean> {
+  const { plugins } = host;
+  const move = moveOf(host, id, change);
+  if (!move) return true; // the session says what is wrong
+  if (!move.changes) return false;
+  const { controller, booking, rows } = move;
+  const [start, end] = [move.times.start.toISOString(), move.times.end.toISOString()];
+  const onOther = (r: Booking['resources'][number]) =>
+    r.resource_id === rows?.from ? { ...r, resource_id: rows.to } : r;
+  const after = rows ? { ...booking, resources: booking.resources.map(onOther) } : booking;
   const words = plugins.wordsFor(booking.booking_type_id);
   const line = (code: string, shown: Booking, times: { start: string; end: string }) => {
-    const place = swapped ? resourceNames(controller, shown) : [];
+    const place = rows ? resourceNames(controller, shown) : [];
     return words.t(code, { ...times, place, hasPlace: place.length > 0 ? 'yes' : 'no' });
   };
   const answer = await openDialog(host.root, {
     title: plugins.t('ui.move_title'),
     body: [
-      ...aboutLines(host, booking, swapped ? [] : resourceNames(controller, booking)),
+      ...aboutLines(host, booking, rows ? [] : resourceNames(controller, booking)),
       line('ui.move_before', booking, booking),
       line('ui.move_after', after, { start, end }),
       ...toldLines(host, after),

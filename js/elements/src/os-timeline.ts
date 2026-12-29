@@ -171,7 +171,7 @@ import { bookingTooltip, dayBased, recordWaiting, tipRecord } from './views/book
 import { putRows, type RowStores, removeRows } from './views/bryntum-rows';
 import { type Drawn, FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
-import { askDelete, askMove, type QuestionsHost } from './views/questions';
+import { askDelete, mayMove, type QuestionsHost } from './views/questions';
 import { principalNames, resourcePicture, resourceTooltipHtml } from './views/resource-tooltip';
 import { type PluginsHost, ViewPlugins } from './views/view-plugins';
 import { followViews } from './views-follow';
@@ -2087,12 +2087,12 @@ export class OsTimeline extends HTMLElement {
     });
   };
 
-  /** Sends a drag or a resize; with `confirm-moves` once the user says yes, else the bar goes back. */
+  /** Sends a drag or a resize the page lets pass, with `confirm-moves` once the user says yes; else the bar goes back. */
   #sendMove(context: FinalizeContext, id: string, change: MoveChange): void {
     void this.#session.edit(
       (controller) => controller.move(id, change),
       (ok) => context.finalize(ok),
-      { held: id, ...(this.#options?.confirmMoves ? { ask: () => askMove(this.#questions(), id, change) } : {}) },
+      { held: id, ask: () => mayMove(this.#questions(), id, change, this.#options?.confirmMoves === true) },
     );
   }
 

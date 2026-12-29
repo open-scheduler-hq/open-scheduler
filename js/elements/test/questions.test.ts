@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-/** What a view asks before a booking is moved or deleted (M10 spec §6.3): whose, of what, when, and who hears of it. */
+/**
+ * What a view asks before a booking is moved or deleted (M10 spec §6.3): whose, of what, when, and who hears of it; and
+ * before that the page, which may refuse a move (`os-move-booking`).
+ */
 import {
   type Booking,
   createApiClient,
@@ -9,7 +12,7 @@ import {
   type User,
 } from '@open-scheduler/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { askDelete, askMove, type QuestionsHost } from '../src/views/questions';
+import { askDelete, askMove, mayMove, type QuestionsHost } from '../src/views/questions';
 import { type PluginsHost, ViewPlugins } from '../src/views/view-plugins';
 
 const CREW = ['p0', 'p1', 'p2', 'p3'];
@@ -244,6 +247,65 @@ describe('the question before a booking is moved or deleted', () => {
     });
     void askMove(host, 'b1', { end: new Date(2026, 11, 14, 13) });
     expect(said().lines.slice(0, 2)).toEqual(['Alice Liddell · Demo', 'Ada']);
+  });
+
+  it('tells the page of a move before it asks the user: where it goes, and its times as they are saved', async () => {
+    const host = await view(booking());
+    const told: CustomEvent[] = [];
+    document.body.addEventListener('os-move-booking', (event) => told.push(event), { once: true });
+    const change = {
+      start: new Date(2026, 11, 14, 11, 4),
+      end: new Date(2026, 11, 14, 13, 4),
+      fromResourceId: 'ada',
+      toResourceId: 'turing',
+    };
+    const asked = mayMove(host, 'b1', change, true);
+    expect(told.map(({ detail, cancelable, composed }) => ({ detail, cancelable, composed }))).toEqual([
+      {
+        detail: {
+          booking: booking(),
+          start: new Date('2026-12-14T10:00:00Z'),
+          end: new Date('2026-12-14T12:00:00Z'),
+          fromResourceId: 'ada',
+          toResourceId: 'turing',
+        },
+        cancelable: true,
+        composed: true,
+      },
+    ]);
+    press('Move');
+    expect(await asked).toBe(true);
+  });
+
+  it.each([true, false])(
+    'asks nothing and moves nothing where the page refuses (confirm-moves: %s)',
+    async (confirm) => {
+      const host = await view(booking());
+      const refuse = (event: Event) => event.preventDefault();
+      root.host.addEventListener('os-move-booking', refuse);
+      expect(await mayMove(host, 'b1', { end: new Date(2026, 11, 14, 13) }, confirm)).toBe(false);
+      expect(root.querySelector('dialog')).toBeNull();
+    },
+  );
+
+  it('without confirm-moves a move the page lets pass goes on by itself; no row is named that stays', async () => {
+    const host = await view(booking());
+    const told: CustomEvent[] = [];
+    root.host.addEventListener('os-move-booking', (event) => told.push(event as CustomEvent));
+    expect(await mayMove(host, 'b1', { end: new Date(2026, 11, 14, 13) }, false)).toBe(true);
+    expect(root.querySelector('dialog')).toBeNull();
+    const [start, end] = [new Date('2026-12-14T09:00:00Z'), new Date('2026-12-14T12:00:00Z')];
+    expect(told.map((event) => event.detail)).toEqual([{ booking: booking(), start, end }]);
+  });
+
+  it('tells the page nothing of a drop that changes nothing, nor of a booking the view no longer holds', async () => {
+    const host = await view(booking());
+    const told: Event[] = [];
+    root.host.addEventListener('os-move-booking', (event) => told.push(event));
+    const same = { start: new Date(2026, 11, 14, 10, 4), end: new Date(2026, 11, 14, 12, 4) };
+    expect([await mayMove(host, 'b1', same, true), await mayMove(host, 'b1', same, false)]).toEqual([false, true]);
+    expect(await mayMove(host, 'b-gone', same, true)).toBe(true);
+    expect(told).toEqual([]);
   });
 
   it('names a booking before it deletes it, and starts on Back', async () => {

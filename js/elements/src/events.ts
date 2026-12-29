@@ -75,6 +75,19 @@ export interface OsTimelineEventMap {
    */
   'os-open-booking': { booking: Booking; allowed: readonly BookingAction[] };
   /**
+   * The user moved a booking or changed its length, and the element is about to save it, or to ask first
+   * (`confirm-moves`). A page that doesn't want it there calls `preventDefault()`: nothing is asked or saved then, the
+   * booking goes back, and the page says why. `booking` is as it was, `start` and `end` are the times that would be
+   * saved; dropped on another row, it goes from `fromResourceId` to `toResourceId` (a calendar has no rows).
+   */
+  'os-move-booking': {
+    booking: Booking;
+    start: Date;
+    end: Date;
+    fromResourceId?: string;
+    toResourceId?: string;
+  };
+  /**
    * One click of a mouse on a booking: the element itself does nothing then. A page that opens bookings with one click
    * opens its own form, or the element's with `openBooking(id)`.
    */
@@ -168,6 +181,7 @@ export interface OsCalendarEventMap {
   'os-resources-change': { resources: string[] };
   'os-new-booking': OsTimelineEventMap['os-new-booking'];
   'os-open-booking': OsTimelineEventMap['os-open-booking'];
+  'os-move-booking': OsTimelineEventMap['os-move-booking'];
   'os-booking-click': OsTimelineEventMap['os-booking-click'];
 }
 
@@ -210,6 +224,7 @@ declare global {
     'os-resources-change': CustomEvent<OsCalendarEventMap['os-resources-change']>;
     'os-new-booking': CustomEvent<OsTimelineEventMap['os-new-booking']>;
     'os-open-booking': CustomEvent<OsTimelineEventMap['os-open-booking']>;
+    'os-move-booking': CustomEvent<OsTimelineEventMap['os-move-booking']>;
     'os-booking-click': CustomEvent<OsTimelineEventMap['os-booking-click']>;
     'os-open-resource': CustomEvent<OsTimelineEventMap['os-open-resource']>;
     'os-close': CustomEvent<OsBookingFormEventMap['os-close']>;
