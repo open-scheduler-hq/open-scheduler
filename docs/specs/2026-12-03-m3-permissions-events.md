@@ -415,8 +415,8 @@ was a private booking.
   numbers tell and `workspace.view_private` is refused: a grant is made only for who had something left. The grants and
   their events are hidden as well. The log's position isn't: `seq` counts every event (§5.1), so `last_seq` moves on by
   the grants a run wrote, by hand or by the hour. **An admin who may change a person's own allowance can work out from
-  it what that person used**, private bookings included: they set the allowance, carry the period over, and see whether
-  the position moved. It's accepted because dry runs already tell the same admin that number if they may book for the
+  it what that person used**, private bookings included: they set the allowance, carry the period over, and see by how
+  much the position moved. It's accepted because dry runs already tell the same admin that number if they may book for the
   person (above: a rejection says that the subject has no room left). It's new only for a role that may change quotas
   but not book for others, so give `quota.write` only to people who may know it.
 - **Lists** leave out the grants that tell. Naming a subject whose allowance may not be seen is 403.
