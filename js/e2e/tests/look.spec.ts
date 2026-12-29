@@ -790,7 +790,7 @@ const nameOf = (page: Page, name: string) =>
         at: [first.left - outer.left, first.top - outer.top, first.width].map((value) => Math.round(value * 100) / 100),
         inRow: seen.top >= outer.top - 0.5 && (note ?? seen).bottom <= outer.bottom + 0.5,
         under: note ? note.top >= seen.bottom - 0.5 : undefined,
-        row: outer.height,
+        row: Math.round(outer.height * 100) / 100,
       };
     }, name);
 
