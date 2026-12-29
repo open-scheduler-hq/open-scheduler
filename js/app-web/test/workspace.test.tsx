@@ -271,6 +271,19 @@ describe('a workspace', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('forgets a refusal once a booking is made in the form', async () => {
+    renderApp('/o/a/w/w-1?view=timeline', api());
+    await screen.findByTestId('timeline');
+    const problem = { status: 409, title: '', code: 'booking.conflict', detail: '', params: {} };
+    fire('timeline', 'onBookingRejected', { problem, message: 'Someone booked this meanwhile.' });
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'New booking' }));
+    await screen.findByRole('dialog', { name: 'New booking' });
+    fire('form', 'onBookingSaved', { booking: {}, warnings: [], created: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('names no "Loading…" beside the refusal of a workspace the person may not view', async () => {
     const fake = api();
     fake.route('GET /api/v1/workspaces/{workspace_id}', () => refused(403, 'forbidden'));

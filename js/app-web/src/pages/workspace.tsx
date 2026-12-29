@@ -163,6 +163,7 @@ export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView;
   /** Closes the form; `done` also ends the assistant's proposal it came from (saved, or closed with its Close). */
   const closeForm = (done: boolean) => {
     if (done && fromAssistant) void discard(fromAssistant);
+    if (done) setRefusal(null);
     setCreating(false);
     setProposal(null);
     setFromAssistant(null);
