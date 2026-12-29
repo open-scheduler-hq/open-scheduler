@@ -63,7 +63,7 @@ def make_office(s: SchedulerSession) -> Office:
     return Office(ws, alice, bob, chris, germany, part_time, vacation, training)
 
 
-def annual_leave(s: SchedulerSession, office: Office, **kw: Any) -> QuotaOut:
+def annual_leave(s: SchedulerSession, office: Office, *, counts_from: date | None = None, **kw: Any) -> QuotaOut:
     """25 vacation days a year per resource, unless `kw` says otherwise."""
     data: dict[str, Any] = {
         "workspace_id": office.ws.id,
@@ -74,7 +74,7 @@ def annual_leave(s: SchedulerSession, office: Office, **kw: Any) -> QuotaOut:
         "period": "year",
         "allowance": Decimal(25),
     }
-    return s.quotas.create(QuotaIn(**(data | kw)))
+    return s.quotas.create(QuotaIn(**(data | kw)), counts_from=counts_from)
 
 
 def days_off(
