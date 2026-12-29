@@ -28,7 +28,9 @@ differently there too: see the end of Changed, and Fixed.
   is for, to those who may see that. The browser remembers which of the two you used last.
 - **Equipment & rooms has "All bookings"**: the desk sees every item on one timeline, by day, week or month, under the
   catalogue's sites and groups. A category and a search narrow it, and the address keeps both; drawing on a row books the
-  item, for others too, and a click on a booking opens it. The calendar feeds offer it as well.
+  item, for others too, and a click on a booking opens it. In the month, a time drawn over days runs from opening to
+  closing. Items that are no longer offered stay as long as they have bookings, and say so. The calendar feeds offer it
+  as well, at first with everyone's bookings.
 - **"Export CSV" on All bookings and on Rooms** saves the bookings shown. In the API, `POST /v1/plugins/csv/bookings`
   takes up to 10,000 resources, whose ids are too long for an address.
 - **The calendar shows when a room or a person is closed.** With one picked, its day and week shade the hours it isn't
@@ -96,6 +98,9 @@ differently there too: see the end of Changed, and Fixed.
   the rows to show. The reader's own filter works among them, offers only what they have, and doesn't count it.
 - **`open-resources` and `os-open-resource`**: `<os-timeline>` can tell your page that a resource's name was pressed, so
   the page shows what it is. `<Timeline>` has `openResources` and `onOpenResource`.
+- **`confirm-moves` and `deletable` on `<os-timeline>` and `<os-calendar>`**: a question before a booking moves, and no
+  "Delete" in its menu. A plugin's `resourceNote` says a few words under a resource's name, and `preventDefault()` on
+  `os-booking-rejected` and `os-error` lets your page say a refusal itself.
 
 ### Changed
 
@@ -257,7 +262,8 @@ differently there too: see the end of Changed, and Fixed.
 - **Users, members and the search for people are ordered by name**, in the app and in the API, not by when each was
   added. A page's cursor from before the update starts the list again.
 - **Lists by name put "Ömer" beside "Omar"**, not after "Zoe": users, members, groups, people, and Resource planning's
-  projects, clients and open roles. On PostgreSQL its own collation still orders users and members.
+  projects, clients and open roles, the CSV files, and the names in a notice. On PostgreSQL its own collation still
+  orders users and members.
 - **The imports of people and of items take the same steps in the same words.**
 - **A stop during a migration, or with jobs still running, says so in one line** and ends the server with exit code 1,
   not with a traceback. No migration is left half applied.
@@ -396,6 +402,11 @@ differently there too: see the end of Changed, and Fixed.
   of the workspace, whatever zone the times are in. For a page of your own, `createTranslator` takes them as `days`; it
   reads each text when it is first said, so it warns of a broken one then, no longer when it is made.
 - Planning: "New allocation" without any project leads to the form for one.
+- **"Delete" in a booking's menu asks first**, and names the booking, in the timeline, the calendar and the list, on a
+  page of your own too. Equipment's plans no longer offer it: cancel the booking, which keeps it in the lists.
+- **On Rooms, a booking moves only after a question**: from when to when, and who will be told.
+- **The bookings' CSV file names who a booking is for and who made it**: `created_by` was an id. The ids are in two new
+  columns at the end, `booked_for_id` and `created_by_id`.
 - **Some refusals say why**, not only that a value isn't valid: a field that can't be unique, a second rule of the same
   kind for a resource, a substitute whose last day comes before the first.
 - Leave: **HR can record leave for someone who is leaving**, up to their last day. As soon as a person had a "Left"
