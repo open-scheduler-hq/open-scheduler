@@ -1934,13 +1934,13 @@ Bob's first try is refused because Team's preset roles predate the plugin; Dana'
 **Names.** A plugin's name (`OPEN_SCHEDULER_NAME`: a lowercase letter, then 1 to 31 lowercase letters or digits, without
 underscores) is its namespace. Its permissions, actions, job kinds, handlers, field types and rule kinds are named
 `<name>.<thing>`, its tables `osp_<name>_<table>`, and its routes are under `/v1/plugins/<name>/`, in your app's OpenAPI
-document under the tag `plugin:<name>`. The core's own namespaces, such as `booking` and `workspace`, are taken
-(`open_scheduler.plugins.RESERVED` lists them). Two plugins with one name stop startup, and so does anything a plugin
-adds that breaks these rules, with the plugin's name in the error. `GET /v1/plugins` lists the active plugins to any
-signed-in user, with their versions (`OPEN_SCHEDULER_VERSION`, by default an installed plugin's distribution version)
-and what they add, so a UI can tell which features the server has. `field_types_without_settings` and
-`rule_kinds_without_settings` name those that take no settings (a type without a model, or a model without fields): the
-app doesn't ask for any there.
+document under the tag `plugin:<name>`. The core's own namespaces, such as `booking` and `workspace`, and the app's
+(`app`) are taken (`open_scheduler.plugins.RESERVED` lists them). Two plugins with one name stop startup, and so does
+anything a plugin adds that breaks these rules, with the plugin's name in the error. `GET /v1/plugins` lists the active
+plugins to any signed-in user, with their versions (`OPEN_SCHEDULER_VERSION`, by default an installed plugin's
+distribution version) and what they add, so a UI can tell which features the server has. `field_types_without_settings`
+and `rule_kinds_without_settings` name those that take no settings (a type without a model, or a model without fields):
+the app doesn't ask for any there.
 
 **Routes.** `router()` makes routes that are signed in like the core's: 401 without a user, JSON bodies only, and
 problems for errors; a route made some other way stops startup. A route takes `Session`, the request's

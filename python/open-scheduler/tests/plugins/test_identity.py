@@ -166,6 +166,12 @@ def test_reserved_holds_every_namespace_of_the_core() -> None:
     assert codes | kinds | prefixes <= RESERVED
 
 
+def test_a_plugin_named_app_cant_replace_the_web_apps_texts() -> None:
+    """A plugin's texts start with its name and win over the web app's, whose own start with `app.`."""
+    with pytest.raises(PluginError, match="reserved"):
+        load(plugin("app"))
+
+
 def test_two_plugins_with_one_name_stop_startup() -> None:
     with pytest.raises(PluginError, match="two plugins are named 'notes'"):
         load(plugin("notes"), plugin("notes"))

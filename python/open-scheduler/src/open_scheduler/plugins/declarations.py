@@ -138,6 +138,7 @@ RESERVED: Final = frozenset(
         "workspace",
         # words the core uses, or will
         "api",
+        "app",  # the web app's own texts (`app.…`), which a plugin of this name would replace
         "auth",
         "core",
         "event",
