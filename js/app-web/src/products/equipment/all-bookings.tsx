@@ -1,11 +1,12 @@
 /**
- * All bookings (M10 spec §6.3), for desk staff and admins: the timeline with a row for every item that is offered, of
- * every category, under the sites and groups of the catalogue's tree. A time drawn on a row is booked.
+ * All bookings (M10 spec §6.3), for desk staff and admins: the timeline with a row for every item, of every category,
+ * under the sites and groups of the catalogue's tree. A time drawn on a row is booked.
  *
- * - An item retired before Equipment's today isn't offered (§3.15), nor is one of an archived category; one in no place
- *   of the tree has no row. The category and the search (a part of a name or a place, as in Find & book) narrow the
- *   rows. The address keeps both, the view and the day (`?category=&q=&view=&date=`); without them: every item, on
- *   Equipment's today, by the day.
+ * - A retired item (§3.15) and one of an archived category still have the bookings made before: they have their rows,
+ *   which say so, and a time drawn there is refused with a sentence. The server leaves a retired one out of a period
+ *   before which it was retired and in which it has no booking. An item in no place of the tree has no row.
+ * - The category and the search (a part of a name or a place, as in Find & book) narrow the rows. The address keeps
+ *   both, the view and the day (`?category=&q=&view=&date=`); without them: every item, on Equipment's today, by the day.
  * - The page's bar has the day, the week and the month. Export CSV and Subscribe stand beside the title
  *   (plan-actions.ts): the file has the bookings of the items and the period shown; the feed, those of the items shown,
  *   or, while nothing narrows them, all of Equipment's, of items added later too.
@@ -20,6 +21,7 @@ import type { Booking, BookingAction } from '@open-scheduler/core';
 import { Timeline } from '@open-scheduler/react';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { formatDay } from '../../admin/numbers';
 import { nextDay } from '../../admin/zoned';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
@@ -50,14 +52,11 @@ import { catalogueHref } from './view';
 
 const VIEWS = ['day', 'week', 'month'] as const;
 
-/** The items of `tree` that have a row on `today`, in the tree's order. */
-function offeredItems(tree: EquipmentTree, data: EquipmentData, today: string): EquipmentItem[] {
-  const offered = new Set(data.categories.map((category) => category.id));
-  return [...tree.items.values()].filter(
-    (item) =>
-      item.node !== null && offered.has(item.categoryId) && !(item.activeUntil !== null && item.activeUntil < today),
-  );
-}
+/** The items of `tree` that have a place in it, in its order: those the core can have a row for. */
+const placedItems = (tree: EquipmentTree) => [...tree.items.values()].filter((item) => item.node !== null);
+
+/** The last day that `[…, end)` takes a part of, in `zone`. */
+const lastDayOf = (end: string, zone: string) => localOf(new Date(Date.parse(end) - 1).toISOString(), zone).day;
 
 export function AllBookingsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
@@ -79,7 +78,7 @@ function ItemsRead(props: BuiltinPageProps & { data: EquipmentData }) {
   const { data } = props;
   const tree = useEquipmentTree(props.workspace, data);
   const today = useWorkspaceToday(data.zone) ?? localOf(new Date().toISOString(), data.zone).day;
-  const items = useMemo(() => (tree.data ? offeredItems(tree.data, data, today) : []), [tree.data, data, today]);
+  const items = useMemo(() => (tree.data ? placedItems(tree.data) : []), [tree.data]);
   return (
     <Loaded loading={tree.loading && !tree.data} problem={tree.problem} reload={tree.reload}>
       {tree.data &&
@@ -122,7 +121,11 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
   const { registry } = usePlugins(props.organization);
   const { data, items, today } = props;
   const [search, write] = usePageQuery();
-  const category = data.categories.find((item) => item.id === search.get('category'));
+  // An archived category is there to pick while an item is in it.
+  const categories = data.allCategories.filter(
+    ({ archived, id }) => !archived || items.some((item) => item.categoryId === id),
+  );
+  const category = categories.find((item) => item.id === search.get('category'));
   const name = (search.get('q') ?? '').slice(0, MAX_NAME).trim();
   const view = VIEWS.find((item) => item === search.get('view')) ?? 'day';
   const date = linkedDay(`?${search.toString()}`) ?? today;
@@ -150,8 +153,17 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
     const { resources, start, end } = event.detail;
     const item = items.find(({ id }) => id === resources[0]);
     if (!item) return;
-    const step = data.categories.find(({ id }) => id === item.categoryId)?.minuteStep ?? 1;
-    const times = drawnTimes(start, end, data.zone, step);
+    const kind = data.allCategories.find(({ id }) => id === item.categoryId);
+    const times = drawnTimes(start, end, data.zone, kind?.minuteStep ?? 1);
+    const until = item.activeUntil;
+    // Find & book doesn't offer them either, though the server would book a retired one (§3.15).
+    const refused = kind?.archived
+      ? t('app.equipment.all.archivedDrawn', { name: item.name, category: kind.name })
+      : until !== null && until < lastDayOf(times.end, data.zone)
+        ? t('app.equipment.all.retiredDrawn', { name: item.name, date: formatDay(until, tag) })
+        : null;
+    setRefusal(refused);
+    if (refused) return;
     setBooking({ item, ...times, editTimes: view === 'month' && withinDay(times.start, times.end, data.zone) });
   };
   const clicked = (event: Opened) => {
@@ -167,10 +179,15 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
     if (next) go({ ...next });
   };
 
-  const names = useMemo(
-    () => itemNames(t, new Map(items.map((item) => [item.id, item.capacity])), data.maintenanceType),
-    [t, items, data.maintenanceType],
-  );
+  const names = useMemo(() => {
+    const archived = new Set(data.allCategories.flatMap((item) => (item.archived ? [item.id] : [])));
+    const notes = items.flatMap((item): [string, string][] => {
+      if (item.activeUntil !== null && item.activeUntil < today) return [[item.id, t('app.equipment.all.retired')]];
+      return archived.has(item.categoryId) ? [[item.id, t('app.equipment.all.archived')]] : [];
+    });
+    const capacities = new Map(items.map((item) => [item.id, item.capacity]));
+    return itemNames(t, capacities, data.maintenanceType, new Map(notes));
+  }, [t, items, data, today]);
   const narrowed = [category?.name, name].filter(Boolean).join(' · ');
   const feed: PlanFeed = narrowed
     ? { name: narrowed, intro: t('app.equipment.all.feedShown'), items: ids }
@@ -198,7 +215,10 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
           value={category?.id ?? ''}
           options={[
             { value: '', label: t('app.equipment.find.allCategories') },
-            ...data.categories.map((item) => ({ value: item.id, label: item.name })),
+            ...categories.map((item) => ({
+              value: item.id,
+              label: item.archived ? t('app.equipment.settings.archivedCategory', { name: item.name }) : item.name,
+            })),
           ]}
           onChange={(value) => go({ category: value })}
         />

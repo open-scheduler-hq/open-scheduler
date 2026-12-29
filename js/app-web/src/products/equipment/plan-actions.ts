@@ -94,7 +94,7 @@ function besideTitle(
   };
 }
 
-/** `base` with Equipment's words, the bookings named by `names`, and of the toolbar's buttons only `OWN`, elsewhere. */
+/** `base` with Equipment's words, bookings and rows named by `names`, and of the toolbar's buttons only `OWN`, elsewhere. */
 function planRegistry(
   base: Registry,
   names: PlanNames,
@@ -110,8 +110,9 @@ function planRegistry(
         const buttons = words.list('toolbarActions', active).filter(({ id }) => OWN.has(id));
         return buttons.map((button) => besideTitle(button, shown, offered)) as unknown as typeof listed;
       }
-      const own = point === 'barName' ? [names.bar] : point === 'tooltipLines' ? [names.tooltip] : [];
-      return own.length > 0 ? ([...own, ...listed] as unknown as typeof listed) : listed;
+      const own = { barName: names.bar, tooltipLines: names.tooltip, resourceNote: names.note };
+      const first = own[point as keyof typeof own];
+      return first ? ([first, ...listed] as unknown as typeof listed) : listed;
     },
   };
 }

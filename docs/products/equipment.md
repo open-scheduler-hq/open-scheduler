@@ -124,7 +124,9 @@ sites and groups of the Catalogue: who has what, what is free, what is out of se
 with several pieces it takes ("2 of 5"), whom it is for, and its note; "Overdue" comes first when a loan should be back
 already. Click or tap it to open the booking, where you check it out, take it back, change or cancel it. To book an item
 for someone, draw a time on its row; in the month, double-click a day and give the times. In a row full of bars, press
-the item's name, then "Book". "Category" and "Search" narrow the rows. On a phone, book on Find & book instead.
+the item's name, then "Book". "Category" and "Search" narrow the rows. On a phone, book on Find & book instead. An item
+you retired stays in the days that hold a booking of it, with "No longer offered" under its name, and takes no new ones;
+so does an item whose category you archived.
 
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
 the times. "Book" starts with the first hour the room is free, as an item's details do for their item. "Timeline" beside

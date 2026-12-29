@@ -1,15 +1,26 @@
 /**
- * All bookings (M10 spec §6.3), the desk's and the admins' page: every item offered as a row of the timeline, narrowed
- * by category and by a part of a name, both kept in the address; a drawn time opens Equipment's booking dialog, a
- * booking its details; its file and its feed have what is shown.
+ * All bookings (M10 spec §6.3), the desk's and the admins' page: every item as a row of the timeline, the retired ones
+ * and those of an archived category too, which take no new bookings; narrowed by category and by a part of a name, both
+ * kept in the address; a drawn time opens Equipment's booking dialog, a booking its details; its file and its feed have
+ * what is shown.
  */
-import type { BookingContext, Registry, Schemas } from '@open-scheduler/core';
+import type { BookingContext, Registry, ResourceContext, Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { bookingChanged } from '../src/reads/booking-changed';
-import { BORROWER, DESK, EQUIPMENT_WORKSPACE, equipmentBooking, isDryRun, LOANS, MAINTENANCE } from './equipment';
-import { adminWorld, pageText, resourcesAnswer } from './equipment-admin';
+import { page as onePage } from './admin';
+import {
+  BOOKING_TYPES,
+  BORROWER,
+  DESK,
+  EQUIPMENT_WORKSPACE,
+  equipmentBooking,
+  isDryRun,
+  LOANS,
+  MAINTENANCE,
+} from './equipment';
+import { ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { type Handler, json } from './fake-api';
 import { besideTitle, exportedIn, subscribedIn, toolbarOf, viewContext } from './plan-buttons';
 import { mediaOf, windowOf } from './pointer';
@@ -39,10 +50,15 @@ const NOW = new Date('2027-03-15T09:07:00Z');
 const PAGE = '/o/a/equipment/all';
 
 /**
- * What the timeline has a row for, in the tree's order: the microscope in Main's lab, the laptop in Main, the room at
- * the top. Neither the retired microscope, nor the cable in no place, nor the account.
+ * What the timeline is asked to have a row for, in the tree's order: the microscope and the retired one in Main's lab,
+ * the laptop in Main, the room at the top. Neither the cable in no place, nor the account.
  */
-const EVERYTHING = ['r-microscope', 'r-laptop', 'r-ada'];
+const EVERYTHING = ['r-microscope', 'r-old', 'r-laptop', 'r-ada'];
+/** The category "Loan items", which takes no new bookings any more. */
+const LOANS_ARCHIVED = {
+  'GET /api/v1/booking-types': () =>
+    onePage(BOOKING_TYPES.map((type) => (type.id === LOANS.id ? { ...type, archived: true } : type))),
+};
 
 function world(options: { held?: string[]; language?: 'en' | 'de'; more?: Record<string, Handler> } = {}) {
   return adminWorld({
@@ -121,7 +137,7 @@ describe('who has the page', () => {
 });
 
 describe('the rows', () => {
-  it('are the items offered, of every category, in the tree’s order; it opens on today', async () => {
+  it('are the items of every category, in the tree’s order; it opens on today', async () => {
     renderApp(PAGE, world());
     await timeline();
     expect(seen.props).toMatchObject({
@@ -169,11 +185,49 @@ describe('the rows', () => {
     view.unmount();
     const places = renderApp(`${PAGE}?q=main`, world()); // or of a place's name, as in Find & book
     await timeline();
-    expect(seen.props.resources).toEqual(['r-microscope', 'r-laptop']);
+    expect(seen.props.resources).toEqual(['r-microscope', 'r-old', 'r-laptop']);
     places.unmount();
     renderApp(`${PAGE}?q=ada&category=rt-room`, world());
     await timeline();
     expect([search().value, seen.props.resources]).toEqual(['ada', ['r-ada']]);
+  });
+
+  it('say of a retired item, and of one of an archived category, that they take no new bookings', async () => {
+    const notes = () => {
+      const [note] = registryShown().list('resourceNote', new Set());
+      const of = (id: string) => note?.render({ resource: { id } } as ResourceContext) ?? null;
+      return Object.fromEntries([...EVERYTHING, 'r-unknown'].map((id) => [id, of(id)]));
+    };
+    const none = { 'r-microscope': null, 'r-laptop': null, 'r-ada': null, 'r-unknown': null };
+    const view = renderApp(PAGE, world());
+    await timeline();
+    expect(notes()).toEqual({ ...none, 'r-old': 'No longer offered' });
+    view.unmount();
+    const german = renderApp(PAGE, world({ language: 'de', more: LOANS_ARCHIVED }));
+    await timeline();
+    expect(notes()).toEqual({ ...none, 'r-old': 'Nicht mehr angeboten', 'r-laptop': 'Kategorie archiviert' });
+    german.unmount();
+    renderApp(`${PAGE}?category=rt-loan`, world({ more: LOANS_ARCHIVED }));
+    await timeline();
+    expect(seen.props.resources).toEqual(['r-laptop']);
+    expect([category().value, category().selectedOptions[0]?.textContent]).toEqual([
+      'rt-loan',
+      'Loan items (archived)',
+    ]);
+  });
+
+  it('leave out of the choice an archived category without an item', async () => {
+    const more = {
+      ...LOANS_ARCHIVED,
+      'GET /api/v1/resources': resourcesAnswer(ADMIN_RESOURCES.filter(({ id }) => id !== 'r-laptop')),
+    };
+    renderApp(PAGE, world({ more }));
+    await timeline();
+    expect([...category().options].map((option) => option.textContent)).toEqual([
+      'All categories',
+      'Instruments',
+      'Meeting rooms',
+    ]);
   });
 
   it('are none where nothing matches: no timeline, which would show them all, but the way back', async () => {
@@ -288,6 +342,44 @@ describe('a time drawn on an item’s row', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect((dialog.getByLabelText('Day') as HTMLInputElement).value).toBe('2027-03-22');
     expect((dialog.getByLabelText('From') as HTMLInputElement).value).toBe('10:00');
+  });
+});
+
+describe('a time drawn on an item that takes no new bookings', () => {
+  const alert = async () => (await screen.findByRole('alert')).textContent;
+
+  it('is refused with a sentence: a retired one from the day after its last on', async () => {
+    renderApp(PAGE, world());
+    await timeline();
+    const event = draw('r-old', '2027-03-22T09:00:00Z', '2027-03-22T10:00:00Z');
+    expect(event.defaultPrevented).toBe(true); // nor does the library's own form open
+    expect(await alert()).toBe('Old microscope takes no bookings after Jun 30, 2026: it is no longer offered then.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    draw('r-laptop', '2027-03-22T09:00:00Z', '2027-03-22T10:00:00Z');
+    await screen.findByRole('dialog', { name: 'Book Laptop' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('is booked until the end of its last day, and not past it', async () => {
+    const until = ADMIN_RESOURCES.map((item) =>
+      item.id === 'r-laptop' ? { ...item, active_until: '2027-03-22' } : item,
+    );
+    renderApp(PAGE, world({ language: 'de', more: { 'GET /api/v1/resources': resourcesAnswer(until) } }));
+    await timeline();
+    draw('r-laptop', '2027-03-22T21:00:00Z', '2027-03-22T23:30:00Z'); // half an hour into the 23rd, in Berlin
+    expect(await alert()).toBe(
+      'Laptop nimmt nach dem 22.03.2027 keine Buchungen an: Der Gegenstand wird dann nicht mehr angeboten.',
+    );
+    draw('r-laptop', '2027-03-22T21:00:00Z', '2027-03-22T23:00:00Z');
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('is refused where its category is archived', async () => {
+    renderApp(PAGE, world({ more: LOANS_ARCHIVED }));
+    await timeline();
+    draw('r-laptop', '2027-03-22T09:00:00Z', '2027-03-22T10:00:00Z');
+    expect(await alert()).toBe('Laptop takes no new bookings: its category “Loan items” is archived.');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
@@ -487,12 +579,12 @@ describe('the file and the feed', () => {
     expect(all.sent).toMatchObject({ name: 'All bookings', workspace_ids: [EQUIPMENT_WORKSPACE] });
     expect(all.sent).not.toHaveProperty('resource_ids');
     fireEvent.change(category(), { target: { value: 'rt-instrument' } });
-    await waitFor(() => expect(seen.props.resources).toEqual(['r-microscope']));
+    await waitFor(() => expect(seen.props.resources).toEqual(['r-microscope', 'r-old']));
     const some = await subscribedIn(registryShown());
     expect(some.said).toMatch(
       /^Calendar apps can show the bookings of the items shown now through a private address\./,
     );
-    expect(some.sent).toMatchObject({ name: 'Instruments', resource_ids: ['r-microscope'] });
+    expect(some.sent).toMatchObject({ name: 'Instruments', resource_ids: ['r-microscope', 'r-old'] });
   });
 
   it('calls the feed by what the page is narrowed to', async () => {
