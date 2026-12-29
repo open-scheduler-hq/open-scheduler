@@ -236,9 +236,9 @@ differently there too: see the end of Changed, and Fixed.
   and in every booking's and person's details, not as "12:00 AM" to "12:00 PM" of the reader's own zone.
 - A person's details, and the timeline's tooltip over a name, show the name of a manager, not an id; the details name the
   location too, and a workspace's list what a booking's field refers to. What has no name to show is left out.
-- **Behind a proxy, a request no longer fails now and then with 502.** The server hung up a quiet connection after 5
-  seconds, sooner than a proxy such as Caddy does, which could send the next request just then. It now keeps one for a
-  little over two minutes.
+- **Behind a proxy that keeps its connections for up to two minutes, as Caddy does, a request no longer fails now and
+  then with 502.** The server hung up a quiet connection after 5 seconds, and the proxy could send the next request just
+  then. It now keeps one for a little over two minutes.
 - **The timeline's week and month show today** where they're wider than the screen. A month always opened on its 1st, so
   late in a month today was off screen, and Today didn't bring it back; on a phone that was so for most of a week too.
   They now open far enough on for today, or the day in the address, and the week after it to be on screen, and keep

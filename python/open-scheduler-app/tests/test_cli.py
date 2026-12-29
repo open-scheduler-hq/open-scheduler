@@ -581,7 +581,7 @@ def test_serve_logs_the_setup_code_keeps_a_proxys_connection_and_stops_on_sigter
                 kept.request("GET", "/readyz")
                 assert kept.getresponse().read()
             process.send_signal(signal.SIGTERM)
-            assert process.wait(timeout=40) == 0, log.read_text()
+            assert process.wait(timeout=10) == 0, log.read_text()  # the kept connection doesn't hold it up
         finally:
             if process.poll() is None:
                 process.kill()

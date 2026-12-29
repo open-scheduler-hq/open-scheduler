@@ -27,8 +27,8 @@ __all__ = ["GRACE_S", "KEEP_ALIVE_S", "serve"]
 _log = logging.getLogger("open_scheduler.server")
 
 GRACE_S: Final = 30  # for the requests still running at a stop, then for the worker's jobs
-# How long a quiet connection stays open: longer than a proxy in front keeps its own (Caddy's 2 minutes are the most of
-# the common ones). A proxy that sends a request just as the server hangs up answers it with 502.
+# How long a quiet connection stays open: longer than Caddy, the proxy the guide shows, keeps its own (2 minutes). A
+# proxy that sends a request just as the server hangs up answers it with 502; some load balancers wait longer still.
 KEEP_ALIVE_S: Final = 130
 _FORMAT: Final = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _KEYS: Final = {

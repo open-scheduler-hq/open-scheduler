@@ -1435,8 +1435,8 @@ export class OsTimeline extends HTMLElement {
   /**
    * Where a week or a month opens: on its first day, or as far on as it takes for `around`, the day it was taken
    * around, and the days after it to be on screen, and today where both fit (M5 spec §10); on `around` itself where two
-   * or three days fit, or the rows have less room than one. A day opens on its first hour, or as far on as it takes for the hour that matters (`#hourOf`) and what
-   * follows it.
+   * or three days fit, or the rows have less room than one. A day opens on its first hour, or as far on as it takes for
+   * the hour that matters (`#hourOf`) and what follows it.
    */
   #opensAt(range: Range, around: Date | undefined): Date {
     const scheduler = this.#scheduler;
