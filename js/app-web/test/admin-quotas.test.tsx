@@ -350,7 +350,8 @@ describe('a quota’s page', () => {
     });
     const quota = (counted_days: ReturnType<typeof days>[], more = {}) =>
       api({}, { 'GET /api/v1/quotas/{quota_id}': () => json({ ...DAYS, ...more, counted_days }) });
-    const note = /^This quota counts a private booking type on some days only\./;
+    const note =
+      /^A private booking type counts, or counted, .* \(see Booking types\)\. .* you only see the numbers of people whose/;
     const since = quota([days('bt-lab', '2027-01-01', null)], { booking_type_ids: ['bt-vac', 'bt-lab'] });
     const first = renderApp(`${BASE}/q-days`, since);
     expect(await screen.findByText('Lab booking, from Jan 1, 2027')).toBeTruthy();
@@ -370,7 +371,9 @@ describe('a quota’s page', () => {
     ]);
     second.unmount();
     renderApp(`${BASE}/q-days`, quota([days('bt-sick', null, '2025-12-31')], { per: 'group', group_ids: ['g-1'] }));
-    expect(await screen.findByText(/on some days only\..* only someone who may see private details sees/)).toBeTruthy();
+    expect(
+      await screen.findByText(/for part of the time .* only someone who may see private details sees/),
+    ).toBeTruthy();
   });
 
   it('offers no editing to someone who may only look', async () => {

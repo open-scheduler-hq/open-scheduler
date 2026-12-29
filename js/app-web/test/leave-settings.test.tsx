@@ -472,7 +472,7 @@ describe('What a leave type counts against', () => {
     const said = [
       '“Vacation days” then counts 9.5 days more, for 2 people: what is booked or taken from Jan 1, 2027 on.',
       'More booked then than there is: Ben (1 day), Ben (2 days, leave year from Jan 1, 2028).',
-      'Earlier leave years stay as they are.',
+      'Earlier leave years of “Vacation days” stay as they are.',
       'No leave type then counts against “Training”, so it is deleted, also for earlier leave years. The leave itself ' +
         'stays. One person’s own allowance goes with it. 2 adjustments go with it. 3.5 days carried over go with it.',
       'To keep its numbers, archive the leave type instead.',
@@ -650,7 +650,7 @@ describe('What a leave type counts against', () => {
         'genommen ist.',
       '„Fortbildung“ zählt dann 3 Tage weniger, bei 2 Personen: Das ist dort wieder übrig.',
       'Dann mehr eingetragen als vorhanden: Ben (1 Tag).',
-      'Frühere Urlaubsjahre bleiben, wie sie sind.',
+      'Frühere Urlaubsjahre von „Urlaubstage“ und „Fortbildung“ bleiben, wie sie sind.',
       'Auf „Kurse“ zählt dann keine Abwesenheitsart mehr, daher wird der Anspruch gelöscht, auch für frühere ' +
         'Urlaubsjahre. Die Abwesenheiten selbst bleiben. Eine Anpassung fällt damit weg. 1 übertragener Tag fällt ' +
         'damit weg.',

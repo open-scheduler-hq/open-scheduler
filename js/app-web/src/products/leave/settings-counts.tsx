@@ -31,8 +31,14 @@ const isOwn = (quota: QuotaOut, type: BookingTypeOut) =>
 export const namedAfter = (data: LeaveData, type: BookingTypeOut) =>
   data.quotas.find((quota) => quota.name === type.name && isOwn(quota, type)) ?? null;
 
+const listed = (names: readonly string[], tag: string) =>
+  new Intl.ListFormat(tag, { type: 'conjunction' }).format(names);
+
 const namesOf = (quotas: readonly QuotaOut[], tag: string) =>
-  new Intl.ListFormat(tag, { type: 'conjunction' }).format(quotas.map((quota) => quota.name));
+  listed(
+    quotas.map((quota) => quota.name),
+    tag,
+  );
 
 /** What the types' list says of it; null for a type that counts against nothing. */
 export function countsFact(data: LeaveData, type: BookingTypeOut, t: Translate, tag: string): string | null {
@@ -147,13 +153,15 @@ export function whatItDoes(does: CountsAgainstOut, t: Translate, tag: string): s
       ? t('app.leave.settings.over', said)
       : t('app.leave.settings.overLater', { ...said, day: item.since ? formatDay(item.since, tag) : '' });
   });
+  const kept = [...(joins ? [joins] : []), ...does.leaves]; // one that is deleted isn't among them
+  const names = kept.map((item) => t('app.leave.settings.yearsBefore.name', { name: item.name }));
   return [
     ...(joins ? [t('app.leave.settings.joins', counted(joins))] : []),
     ...does.leaves.map((item) => t('app.leave.settings.leaves', counted(item))),
     ...(who.length > 0
       ? [t('app.leave.settings.overAll', { people: who.join(', '), more: over.length - who.length })]
       : []),
-    ...(joins || does.leaves.length > 0 ? [t('app.leave.settings.yearsBefore')] : []),
+    ...(kept.length > 0 ? [t('app.leave.settings.yearsBefore', { names: listed(names, tag) })] : []),
     ...does.deletes.map((item) => t('app.leave.settings.deletes', { ...item })),
     ...(does.deletes.length > 0 ? [t('app.leave.settings.deletesHint')] : []),
   ];
