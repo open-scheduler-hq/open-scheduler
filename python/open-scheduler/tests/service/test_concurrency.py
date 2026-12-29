@@ -7,6 +7,7 @@ are tested.
 
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from datetime import datetime
 
@@ -258,3 +259,39 @@ def test_simultaneous_tree_writes_keep_positions_dense_and_a_resource_in_once(sc
     assert race(scheduler, [to_front(n) for n in nodes[:5]]) == ["ok"] * 5
     with scheduler.session("acme", ALICE) as s:
         assert sorted(n.position for n in s.nodes.list(ws.id)) == list(range(7))
+
+
+def test_a_held_tree_is_no_one_elses_until_the_write_ends(scheduler: Scheduler) -> None:
+    """The write that holds it makes a group later on; who came meanwhile comes after it. A workspace that's gone, and
+    another tenant's, are held by no one and are no error."""
+    with scheduler.session("acme", ALICE) as s:
+        ws, gone = workspace(s), workspace(s, "Gone")
+        s.workspaces.delete(gone.id)
+    with scheduler.session("other", ALICE) as s:
+        theirs = workspace(s)
+    held, theirs_done = threading.Event(), threading.Event()
+
+    def other(tenant: str, workspace_id: uuid.UUID, done: threading.Event | None = None) -> None:
+        assert held.wait(10)
+        with scheduler.session(tenant, ALICE) as s:
+            s.nodes.create(workspace_id, NodeIn(label="Second"))
+        if done is not None:
+            done.set()
+
+    threads = [
+        threading.Thread(target=other, args=("acme", ws.id)),
+        threading.Thread(target=other, args=("other", theirs.id, theirs_done)),
+    ]
+    for thread in threads:
+        thread.start()
+    with scheduler.session("acme", ALICE) as s, s.write():
+        s.nodes.hold([ws.id, gone.id, theirs.id])
+        held.set()
+        if scheduler.db.dialect_name == "postgresql":  # SQLite lets one write in at a time, whatever it holds
+            assert theirs_done.wait(10)
+            assert wait_until(lambda: waiting_for_a_lock(scheduler.db))
+        s.nodes.create(ws.id, NodeIn(label="First"))
+    for thread in threads:
+        thread.join(20)
+    with scheduler.session("acme", ALICE) as s:
+        assert [n.label for n in s.nodes.list(ws.id)] == ["First", "Second"]
