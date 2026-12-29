@@ -266,7 +266,8 @@ differently there too: see the end of Changed, and Fixed.
   orders users and members.
 - **The imports of people and of items take the same steps in the same words.**
 - **A stop during a migration, or with jobs still running, says so in one line** and ends the server with exit code 1,
-  not with a traceback. No migration is left half applied.
+  not with a traceback. No migration is left half applied. Where a request still waits for a database that no longer
+  answers, a second stop ends the server at once.
 
 ### Fixed
 
@@ -406,7 +407,7 @@ differently there too: see the end of Changed, and Fixed.
   page of your own too. Equipment's plans no longer offer it: cancel the booking, which keeps it in the lists.
 - **On Rooms, a booking moves only after a question**: from when to when, and who will be told.
 - **The bookings' CSV file names who a booking is for and who made it**: `created_by` was an id. The ids are in two new
-  columns at the end, `booked_for_id` and `created_by_id`.
+  columns, `booked_for_id` and `created_by_id`, between `tentative` and those of the custom fields.
 - **Some refusals say why**, not only that a value isn't valid: a field that can't be unique, a second rule of the same
   kind for a resource, a substitute whose last day comes before the first.
 - Leave: **HR can record leave for someone who is leaving**, up to their last day. As soon as a person had a "Left"

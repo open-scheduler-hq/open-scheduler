@@ -1,5 +1,6 @@
 """`open_scheduler.stopping`: what a stop signal does to the servers and the workers, in a process of its own."""
 
+import signal
 import subprocess
 import sys
 from importlib.metadata import entry_points
@@ -232,6 +233,36 @@ cli.run()
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
     assert (done.returncode, done.stdout, done.stderr) == (3, "cleaned up\n", "")
+
+
+@both
+def test_a_stop_ends_a_command_that_still_waits_for_a_thread(stop: str) -> None:
+    """A request's thread that asks a database which no longer answers holds the server's end up, for good: only
+    `kill -9` ended it. Its answer and its exit code stay."""
+    script = f"""
+import signal, threading, time
+from open_scheduler import cli
+before = signal.getsignal(signal.{stop})
+def asking():
+    while signal.getsignal(signal.{stop}) == before:
+        time.sleep(0.01)
+    time.sleep(0.2)
+    print("waiting", flush=True)
+    threading.Event().wait()
+threading.Thread(target=asking).start()
+def main():
+    print("served", end=" ")  # not written yet when the stop comes, but for the thread's
+    return 3
+cli.main = main
+cli.run()
+"""
+    with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        try:
+            assert process.stdout is not None and process.stdout.readline() == b"served waiting\n"
+            process.send_signal(getattr(signal, stop))
+            assert (process.wait(10), process.communicate()) == (3, (b"", b""))
+        finally:
+            process.kill()
 
 
 def test_ctrl_c_before_a_command_takes_it_is_a_line() -> None:

@@ -1079,11 +1079,10 @@ def run() -> None:
     doesn't take it, such as in the second it takes to load, is a line and the exit code shells know, 130."""
     try:
         code = main()
-        stops_end()
+        stops_end(code)
     except KeyboardInterrupt:
-        stops_end()
-        print("error: stopped", file=sys.stderr)
         code = 130
+        stops_end(code, "error: stopped")
     sys.exit(code)
 
 

@@ -1,7 +1,9 @@
 """How SIGTERM and SIGINT stop the commands that run until stopped (`open-scheduler serve` and `worker`, and the app's):
 as an interrupt that their loops catch, so a service manager's stop is graceful."""
 
+import atexit
 import contextlib
+import os
 import signal
 import sys
 import threading
@@ -132,13 +134,34 @@ def stops_raise(*, once: bool = False) -> Generator[None]:
             signal.signal(signum, before if before is not None else signal.SIG_DFL)
 
 
-def stops_end() -> None:
-    """SIGTERM and SIGINT do nothing from here on, for a command whose exit code is settled: one that comes while
-    Python itself ends (a second Ctrl+C, or a wrapper's stop beside the terminal's) would replace that code with 143,
-    or with 130 and a traceback."""
+def _ignored(*_: object) -> None:
     if threading.current_thread() is threading.main_thread():
         for signum in (signal.SIGTERM, signal.SIGINT):
             signal.signal(signum, signal.SIG_IGN)
+
+
+def stops_end(code: int, says: str | None = None) -> None:
+    """For a command whose exit code is settled, with the last line it says: SIGTERM and SIGINT no longer change either.
+    One that comes while Python itself ends (a second Ctrl+C, or a wrapper's stop beside the terminal's) would replace
+    the code with 143, or with 130 and a traceback.
+
+    Python waits for its threads first, though, and one may wait for good, as a request's does for a database that no
+    longer answers: there a stop ends the process at once, with `code`."""
+    _ignored()
+    if says is not None:
+        print(says, file=sys.stderr)
+    if threading.current_thread() is not threading.main_thread():
+        return
+
+    def leave(signum: int, frame: FrameType | None) -> None:
+        for stream in (sys.stdout, sys.stderr):
+            with contextlib.suppress(Exception):  # closed, or in the middle of a line
+                stream.flush()
+        os._exit(code)
+
+    atexit.register(_ignored)  # what is registered last runs first, right after the threads have ended
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, leave)
 
 
 @contextlib.contextmanager
@@ -149,7 +172,7 @@ def stops_ignored() -> Generator[None]:
         yield
         return
     previous = {signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGINT)}
-    stops_end()
+    _ignored()
     try:
         yield
     finally:
