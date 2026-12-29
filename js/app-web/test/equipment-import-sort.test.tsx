@@ -269,11 +269,20 @@ describe('Snipe-IT’s asset report, as it was exported', () => {
     ]);
   });
 
-  it('says so when its only notes may be a person’s, and leaves them out', async () => {
-    renderApp(`${PAGE}?import=all`, world());
-    await chooseFile('Asset Tag,Model,Serial,Checked Out,Notes\nT-1,Tripod,S1,Kim Sample,likes blue\n');
+  it.each([
+    ['nothing tells whose they are', 'Checked Out,Notes', 'Kim Sample,likes blue'],
+    ['they stand where the report has the person’s', 'Notes,Status', 'likes blue,Ready (deployed)'],
+  ])('says so when its only notes may be a person’s, and leaves them out: %s', async (_, header, cells) => {
+    const api = world();
+    renderApp(`${PAGE}?import=all`, api);
+    await chooseFile(`Asset Tag,Model,Serial,Category,${header}\nT-1,Tripod,S1,Instruments,${cells}\n`);
     expect(await screen.findByText(/^“Notes” may be about the person who has the asset/)).toBeTruthy();
     expect(chosen(list('Notes'))).toBe('Leave out');
+    await press('Continue');
+    await press('Check');
+    await waitFor(() => expect(sent(api)).toHaveLength(1));
+    expect(JSON.stringify(sent(api))).toContain('Tripod');
+    expect(JSON.stringify(sent(api))).not.toContain('likes blue');
   });
 });
 

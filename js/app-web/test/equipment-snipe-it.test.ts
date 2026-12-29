@@ -26,6 +26,13 @@ const told = (header: readonly string[]) => {
   return columns && Object.fromEntries(header.map((name, index) => [name, columns[index] ?? null]));
 };
 
+/** What the columns "Notes" of a file with a tag, a model, a serial and `header` hold. */
+const notes = (...header: string[]) => {
+  const all = ['Asset Tag', 'Model', 'Serial', ...header];
+  const columns = snipeItColumns(all) ?? [];
+  return all.flatMap((name, index) => (name === 'Notes' ? [columns[index]] : []));
+};
+
 describe('a file from Snipe-IT', () => {
   it('is told by its columns in English and German', () => {
     expect(told(REPORT.en)).toMatchObject({
@@ -85,19 +92,22 @@ describe('a file from Snipe-IT', () => {
   });
 
   it('tells the asset’s notes from those about the person who has it', () => {
-    const notes = (...header: string[]) => {
-      const columns = snipeItColumns(['Asset Tag', 'Model', 'Serial', ...header]) ?? [];
-      return ['Asset Tag', 'Model', 'Serial', ...header].flatMap((name, index) =>
-        name === 'Notes' ? [columns[index]] : [],
-      );
-    };
     expect(notes('Checked Out', 'Username', 'Notes', 'Status', 'Notes')).toEqual(['person', 'notes']);
     expect(notes('Checked Out', 'Notes', 'Notes')).toEqual(['person', 'notes']);
-    expect(notes('Checked Out', 'Username', 'Notes', 'Status')).toEqual(['person']);
     expect(notes('Checked Out', 'Username', 'Status', 'Notes')).toEqual(['notes']);
-    expect(notes('Checked Out', 'Username', 'Notes')).toEqual([null]); // either's: nobody is told it's the asset's
-    expect(notes('Notes', 'Status')).toEqual(['notes']); // a report without people
-    expect(notes('Notes', 'Status', 'Checked Out To')).toEqual(['notes']); // the asset list, its columns moved
+    expect(notes('Status', 'Notes', 'Checked Out To')).toEqual(['notes']); // the asset list, as it is
+    expect(notes('Notes', 'Checked Out To')).toEqual(['notes']); // without its status: the list has no others
+  });
+
+  it('never takes notes as the asset’s that may be about the person', () => {
+    // The report can have the person's notes without another word about them, and they stand before the status.
+    expect(notes('Notes', 'Status')).toEqual([null]);
+    expect(notes('Checked Out', 'Username', 'Notes', 'Status')).toEqual([null]);
+    expect(notes('Notes', 'Status', 'Checked Out To')).toEqual([null]); // the asset list, its columns moved
+    expect(notes('Notes', 'Notes', 'Status')).toEqual([null, null]); // a file whose columns somebody moved
+    // Without the status nothing tells: either's.
+    expect(notes('Notes')).toEqual([null]);
+    expect(notes('Checked Out', 'Username', 'Notes')).toEqual([null]);
   });
 });
 

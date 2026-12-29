@@ -69,18 +69,20 @@ export function snipeItColumns(header: readonly string[]): (SnipeItColumn | null
 
 /**
  * The custom report heads the notes about the person who has an asset "Notes" too, before the asset's status, and the
- * asset's own after it. So of two the last is the asset's; one alone is told by the status' side it is on, and stays
- * unknown when neither the status nor the kind of file tells.
+ * asset's own after it; each of the two can be there without the other, and without another word about the person. So
+ * the asset's are those after the status. Without a status they are the last of two, or the only ones of the asset
+ * list, which has no others. Anywhere else nobody can tell whose they are: they stay unknown (null), so that a
+ * person's are never taken for the asset's.
  */
 function ownNotes(columns: (SnipeItColumn | null)[], plain: readonly string[]): (SnipeItColumn | null)[] {
   const last = columns.lastIndexOf('notes');
   const status = columns.indexOf('status');
-  const report = columns.includes('person') && !plain.some((name) => LIST_PERSON.has(name));
+  const told =
+    status < 0 ? columns.indexOf('notes') !== last || plain.some((name) => LIST_PERSON.has(name)) : last > status;
   return columns.map((column, index) => {
     if (column !== 'notes') return column;
-    if (index !== last) return 'person';
-    if (!report || (status >= 0 && status < index) || columns.indexOf('notes') !== last) return column;
-    return status > index ? 'person' : null;
+    if (!told) return null;
+    return index === last ? column : 'person';
   });
 }
 
