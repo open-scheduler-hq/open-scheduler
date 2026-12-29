@@ -2,14 +2,15 @@
 form take turns, so no category and no place is ever made twice (M10 spec §6.3), and nobody else waits for them."""
 
 import threading
-import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
 
+from open_scheduler.hooks import User
 from open_scheduler.storage import Database
-from open_scheduler_products.equipment.categories import lock_catalogue
+from open_scheduler_products.equipment.catalogue_import import CatalogueImportIn, import_catalogue
+from open_scheduler_products.equipment.routes import CATALOGUE
 
 from .equipment_helpers import API, Shop, activate_equipment
 from .people_helpers import place_at
@@ -110,30 +111,37 @@ def test_a_category_added_or_renamed_meanwhile_isnt_doubled(shop: Shop) -> None:
     assert _names(shop).count("tablets") == 1
 
 
-def test_only_the_catalogue_waits_for_the_catalogues_lock(shop: Shop) -> None:
-    """The lock is the catalogue's own, not a row's: whoever books or adds an item meanwhile isn't held up."""
-    held, done = threading.Event(), threading.Event()
+def test_whoever_books_doesnt_wait_for_an_import(shop: Shop) -> None:
+    """An import may take minutes. Its lock is the catalogue's own, not a row's: bookings and an item's changes go on
+    meanwhile; a new category waits."""
+    laptop = shop.item("Laptop 1", "loan")
+    imported, done = threading.Event(), threading.Event()
 
-    def hold() -> None:
-        with shop.place.session() as session, session.write() as s:
-            lock_catalogue(s, uuid.UUID(shop.workspace))
-            held.set()
+    def importing() -> None:
+        with (
+            shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session,  # as its route
+            session.write(),
+        ):
+            data = CatalogueImportIn.model_validate(_new("Cameras", _rows("A")))
+            assert import_catalogue(session, data, permission=CATALOGUE).applied
+            imported.set()
             done.wait(20)
 
-    waiting = _post(shop, f"{API}/categories", {"name": "Tablets"})
     added: list[tuple[int, Any]] = []
-    holder = threading.Thread(target=hold)
-    adder = threading.Thread(target=lambda: added.append(waiting()))
-    holder.start()
+    adding = _post(shop, f"{API}/categories", {"name": "Tablets"})
+    importer = threading.Thread(target=importing)
+    adder = threading.Thread(target=lambda: added.append(adding()))
+    importer.start()
     try:
-        assert held.wait(10)
+        assert imported.wait(10)
         adder.start()
-        laptop = shop.item("Laptop 1", "loan")
         shop.book("loan", laptop, "2026-12-14T08:00:00Z", "2026-12-15T08:00:00Z")
+        shop.call("PATCH", f"/resources/{laptop}", {"name": "Laptop one"}, status=200)
         adder.join(0.5)
-        assert added == []  # adding a category does wait
+        assert added == []
+        assert importer.is_alive()
     finally:
         done.set()
-        holder.join()
+        importer.join()
         adder.join()
     assert [status for status, _ in added] == [201]
