@@ -28,6 +28,7 @@ from typing import Final
 from ..plugins.declarations import NoticeContext, NoticeDraft, NoticeKind
 from ..plugins.spec import hookimpl
 from ..schemas import EventOut
+from ..storage import name_key
 
 __all__ = ["NoticesPlugin"]
 
@@ -156,7 +157,7 @@ def _whose(context: NoticeContext) -> dict[str, str]:
     """`resource`: the names of the event's booking's (or series') resources, in name order, joined by ", "; one
     deleted since the write is left out (the notices are made after it), and with none left there's no value."""
     ids = {uuid.UUID(str(item["resource_id"])) for item in context.event.data.get("resources", [])}
-    names = sorted((found.name for found in context.session.resources.get_many(ids).values()), key=str.casefold)
+    names = sorted((found.name for found in context.session.resources.get_many(ids).values()), key=name_key)
     return {"resource": ", ".join(names)} if names else {}
 
 

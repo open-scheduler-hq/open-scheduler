@@ -285,6 +285,22 @@ def test_without_a_workspace_every_resource_of_the_tenant_by_name(client: TestCl
     assert lab.headers["content-disposition"].startswith('attachment; filename="Lab Ressourcen.csv"')
 
 
+def test_a_name_with_an_accent_stands_with_its_letter(client: TestClient) -> None:
+    """Not after "Zoe": in the rows of both files, and in the order of the types, which the fields' columns follow."""
+    t = team(client)
+    made: dict[str, str] = {}
+    for kind, key, name in (("Zoo", "z", "Zoe"), ("Ölbad", "o", "Ömer"), ("Person 2", "p", "Omar")):
+        type_id = create(client, "/resource-types", {"name": kind, "field_defs": [text(key, kind)]})["id"]
+        made[name] = create(client, "/resources", {"resource_type_id": type_id, "name": name})["id"]
+        create(client, f"/workspaces/{t.workspace}/nodes", {"resource_id": made[name]})
+    header, *rows = table(resources(client, headers="keys"))
+    assert [key for key in header if key.startswith("field.")] == ["field.o", "field.p", "field.z"]
+    in_order = ["Omar", "Ömer", "Zoe"]
+    assert [row[header.index("name")] for row in rows] == ["Alice Liddell", "Bob Baker", *in_order]
+    found = records(balances(client, t.annual, subject=[made["Zoe"], made["Ömer"], made["Omar"]]))
+    assert [row["Name"] for row in found] == in_order
+
+
 def test_private_resource_fields_stay_private(client: TestClient, hooks: HeaderHooks) -> None:
     o = org(client)
     hooks.refuse = lambda check: check.user.id == "bob" and check.action == "resource.view_private"

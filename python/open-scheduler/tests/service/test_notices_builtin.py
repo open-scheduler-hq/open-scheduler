@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from open_scheduler.schemas import AllocationIn, BookingPatch, BookingTypeOut, SeriesPatch, SeriesWrite
+from open_scheduler.schemas import AllocationIn, BookingPatch, BookingTypeOut, ResourcePatch, SeriesPatch, SeriesWrite
 from open_scheduler.service import Scheduler
 from open_scheduler.service.notice_views import notice_ref
 from open_scheduler.storage import Database
@@ -297,6 +297,16 @@ def test_a_bookings_notice_names_its_resources_by_name(db: Database, office: Off
     with as_user(host, "dana") as dana:
         book(dana, office.meeting, office.rooms[1], office.bob, booked_for="bob")
     assert values(db, host) == [("booking.booked_for_you", {"resource": "Bob, Room 1"})]
+
+
+def test_a_notice_names_a_resource_with_an_accent_beside_its_letter(db: Database, office: Office) -> None:
+    host = scheduler(db)
+    with as_user(host, "alice") as alice:
+        alice.resources.update(office.rooms[1].id, ResourcePatch(name="Örsted"))
+        alice.resources.update(office.rooms[2].id, ResourcePatch(name="Zuse"))
+    with as_user(host, "dana") as dana:
+        book(dana, office.meeting, office.rooms[2], office.rooms[1], office.bob, booked_for="bob")
+    assert values(db, host) == [("booking.booked_for_you", {"resource": "Bob, Örsted, Zuse"})]
 
 
 def test_a_request_and_its_approval_name_whose_it_is(db: Database, office: Office) -> None:

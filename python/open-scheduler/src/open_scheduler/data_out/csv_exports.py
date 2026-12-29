@@ -27,6 +27,7 @@ from ..schemas import (
     ResourceTypeOut,
     WorkspaceOut,
 )
+from ..storage import name_key
 from .csv_format import Cell, CsvOptions
 
 __all__ = [
@@ -241,7 +242,7 @@ def field_columns(types: Sequence[BookingTypeOut | ResourceTypeOut]) -> list[tup
     """`(key, label)` for each custom field of the types, in the order of the types by name and then of their fields:
     a key several types have is one column, titled by the first of them (spec §11.3)."""
     columns: dict[str, str] = {}
-    for kind in sorted(types, key=lambda t: (t.name.casefold(), t.name, str(t.id))):
+    for kind in sorted(types, key=lambda t: (name_key(t.name), t.name, str(t.id))):
         for definition in kind.field_defs:
             columns.setdefault(definition.key, definition.label)
     return list(columns.items())
@@ -418,7 +419,7 @@ def resources_export(
     entries: list[tuple[ResourceOut, str]] = []
     if workspace_id is None:
         listed = _counted(_pages(lambda cursor: session.resources.list(limit=PAGE, cursor=cursor)), max_rows)
-        entries = [(r, "") for r in sorted(listed, key=lambda r: (r.name.casefold(), r.name, str(r.id)))]
+        entries = [(r, "") for r in sorted(listed, key=lambda r: (name_key(r.name), r.name, str(r.id)))]
         name = options.text("file.all_resources")
     else:
         workspace = records.workspace(workspace_id)
@@ -512,7 +513,7 @@ def balances_export(
     elif quota.per == "user":
         records.read_people(b.subject for b in balances)
     named = [(subject_name(b), b) for b in balances]
-    named.sort(key=lambda entry: (entry[0].casefold(), entry[0], entry[1].subject))
+    named.sort(key=lambda entry: (name_key(entry[0]), entry[0], entry[1].subject))
     unit = options.text(f"unit.{quota.unit}") if options.csv.labels else quota.unit
     rows = [_balance_row(name, balance, unit) for name, balance in named]
     period = named[0][1] if named else None
