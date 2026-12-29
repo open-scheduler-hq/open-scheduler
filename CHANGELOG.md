@@ -46,8 +46,7 @@ differently there too: see the end of Changed, and Fixed.
   added on the way. In the API it's `POST /equipment/import`.
 - **Leave: a leave type can have an allowance of its own**, such as five days a year for Training. Choose it under
   "Counts against" in Settings → Leave types, which says what the change does to leave already booked before you save
-  it. In the API, `PUT /leave/types/{id}/allowance` replaces `PUT /leave/types/{id}/counts`, `allowance` replaces
-  `counts` in `POST /leave/types`, and `PUT /leave/year` sets the leave year of all allowances.
+  it. In the API, `PUT /leave/year` sets the leave year of all allowances.
 - **Leave can be changed**: "Change" on My leave and on the leave's page opens the request form with the leave in it,
   and so does a click on it in the Team calendar, also once it has started. The form says when a change sends it back
   for approval. Approved leave that isn't yours to change says whom to ask.
@@ -235,6 +234,16 @@ differently there too: see the end of Changed, and Fixed.
 - `<os-timeline>`: `os-view-change`'s `date` is the first day on screen, which in a week or a month wider than the
   element may now be later than the period's first day, after Today and as it opens too. `start` and `end` are the whole
   period, as before: a page that asks whether a day is in it compares with those.
+- **Leave's API: what a leave type counts against is an allowance now, not yes or no.** An integration that sent
+  `counts` has to change:
+  - `PUT /leave/types/{id}/counts` is gone (404). Send `PUT /leave/types/{id}/allowance`: `{"quota_id": "<id>"}` for
+    `{"counts": true}`, and `{}` for `{"counts": false}`. The ID is the vacation allowance's, the quota with the
+    external ID `products.leave.vacation_days`.
+  - `POST /leave/types` refuses `counts` (422), also when it's false. Send `"allowance": {"quota_id": "<id>"}` for true,
+    and leave it out for false.
+  - A change counts the leave from this leave year on, where 0.1.1 counted earlier years again too. It answers what it
+    did instead of the leave type, and needs `booking.view_private` when that tells about private leave.
+  - `products.leave_quota_gone` is no longer answered: without the vacation allowance, its ID is a 404.
 
 ### Fixed
 

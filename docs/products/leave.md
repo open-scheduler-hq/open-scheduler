@@ -215,7 +215,8 @@ Leave's Settings are for HR and the organization's admins. Each section saves on
 - **Leave year.** Its first month and "Full-time days a week" (someone who works fewer days gets that part of the
   allowances), one for all allowances. For each allowance, "Carry over what is left to the next year", at most how many
   days (empty: all that is left), and when carried-over days expire. Changing the first month asks first, since
-  balances move to the new leave year at once.
+  balances move to the new leave year at once. It can't change once days were carried over: Settings says for which
+  allowance, and what to do.
 - **Blocked periods.** Days when leave is refused, or allowed with a warning: for everyone or chosen teams and people,
   and for every leave type or chosen ones. Times are in the company's time zone. A day on which the company is closed
   belongs to the location instead: Locations → "Edit" → "Company days off and special hours" → "Add a day off". Then
@@ -238,22 +239,33 @@ Leave starts with one allowance, the vacation's. A leave type can have its own, 
 open Settings → Leave types, press "Edit" and choose "Counts against" → "A new allowance of its own". Several types can
 share an allowance, and each type counts against one at most.
 
-An allowance of its own is counted as the vacation's is: from the same leave year, per location, pro-rated for joining,
-leaving and part-time, with a person's own figure and adjustments. Nothing of it carries over unless you ask for that.
-It is named after its leave type, and renamed with it. Employees see it as a card of its own on My leave, the request
-form says what is left of it, and Reports has a row and a "Type of allowance" for each.
+An allowance of its own is counted as the vacation's is: from the same leave year, per location, pro-rated for
+joining, leaving and part-time, with a person's own figure and adjustments. Nothing of it carries over unless you ask
+for that. It is named after its leave type, and renamed with it; two allowances can't have the same name. Employees
+see it as a card of its own on My leave, the request form says what is left of it, and Reports has a row and a "Type
+of allowance" for each.
 
 ### Changing what a leave type counts against
 
 A change applies at once and to the whole leave year: leave of that type booked or taken since the leave year's first
 day, and in the years to come, counts against the new allowance and no longer against the old one. Earlier leave years
-stay as they are, and so do the days carried over from them. Before it's saved, Settings says how many days of how many
-people that is, and who then has more booked than there is. Their leave stays; HR can add an adjustment.
+stay as they are, and so do the days carried over from them, unless such leave is changed later: leave across the turn
+of the year counts by the new choice, for all its days, once it's changed. Before it's saved, Settings says how many
+days of how many people that is, and who then has more booked than there is. Their leave stays; HR can add an
+adjustment.
+
+**Make the change once the new leave year has begun, not in late December.** It reaches back to the first day of the
+current leave year, so in December it counts the whole year that is ending again.
 
 - **The vacation allowance** always keeps at least one leave type.
 - **Another allowance that loses its last leave type is deleted**, with its days per location, people's own figures and
-  their adjustments, also for earlier leave years. Settings says so first, and nothing is deleted without a yes. The
-  leave itself stays. To stop using an allowance and keep its numbers, archive its leave type instead.
+  their adjustments and the days they carried over, also for earlier leave years. Settings says so first, and nothing
+  is deleted without a yes. The leave itself stays. To stop using an allowance and keep its numbers, archive its leave
+  type instead.
+- **When leave is booked while you read the question**, nothing is changed, and Settings asks again with the new
+  numbers.
+- **Private leave** takes someone who may see it, such as HR: what the change does tells who was away. An allowance
+  that private leave once counted against keeps its numbers for the person and for them, also after it no longer does.
 
 ## Notices and emails
 
