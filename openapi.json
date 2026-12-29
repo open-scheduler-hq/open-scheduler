@@ -2663,6 +2663,27 @@
         "title": "BookingWrite",
         "description": "The response to a create or update: the booking plus its warnings (e.g. `booking.over_capacity`). A dry run\nadds `usage`, what the booking would use of each quota (M2 spec §8.5), and `working_time`, the working days and\nhours it covers on each resource, whether or not a quota counts it (M10 spec §3.9). A series' dry run answers no\n`working_time`."
       },
+      "BookingsExportIn": {
+        "properties": {
+          "resource_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Resource Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "resource_ids"
+        ],
+        "title": "BookingsExportIn",
+        "description": "The bookings export of more resources than an address has room for. `resource_ids`: only the rows of these, at\nleast one; an id that names nothing in the workspace has no rows."
+      },
       "BridgeDaysOut": {
         "properties": {
           "items": {
@@ -25970,86 +25991,6 @@
         "operationId": "csv_bookings",
         "parameters": [
           {
-            "name": "workspace_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Workspace Id"
-            }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "Window start, with an offset (e.g. `Z`).",
-              "title": "From"
-            },
-            "description": "Window start, with an offset (e.g. `Z`)."
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "date-time",
-              "description": "Window end (exclusive), at most 400 days after `from`.",
-              "title": "To"
-            },
-            "description": "Window end (exclusive), at most 400 days after `from`."
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "enum": [
-                      "requested",
-                      "confirmed",
-                      "declined",
-                      "cancelled"
-                    ],
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Only bookings with one of these statuses.",
-              "title": "Status"
-            },
-            "description": "Only bookings with one of these statuses."
-          },
-          {
-            "name": "booking_type_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Only bookings of this type.",
-              "title": "Booking Type Id"
-            },
-            "description": "Only bookings of this type."
-          },
-          {
             "name": "resource_id",
             "in": "query",
             "required": false,
@@ -26180,8 +26121,360 @@
               "title": "Time Zone"
             },
             "description": "The zone of the times (IANA), by default the workspace's."
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window start, with an offset (e.g. `Z`).",
+              "title": "From"
+            },
+            "description": "Window start, with an offset (e.g. `Z`)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window end (exclusive), at most 400 days after `from`.",
+              "title": "To"
+            },
+            "description": "Window end (exclusive), at most 400 days after `from`."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "requested",
+                      "confirmed",
+                      "declined",
+                      "cancelled"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only bookings with one of these statuses.",
+              "title": "Status"
+            },
+            "description": "Only bookings with one of these statuses."
+          },
+          {
+            "name": "booking_type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only bookings of this type.",
+              "title": "Booking Type Id"
+            },
+            "description": "Only bookings of this type."
           }
         ],
+        "responses": {
+          "200": {
+            "description": "A CSV file (RFC 4180, UTF-8 with a byte-order mark), as an attachment.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugin:csv"
+        ],
+        "summary": "Bookings Of",
+        "description": "The same file for up to 10,000 resources, which the body names: more than an address has room for. It\nchanges nothing (M4 spec §11.1).",
+        "operationId": "csv_bookings_of",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 35,
+              "pattern": "^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8})*$",
+              "description": "The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in.",
+              "default": "en",
+              "title": "Locale"
+            },
+            "description": "The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in."
+          },
+          {
+            "name": "headers",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "labels",
+                "keys"
+              ],
+              "type": "string",
+              "description": "`labels`: column titles in the language; `keys`: stable keys, for programs.",
+              "default": "labels",
+              "title": "Headers"
+            },
+            "description": "`labels`: column titles in the language; `keys`: stable keys, for programs."
+          },
+          {
+            "name": "delimiter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "comma",
+                "semicolon"
+              ],
+              "type": "string",
+              "description": "`semicolon` is what German spreadsheets expect.",
+              "default": "comma",
+              "title": "Delimiter"
+            },
+            "description": "`semicolon` is what German spreadsheets expect."
+          },
+          {
+            "name": "decimal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "point",
+                    "comma"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`.",
+              "title": "Decimal"
+            },
+            "description": "The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`."
+          },
+          {
+            "name": "guard",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. It stays on for a request a browser may send by itself, with cookies, or that another site or a link started (`Sec-Fetch-Site`), whatever this says.",
+              "title": "Guard"
+            },
+            "description": "A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. It stays on for a request a browser may send by itself, with cookies, or that another site or a link started (`Sec-Fetch-Site`), whatever this says."
+          },
+          {
+            "name": "time_zone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "examples": [
+                    "Europe/Berlin"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The zone of the times (IANA), by default the workspace's.",
+              "title": "Time Zone"
+            },
+            "description": "The zone of the times (IANA), by default the workspace's."
+          },
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window start, with an offset (e.g. `Z`).",
+              "title": "From"
+            },
+            "description": "Window start, with an offset (e.g. `Z`)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Window end (exclusive), at most 400 days after `from`.",
+              "title": "To"
+            },
+            "description": "Window end (exclusive), at most 400 days after `from`."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "requested",
+                      "confirmed",
+                      "declined",
+                      "cancelled"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only bookings with one of these statuses.",
+              "title": "Status"
+            },
+            "description": "Only bookings with one of these statuses."
+          },
+          {
+            "name": "booking_type_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only bookings of this type.",
+              "title": "Booking Type Id"
+            },
+            "description": "Only bookings of this type."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingsExportIn"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "A CSV file (RFC 4180, UTF-8 with a byte-order mark), as an attachment.",

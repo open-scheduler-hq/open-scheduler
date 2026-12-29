@@ -1215,6 +1215,14 @@ def _(frank: TestClient, s: Seed) -> None:
             assert exported.count("\r\n") > 1, exported  # rows, besides the titles
 
 
+@probe("POST", "/plugins/csv/bookings")
+def _(frank: TestClient, s: Seed) -> None:
+    for headers in ("labels", "keys"):
+        params = {"workspace_id": s.clinic, "headers": headers, **WINDOW}
+        exported = ask(frank, "POST", "/plugins/csv/bookings", {"resource_ids": [s.bob]}, status=200, params=params)
+        assert exported.count("\r\n") > 1, exported  # rows, besides the titles
+
+
 @probe("GET", "/plugins/csv/resources")
 def _(frank: TestClient, s: Seed) -> None:
     for params in ({"workspace_id": s.clinic}, {"workspace_id": s.lab}, {}):

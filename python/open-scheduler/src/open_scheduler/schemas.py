@@ -70,6 +70,7 @@ __all__ = [
     "BookingTypeOut",
     "BookingTypePatch",
     "BookingWrite",
+    "BookingsExportIn",
     "BridgeDaysOut",
     "BridgeOffOut",
     "BridgeOut",
@@ -1833,7 +1834,17 @@ class UsageOut(_Out):
     remaining: Number  # what the subject has left in the period after the write, as the balances say (M5 spec §3.5)
 
 
-# --- the resource import (M10 spec §3.13) ---------------------------------------------------------------------------
+# --- CSV files: the bookings of many resources (M4 spec §11.1), the resource import (M10 spec §3.13) ----------------
+
+EXPORT_MAX_RESOURCES: Final = 10_000
+
+
+class BookingsExportIn(_In):
+    """The bookings export of more resources than an address has room for. `resource_ids`: only the rows of these, at
+    least one; an id that names nothing in the workspace has no rows."""
+
+    resource_ids: list[uuid.UUID] = Field(min_length=1, max_length=EXPORT_MAX_RESOURCES)
+
 
 IMPORT_MAX_CHARS: Final = 5_000_000
 ImportOutcome = Literal["create", "update", "unchanged", "error"]

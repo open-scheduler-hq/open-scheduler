@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+import httpx2 as httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event
@@ -267,6 +268,46 @@ def test_status_type_and_resource_filter_the_rows(client: TestClient) -> None:
     camera = records(export(client, w, headers="keys", resource_id=w.camera, status="confirmed"))
     assert [(row["booking_id"], row["resource"]) for row in camera] == [(w.allocation["id"], "Camera")]
     assert len(ids(resource_id=[w.camera, w.lab.resource])) == 4
+
+
+def test_more_resources_than_an_address_holds_go_in_a_body(client: TestClient) -> None:
+    """`POST` is the same file as `GET` with its `resource_id`s: a page's hundreds of items are too long for a URL."""
+    w = week(client)
+    path = "/v1/plugins/csv/bookings"
+    window = {"workspace_id": w.lab.workspace, **WEEK}
+
+    def posted(*resources: str, **params: Any) -> httpx.Response:
+        return client.post(path, params={**window, **params}, json={"resource_ids": list(resources)})
+
+    asked = {"headers": "keys", "status": "confirmed"}
+    camera = posted(w.camera, **asked)
+    assert [(row["booking_id"], row["resource"]) for row in records(camera)] == [(w.allocation["id"], "Camera")]
+    gone = [str(uuid.uuid4()) for _ in range(2_000)]  # 98,000 characters of a query: unknown ones have no rows
+    both = [w.camera, w.lab.resource]
+    assert posted(*gone, *both).content == export(client, w, resource_id=both).content
+    named = export(client, w, locale="de").headers["content-disposition"]
+    assert posted(*both, locale="de").headers["content-disposition"] == named
+    # The formula guard stays on for a browser's cookies here too.
+    browser = {"Cookie": "session=s"}
+    answer = client.post(path, params={**window, "guard": "false"}, json={"resource_ids": both}, headers=browser)
+    assert project(answer) == "'=cmd"
+
+
+def test_a_body_names_at_least_one_resource(client: TestClient) -> None:
+    w = week(client)
+    path = "/v1/plugins/csv/bookings"
+    params = {"workspace_id": w.lab.workspace, **WEEK}
+    # None could be read as "all of them" as well as "nothing": it's refused.
+    assert error_items(client.post(path, params=params, json={"resource_ids": []})) == [
+        ("value.invalid", ["resource_ids"])
+    ]
+    too_many = [str(uuid.UUID(int=n)) for n in range(10_001)]
+    assert error_items(client.post(path, params=params, json={"resource_ids": too_many})) == [
+        ("value.invalid", ["resource_ids"])
+    ]
+    assert error_items(client.post(path, params=params, json={"resource_ids": [w.camera], "status": "x"})) == [
+        ("value.invalid", ["status"])
+    ]
 
 
 def test_rows_are_in_order_of_start_whatever_order_the_bookings_were_made_in(client: TestClient) -> None:

@@ -1258,6 +1258,18 @@ def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/plugins/csv/bookings", params={"workspace_id": a.workspace, **window}))
 
 
+@check("POST", "/plugins/csv/bookings")
+def _(b: TestClient, a: Seed) -> None:
+    route = "/v1/plugins/csv/bookings"
+    window = {"from": "2026-12-01T00:00:00Z", "to": "2027-01-01T00:00:00Z"}
+    only = {"resource_ids": [a.resource]}
+    not_found(b.post(route, params={"workspace_id": a.workspace, **window}, json=only))
+    own = lab(b, "Globex")  # acme's resource names nothing in globex's file
+    exported = b.post(route, params={"workspace_id": own.workspace, **window}, json=only)
+    assert (exported.status_code, len(exported.text.splitlines())) == (200, 1), exported.text
+    assert a.resource not in exported.text
+
+
 @check("GET", "/plugins/csv/resources")
 def _(b: TestClient, a: Seed) -> None:
     not_found(b.get("/v1/plugins/csv/resources", params={"workspace_id": a.workspace}))

@@ -1846,7 +1846,12 @@ export interface paths {
          */
         get: operations["csv_bookings"];
         put?: never;
-        post?: never;
+        /**
+         * Bookings Of
+         * @description The same file for up to 10,000 resources, which the body names: more than an address has room for. It
+         *     changes nothing (M4 spec §11.1).
+         */
+        post: operations["csv_bookings_of"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2999,6 +3004,15 @@ export interface components {
             usage?: components["schemas"]["UsageOut"][] | null;
             /** Working Time */
             working_time?: components["schemas"]["WorkingTimeUseOut"][] | null;
+        };
+        /**
+         * BookingsExportIn
+         * @description The bookings export of more resources than an address has room for. `resource_ids`: only the rows of these, at
+         *     least one; an id that names nothing in the workspace has no rows.
+         */
+        BookingsExportIn: {
+            /** Resource Ids */
+            resource_ids: string[];
         };
         /** BridgeDaysOut */
         BridgeDaysOut: {
@@ -16449,15 +16463,6 @@ export interface operations {
     csv_bookings: {
         parameters: {
             query: {
-                workspace_id: string;
-                /** @description Window start, with an offset (e.g. `Z`). */
-                from: string;
-                /** @description Window end (exclusive), at most 400 days after `from`. */
-                to: string;
-                /** @description Only bookings with one of these statuses. */
-                status?: ("requested" | "confirmed" | "declined" | "cancelled")[] | null;
-                /** @description Only bookings of this type. */
-                booking_type_id?: string | null;
                 /** @description Only the rows of these resources. */
                 resource_id?: string[] | null;
                 /** @description The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in. */
@@ -16472,12 +16477,112 @@ export interface operations {
                 guard?: boolean | null;
                 /** @description The zone of the times (IANA), by default the workspace's. */
                 time_zone?: string | null;
+                workspace_id: string;
+                /** @description Window start, with an offset (e.g. `Z`). */
+                from: string;
+                /** @description Window end (exclusive), at most 400 days after `from`. */
+                to: string;
+                /** @description Only bookings with one of these statuses. */
+                status?: ("requested" | "confirmed" | "declined" | "cancelled")[] | null;
+                /** @description Only bookings of this type. */
+                booking_type_id?: string | null;
             };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description A CSV file (RFC 4180, UTF-8 with a byte-order mark), as an attachment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    csv_bookings_of: {
+        parameters: {
+            query: {
+                /** @description The language of column titles, statuses and capacity units, such as `en` or `de-AT`: `en` and `de` have texts, other languages read English; a unit is in any language its resource type has it in. */
+                locale?: string;
+                /** @description `labels`: column titles in the language; `keys`: stable keys, for programs. */
+                headers?: "labels" | "keys";
+                /** @description `semicolon` is what German spreadsheets expect. */
+                delimiter?: "comma" | "semicolon";
+                /** @description The decimal mark: by default `comma` with `delimiter=semicolon`, else `point`. */
+                decimal?: ("point" | "comma") | null;
+                /** @description A leading `'` on text a spreadsheet would run as a formula: by default on with `headers=labels`, off with `headers=keys`. It stays on for a request a browser may send by itself, with cookies, or that another site or a link started (`Sec-Fetch-Site`), whatever this says. */
+                guard?: boolean | null;
+                /** @description The zone of the times (IANA), by default the workspace's. */
+                time_zone?: string | null;
+                workspace_id: string;
+                /** @description Window start, with an offset (e.g. `Z`). */
+                from: string;
+                /** @description Window end (exclusive), at most 400 days after `from`. */
+                to: string;
+                /** @description Only bookings with one of these statuses. */
+                status?: ("requested" | "confirmed" | "declined" | "cancelled")[] | null;
+                /** @description Only bookings of this type. */
+                booking_type_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookingsExportIn"];
+            };
+        };
         responses: {
             /** @description A CSV file (RFC 4180, UTF-8 with a byte-order mark), as an attachment. */
             200: {

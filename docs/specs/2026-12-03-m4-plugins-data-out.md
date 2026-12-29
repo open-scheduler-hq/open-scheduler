@@ -479,11 +479,14 @@ The built-in plugin `csv` serves, signed in:
 | Route | Rows |
 |---|---|
 | `GET /v1/plugins/csv/bookings?workspace_id&from&to` | one per booking and resource |
+| `POST /v1/plugins/csv/bookings?workspace_id&from&to` | the same, of the resources its body names (added 2026-12-29) |
 | `GET /v1/plugins/csv/resources?workspace_id` | one per resource in the workspace's tree; without `workspace_id`, every resource of the tenant |
 | `GET /v1/plugins/csv/balances?quota_id&date` | one per quota subject, as `GET /v1/quotas/{id}/balances` gives them (its `date` and `subject` too) |
 
 - The bookings route also takes `status` (repeatable), `booking_type_id` and `resource_id` (repeatable) to filter. The
   window rules are the list API's: both ends with offsets, at most 400 days (M1 §5.4).
+- The `POST` takes the resources as `{"resource_ids": [...]}`, 1 to 10,000, beside the same query: more ids than a proxy
+  lets an address hold (at 8 KB, some 160). It changes nothing; still, a read-only API token has the `GET` only.
 - Common options:
   - `locale` (`en`, `de`)
   - `headers=labels` (the default: column titles in the locale) or `headers=keys` (stable keys, for programs)

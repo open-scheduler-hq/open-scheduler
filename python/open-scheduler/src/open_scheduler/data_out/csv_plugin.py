@@ -3,7 +3,9 @@ read gives the user, and resources back in (M10 spec §3.13). The exports are in
 `csv_import`, their words in `csv_texts`, the format in `csv_format`."""
 
 import uuid
-from dataclasses import replace
+from collections.abc import Collection
+from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Annotated, Any, Final, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -11,6 +13,7 @@ from fastapi.responses import StreamingResponse
 
 from ..plugins import PluginRoutes, Session, hookimpl, router
 from ..schemas import (
+    BookingsExportIn,
     BookingStatusName,
     LocalDate,
     ResourceImportIn,
@@ -107,38 +110,69 @@ def _file(export: Export, options: ExportOptions) -> CsvFile:
     return CsvFile(body, headers={"Content-Disposition": attachment(f"{export.name}.csv")})
 
 
+@dataclass(frozen=True, slots=True)
+class BookingsAsked:
+    """Which bookings a file has, but for its resources."""
+
+    workspace_id: uuid.UUID
+    start: datetime
+    end: datetime
+    statuses: list[BookingStatusName] | None
+    booking_type_id: uuid.UUID | None
+
+
+def bookings_asked(
+    workspace_id: uuid.UUID,
+    start: Annotated[UtcDateTime, Query(alias="from", description="Window start, with an offset (e.g. `Z`).")],
+    end: Annotated[
+        UtcDateTime, Query(alias="to", description="Window end (exclusive), at most 400 days after `from`.")
+    ],
+    status: Annotated[
+        list[BookingStatusName] | None, Query(description="Only bookings with one of these statuses.")
+    ] = None,
+    booking_type_id: Annotated[uuid.UUID | None, Query(description="Only bookings of this type.")] = None,
+) -> BookingsAsked:
+    return BookingsAsked(workspace_id, start, end, status, booking_type_id)
+
+
+Asked = Annotated[BookingsAsked, Depends(bookings_asked)]
+
+
 def _routes(max_rows: int) -> APIRouter:
     routes = router()
+
+    def bookings_file(
+        session: Session, options: ExportOptions, asked: BookingsAsked, resource_ids: Collection[uuid.UUID] | None
+    ) -> CsvFile:
+        export = bookings_export(
+            session,
+            options,
+            workspace_id=asked.workspace_id,
+            start=asked.start,
+            end=asked.end,
+            statuses=asked.statuses,
+            booking_type_id=asked.booking_type_id,
+            resource_ids=set(resource_ids) if resource_ids is not None else None,
+            max_rows=max_rows,
+        )
+        return _file(export, options)
 
     @routes.get("/bookings", response_class=CsvFile, responses=_CSV_FILE)
     def bookings(
         session: Session,
         options: Options,
-        workspace_id: uuid.UUID,
-        start: Annotated[UtcDateTime, Query(alias="from", description="Window start, with an offset (e.g. `Z`).")],
-        end: Annotated[
-            UtcDateTime, Query(alias="to", description="Window end (exclusive), at most 400 days after `from`.")
-        ],
-        status: Annotated[
-            list[BookingStatusName] | None, Query(description="Only bookings with one of these statuses.")
-        ] = None,
-        booking_type_id: Annotated[uuid.UUID | None, Query(description="Only bookings of this type.")] = None,
+        asked: Asked,
         resource_id: Annotated[list[uuid.UUID] | None, Query(description="Only the rows of these resources.")] = None,
     ) -> CsvFile:
         """The workspace's bookings that overlap `[from, to)`: one row per booking and resource, with the rows a list
         read gives the user (M4 spec §11.3)."""
-        export = bookings_export(
-            session,
-            options,
-            workspace_id=workspace_id,
-            start=start,
-            end=end,
-            statuses=status,
-            booking_type_id=booking_type_id,
-            resource_ids=set(resource_id) if resource_id is not None else None,
-            max_rows=max_rows,
-        )
-        return _file(export, options)
+        return bookings_file(session, options, asked, resource_id)
+
+    @routes.post("/bookings", response_class=CsvFile, responses=_CSV_FILE)
+    def bookings_of(session: Session, options: Options, asked: Asked, body: BookingsExportIn) -> CsvFile:
+        """The same file for up to 10,000 resources, which the body names: more than an address has room for. It
+        changes nothing (M4 spec §11.1)."""
+        return bookings_file(session, options, asked, body.resource_ids)
 
     @routes.get("/resources", response_class=CsvFile, responses=_CSV_FILE)
     def resources(
