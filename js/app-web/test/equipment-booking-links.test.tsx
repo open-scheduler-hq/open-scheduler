@@ -112,7 +112,7 @@ describe('making a link', () => {
     await setDay(form.getByLabelText('Last day'), '2027-06-30');
     type(form.getByRole('textbox', { name: /privacy notice/ }), 'https://acme.example/privacy');
     fireEvent.click(form.getByRole('button', { name: 'Make the link' }));
-    expect(await form.findByText('The link works now.')).toBeTruthy();
+    expect(await form.findByText('The link is made.')).toBeTruthy();
     expect(sent(api.requests, 'POST', LINKS).map((request) => request.body)).toEqual([
       {
         kind: 'item',
@@ -156,7 +156,7 @@ describe('making a link', () => {
     expect([approval.checked, approval.disabled]).toEqual([true, true]);
     expect(described(approval)).toMatch(/sends no email/);
     fireEvent.click(form.getByRole('button', { name: 'Make the link' }));
-    await form.findByText('The link works now.');
+    await form.findByText('The link is made.');
     expect(sent(silent.requests, 'POST', LINKS)[0]?.body).toMatchObject({ needs_approval: true });
   });
 
@@ -199,8 +199,8 @@ describe('a link there is', () => {
     const longest = (await form.findByRole('textbox', { name: /^Longest booking/ })) as HTMLInputElement;
     expect(longest.value).toBe('1.5');
     expect(form.getByText('2 requests wait')).toBeTruthy();
-    expect(tick(form, 'The link works').checked).toBe(true);
-    fireEvent.click(tick(form, 'The link works'));
+    expect(tick(form, 'The link is switched on').checked).toBe(true);
+    fireEvent.click(tick(form, 'The link is switched on'));
     fireEvent.click(tick(form, 'Each booking needs approval'));
     expect(described(tick(form, 'Each booking needs approval'))).toMatch(/as soon as they confirm/);
     type(longest, '');
@@ -294,15 +294,19 @@ describe.each(['en', 'de'] as const)('a link whose category takes no bookings (%
     expect(forbiddenIn(pageText(), language)).toEqual([]);
   });
 
-  it('says so in its dialog, and never that it works', async () => {
-    const made = linkOut({ kind: 'category', target_id: 'rt-loan', name: 'Loan items', closed: 'archived' });
+  it('says so in its dialog, where nothing says that it works', async () => {
+    const made = linkOut({ kind: 'category', target_id: 'rt-loan', name: 'Loan items', closed: 'archived', url: null });
     renderApp(OF_LOANS, world({ language, more: { [`POST ${LINKS}`]: () => json(made, 201) } }));
     const form = await dialog(en ? 'Booking link: Loan items' : 'Buchungslink: Loan items');
     fireEvent.click(await form.findByRole('button', { name: en ? 'Make the link' : 'Link anlegen' }));
     const said = en ? /^The category is archived, so nobody can book/ : /^Die Kategorie ist archiviert\. Über den Link/;
     expect(await form.findByText(said)).toBeTruthy();
-    expect(form.getByRole('textbox', { name: en ? 'Address' : 'Adresse' })).toBeTruthy();
-    expect(form.queryByText(en ? 'The link works now.' : 'Der Link funktioniert jetzt.')).toBeNull();
+    expect(form.getByText(en ? 'The link is made.' : 'Der Link ist angelegt.')).toBeTruthy();
+    const on = tick(form, en ? 'The link is switched on' : 'Der Link ist eingeschaltet');
+    expect(on.checked).toBe(true);
+    expect(described(on)).toMatch(en ? /^Switched off, nobody can book/ : /^Ausgeschaltet kann niemand/);
+    expect(form.getByText(en ? /^The address can’t be shown any more/ : /^Die Adresse lässt sich nicht/)).toBeTruthy();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/ works|funktioniert/);
   });
 });
 

@@ -330,7 +330,7 @@ in. It's an address you send or put on a website, and a QR code for a poster at 
   The category's limit per person counts a visitor by their confirmed email address. A limit per group doesn't hold
   visitors: they are in no group.
 - **Your privacy notice.** Give its web address, and the page links to it. The page itself says what is kept and how long.
-- **Ending it.** Untick "The link works" to pause it. "New address" ends the old one, on a poster too, with the requests
+- **Ending it.** Untick "The link is switched on" to pause it. "New address" ends the old one, on a poster too, with the requests
   nobody has confirmed yet. "Delete the link" removes it. Bookings made through it stay each time.
 
 **What a visitor does.** They choose a time, give their name, email address and, if they like, a note. An email brings

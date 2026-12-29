@@ -152,7 +152,7 @@ export function BookingLinkDialog(props: {
           body: { kind: target.kind, target_id: target.id, ...limits },
         }),
       );
-      took(made, made.closed ? '' : t('app.equipment.links.made')); // else the warning says how it stands
+      took(made, t('app.equipment.links.made'));
       return 'stay'; // open, with the address
     }
     await unwrap(
