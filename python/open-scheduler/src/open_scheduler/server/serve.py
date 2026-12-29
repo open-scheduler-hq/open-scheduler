@@ -2,10 +2,10 @@
 
 At the start it builds the app (`checked_server`), migrates the database or checks it, and says what it serves. At a
 stop the hub closes first, so open streams end at once with `restart` (`closing`) and their clients reconnect to
-another engine; then uvicorn waits up to 30 seconds for the other requests, a second Ctrl+C ends that wait, and the
-lifespan stops the worker, up to 30 seconds for its jobs (decision 7). What still runs then ends with the process.
-Both signals end with exit code 0, or with 1 when the work wasn't finished: the database not yet migrated, or jobs
-still running, which the log names."""
+another engine; then uvicorn waits up to 30 seconds for the other requests, and the lifespan stops the worker, up to
+30 seconds for its jobs (decision 7); a second Ctrl+C while requests run ends both waits. What still runs then ends
+with the process. Both signals end with exit code 0, or with 1 when the work wasn't finished: the database not yet
+migrated, or jobs still running, which the log names."""
 
 import asyncio
 import contextlib
@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 
     from ..identity import JwtSettings, KeyRing
     from ..service import Scheduler
-    from ..service.stream import Hub
 
 __all__ = ["GRACE_S", "KEEP_ALIVE_S", "STOPPED_EARLY", "STOPPED_READY", "clean_up", "serve", "uvicorn_server"]
 
@@ -127,7 +126,7 @@ def serve(
             state = server_state(app)
             # With a public URL, that URL's middleware sets the root path.
             root_path = "" if settings.public_url else settings.root_path
-            server = uvicorn_server(settings, app, state.scheduler.hub, root_path=root_path)
+            server = uvicorn_server(settings, app, state.scheduler, root_path=root_path)
             prepare_database(state.database, state.migrations, migrate=settings.migrate)
             if state.scheduler.secrets is not None:
                 warning = check_fingerprint(state.database, state.scheduler.secrets)
@@ -156,8 +155,10 @@ def serve(
     return 1 if state.scheduler.worker_left_jobs else 0  # its log names them
 
 
-def uvicorn_server(settings: EngineSettings, app: "Starlette", hub: "Hub", *, root_path: str = "") -> "uvicorn.Server":
-    """uvicorn serving `app` as the settings say. Its `run` is for the main thread, inside `stops_raise`."""
+def uvicorn_server(
+    settings: EngineSettings, app: "Starlette", scheduler: "Scheduler", *, root_path: str = ""
+) -> "uvicorn.Server":
+    """uvicorn serving `scheduler`'s `app` as the settings say. Its `run` is for the main thread, in `stops_raise`."""
     import uvicorn
     from uvicorn.lifespan.on import LifespanOn
 
@@ -189,14 +190,16 @@ def uvicorn_server(settings: EngineSettings, app: "Starlette", hub: "Hub", *, ro
                 connection.transport.abort()
 
         async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
-            hub.close()  # the streams end now, before uvicorn waits for connections to close
+            scheduler.hub.close()  # the streams end now, before uvicorn waits for connections to close
             hanging_up = asyncio.create_task(self.hang_up())
             await super().shutdown(sockets)
             hanging_up.cancel()
-            if self.force_exit and (left := len(self.server_state.tasks)):
-                _log.warning("stopped without waiting: %d %s cut off", left, "request" if left == 1 else "requests")
             if isinstance(self.lifespan, LifespanOn) and not self.lifespan.shutdown_event.is_set():
-                await self.lifespan.shutdown()  # uvicorn leaves it out then, and breaks off the app's own end
+                # After a second Ctrl+C uvicorn leaves out the app's own end, and would then break it off.
+                if left := len(self.server_state.tasks):
+                    _log.warning("stopped without waiting: %d %s cut off", left, "request" if left == 1 else "requests")
+                scheduler.stop_worker(0)  # nor for its jobs, which the log names
+                await self.lifespan.shutdown()
 
     logging.getLogger("uvicorn.error").addFilter(_NOT_CUT_OFF)
     return Server(

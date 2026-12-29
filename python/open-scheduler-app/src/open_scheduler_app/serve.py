@@ -85,7 +85,7 @@ def serve(settings: AppSettings) -> int:
             if built is None:
                 return 1
             state = built.state
-            server = uvicorn_server(settings.engine, built.app, state.scheduler.hub)
+            server = uvicorn_server(settings.engine, built.app, state.scheduler)
             for warning in start(state, migrate=settings.engine.migrate):
                 _log.warning("%s", warning)
             ready = True

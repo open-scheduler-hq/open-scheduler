@@ -232,7 +232,9 @@ FROZEN = """
 import sys, threading
 from open_scheduler import cli
 from open_scheduler.server import blocks, serve
+from open_scheduler.service import jobs
 sys.modules["open_scheduler.server.serve"].GRACE_S = {grace}
+jobs.claim = lambda *args, **options: threading.Event().wait()
 real, asked = blocks.readiness, []
 def readiness(*args):  # the database answers once, and then no more
     asked.append(args)
@@ -245,9 +247,10 @@ cli.run()
 """
 
 
-def waiting(minimal: dict[str, str], engines: list[Engine], *, grace: int) -> Engine:
-    """An engine with a request whose thread waits for good, and that gives its requests `grace` seconds."""
-    running = Engine(environment(minimal, free_port()), script=FROZEN.format(grace=grace))
+def waiting(minimal: dict[str, str], engines: list[Engine], *, grace: int, **given: str) -> Engine:
+    """An engine with a request whose thread waits for good, as its worker would (RUN_JOBS), and that gives its
+    requests `grace` seconds."""
+    running = Engine(environment(minimal, free_port(), **given), script=FROZEN.format(grace=grace))
     engines.append(running)
     running.ready()
 
@@ -271,8 +274,9 @@ def test_a_stop_ends_a_server_whose_request_waits_for_good(
 
 
 def test_a_second_ctrl_c_ends_it_at_once(minimal: dict[str, str], engines: list[Engine]) -> None:
-    """It took a third, and each request that was cut off was a traceback, as was the app's own end."""
-    running = waiting(minimal, engines, grace=30)
+    """It took a third, and each request that was cut off was a traceback, as was the app's own end. Nor does it wait
+    for the worker then."""
+    running = waiting(minimal, engines, grace=30, RUN_JOBS="true")
     running.process.send_signal(signal.SIGINT)
     running.says("CTRL+C to force quit")
     with quick(3):
