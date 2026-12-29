@@ -3909,7 +3909,8 @@ engines, workers and `db upgrade` alike (section 13).
 **Stopping.** `SIGTERM` and `SIGINT` end the live streams at once with `restart`, so their clients reconnect to another
 engine; then the engine waits up to 30 seconds for the other requests and up to 30 seconds for the running jobs, and
 exits 0. Give it that long: `stop_grace_period: 75s` in compose, `terminationGracePeriodSeconds: 75` in Kubernetes
-(`docker stop` waits 10 seconds unless told `-t 75`).
+(`docker stop` waits 10 seconds unless told `-t 75`). A worker stops the same way; a second signal ends its wait. The
+log names the jobs that still ran, and each runs again within 5 minutes.
 
 **The image,** `deploy/engine/Dockerfile` (its README covers running it): `ENTRYPOINT ["tini", "-s", "--",
 "open-scheduler"]` and `CMD ["serve"]`, so `worker`, `db upgrade` and `roles bootstrap` run from it too; uid 10001;

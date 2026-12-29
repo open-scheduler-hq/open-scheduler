@@ -11,13 +11,15 @@ kept as they were shown (M9 spec §2.5). An unexpected error in a cycle is logge
 later; a `BaseException` (`SystemExit`, `KeyboardInterrupt`) ends it.
 
 Its threads are daemon threads, since a mounted app gets no shutdown event: they end with the process, and a job cut
-short keeps its claim until the lease runs out, then runs again (at least once, §7.1).
+short keeps its claim until the lease runs out, then runs again (at least once, §7.1). A stop that doesn't wait for
+them all names those in the log.
 """
 
 import logging
 import queue
 import threading
 import time
+import uuid
 from collections import Counter
 from datetime import timedelta
 from typing import TYPE_CHECKING, Final
@@ -54,7 +56,8 @@ class Worker:
         self._stopping = threading.Event()
         self._ended = threading.Event()  # the claiming loop ended
         self._idle = threading.Condition()
-        self._busy = 0  # jobs claimed and not yet ended
+        # The jobs claimed and not yet ended, by id and attempt: one that outlives its lease may be claimed again.
+        self._running: dict[tuple[uuid.UUID, int], jobs.Claimed] = {}
         self._held = Counter[tuple[str, str]]()  # of those, the jobs of shares, by tenant and share
         self._todo: queue.SimpleQueue[jobs.Claimed | None] = queue.SimpleQueue()
         self._pool: list[threading.Thread] = []
@@ -111,10 +114,14 @@ class Worker:
             _log.info("the worker was interrupted: it waits for the jobs it runs")
             if thread.ident is None:  # it hasn't begun, and may never: there is no loop to wait for
                 self._ended.set()
-            return self.stop(drain)
+            try:
+                return self.stop(drain)
+            except BaseException:  # another stop, which waits for nothing more
+                self._say_left()
+                raise
         if ends and not isinstance(ends[0], KeyboardInterrupt):
             raise ends[0]
-        return self._drain(drain)
+        return self._finish(drain)
 
     def stop(self, timeout: float | None) -> bool:
         """Claim nothing more, and wait up to `timeout` seconds (None: as long as it takes) for the jobs the pool
@@ -123,7 +130,24 @@ class Worker:
         self._stopping.set()
         self._wake.set()
         self._ended.wait(timeout)  # a claim under way hands its jobs to the pool first
-        return self._drain(None if deadline is None else max(0.0, deadline - time.monotonic()))
+        return self._finish(None if deadline is None else max(0.0, deadline - time.monotonic()))
+
+    def _finish(self, timeout: float | None) -> bool:
+        finished = self._drain(timeout)
+        if not finished:
+            self._say_left()
+        return finished
+
+    def _say_left(self) -> None:
+        """Name the jobs that still run, which end with the process if it ends now. Without the lock: the stop that
+        came may have broken off a wait for it."""
+        left = [f"{job.kind} {job.id}" for job in list(self._running.values())]
+        if left:
+            _log.warning(
+                "the worker stopped while %d of its jobs still ran: %s; one the process's end cuts short runs again "
+                "within %g minutes",
+                len(left), ", ".join(left), jobs.LEASE.total_seconds() / 60,
+            )  # fmt: skip
 
     def _loop(self) -> None:
         remove = self._scheduler.db.add_jobs_listener(self._wake.set)
@@ -152,7 +176,7 @@ class Worker:
 
     def _claim(self) -> None:
         with self._idle:
-            free = self._size - self._busy
+            free = self._size - len(self._running)
             held = dict(self._held)
         if free <= 0 or self._stopping.is_set():
             return
@@ -168,8 +192,8 @@ class Worker:
             return
         self._fine("could not claim jobs")
         with self._idle:
-            self._busy += len(claimed)
             for job in claimed:
+                self._running[job.id, job.attempt] = job
                 if (share := self._share(job)) is not None:
                     self._held[share] += 1
         for job in claimed:
@@ -242,7 +266,7 @@ class Worker:
                 _log.exception("the worker could not record how job %s went; it runs again after its lease", job.id)
             finally:
                 with self._idle:
-                    self._busy -= 1
+                    del self._running[job.id, job.attempt]
                     if (share := self._share(job)) is not None:
                         self._held[share] -= 1
                         if self._held[share] <= 0:
@@ -252,7 +276,7 @@ class Worker:
 
     def _drain(self, timeout: float | None) -> bool:
         with self._idle:
-            return self._idle.wait_for(lambda: self._busy == 0, timeout)
+            return self._idle.wait_for(lambda: not self._running, timeout)
 
     def _trouble(self, what: str) -> None:
         """Log a failure (a database that's gone, mostly): with its traceback the first time in a row, then quietly."""

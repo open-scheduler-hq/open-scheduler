@@ -21,6 +21,7 @@ from open_scheduler.plugins import Plugins
 from open_scheduler.schemas import WebhookIn, WorkspaceIn
 from open_scheduler.service import Scheduler, jobs, worker
 from open_scheduler.service.context import Context
+from open_scheduler.stopping import stops_raise
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, Job, WebhookAttempt
 
@@ -82,6 +83,12 @@ def threads() -> set[threading.Thread]:
 def statuses(db: Database) -> list[str]:
     with db.session("any") as s:
         return list(s.scalars(select(Job.status).order_by(Job.created_at)))
+
+
+def job_names(db: Database) -> list[str]:
+    """Each job as the worker's log names it: its kind and id."""
+    with db.session("any") as s:
+        return [f"{job.kind} {job.id}" for job in s.scalars(select(Job).order_by(Job.created_at))]
 
 
 def test_the_worker_runs_a_job_as_soon_as_a_write_here_queues_it(scheduler: Scheduler, kind: Kind) -> None:
@@ -272,13 +279,54 @@ def test_stop_waits_for_the_running_jobs_and_claims_nothing_more(scheduler: Sche
     assert scheduler.stop_worker() is True  # none runs
 
 
-def test_stop_returns_once_the_running_jobs_finish(scheduler: Scheduler, kind: Kind) -> None:
+def test_a_stop_that_leaves_a_running_job_names_it(
+    scheduler: Scheduler, kind: Kind, caplog: pytest.LogCaptureFixture
+) -> None:
+    scheduler.start_worker(poll_every=timedelta(milliseconds=50))
+    queue(scheduler.db, n=1, block=True)
+    assert kind.started.wait(5)
+    assert scheduler.stop_worker(timeout=0.1) is False
+    kind.release.set()
+    [said] = [record for record in caplog.records if "still ran" in record.message]
+    assert said.levelname == "WARNING"
+    assert f"1 of its jobs still ran: {job_names(scheduler.db)[0]};" in said.message
+    assert "within 5 minutes" in said.message
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no signal can be sent to one thread there")
+def test_a_second_stop_names_the_jobs_it_no_longer_waits_for(
+    scheduler: Scheduler, kind: Kind, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    main = threading.main_thread().ident
+    assert main is not None
+
+    def stop_twice() -> None:
+        assert kind.started.wait(5)
+        signal.pthread_kill(main, signal.SIGINT)
+        eventually(lambda: "waits for the jobs it runs" in caplog.text)
+        signal.pthread_kill(main, signal.SIGINT)
+
+    queue(scheduler.db, n=1, block=True)
+    try:
+        with pytest.raises(KeyboardInterrupt), stops_raise():  # as the commands take their stops
+            threading.Thread(target=stop_twice, daemon=True).start()
+            scheduler.run_worker(poll_every=LONG, drain=20)
+    finally:
+        kind.release.set()
+    assert f"1 of its jobs still ran: {job_names(scheduler.db)[0]};" in caplog.text
+
+
+def test_stop_returns_once_the_running_jobs_finish(
+    scheduler: Scheduler, kind: Kind, caplog: pytest.LogCaptureFixture
+) -> None:
     scheduler.start_worker(poll_every=timedelta(milliseconds=50))
     queue(scheduler.db, n=1, block=True)
     assert kind.started.wait(5)
     threading.Timer(0.2, kind.release.set).start()
     assert scheduler.stop_worker(timeout=10) is True
     assert statuses(scheduler.db) == ["done"]
+    assert "still ran" not in caplog.text
 
 
 def test_the_worker_prunes_events_jobs_and_attempts_when_it_starts(db: Database, kind: Kind) -> None:
