@@ -75,6 +75,7 @@ const SHOWS = ['calendar', 'timeline'] as const;
 type RoomsShow = (typeof SHOWS)[number];
 
 export interface Room extends BookItem, PlanItem {
+  activeUntil: string | null;
   /** Whether it can be booked today: the page's list has those. */
   offered: boolean;
   /** Its site (a top group of the tree); null when it is in none. */
@@ -271,8 +272,9 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; tod
     const asked = { workspace: props.workspace, id, bookingType, step: step(room), calendar };
     const hour = await nextHour(library, asked, data.zone, date > today ? date : null);
     opening.current = false;
-    refusals.say(null);
-    setBooking({ room, ...hour, editTimes: true });
+    const refused = refusalOf(id, hour.end);
+    refusals.say(refused);
+    if (!refused) setBooking({ room, ...hour, editTimes: true });
   };
   const viewChanged = (event: CustomEvent<Moved>) => {
     const next = followed({ view, date }, event.detail, VIEWS, show === 'timeline' ? data.zone : null);

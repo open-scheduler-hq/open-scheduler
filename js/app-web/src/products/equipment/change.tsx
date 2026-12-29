@@ -30,6 +30,7 @@ import {
   DayAndTimes,
   InEquipmentZone,
   MAX_NOTE,
+  refusedBy,
   StartAndEnd,
   spanOf,
   spanText,
@@ -41,6 +42,7 @@ import {
   wrongTimes,
 } from './book';
 import { type EquipmentData, useEquipment } from './data';
+import { lastDayOf, pastLastDay } from './not-offered';
 import { CountField } from './parts';
 
 /** Whether there is something to change, and the form can show all of `booking`: one item, on its own. */
@@ -126,7 +128,10 @@ function ChangeForm(props: ChangeProps) {
         )
       : null;
   const differs = patch !== null && Object.keys(patch).length > 0;
-  const asked = patch && withoutNote(patch);
+  // One that is there stays as long as it was, past the item's last day too, but ends no later (not-offered.ts).
+  const later = end !== null && Date.parse(end) > Date.parse(booking.end);
+  const over = patch && later ? pastLastDay(item, lastDayOf(end, zone), tag) : null;
+  const asked = over ? null : patch && withoutNote(patch);
   const asks = asked !== null && Object.keys(asked).length > 0;
   const need = item.capacity > 1 ? amount : item.capacity;
   const { check, requested, notBack, refused } = useItemCheck(
@@ -141,6 +146,7 @@ function ChangeForm(props: ChangeProps) {
       throw formProblem([{ path: ['amount'], code: 'app.equipment.book.amountNeeded' }]);
     }
     if (!differs) return;
+    if (over) throw new ApiProblem(over);
     let made: Booking;
     try {
       made = await unwrap(
@@ -217,7 +223,7 @@ function ChangeForm(props: ChangeProps) {
         onChange={(event) => setNote(event.target.value)}
       />
       <CheckLines
-        check={check}
+        check={over ? refusedBy(over) : check}
         // One that waited before still does: nothing new to say.
         requested={requested && booking.status !== 'requested'}
         approval={t('app.equipment.change.approval')}
@@ -241,8 +247,8 @@ export function ChangeOf(props: Omit<ChangeProps, 'item'>) {
     [library, id],
   );
   if (!read.data) return <FirstRead title={t('app.equipment.change.title')} read={read} onClose={props.onClose} />;
-  const { name, resource_type_id: category, capacity } = read.data;
-  return <ChangeDialog {...props} booking={booking} item={{ id, name, category, capacity }} />;
+  const { name, resource_type_id: category, capacity, active_until: activeUntil = null } = read.data;
+  return <ChangeDialog {...props} booking={booking} item={{ id, name, category, capacity, activeUntil }} />;
 }
 
 /** "Change" on a booking's own page. What the form needs is read when it's pressed: most only read the page. */

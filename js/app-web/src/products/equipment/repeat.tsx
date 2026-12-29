@@ -4,8 +4,8 @@
  * its times: how many there are, and which of them can't be booked, by reason.
  *
  * - "Until" begins eight weeks on, and follows the day until the person picks one. It goes no further than the item may
- *   be booked ahead (its own limit, else its category's), nor than a series may go; the server still decides. Where not
- *   even the next day can be booked, `repeatEnds` is null and nothing repeats.
+ *   be booked ahead (its own limit, else its category's), nor than its last day, nor than a series may go; the server
+ *   still decides. Where not even the next day can be booked, `repeatEnds` is null and nothing repeats.
  * - What the server would leave out unsaid is said at "Repeat": "Every weekday" from a weekend begins on the Monday
  *   after (`firstTime`), and "Every month" from the 31st skips the months without one.
  * - The dry run asks to leave out what isn't possible (`skip`), so its answer tells all of it at once.
@@ -93,7 +93,12 @@ function skipsMonths(day: string, until: string): boolean {
 export function repeatEnds(
   choice: RepeatChoice,
   picked: Span,
-  of: { category: EquipmentCategory; item: string; zone: string; now: number },
+  of: {
+    category: EquipmentCategory;
+    item: { id: string; activeUntil?: string | null };
+    zone: string;
+    now: number;
+  },
 ): { first: string; last: string } | null {
   const span = firstTime(choice, picked, of.zone);
   const { day, time } = localOf(span.start, of.zone);
@@ -101,8 +106,8 @@ export function repeatEnds(
   if (over > day) return null;
   const days = MOST_DAYS[choice];
   const most = days === undefined ? dayAfter(day, MOST_YEARS, 'years') : dayAfter(day, days, 'days');
-  const ahead = lastAhead(of.category, of.item, time, of.zone, of.now);
-  const last = ahead !== null && ahead < most ? ahead : most;
+  const ahead = lastAhead(of.category, of.item.id, time, of.zone, of.now);
+  const [last = most] = [most, ahead ?? most, of.item.activeUntil ?? most].sort();
   if (last <= day) return null;
   const [first = last] = [dayAfter(day, FIRST_WEEKS, 'weeks'), last].sort();
   return { first, last };

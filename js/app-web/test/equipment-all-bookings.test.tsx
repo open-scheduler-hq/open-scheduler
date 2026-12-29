@@ -549,6 +549,15 @@ describe('a booking dropped on the row of an item that takes no new bookings', (
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('is kept in its own row from ending later than it did, past a retired item’s last day', async () => {
+    renderApp(PAGE, world());
+    await timeline();
+    const old = { resources: [{ resource_id: 'r-old', amount: 1 }] }; // on Monday, for an hour
+    expect(letsMove(seen.props, ['2027-03-22T09:00:00Z', '2027-03-22T11:00:00Z'], null, old)).toBe(false);
+    expect(await alert()).toBe('Old microscope takes no bookings after Jun 30, 2026: it is no longer offered then.');
+    expect(letsMove(seen.props, ['2027-03-22T09:00:00Z', '2027-03-22T09:30:00Z'], null, old)).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('a booking', () => {

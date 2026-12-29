@@ -53,7 +53,7 @@ import { formatWhen } from '../../ui/when';
 import { personOf, useVisitors, type Visitors } from '../../visitors/people';
 import type { Shell } from '../shell-data';
 import { instantOf, localOf } from '../times';
-import { BookDialog, InEquipmentZone, type SeriesMade, spanOf, startMoved, type Times } from './book';
+import { BookDialog, type BookItem, InEquipmentZone, type SeriesMade, spanOf, startMoved, type Times } from './book';
 import { Booked } from './booked';
 import { BookingLinkDialog } from './booking-links';
 import { type EquipmentCategory, type EquipmentData, linkedDay, readEquipment } from './data';
@@ -300,7 +300,7 @@ function ItemNow(props: Parameters<typeof ItemPage>[0] & { read: ItemRead }) {
           data={data}
           category={category}
           calendar={resource.calendar_id ?? category.calendarId}
-          item={{ id: resource.id, name: resource.name, category: category.id, capacity }}
+          item={{ id: resource.id, name: resource.name, category: category.id, capacity, activeUntil: lastDay }}
           onBooked={props.onChanged}
         />
       )}
@@ -387,7 +387,7 @@ function BookWhenOpen(
 function BookIt(props: {
   data: EquipmentData;
   category: EquipmentCategory;
-  item: { id: string; name: string; category: string; capacity: number };
+  item: BookItem;
   /** The day the address names, when it is one to come; else null. */
   day: string | null;
   /** The item's opening hours, from that day or now on. */

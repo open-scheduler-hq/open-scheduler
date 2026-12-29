@@ -569,6 +569,38 @@ describe('the timeline', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it.each(['timeline', 'calendar'])(
+    'refuses to end a booking of a room later than it did, past the room’s last day: longer or moved, on the %s',
+    async (show) => {
+      renderApp(`/o/a/equipment/calendar?show=${show}&room=r-lovelace`, world(HALLS_ARCHIVED));
+      await screen.findByTestId(show);
+      const moves = (resource: string, was: [string, string], to: [string, string]) =>
+        letsMove(seen.props, to, null, {
+          booking_type_id: ROOMS.id,
+          resources: [{ resource_id: resource, amount: 1 }],
+          start: was[0],
+          end: was[1],
+        });
+      const alert = () => screen.queryByRole('alert')?.textContent ?? null;
+      // New Year's Eve is Lovelace's last day, to midnight in Berlin.
+      const eve = '2027-12-31T';
+      const evening: [string, string] = [`${eve}19:00:00Z`, `${eve}21:00:00Z`];
+      expect(moves('r-lovelace', evening, [`${eve}19:00:00Z`, `${eve}23:00:00Z`])).toBe(true);
+      expect(moves('r-lovelace', evening, [`${eve}19:00:00Z`, `${eve}23:30:00Z`])).toBe(false);
+      expect(alert()).toBe('Lovelace takes no bookings after Dec 31, 2027: it is no longer offered then.');
+      expect(moves('r-lovelace', evening, ['2028-01-03T19:00:00Z', '2028-01-03T21:00:00Z'])).toBe(false);
+      // What was booked past it before can end earlier, and begin at another time: that sorts it out.
+      const over: [string, string] = [`${eve}19:00:00Z`, '2028-01-05T12:00:00Z'];
+      expect(moves('r-lovelace', over, [`${eve}19:00:00Z`, '2028-01-04T12:00:00Z'])).toBe(true);
+      expect(alert()).toBeNull();
+      expect(moves('r-lovelace', over, ['2028-01-03T08:00:00Z', '2028-01-05T12:00:00Z'])).toBe(true);
+      expect(moves('r-gone', evening, ['2027-12-30T19:00:00Z', '2027-12-30T21:00:00Z'])).toBe(true);
+      expect(moves('r-gone', evening, [`${eve}19:00:00Z`, `${eve}21:15:00Z`])).toBe(false);
+      // An archived category has no last day: what is booked there moves as it did.
+      expect(moves('r-hall', evening, ['2028-01-03T19:00:00Z', '2028-01-03T21:00:00Z'])).toBe(true);
+    },
+  );
+
   it('takes back what it refused with what it was of: another view, another room', async () => {
     renderApp('/o/a/equipment/calendar?show=timeline', world());
     await timeline();
@@ -917,6 +949,23 @@ describe('a booking on Rooms', () => {
     expect(seen.opened).toEqual([]);
   });
 
+  it('of one’s own ends no later in the form either, past the room’s last day', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/calendar?show=timeline', api);
+    await timeline();
+    const mine = { booking_type_id: ROOMS.id, resources: [{ resource_id: 'r-gone', amount: 1 }] };
+    press('onBookingClick', equipmentBooking(mine)); // Mar 22, 10:00 to 11:00 in Berlin
+    const dialog = within(await screen.findByRole('dialog', { name: 'Change booking' }));
+    fireEvent.change(dialog.getByLabelText('To'), { target: { value: '12:00' } });
+    const said = 'Gone room takes no bookings after Jun 30, 2026: it is no longer offered then.';
+    await waitFor(() => expect(dialog.getByRole('status').textContent).toBe(said));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    expect((await dialog.findByRole('alert')).textContent).toBe(said);
+    expect(api.requests.filter(({ method }) => method === 'PATCH')).toEqual([]);
+    fireEvent.change(dialog.getByLabelText('To'), { target: { value: '10:30' } });
+    await waitFor(() => expect(dialog.getByRole('status').textContent).not.toContain(said));
+  });
+
   it('is read again once changed, and the page says so', async () => {
     renderApp('/o/a/equipment/calendar', world(patching()));
     await calendar();
@@ -1116,6 +1165,46 @@ describe('booking a room', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect((dialog.getByLabelText('Day') as HTMLInputElement).value).toBe('2027-03-22');
     expect((dialog.getByLabelText('From') as HTMLInputElement).value).toBe('09:00');
+  });
+
+  it('“Book” refuses a day past the room’s last one, as a time drawn there, and forgets that when it opens', async () => {
+    const view = renderApp('/o/a/equipment/calendar?view=day&date=2028-01-03&room=r-lovelace', world());
+    await calendar();
+    const book = () => fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+    book();
+    const said = 'Lovelace takes no bookings after Dec 31, 2027: it is no longer offered then.';
+    expect((await screen.findByRole('alert')).textContent).toBe(said);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' })); // Jan 2
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(view.location()).toContain('date=2027-12-31'));
+    book();
+    expect(await screen.findByRole('dialog', { name: 'Book Lovelace' })).toBeTruthy();
+    expect(screen.queryByRole('alert', { hidden: true })).toBeNull();
+  });
+
+  it('refuses in the dialog too to go past the room’s last day, once or by repeating', async () => {
+    const api = world();
+    renderApp('/o/a/equipment/calendar?view=day&date=2027-12-20&room=r-lovelace', api);
+    await calendar();
+    fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Book Lovelace' }));
+    const said = 'Lovelace takes no bookings after Dec 31, 2027: it is no longer offered then.';
+    fireEvent.change(dialog.getByLabelText('Repeat'), { target: { value: 'weekly' } });
+    const until = dialog.getByLabelText('Until') as HTMLInputElement;
+    expect([until.value, until.max]).toEqual(['2027-12-31', '2027-12-31']);
+    fireEvent.change(until, { target: { value: '2028-01-10' } });
+    expect(await dialog.findByText(said)).toBeTruthy();
+    fireEvent.change(dialog.getByLabelText('Repeat'), { target: { value: 'none' } });
+    await waitFor(() => expect(dialog.queryByText(said)).toBeNull());
+
+    fireEvent.change(dialog.getByLabelText('Day'), { target: { value: '2028-01-03' } });
+    expect(await dialog.findByText(said)).toBeTruthy();
+    const before = bookings(api).length;
+    fireEvent.click(dialog.getByRole('button', { name: 'Book' }));
+    expect((await dialog.findByRole('alert')).textContent).toBe(said);
+    expect(bookings(api)).toHaveLength(before); // neither checked nor sent
   });
 
   it('reloads the calendar once booked, and says so', async () => {

@@ -782,7 +782,8 @@ function Describe(props: {
       refused(name, reason ?? t('app.equipment.book.noCategory'));
       return;
     }
-    const item: BookItem = { id: resource.id, name, category: category.id, capacity };
+    const activeUntil = resource.active_until ?? null;
+    const item: BookItem = { id: resource.id, name, category: category.id, capacity, activeUntil };
     // How many the description says (now the address's too), else one.
     const amount = written.amount ? Number(written.amount) : 1;
     const note = draft.description ?? '';

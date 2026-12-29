@@ -62,6 +62,7 @@ import { type BookingIn, type Check, type DryRun, useCheck, useSeriesCheck, with
 import { instantOf, localOf, movedAlong } from '../times';
 import type { EquipmentCategory, EquipmentData } from './data';
 import { DayAndTime } from './day-and-time';
+import { lastDayOf, pastLastDay } from './not-offered';
 import { CountField, ItemPicture, PlaceLine, toneOf } from './parts';
 import { PersonSearch } from './person-search';
 import {
@@ -86,6 +87,8 @@ export interface BookItem {
   /** Its category's id (its resource type). */
   category: string;
   capacity: number;
+  /** The last day it can be booked, in Equipment's zone; null: always; undefined where the page doesn't know. */
+  activeUntil?: string | null;
 }
 
 /** What the dialog shows of an item beside its name, when the page has it. */
@@ -394,6 +397,9 @@ function useOutOfService(id: string, taken: boolean): { out: OutOfService[] | nu
   return { out, reading: taken && out === null && read.problem === null };
 }
 
+/** What a form shows when `problem` is known without asking the server. */
+export const refusedBy = (problem: Problem): Check => ({ answer: null, problem, checking: false });
+
 /** What the server's dry run says of `item` as a form changes, in Equipment's words. */
 export interface ItemCheck {
   /** With "already booked" said as "out of service then" where that is why. */
@@ -518,7 +524,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   const whole = useRef({ start: props.start, end: props.end });
   if (start !== null && end !== null && timesOk) whole.current = { start, end };
   const endsOf = (one: RepeatChoice) =>
-    category && repeatEnds(one, whole.current, { category, item: item.id, zone: data.zone, now: Date.now() });
+    category && repeatEnds(one, whole.current, { category, item, zone: data.zone, now: Date.now() });
   const choices = CHOICES.filter(endsOf);
   const choice = choices.includes(chosen) ? chosen : 'none';
   const ends = endsOf(choice);
@@ -530,10 +536,15 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
 
   const body =
     category && amountOk && timesOk ? bookingBody(category, item, firstSpan, amount, note, person?.id ?? null) : null;
+  // Past the item's last day nothing is asked of the server, which would book it (not-offered.ts).
+  const over = body && pastLastDay(item, repeats ? until : lastDayOf(firstSpan.end, data.zone), tag);
   const [round, setRound] = useState(0);
-  const asked = body && withoutNote(body);
+  const asked = over ? null : body && withoutNote(body);
   const seriesBody = body && repeats && rule !== null && !untilWrong ? { ...body, rule } : null;
-  const series = useSeriesCheck(seriesBody && { ...withoutNote(seriesBody), on_conflict: 'skip' }, round);
+  const series = useSeriesCheck(
+    seriesBody && !over ? { ...withoutNote(seriesBody), on_conflict: 'skip' } : null,
+    round,
+  );
 
   const single = useItemCheck(item, { body: repeats ? null : asked, start, end, need }, props.onRefused);
   const refusals = repeats ? refusedCodes(series.problem) : single.refusals;
@@ -577,6 +588,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
     if (wrong.length > 0) throw formProblem(wrong);
     if (forNeeded) throw formProblem([{ path: ['booked_for'], code: 'app.equipment.book.chooseFor' }]);
     if (!body) throw formProblem([{ path: ['amount'], code: 'app.equipment.book.amountNeeded' }]);
+    if (over) throw new ApiProblem(over);
     if (repeats) return submitSeries();
     let made: Booking;
     try {
@@ -682,10 +694,15 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             value={note}
             onChange={(event) => setNote(event.target.value)}
           />
-          {repeats ? (
+          {repeats && !over ? (
             <SeriesLines check={series} notBack={single.notBack} name={item.name} />
           ) : (
-            <CheckLines check={single.check} requested={requested} notBack={single.notBack} name={item.name} />
+            <CheckLines
+              check={over ? refusedBy(over) : single.check}
+              requested={requested}
+              notBack={single.notBack}
+              name={item.name}
+            />
           )}
         </>
       )}
