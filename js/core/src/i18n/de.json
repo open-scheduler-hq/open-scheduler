@@ -136,6 +136,7 @@
   "ui.group.expand_all": "Alle aufklappen",
   "ui.group.collapse_all": "Alle zuklappen",
   "ui.nav.week_title": "Woche {week}, {year}",
+  "ui.nav.week_header": "KW {week} · {month}",
   "ui.group.no_value": "Ohne {label}",
   "ui.group_not_bookable": "Eine Gruppe kann nicht gebucht werden. Verwenden Sie eine ihrer Ressourcen.",
   "ui.close": "Schließen",

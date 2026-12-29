@@ -11,6 +11,7 @@ import {
   periodTitle,
   step,
   visibleRange,
+  weekHeader,
   weekNumber,
   withPeriod,
 } from '../src/range';
@@ -244,6 +245,17 @@ describe('periodTitle', () => {
     expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 0), en)).toBe('Week 52, 2026');
     expect(periodTitle('week', visibleRange('week', day(2026, 12, 29), 1), de)).toBe('Woche 53, 2026'); // ISO
     expect(periodTitle('week', visibleRange('week', day(2027, 1, 3), 0), en)).toBe('Week 1, 2027'); // Sun 3 – Sat 9
+  });
+});
+
+describe('weekHeader', () => {
+  it('names a week by its number and the month it begins in, in the element’s language', () => {
+    const [en, de] = [createTranslator('en'), createTranslator('de')];
+    expect(weekHeader(day(2026, 12, 27), en)).toBe('Week 52 · Dec 2026');
+    expect(weekHeader(day(2027, 1, 3), en)).toBe('Week 1 · Jan 2027');
+    expect(weekHeader(day(2026, 12, 28), de)).toBe('KW 53 · Dez. 2026'); // to 3 January
+    expect(weekHeader(day(2027, 1, 4), de)).toBe('KW 1 · Jan. 2027');
+    expect(weekHeader(day(2027, 3, 1), de)).toBe('KW 9 · März 2027');
   });
 });
 

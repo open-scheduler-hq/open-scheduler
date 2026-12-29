@@ -183,7 +183,9 @@ test('the week and month views move by a week and a month, and the title follows
   await open(page, 'locale=en&view=week&date=2026-12-16');
   await expect(title(page)).toHaveText('Week 50, 2026');
   // The title numbers the week as the time axis's header does, from the locale's first day of the week.
-  const headerWeek = page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: /w\.\s?50\b/ });
+  const headerWeek = page
+    .locator('os-timeline .b-sch-header-time-axis-cell')
+    .filter({ hasText: /^Week 50 · Dec 2026$/ });
   await expect(headerWeek.first()).toBeVisible();
   await control(page, 'forward').click();
   await expect(title(page)).toHaveText('Week 51, 2026');
@@ -856,9 +858,13 @@ test('the month and the week that begin on screen are named where they begin', a
   await expect(names.filter({ hasText: /^December 2026$/ })).toBeInViewport({ ratio: 1 });
   await expect(names.filter({ hasText: /^January 2027$/ })).toBeInViewport({ ratio: 1 });
   await control(page, 'view').selectOption('week');
-  await expect(names.filter({ hasText: /^w\.52 Dec 2026$/ })).toBeInViewport({ ratio: 1 });
+  await expect(names.filter({ hasText: /^Week 52 · Dec 2026$/ })).toBeInViewport({ ratio: 1 });
   await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
     node.scrollLeft += 200; // the next week begins on Sunday
   });
-  await expect(names.filter({ hasText: /^w\.01 Jan 2027$/ })).toBeInViewport({ ratio: 1 });
+  await expect(names.filter({ hasText: /^Week 1 · Jan 2027$/ })).toBeInViewport({ ratio: 1 });
+  // In German, where weeks start on Monday and week 53 goes on to 3 January: Bryntum's own name said "Dez 2027" next.
+  await page.locator('#locale').selectOption('de');
+  await expect(names.filter({ hasText: /^KW 53 · Dez\.? 2026$/ })).toBeInViewport({ ratio: 1 });
+  await expect(names.filter({ hasText: /^KW 1 · Jan\.? 2027$/ })).toBeAttached();
 });
