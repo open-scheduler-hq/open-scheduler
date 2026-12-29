@@ -26,7 +26,7 @@ from . import codes
 from .clock import Clock
 from .errors import AppError
 from .settings import AppSettings
-from .storage import SessionRow, UserRow, writing
+from .storage import SessionRow, UserRow, noting
 
 if TYPE_CHECKING:
     from .second_factor import Checked
@@ -214,7 +214,8 @@ def seen(database: Database, row: SessionRow, *, clock: Clock) -> int:
     now = clock.now()
     if now - row.last_seen_at < SEEN_EVERY:
         return 0
-    with writing(database) as s:
+
+    def note(s: Session) -> int:
         result = s.execute(
             update(SessionRow)
             .where(SessionRow.id == row.id, SessionRow.last_seen_at <= now - SEEN_EVERY)
@@ -223,9 +224,13 @@ def seen(database: Database, row: SessionRow, *, clock: Clock) -> int:
         )
         return cast("CursorResult[Any]", result).rowcount
 
+    return noting(database, note)
 
-def end_session(s: Session, row_id: uuid.UUID) -> None:
-    s.execute(delete(SessionRow).where(SessionRow.id == row_id).execution_options(synchronize_session=False))
+
+def end_session(s: Session, row_id: uuid.UUID) -> int:
+    """End the session; how many rows went (0 or 1)."""
+    result = s.execute(delete(SessionRow).where(SessionRow.id == row_id).execution_options(synchronize_session=False))
+    return cast("CursorResult[Any]", result).rowcount
 
 
 def end_sessions(s: Session, user_id: uuid.UUID, *, except_id: uuid.UUID | None = None, clock: Clock) -> int:

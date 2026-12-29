@@ -2,12 +2,13 @@
 library's tenant filter, so these are plain SQLAlchemy sessions; `writing` takes the database's write lock first,
 as the library's writes do, so two writers on SQLite never deadlock."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from sqlalchemy.orm import Session
 
 from open_scheduler.storage import Database
+from open_scheduler.storage.db import database_busy
 
 from .history import APP_HISTORY, VERSION_TABLE, schema_diff
 from .models import (
@@ -54,6 +55,7 @@ __all__ = [
     "SettingRow",
     "ThrottleRow",
     "UserRow",
+    "noting",
     "open_database",
     "reading",
     "schema_diff",
@@ -74,6 +76,19 @@ def writing(database: Database) -> Generator[Session]:
     with database.system_write() as connection, Session(bind=connection, expire_on_commit=False) as s:
         yield s
         s.flush()
+
+
+def noting(database: Database, work: Callable[[Session], int]) -> int:
+    """What a request writes in passing (its session was used, an ended one goes), in a write of its own; how many
+    rows `work` wrote. It never holds the request up: while another write has SQLite's one write lock, such as a large
+    import, nothing is written and a later request does it."""
+    try:
+        with database.system_write(wait=False) as connection, Session(bind=connection) as s:
+            return work(s)
+    except Exception as error:
+        if not database_busy(error):
+            raise
+        return 0
 
 
 @contextmanager

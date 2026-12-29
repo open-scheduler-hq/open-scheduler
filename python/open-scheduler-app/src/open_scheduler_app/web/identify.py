@@ -46,7 +46,7 @@ from ..organizations import group_ids, memberships
 from ..second_factor import has_second_factor
 from ..sessions import cookie_name, end_session, ended, lookup, seen
 from ..settings import AppSettings
-from ..storage import MembershipRow, OrganizationRow, SessionRow, UserRow, reading, writing
+from ..storage import MembershipRow, OrganizationRow, SessionRow, UserRow, noting, reading
 from ..tokens import MCP_READ_ONLY_POSTS, TOKEN_ROUTES, find_token, token_used
 
 __all__ = ["ORGANIZATION_HEADER", "Caller", "Identify", "caller_of", "remember_caller"]
@@ -268,8 +268,8 @@ class Identify:
                 if found.caller.organization_id is not None:
                     asked = self._asked(s, found.caller.organization_id, user, row)
         if found is None:
-            with writing(self.database) as s:
-                end_session(s, row.id)
+            ended_row = row.id
+            noting(self.database, lambda s: end_session(s, ended_row))
             return None
         seen(self.database, row, clock=self.clock)
         caller = self._marked(found.caller, asked)

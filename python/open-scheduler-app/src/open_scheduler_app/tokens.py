@@ -20,7 +20,7 @@ from .accounts import check_name
 from .clock import Clock
 from .errors import AppError, field_error
 from .org_settings import OrganizationSettings
-from .storage import ApiTokenRow, MembershipRow, UserRow, writing
+from .storage import ApiTokenRow, MembershipRow, UserRow, noting
 
 __all__ = [
     "MAX_TOKENS",
@@ -121,7 +121,8 @@ def token_used(database: Database, row: ApiTokenRow, *, clock: Clock) -> int:
     now = clock.now()
     if row.last_used_at is not None and now - row.last_used_at < USED_EVERY:
         return 0
-    with writing(database) as s:
+
+    def note(s: Session) -> int:
         result = s.execute(
             update(ApiTokenRow)
             .where(
@@ -132,6 +133,8 @@ def token_used(database: Database, row: ApiTokenRow, *, clock: Clock) -> int:
             .execution_options(synchronize_session=False)
         )
         return cast("CursorResult[Any]", result).rowcount
+
+    return noting(database, note)
 
 
 def revoke(s: Session, user_id: uuid.UUID, token_id: uuid.UUID) -> None:
