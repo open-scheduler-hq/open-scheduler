@@ -6,19 +6,25 @@ import threading
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from sqlalchemy import update
+from sqlalchemy.orm import Session
 
 from open_scheduler.engine.localtime import at, zone
+from open_scheduler.schemas import QuotaPatch
+from open_scheduler.service import SchedulerSession
 from open_scheduler.storage import Database
-from open_scheduler.storage.models import Booking, BookingSeries
+from open_scheduler.storage.models import Booking, BookingSeries, Resource
+from open_scheduler_products.planning import swap
 from open_scheduler_products.planning.swap import _Swap  # pyright: ignore[reportPrivateUsage]
 
 from .leave_helpers import activate_leave, types_of
 from .people_helpers import Place, place_at
 from .planning_helpers import API, Plan, activate_planning
+from .test_planning_capacity_concurrency import meanwhile
 
 NOW = datetime(2027, 3, 10, 8, tzinfo=UTC)  # a Wednesday
 BERLIN = zone("Europe/Berlin")
@@ -516,3 +522,38 @@ def test_two_swaps_at_once_move_each_allocation_once(team: Team, db: Database) -
     assert team.of(other) == []
     assert _spans(team.of(team.role)) == [(day("2027-06-01"), day("2027-06-12"))]
     assert team.held(crossing)[0] == [team.role]
+
+
+def test_a_swap_and_a_change_of_what_a_quota_counts_at_once_both_go_through(
+    team: Team, db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Such a change under Advanced holds the counting, then the quota's row. So does the swap, as a booking does."""
+    if db.dialect_name != "postgresql":
+        pytest.skip("PostgreSQL only: SQLite runs one write at a time")
+    plan, role = team.plan, uuid.UUID(team.role)
+    allocation = team.allocate(team.role, "2027-05-03", "2027-05-08")
+    body = {"workspace_id": plan.workspace, "name": "Hours", "unit": "hours", "per": "resource", "period": "month"}
+    limit = plan.call("POST", "/quotas", {**body, "booking_type_ids": [team.project], "allowance": 900}, status=201)
+    counted = [uuid.UUID(team.project), uuid.UUID(plan.project("Gemini"))]
+    lock = swap._lock  # pyright: ignore[reportPrivateUsage]
+
+    def has_quotas(_: Session) -> None: ...
+
+    gate = SimpleNamespace(has_quotas=has_quotas)  # where `meanwhile` stops the swap
+
+    def locking(s: Session, column: Any, ids: Any, *, key_share: bool) -> None:
+        if column is Resource.id:
+            gate.has_quotas(s)
+        lock(s, column, ids, key_share=key_share)
+
+    def swapping(session: SchedulerSession) -> Any:
+        return swap.swap_in(session, role, swap.SwapIn(person_id=uuid.UUID(team.anna)))
+
+    def counting(session: SchedulerSession) -> Any:
+        return session.quotas.update(uuid.UUID(limit["id"]), QuotaPatch(booking_type_ids=counted))
+
+    monkeypatch.setattr(swap, "_lock", locking)
+    outcomes = meanwhile(plan.place, monkeypatch, gate, swapping, counting, at="has_quotas")
+    assert outcomes["waited"] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
+    assert [str(id) for id in outcomes["people"].moved] == [allocation]
+    assert set(outcomes["other"].booking_type_ids) == set(counted)

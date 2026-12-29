@@ -662,12 +662,13 @@ class Quotas(_QuotaAccess):
                 s.execute(delete(model).where(model.quota_id == quota.id).execution_options(**_NO_SYNC))
             s.delete(quota)
 
-    def hold_counting(self, workspace_id: uuid.UUID) -> None:
+    def hold_counting(self, workspace_id: uuid.UUID, *, exclusive: bool = True) -> None:
         """Hold what the workspace's quotas count still until this write ends, for a plugin whose write reads that
-        before it changes it: bookings being written finish first, and later ones wait. Inside `write()`, before any
-        other quota of the workspace is written."""
+        before it changes it: bookings being written finish first, and later ones wait. Not `exclusive`: for one that
+        only changes bookings, which others may meanwhile. Inside `write()`, before any quota of the workspace is
+        locked or written."""
         with self._ctx.write() as s:
-            self._ctx.db.lock_quota_counting(s, workspace_id, exclusive=True)
+            self._ctx.db.lock_quota_counting(s, workspace_id, exclusive=exclusive)
 
     def tells_private(
         self, id: uuid.UUID, *, day: date | None = None, later: bool = False, subject: str | None = None

@@ -14,9 +14,9 @@ otherwise, as the web's swap does: what ended before it stays with the role, unt
 
 Only allocations to the plan's projects move. A refusal of any of them answers the core's problem, and nothing moves.
 The write takes the plan's lock first (`planner_check`), so two swaps take turns: the second finds what the first left.
-It then locks every row it changes in the core's order (series, bookings, quotas, resources), so the core's calls that
-follow, one after another, wait for nobody's lock while holding their own; each passes the version read with the
-list, so a change made meanwhile refuses the swap (409 `products.swap_stale`)."""
+It then locks every row it changes in the core's order (series, bookings, what the quotas count, quotas, resources), so
+the core's calls that follow, one after another, wait for nobody's lock while holding their own; each passes the
+version read with the list, so a change made meanwhile refuses the swap (409 `products.swap_stale`)."""
 
 import json
 import uuid
@@ -250,6 +250,7 @@ class _Swap:
         archived = select(BookingType.id).where(BookingType.id.in_(type_ids), BookingType.archived.is_(True))
         self.archived = set(s.scalars(archived))
         types = {str(id) for id in type_ids}
+        self.session.quotas.hold_counting(self.context.workspace_id, exclusive=False)
         quotas = s.scalars(select(Quota).where(Quota.workspace_id == self.context.workspace_id))
         _lock(
             s, Quota.id, [q.id for q in quotas if not q.prototype and types & set(q.counted_type_ids)], key_share=False
