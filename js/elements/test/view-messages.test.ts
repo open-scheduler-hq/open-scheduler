@@ -60,4 +60,13 @@ it('tells the page that a read worked, so that what it said of a failed one can 
   messages.back();
   messages.back();
   expect(told).toHaveLength(3);
+  // Out of date stays out of date, whatever else fails after it, until a read works.
+  messages.failed({ status: 0, code: 'network' } as unknown as Problem);
+  messages.failed({ status: 0, code: 'network' } as unknown as Problem, true);
+  messages.back();
+  expect(told).toHaveLength(3);
+  messages.loaded();
+  messages.failed({ status: 0, code: 'network' } as unknown as Problem, true);
+  messages.back();
+  expect(told).toHaveLength(5);
 });

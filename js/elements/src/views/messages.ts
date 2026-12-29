@@ -13,6 +13,8 @@ export class ViewMessages {
   readonly #translator: (type?: string) => Translator;
   /** The last read that failed was of what the view doesn't have: it's over once the reader is back at what it has. */
   #elsewhere = false;
+  /** What the view has couldn't be read again: it may be out of date, until a read works. */
+  #stale = false;
 
   /**
    * Puts the offline mark and the toasts into `root`, after what it holds; `element` sends the events. `translator`:
@@ -65,13 +67,14 @@ export class ViewMessages {
    * `elsewhere`: a load of what the view doesn't have, which leaves what it has as good as it was.
    */
   failed(problem: Problem, elsewhere = false): void {
-    this.#elsewhere = elsewhere;
+    if (!elsewhere) this.#stale = true;
+    this.#elsewhere = elsewhere && !this.#stale;
     this.#fail('os-error', problem);
   }
 
   /** The view has read what it shows: `os-loaded`, for a page that says a failed load itself. */
   loaded(): void {
-    this.#elsewhere = false;
+    this.#elsewhere = this.#stale = false;
     emit(this.#element, 'os-loaded', {});
   }
 

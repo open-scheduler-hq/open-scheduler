@@ -916,7 +916,7 @@ export class OsCalendar extends HTMLElement {
       this.#messages.back();
       return true;
     }
-    return this.#load(loadWindow(this.#view, visible));
+    return this.#load(loadWindow(this.#view, visible), visible);
   }
 
   /** The range Calendar shows now, before it told us. */
@@ -925,8 +925,11 @@ export class OsCalendar extends HTMLElement {
     return view?.startDate && view.endDate ? { start: view.startDate, end: view.endDate } : undefined;
   }
 
-  /** Whether the stores hold the window now: false when the load failed, or a newer load or a teardown won. */
-  async #load(window: Range): Promise<boolean> {
+  /**
+   * Whether the stores hold the window now, read for the days `visible` in it: false when the load failed, or a newer
+   * load or a teardown won.
+   */
+  async #load(window: Range, visible: Range): Promise<boolean> {
     const controller = this.#controller;
     const calendar = this.#calendar;
     if (!controller || !calendar) return false;
@@ -967,7 +970,8 @@ export class OsCalendar extends HTMLElement {
       if (token !== this.#loadToken) return false;
       if (!(error instanceof ProblemError)) console.error(error);
       const problem = error instanceof ProblemError ? error.problem : localProblem('unknown', 0);
-      this.#messages.failed(problem, !covers(this.#loaded, window));
+      // By the days shown: the window has more around them, which the view may never have had.
+      this.#messages.failed(problem, !covers(this.#loaded, visible));
       return false;
     }
   }

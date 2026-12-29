@@ -1333,7 +1333,7 @@ export class OsTimeline extends HTMLElement {
     // The view settles while its first load is on its way, which a slow answer turned into a second load of it all.
     if (kind === 'range' && this.#loading && covers(this.#loading.window, visible)) return this.#loading.done;
     const window = loadWindow(this.#view, visible); // the view shown, which the user may have picked
-    const loading = { window, done: this.#load(window) };
+    const loading = { window, done: this.#load(window, visible) };
     this.#loading = loading;
     try {
       return await loading.done;
@@ -1342,8 +1342,11 @@ export class OsTimeline extends HTMLElement {
     }
   }
 
-  /** Whether the stores hold the window now: false when the load failed, or a newer load or a teardown won. */
-  async #load(window: Range): Promise<boolean> {
+  /**
+   * Whether the stores hold the window now, read for the days `visible` in it: false when the load failed, or a newer
+   * load or a teardown won.
+   */
+  async #load(window: Range, visible: Range): Promise<boolean> {
     const controller = this.#controller;
     const scheduler = this.#scheduler;
     if (!controller || !scheduler) return false;
@@ -1387,7 +1390,8 @@ export class OsTimeline extends HTMLElement {
       if (token !== this.#loadToken) return false;
       if (!(error instanceof ProblemError)) console.error(error);
       const problem = error instanceof ProblemError ? error.problem : localProblem('unknown', 0);
-      this.#messages.failed(problem, !covers(this.#loaded, window));
+      // By the days shown: the window has more around them, which the view may never have had.
+      this.#messages.failed(problem, !covers(this.#loaded, visible));
       return false;
     }
   }

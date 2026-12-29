@@ -55,25 +55,37 @@ for (const { tag, path, query, read } of VIEWS) {
   });
 }
 
-for (const { tag, path, query, read } of VIEWS.slice(0, 2)) {
+// A day, for it's read with the two around it: a step to the next one reads nothing, and yet a read there would be of a
+// day more. So this doesn't depend on how many days a screen shows, nor on when a slow one knows.
+for (const { tag, path, read } of VIEWS.slice(0, 2)) {
   test(`<${tag}> tells that it has the days it's back at, after others couldn't be read`, async ({ page }) => {
     await listen(page);
-    await openPage(page, path, `locale=en&${query}`, 'Alice', tag);
+    await openPage(page, path, 'locale=en&view=day&date=2027-04-19', 'Alice', tag);
     await expect.poll(() => news(page, tag)).toContain('os-loaded');
     const reads = (url: URL) => url.pathname.endsWith(read);
     await page.route(reads, (route) => route.abort());
     const show = (date: string) =>
       page.locator(tag).evaluate((element, day) => element.setAttribute('date', day), date);
+    // A slow screen tells how many days it shows after the first try, and so tries again: a failure more.
+    const last = async () => (await news(page, tag)).at(-1);
     await show('2027-09-20');
-    await expect.poll(() => news(page, tag)).toEqual(['os-error']);
+    await expect.poll(last).toBe('os-error');
     await show('2027-04-19');
-    await expect.poll(() => news(page, tag)).toEqual(['os-loaded']);
+    await expect.poll(last).toBe('os-loaded');
 
     // What it has may be out of date once it couldn't be read again: looking around in it doesn't make up for that.
+    const look = async (date: string) => {
+      await show(date);
+      await page.waitForTimeout(500);
+      expect(await news(page, tag)).not.toContain('os-loaded');
+    };
+    await look('2027-04-20');
     await readAgain(page, tag);
     expect(await news(page, tag)).toEqual(['os-error']);
-    await show('2027-04-20');
-    await page.waitForTimeout(500);
-    expect(await news(page, tag)).toEqual([]);
+    await look('2027-04-19');
+    // Nor does coming back from days that couldn't be read either.
+    await show('2027-09-20');
+    await expect.poll(last).toBe('os-error');
+    await look('2027-04-19');
   });
 }
