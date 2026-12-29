@@ -40,6 +40,19 @@ describe('readOptions', () => {
     };
     expect(day('Pacific/Kiritimati', noon)).toEqual(new Date(2026, 11, 3));
     expect(day('America/New_York', night)).toEqual(new Date(2026, 11, 1));
+    // The workspace's zone, once a read has told it, where the page names none that is known.
+    const told = (attributes: Record<string, string>) => {
+      const read = readOptions(
+        reader({ 'api-base': '/s', workspace: 'w1', ...attributes }),
+        noon,
+        'Pacific/Kiritimati',
+      );
+      return 'options' in read ? read.options.date : null;
+    };
+    expect(told({})).toEqual(new Date(2026, 11, 3));
+    expect(told({ 'time-zone': 'Europe/Atlantis' })).toEqual(new Date(2026, 11, 3));
+    expect(told({ 'time-zone': 'America/New_York' })).toEqual(new Date(2026, 11, 2));
+    expect(told({ date: '2026-12-01' })).toEqual(new Date(2026, 11, 1));
     // The browser's own, for `local` and for a zone nobody knows.
     expect(day('local', TODAY)).toEqual(new Date(2026, 11, 2));
     expect(day('Europe/Atlantis', TODAY)).toEqual(new Date(2026, 11, 2));
@@ -218,6 +231,11 @@ describe('dayAsked', () => {
     expect(dayAsked({ date: monday, dateGiven: true }, { date: monday, dateGiven: true })).toBe(false);
     expect(dayAsked({ date: monday, dateGiven: false }, { date: tuesday, dateGiven: true })).toBe(true);
     expect(dayAsked({ date: monday, dateGiven: true }, { date: tuesday, dateGiven: false })).toBe(true);
+  });
+
+  it('is the day the page names where it named none before, today too: the view may have moved on by itself', () => {
+    expect(dayAsked({ date: monday, dateGiven: false }, { date: monday, dateGiven: true })).toBe(true);
+    expect(dayAsked({ date: monday, dateGiven: true }, { date: monday, dateGiven: false })).toBe(true);
   });
 
   it('is no new day that only the clock brought', () => {

@@ -1,5 +1,5 @@
 /** The attributes of `<os-timeline>` (spec §6.3, M2 spec §10.2), read into typed options with the documented defaults. */
-import { canonicalLocale, isZone, type UtilizationMode, wallClock } from '@open-scheduler/core';
+import { browserZone, canonicalLocale, displayZone, type UtilizationMode, wallClock } from '@open-scheduler/core';
 import { parseTheme, type Theme } from './theme';
 
 /** Extra request headers for a view's or a form's requests, e.g. `() => ({ Authorization: 'Bearer …' })`. */
@@ -109,22 +109,33 @@ export function parseDate(value: string | null, today: Date): Date {
   return namedDay(value) ?? new Date(today.getFullYear(), today.getMonth(), today.getDate());
 }
 
-/** The day the tag names, or else today: in its `time-zone`, or by the browser's clock where it names none. */
-export function readDay(read: (name: string) => string | null, now: Date): { date: Date; dateGiven: boolean } {
-  const zone = read('time-zone')?.trim() ?? '';
-  const today = isZone(zone) ? wallClock(now, zone) : now;
+/**
+ * The day the tag names, or else today in the zone shown: its `time-zone`, or the workspace's (`known`), which only a
+ * read tells; until then by the browser's clock.
+ */
+export function readDay(
+  read: (name: string) => string | null,
+  now: Date,
+  known: string = browserZone(),
+): { date: Date; dateGiven: boolean } {
+  const today = wallClock(now, displayZone(read('time-zone'), known));
   return { date: parseDate(read('date'), today), dateGiven: namedDay(read('date')) !== null };
 }
 
-/** Whether the page asks for another day than before. Without a `date`, only the clock moves the day: that asks nothing. */
+/**
+ * Whether the page asks for another day than before: it names another, names one at last, or takes its day away. Without
+ * a `date`, only the clock moves the day: that asks nothing.
+ */
 export function dayAsked(
   before: { date: Date; dateGiven: boolean },
   after: { date: Date; dateGiven: boolean },
 ): boolean {
-  return (before.dateGiven || after.dateGiven) && before.date.getTime() !== after.date.getTime();
+  if (!before.dateGiven && !after.dateGiven) return false;
+  return before.dateGiven !== after.dateGiven || before.date.getTime() !== after.date.getTime();
 }
 
-export function readOptions(read: (name: string) => string | null, today: Date = new Date()): ReadResult {
+/** `known`: the workspace's zone, once a read has told it. */
+export function readOptions(read: (name: string) => string | null, now: Date = new Date(), known?: string): ReadResult {
   const text = (name: string) => read(name)?.trim() ?? '';
   const missing = REQUIRED.filter((name) => text(name) === '');
   if (missing.length > 0) return { missing };
@@ -135,7 +146,7 @@ export function readOptions(read: (name: string) => string | null, today: Date =
       locale: parseLocale(read('locale')),
       theme: parseTheme(read('theme')),
       view: VIEWS.find((view) => view === text('view').toLowerCase()) ?? 'month',
-      ...readDay(read, today),
+      ...readDay(read, now, known),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
       timeZone: text('time-zone') || null,
       live: !['false', 'off'].includes(text('live').toLowerCase()),

@@ -761,6 +761,54 @@ test('without a date the timeline opens on today in the zone it shows, not in th
   await expect(title(page)).toHaveText('December 2027');
 });
 
+test('without a date, opening on today is no change of view for the page, and a day the page names later counts', async ({
+  page,
+}) => {
+  // Half past midnight on Wednesday in Berlin, the workspace's zone; still Tuesday in the browser's.
+  await page.clock.setFixedTime(new Date('2027-12-14T23:30:00Z'));
+  await page.addInitScript(() => {
+    // The demo page copies the day shown into the tag; a page need not.
+    const heard: unknown[] = [];
+    (window as unknown as { heard: unknown[] }).heard = heard;
+    const keep = (event: Event) => {
+      event.stopImmediatePropagation();
+      heard.push((event as CustomEvent).detail.date);
+    };
+    document.addEventListener('os-view-change', keep, true);
+  });
+  const heard = () => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+  const element = page.locator('os-timeline');
+  const name = (day: string) => element.evaluate((tag, date) => tag.setAttribute('date', date), day);
+  await open(page, 'locale=en&view=day');
+  await expect(title(page)).toHaveText('Wednesday, December 15, 2027');
+  await page.waitForTimeout(500); // the event would come 200 ms after the last move
+  expect(await heard()).toEqual([]);
+  // The browser's day, which the element had opened on before it knew the zone.
+  await name('2027-12-14');
+  await expect(title(page)).toHaveText('Tuesday, December 14, 2027');
+  await element.evaluate((tag) => tag.removeAttribute('date'));
+  await expect(title(page)).toHaveText('Wednesday, December 15, 2027');
+  await expect.poll(heard).toEqual(['2027-12-15']);
+
+  // Named while the first read is on its way.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/timeline?*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/?locale=en&view=day');
+  await expect(title(page)).toHaveText('Tuesday, December 14, 2027');
+  await name('2027-12-14');
+  const read = page.waitForResponse((response) => response.url().includes('/timeline?'));
+  answer();
+  await read;
+  await page.waitForTimeout(500); // nothing is to come
+  await expect(title(page)).toHaveText('Tuesday, December 14, 2027');
+});
+
 test('without a date, a timeline left open stays where the user went once another day has come', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-12-14T12:00:00Z'));
   await open(page, 'locale=en&view=month');

@@ -780,7 +780,7 @@ export class OsTimeline extends HTMLElement {
   }
 
   async #apply(): Promise<void> {
-    const read = readOptions((name) => this.getAttribute(name));
+    const read = readOptions((name) => this.getAttribute(name), new Date(), this.#controller?.workspaceZone);
     if ('missing' in read) {
       if (!this.#warnedMissing) console.warn(`<os-timeline> needs the ${read.missing.join(' and ')} attribute.`);
       this.#warnedMissing = true;
@@ -2467,8 +2467,12 @@ export class OsTimeline extends HTMLElement {
   #followDay(): void {
     const [opened, around] = [this.#openedOn, this.#unmoved()?.around];
     this.#openedOn = undefined;
-    if (!opened || !around || isoDate(around) !== isoDate(opened)) return; // the page's day, or the user moved on
-    if (isoDate(this.#now()) !== isoDate(opened)) this.#today();
+    if (!opened || this.#options?.dateGiven) return;
+    if (!around || isoDate(around) !== isoDate(opened)) return; // the user moved on
+    if (isoDate(this.#now()) === isoDate(opened)) return;
+    const moved = this.#viewMoved;
+    this.#today();
+    this.#viewMoved = moved; // still the first render, which is no change for the page
   }
 
   // --- Overdue tails ---------------------------------------------------------------------

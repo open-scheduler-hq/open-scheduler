@@ -49,9 +49,11 @@ const REQUIRED = ['api-base', 'workspace'] as const;
 
 export type CalendarReadResult = { options: CalendarOptions } | { missing: string[] };
 
+/** `known`: the workspace's zone, once a read has told it. */
 export function readCalendarOptions(
   read: (name: string) => string | null,
-  today: Date = new Date(),
+  now: Date = new Date(),
+  known?: string,
 ): CalendarReadResult {
   const text = (name: string) => read(name)?.trim() ?? '';
   const missing = REQUIRED.filter((name) => text(name) === '');
@@ -65,7 +67,7 @@ export function readCalendarOptions(
       locale: parseLocale(read('locale')),
       theme: parseTheme(read('theme')),
       view: CALENDAR_VIEWS.find((known) => known === view) ?? null,
-      ...readDay(read, today),
+      ...readDay(read, now, known),
       credentials: text('credentials') === 'include' ? 'include' : 'same-origin',
       timeZone: text('time-zone') || null,
       live: !off('live'),
