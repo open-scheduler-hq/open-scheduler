@@ -182,7 +182,7 @@ needed, so a new page must not find its way back into the first one:
 | `js/app-web/test/no-bare-controls.test.ts` | A control of the browser's outside `src/ui` | `just test` |
 | `js/app-web/test/small-labels.test.tsx` | A `Chip` in a file that isn't on the test's short list, with the reason why it's no `Tag` | `just test` |
 | `js/app-web/test/theme.test.tsx`, `elements-css.test.ts` | Text and edges that are too faint, in light or dark; a property the guide doesn't name | `just test` |
-| `js/app-web/check-size.ts` | A first page of more than 560 KB, compressed | `just app-web`, at the end of the build |
+| `js/app-web/check-size.ts` | A first page of more than 1,240 KB of script, texts included (about 375 KB compressed) | `just app-web`, at the end of the build |
 | `js/e2e/tests-app/dialogs.spec.ts` | Back dropping what was entered in a dialog without asking, in Chromium, WebKit and Firefox | `just e2e-app` |
 | `js/e2e/tests-app/details.spec.ts` | A list that lost its place under a booking's or an item's details, or a booking's buttons out of view, on a desktop and on phones | `just e2e-app` |
 | `js/e2e/tests-app/plan-room.spec.ts` | A timeline or a calendar that begins further down or ends before the window does, a page that scrolls beside it, somebody in "Off today" cut off | `just e2e-app` |
