@@ -575,8 +575,32 @@ proxy_set_header X-Forwarded-Proto $scheme;
 
 Without a proxy, leave the setting as it is: it trusts only `127.0.0.1`.
 
+### Booking links behind a proxy
+
 The limits on [booking links](products/equipment.md#booking-links) go by the same address: behind a proxy the app
 doesn't know of, all visitors together would soon reach the limit meant for one.
+
+The app limits what visitors ask for, but not how often somebody looks. On the open internet, let the proxy limit the
+requests from one client address to the paths below `/api/v1/plugins/products/visitors/`:
+
+- `items`, `times` and `picture` cost the most: each reads calendars or a file.
+- `link`, `ask`, `visit`, `visit/confirm`, `visit/cancel` and `visit/forget` are the others.
+
+About 120 requests a minute with 60 at once is plenty: a category's page asks for up to 20 pictures together. With
+nginx, for example, beside your `location /` and with the same proxy settings:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=visitors:10m rate=120r/m;  # in the http block
+
+location /api/v1/plugins/products/visitors/ {
+    limit_req zone=visitors burst=60 nodelay;
+    limit_req_status 429;
+    proxy_pass http://127.0.0.1:8080;
+}
+```
+
+The code of a link or of a visitor's page is never in these paths, nor in any other address the browser requests, so
+it's in no access log.
 
 ## Second factor
 

@@ -316,28 +316,40 @@ in. It's an address you send or put on a website, and a QR code for a poster at 
   never who booked it or why it isn't free. An item that needs a qualification can't be booked through a link.
 - **Approval** is on at first, also where the category's own bookings need none: the equipment admins decide those.
   Untick "Each booking needs approval" to have a booking stand as soon as the visitor confirms their email address.
+- **What a stranger can hold.** Anybody with the address can ask, under any name.
+  - With approval, a request holds its time until somebody declines it, up to 20 requests per link. With an email server
+    it does so only once they confirmed their address; without one, at once.
+  - Without approval, one person with several email addresses can fill the calendar, up to 30 bookings an hour.
+
+  So untick approval only for an address few people have, keep the longest booking and the days ahead short, answer
+  requests soon, and make a new address when a link is misused.
 - **Limits.** Beside the category's own: the longest booking in hours, how many days ahead, and a last day.
 - **Your privacy notice.** Give its web address, and the page links to it. The page itself says what is kept and how long.
-- **Ending it.** Untick "The link works" to pause it. "New address" ends the old one, on a poster too. "Delete the link"
-  removes it. Bookings made through it stay each time.
+- **Ending it.** Untick "The link works" to pause it. "New address" ends the old one, on a poster too, with the requests
+  nobody has confirmed yet. "Delete the link" removes it. Bookings made through it stay each time.
 
 **What a visitor does.** They choose a time, give their name, email address and, if they like, a note. An email brings
 them to a page of their own, where they press "Confirm": only then is the item asked for or booked. The same page shows
 how it stands, cancels the booking and deletes their data. Emails tell them of an approval, a decline, a change, a
-cancellation and an overdue loan.
+cancellation and an overdue loan. All that still works while you have Equipment & rooms switched off; only new requests
+stop.
 
 **What you see.** Such a booking is for "Visitor" to everyone. Those who may approve it, desk staff and equipment admins
 also read the name, the email address and the note: on Approvals, on Today at the desk and in the booking's details.
 
 **What is kept.** The name, the email address and the note are deleted 30 days after the booking ends or was called off.
 Before that, an equipment admin can press "Save a copy" or "Delete the visitor's data" in the booking's details.
-Deleting them cancels a booking that isn't over; a loan that is out has to be returned first.
+Deleting is about the person, as "Delete my data" on the visitor's own page is: all their bookings with the same email
+address lose their name, and those still ahead are cancelled. What they have out goes once it's returned. An address
+nobody confirmed may be anyone's, so then only that booking's data goes.
 
 **Without an email server** nobody confirms an address, so every booking through a link needs approval and approvers read
 "address not confirmed". The visitor's page is then the only way back to the booking, and the page tells them to copy
 its address.
 
-A link takes at most 30 requests an hour and 20 that wait for an approver at a time.
+**Limits against misuse.** A link takes at most 30 requests an hour and 20 that wait for an approver at a time, for all
+who use it together. An address gets at most 3 emails an hour and holds 5 bookings ahead, but `vera+1@…` counts as
+another address than `vera@…`: only approval holds somebody who means it.
 
 ## Settings
 

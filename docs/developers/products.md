@@ -336,7 +336,7 @@ Its routes, under `/v1/plugins/products/equipment`:
 | `GET /out-of-service?booking_id=…` | members | of up to 50 bookings the caller may see, those whose item is out of service in their time |
 | `GET`, `POST /links`, `PATCH`, `DELETE /links/{id}`, `POST /links/{id}/new-address` | equipment admins | the booking links of items and categories: one each, 500 in all (409 `products.link_exists`, `products.links_full`), none where a qualification is needed (409 `products.link_qualified`); `offered: false` and 501 `products.visitors_unsupported` on a host that takes no visitors |
 | `GET /visitors?booking_id=…` | who may approve the booking, desk staff, equipment admins | of up to 50 bookings, those made through a link: the visitor's name, email and note |
-| `DELETE /visitors/{booking_id}` | equipment admins | deletes them, and cancels the booking unless it's over (409 `products.visit_out` while the item is out) |
+| `DELETE /visitors/{booking_id}` | equipment admins | deletes all that is kept of the booking's visitor, by their confirmed address, and cancels what they have ahead. Answers `later`, how many loans are out and go once they're back, and `stays`, whether this booking is one of them |
 
 The pages of a link are for people without an account, so their routes, `POST /v1/plugins/products/visitors/…`, are
 public. Each takes its code in the body: `link`, `items`, `times`, `picture` and `ask` a link's, `visit`,
@@ -362,11 +362,13 @@ of yours too; both are experimental:
 
 | Hook | Answers |
 |---|---|
-| `visitor_organization(tenant_id, product)` | the tenant's name while visitors may use the product there, else None |
+| `visitor_organization(tenant_id)` | the tenant's name; None when it's gone |
+| `visitors_welcome(tenant_id, product)` | whether visitors may ask for something of the product there now: not while it's switched off. What they booked stays theirs to see, cancel and delete |
 | `visitor_address(request)` | who the client is, for limits: a keyed hash of its address, by the host's own way of knowing it behind a proxy, never by a header alone |
 | `visitor_url(path)` | the full address of a page below the host's |
 | `visitor_email_ready()` | whether the host can send email now |
-| `email_visitor(tenant_id, email)` | sends a `VisitorEmail` (`to`, `locale`, `title`, `lines`, `action`, `url`) later, with retries |
+| `email_visitor(tenant_id, email)` | sends a `VisitorEmail` (`to`, `locale`, `title`, `lines`, `about`, and a button's `action` and `url`, or none) later, with retries |
+| `withdraw_visitor_emails(tenant_id, about)` | doesn't send those that still wait and are about one of these (`VisitorEmail.about`, the plugin's own name for what an email is about): their reader was forgotten |
 
 A public route has no user and no tenant. Find the tenant by the hash of a secret in a table of your own
 (`SystemTable`), then work in `scheduler.plugin_session(tenant_id, plugin)`: a session as the plugin itself, which no
