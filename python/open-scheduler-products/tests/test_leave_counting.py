@@ -336,6 +336,16 @@ def test_what_was_confirmed_to_go_is_all_that_goes(leave: Counting) -> None:
     assert set(leave.quotas()) == {"Vacation days"}
 
 
+def test_another_allowance_does_not_go_in_the_confirmed_ones_place(leave: Counting) -> None:
+    leave.against("Training", FIVE)
+    leave.against("Training", leave.vacation(), dry=True)
+    body = {**leave.vacation(), "expect": leave.expect}
+    leave.against("Training", {"delete_unused": True})
+    leave.against("Training", FIVE)  # it reads the same, and somebody made it since
+    assert leave.against("Training", body, status=409)["code"] == "products.leave_counts_changed"
+    assert leave.counted("Training") == {"Training"}
+
+
 # --- an allowance nothing counts against ------------------------------------------------------------------------------
 
 
