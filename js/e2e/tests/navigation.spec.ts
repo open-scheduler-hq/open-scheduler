@@ -786,9 +786,10 @@ test('without a date, opening on today is no change of view for the page, and a 
   // The browser's day, which the element had opened on before it knew the zone.
   await name('2027-12-14');
   await expect(title(page)).toHaveText('Tuesday, December 14, 2027');
+  await expect.poll(heard).toEqual(['2027-12-14']); // back within 200 ms, nothing would have changed
   await element.evaluate((tag) => tag.removeAttribute('date'));
   await expect(title(page)).toHaveText('Wednesday, December 15, 2027');
-  await expect.poll(heard).toEqual(['2027-12-15']);
+  await expect.poll(heard).toEqual(['2027-12-14', '2027-12-15']);
 
   // Named while the first read is on its way.
   let answer = () => {};
