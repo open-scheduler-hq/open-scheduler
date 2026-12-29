@@ -9,7 +9,7 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 The app has a new look, in light and dark, on a desktop and on a phone. The pages do what they did, at the same
 addresses, and are easier to read and to use. The settings stay as they are when you update from 0.1.1. The database
-gets one new column, which the app adds as it starts; 0.1.1 refuses the database afterwards, so back it up before you
+gets a few new columns, which the app adds as it starts; 0.1.1 refuses the database afterwards, so back it up before you
 update. In a page of your own, the elements look as before, unless you set their new CSS properties. They work a little
 differently there too: see the end of Changed, and Fixed.
 
@@ -48,6 +48,9 @@ differently there too: see the end of Changed, and Fixed.
   "Counts against" in Settings → Leave types, which says what the change does to leave already booked before you save
   it. In the API, `PUT /leave/types/{id}/allowance` replaces `PUT /leave/types/{id}/counts`, `allowance` replaces
   `counts` in `POST /leave/types`, and `PUT /leave/year` sets the leave year of all allowances.
+- **Quotas can be shared by a group**: a booking counts in every chosen group its person is in, and is refused, naming
+  the group, as soon as one of them is full. Advanced > Quotas has it as "Each group"; in Equipment, a category can have
+  a limit per group beside the one per person. The engine's migration 0027 adds what it needs.
 - **Leave can be changed**: "Change" on My leave and on the leave's page opens the request form with the leave in it,
   and so does a click on it in the Team calendar, also once it has started. The form says when a change sends it back
   for approval. Approved leave that isn't yours to change says whom to ask.
@@ -458,6 +461,7 @@ differently there too: see the end of Changed, and Fixed.
 - A worker that stops before its jobs are done names those that still run in the log.
 - A plugin can no longer be named `app`: it could replace the web app's own texts.
 - Long names without a space wrap beside a box and in a new workspace's preview.
+- A quota's balances are up to date right after its settings are saved.
 
 ## [0.1.1] - 2026-12-24
 
