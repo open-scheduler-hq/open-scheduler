@@ -4,7 +4,7 @@ import {
   type SettingsPanelContext,
   type SettingsPanelContribution,
 } from '@open-scheduler/core';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { json } from './fake-api';
 import { apiFor, renderApp, sessionOut } from './render';
@@ -203,5 +203,88 @@ describe('the plugins’ settings panels', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Beta' }));
     await waitFor(() => expect(listed().length).toBe(2 * once));
     expect(listed().at(-1)?.headers.get('X-Open-Scheduler-Organization')).toBe('b');
+  });
+});
+
+describe('a plugin whose script couldn’t be loaded', () => {
+  const LINE = 'What the plugin Demo desk adds to the pages couldn’t be loaded.';
+  const named = pluginOut('demo', {
+    ui: DEMO_UI,
+    messages: { 'demo.title': 'Demo settings', 'demo.plugin.name': 'Demo desk' },
+  });
+  /** Alice, an admin of the organization or not, while the script fails or once it comes. */
+  function open(options: { admin?: boolean; language?: 'en' | 'de'; plugins?: unknown[]; broken?: boolean } = {}) {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const fake = api(options.plugins ?? [named]);
+    const session = sessionOut();
+    session.user.locale = options.language ?? 'en';
+    fake.route('GET /api/app/v1/session', () => json(session));
+    fake.route('GET /api/v1/me', () =>
+      json({ user: { id: 'u-alice', display_name: 'Alice', groups: [] }, tenant_admin: options.admin !== false }),
+    );
+    const { module } = demoModule([{}]);
+    const script = { fails: true };
+    const importModule = vi.fn(async () => {
+      if (script.fails) throw new TypeError('Failed to fetch dynamically imported module');
+      return module;
+    });
+    renderApp('/o/a/settings/notifications', fake, {
+      plugins: { registry: createRegistry(), importModule: options.broken ? async () => ({}) : importModule },
+    });
+    return { script, importModule };
+  }
+
+  it('is named to an admin over the page, who can try it again', async () => {
+    const { script, importModule } = open();
+    expect(await screen.findByText(LINE)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull(); // it interrupts nobody
+    expect(screen.queryByRole('link', { name: 'Demo settings' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(importModule).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(LINE)).toBeTruthy();
+    script.fails = false;
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Try again' }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // What it adds is there, without another page being opened.
+    expect(await screen.findByRole('link', { name: 'Demo settings' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(LINE)).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it('is still named when trying again can’t help: its script came, but is no plugin’s', async () => {
+    open({ broken: true });
+    expect(await screen.findByText(LINE)).toBeTruthy();
+    const button = () => screen.getByRole('button', { name: 'Try again' }) as HTMLButtonElement;
+    fireEvent.click(button());
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(screen.getByText(LINE)).toBeTruthy();
+  });
+
+  it('is closed by the admin, and stays closed on the next page', async () => {
+    open();
+    await screen.findByText(LINE);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    fireEvent.click(screen.getByRole('link', { name: 'Profile' }));
+    await screen.findByLabelText('Name');
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
+
+  it('is no line for who isn’t an admin: they can do nothing about it', async () => {
+    const { importModule } = open({ admin: false });
+    await screen.findByRole('heading', { level: 1, name: 'Notifications' });
+    await waitFor(() => expect(importModule).toHaveBeenCalled());
+    await act(async () => new Promise((done) => setTimeout(done, 100)));
+    expect(screen.queryByText(/couldn’t be loaded/)).toBeNull();
+  });
+
+  it('names several, in German too', async () => {
+    const other = pluginOut('other', { ui: '/v1/plugins/other/ui.js?v=0123456789abcdef' });
+    open({ language: 'de', plugins: [named, other] });
+    const text = 'Was die Plugins Demo desk und other auf den Seiten ergänzen, konnte nicht geladen werden.';
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 });

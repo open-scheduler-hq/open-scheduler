@@ -6,6 +6,7 @@
  */
 import {
   defaultRegistry,
+  type LoadPluginUiResult,
   loadPluginUi,
   loadServerPlugins,
   type Messages,
@@ -48,6 +49,10 @@ interface PluginsState {
   layersOf(server: ServerPlugins): readonly Messages[];
   /** Counts the registry's changes. */
   readonly version: number;
+  /** The plugins whose UI module didn't load. */
+  readonly withoutUi: ReadonlySet<string>;
+  /** What a call of `loadPluginUi` said. */
+  noteUi(result: Pick<LoadPluginUiResult, 'loaded' | 'failed'>): void;
   /** How many parts of the page say themselves that the plugins couldn't be read (`useSaysFailed`). */
   readonly saying: number;
   setSaying(change: (before: number) => number): void;
@@ -71,6 +76,15 @@ export function PluginsProvider(props: { host?: PluginHost | undefined; children
   const layers = useRef(new WeakMap<ServerPlugins, { version: number; layers: readonly Messages[] }>());
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const [saying, setSaying] = useState(0);
+  const [withoutUi, setWithoutUi] = useState<ReadonlySet<string>>(() => new Set());
+  // One in neither list was loaded before, or can't be: its module came, but isn't a plugin's.
+  const noteUi = useCallback(({ loaded, failed }: Pick<LoadPluginUiResult, 'loaded' | 'failed'>) => {
+    if (loaded.length === 0 && failed.length === 0) return;
+    const came = new Set(loaded);
+    setWithoutUi(
+      (before) => new Set([...before, ...failed.map(({ plugin }) => plugin)].filter((name) => !came.has(name))),
+    );
+  }, []);
   // A failed read is tried again by the next page that needs it, or by `retry`.
   const load = useCallback((key: string, run: () => Promise<ServerPlugins | null>) => {
     if (pending.current.has(key) || done.current.has(key)) return;
@@ -94,8 +108,8 @@ export function PluginsProvider(props: { host?: PluginHost | undefined; children
       layers.current.set(server, { version, layers: made });
       return made;
     };
-    return { host, version, loaded, failed, load, layersOf, saying, setSaying };
-  }, [host, version, loaded, failed, load, language, saying]);
+    return { host, version, loaded, failed, load, layersOf, withoutUi, noteUi, saying, setSaying };
+  }, [host, version, loaded, failed, load, language, withoutUi, noteUi, saying]);
   return <PluginsContext.Provider value={value}>{props.children}</PluginsContext.Provider>;
 }
 
@@ -109,6 +123,9 @@ export interface Plugins {
   /** Whether they couldn't be read; `retry` reads them again. */
   readonly failed: boolean;
   retry(): void;
+  /** Those whose UI module didn't load, so what it adds to the pages is missing; `retryUi` tries them again. */
+  readonly withoutUi: readonly string[];
+  retryUi(): Promise<void>;
   /** Their user settings panels, in the registry's order. */
   readonly panels: readonly SettingsPanelContribution[];
   /** Their settings panels of `scope` (spec §3.2: the tenant's in the admin screens, a workspace's in its own). */
@@ -121,22 +138,26 @@ export function usePlugins(organization: string | null): Plugins {
   if (!state) throw new Error('usePlugins needs a PluginsProvider above it');
   const { library } = useClients();
   const { tag, language, translator, layers: current, setLayers } = useI18n();
-  const { host, load, loaded, failed, version, layersOf } = state;
+  const { host, load, loaded, failed, version, layersOf, noteUi } = state;
   const key = organization === null ? null : `${organization}\n${language}`;
   // The tag and translator the modules get when they load; a later change doesn't load them again.
   const latest = useRef({ tag, translator });
   latest.current = { tag, translator };
 
-  const read = useCallback(async () => {
-    await loadPluginUi({
+  const readUi = useCallback(async () => {
+    const result = await loadPluginUi({
       client: library,
       registry: host.registry,
       locale: latest.current.tag,
       translator: latest.current.translator,
       ...(host.importModule ? { importModule: host.importModule } : {}),
     });
+    noteUi(result);
+  }, [library, host, noteUi]);
+  const read = useCallback(async () => {
+    await readUi();
     return loadServerPlugins(library, language);
-  }, [library, host, language]);
+  }, [library, readUi, language]);
   useEffect(() => {
     if (key !== null) load(key, read);
   }, [key, load, read]);
@@ -155,6 +176,10 @@ export function usePlugins(organization: string | null): Plugins {
     () => (server ? host.registry.list('settingsPanels', server.names) : []),
     [server, host, version],
   );
+  const withoutUi = useMemo(
+    () => (server ? [...server.names].filter((name) => state.withoutUi.has(name)) : []),
+    [server, state.withoutUi],
+  );
   const panels = useMemo(() => all.filter((panel) => panel.scope === 'user'), [all]);
   const panelsFor = useCallback(
     (scope: SettingsPanelContribution['scope']) => all.filter((panel) => panel.scope === scope),
@@ -166,6 +191,8 @@ export function usePlugins(organization: string | null): Plugins {
     ready: layers !== null && layers === current,
     failed: key !== null && failed.has(key),
     retry,
+    withoutUi,
+    retryUi: readUi,
     panels,
     panelsFor,
   };
