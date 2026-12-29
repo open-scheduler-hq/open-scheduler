@@ -11,7 +11,6 @@ import Box from '@mui/material/Box';
 import GlobalStyles from '@mui/material/GlobalStyles';
 import { styled, type Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useSessionLoading } from '../session/session';
 import { Mark } from '../shell/icons';
@@ -19,7 +18,7 @@ import { Breakable } from './breakable';
 import { Coloured } from './coloured';
 import { inFloating } from './floating';
 import { Hint } from './hint';
-import { EDGES, Fold, FREE_ROOM, ONE_LINE, Places, PlanHead, Tools } from './plan-page';
+import { EDGES, Fold, FREE_ROOM, Places, PlanHead, Tools, useToolsUnder } from './plan-page';
 
 const Head = styled('div')(({ theme }) => ({
   display: 'flex',
@@ -197,7 +196,7 @@ function PlanParts(props: {
   const [below, setBelow] = useState<HTMLElement | null>(null);
   const places = useMemo(() => ({ tools, actions, below }), [tools, actions, below]);
   // In the order they are read in, for Tab too: under the buttons where the line has no room for both.
-  const under = useMediaQuery((theme: Theme) => theme.breakpoints.down(ONE_LINE), { noSsr: true });
+  const under = useToolsUnder();
   const toolsPart = (
     <Tools key="tools">
       <Slot ref={setTools} />

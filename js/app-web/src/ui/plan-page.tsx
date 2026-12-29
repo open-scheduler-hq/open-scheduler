@@ -5,6 +5,7 @@
  */
 import Card from '@mui/material/Card';
 import { type SxProps, styled, type Theme } from '@mui/material/styles';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { createContext, type ReactNode, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { HEADER_HEIGHT, PHONE_BAR_HEIGHT, SECOND_LINE } from '../shell/heights';
@@ -24,27 +25,41 @@ export const Fold = styled('div')(({ theme }) => ({
   [theme.breakpoints.down('sm')]: { minHeight: `calc(100dvh - ${PHONE}px - env(safe-area-inset-bottom, 0px))` },
 }));
 
-/** From this width on, the title, the tools and the buttons have one line. */
-export const ONE_LINE = 'lg';
+/**
+ * From 1200 px on, the title, the tools and the buttons have one line. In `em`, the size of the browser's text: at 200%
+ * that line needs a window twice as wide, and in a narrower one the tools would lie under the buttons.
+ */
+const LINE = 75;
+export const ONE_LINE = `@media (min-width: ${LINE}em)`;
+const NO_LINE = `@media (max-width: ${LINE - 0.01}em)`;
+/** From 1440 px on, that line has room for every button in every language; before, they are in a menu. */
+const ROOM = 90;
+const FULL_LINE = `@media (min-width: ${LINE}em) and (max-width: ${ROOM - 0.01}em)`;
+
+/** Whether the tools have a line of their own, under the title and the buttons. */
+export const useToolsUnder = () => useMediaQuery(NO_LINE, { noSsr: true });
+
+/** Whether the one line is just long enough for what must be in it. */
+export const useFullLine = () => useMediaQuery(FULL_LINE, { noSsr: true });
 
 /**
  * The line: the title, the tools, the buttons at its end. In a window without the room for it the tools have a line of
  * their own under the two.
  */
-export const PlanHead = styled('div')(({ theme }) => ({
+export const PlanHead = styled('div')({
   display: 'grid',
   gridTemplateColumns: 'fit-content(24rem) minmax(0, 1fr) auto',
   alignItems: 'center',
   columnGap: 20,
   marginBottom: 12,
   '& > [data-page-actions]': { gridColumn: 3 },
-  [theme.breakpoints.down(ONE_LINE)]: {
+  [NO_LINE]: {
     display: 'flex',
     flexWrap: 'wrap',
     gap: '8px 12px',
     '& > :first-of-type': { flex: '1 1 auto', minWidth: 0 },
   },
-}));
+});
 
 /** A field's name beside it instead of above: one line. */
 const INLINE = { flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 } as const;
@@ -65,7 +80,7 @@ export const Tools = styled('div')(({ theme }) => ({
   '& .book-it .field > .MuiInputBase-root': { flex: '1 1 0' },
   // Nothing in it: no line of its own.
   '&:not(:has(> :not(:empty)))': { display: 'none' },
-  [theme.breakpoints.down(ONE_LINE)]: { flex: '1 0 100%' },
+  [NO_LINE]: { flex: '1 0 100%' },
   [theme.breakpoints.down('sm')]: {
     '& > * > .field': { ...INLINE, flex: '1 1 100%' },
     '& > * > .field > .MuiInputBase-root': { flex: '1 1 0', minWidth: 0, maxWidth: 'none' },

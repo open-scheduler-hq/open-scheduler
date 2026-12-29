@@ -80,10 +80,11 @@ export function PlanBar<View extends PlanView>(props: {
         aria-live="polite"
         sx={{
           // As wide for each day, so the hint after it stands still.
-          flex: { xs: '1 1 8rem', sm: '1 1 12rem', ...(props.hint ? { [ONE_LINE]: '0 0 17rem' } : {}) },
+          flex: { xs: '1 1 8rem', sm: '1 1 12rem' },
           minWidth: 0,
           order: { xs: props.views.length > 2 ? 0 : 1, sm: 0 },
           fontSize: { xs: '0.875rem', sm: '1rem' },
+          ...(props.hint ? { [ONE_LINE]: { flex: '0 0 17rem' } } : {}),
         }}
       >
         {periodTitle(view, date, tag)}
@@ -92,9 +93,10 @@ export function PlanBar<View extends PlanView>(props: {
         <Box
           sx={{
             display: { xs: 'none', sm: 'flex' },
-            flex: { sm: '1 0 100%', [ONE_LINE]: '1 1 0' },
-            order: { sm: 3, [ONE_LINE]: 0 },
+            flex: '1 0 100%',
+            order: 3,
             minWidth: 0,
+            [ONE_LINE]: { flex: '1 1 0', order: 0 },
           }}
         >
           <Hint sx={FREE_ROOM}>{props.hint}</Hint>

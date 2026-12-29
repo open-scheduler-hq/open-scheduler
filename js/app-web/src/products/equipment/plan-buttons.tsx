@@ -6,24 +6,19 @@
 import MoreHorizOutlined from '@mui/icons-material/MoreHorizOutlined';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
-import type { Theme } from '@mui/material/styles';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { flushSync } from 'react-dom';
 import { useI18n } from '../../i18n/provider';
 import { useNarrow } from '../../shell/narrow';
 import { MenuButton } from '../../ui/menu-button';
-import { ONE_LINE } from '../../ui/plan-page';
+import { useFullLine } from '../../ui/plan-page';
 import type { PlanButton } from './plan-actions';
-
-/** From this width on, in px, that line has room for them in every language. */
-const ROOM = 1440;
 
 export function PlanButtons({ buttons }: { buttons: readonly PlanButton[] }) {
   const { t } = useI18n();
   const narrow = useNarrow();
-  const short = useMediaQuery((theme: Theme) => theme.breakpoints.between(ONE_LINE, ROOM), { noSsr: true });
+  const full = useFullLine();
   if (buttons.length === 0) return null;
-  if (!narrow && !short) {
+  if (!narrow && !full) {
     return buttons.map(({ id, text, run }) => (
       <Button key={id} onClick={run}>
         {text}

@@ -35,12 +35,17 @@ export function mediaOf(width: (query: string) => boolean): (query: string) => M
   return (query) => answer(query, systemIs(query) ?? width(query));
 }
 
-/** For `mediaOf`: a window `width` px wide, as every query about a width is answered. */
-export function windowOf(width: number): (query: string) => boolean {
+/**
+ * For `mediaOf`: a window `width` px wide, as every query about a width is answered. An `em` there is the size of the
+ * browser's text, `text` px: 32 for someone who reads at 200%.
+ */
+export function windowOf(width: number, text = 16): (query: string) => boolean {
   return (query) => {
-    const asked = [...query.matchAll(/\((min|max)-width:\s*([\d.]+)px\)/g)];
-    return (
-      asked.length > 0 && asked.every(([, side, at]) => (side === 'min' ? width >= Number(at) : width <= Number(at)))
-    );
+    const asked = [...query.matchAll(/\((min|max)-width:\s*([\d.]+)(px|em)\)/g)];
+    const holds = ([, side, at, unit]: RegExpExecArray) => {
+      const limit = Number(at) * (unit === 'em' ? text : 1);
+      return side === 'min' ? width >= limit : width <= limit;
+    };
+    return asked.length > 0 && asked.every(holds);
   };
 }
