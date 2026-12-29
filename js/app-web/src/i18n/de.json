@@ -2106,6 +2106,7 @@
   "app.leave.request.leaveOf": "{name} hat an diesen Tagen schon eine Abwesenheit: {days}.",
   "app.leave.request.project": "Sie sind an diesen Tagen für Projekte eingeplant: {days}.",
   "app.leave.request.projectOf": "{name} ist an diesen Tagen für Projekte eingeplant: {days}.",
+  "app.leave.request.busyOf": "{name} hat an diesen Tagen schon etwas anderes: {days}.",
   "app.leave.request.after": "danach {amount} übrig",
   "app.leave.request.empty": "Wählen Sie {missing, select, person {die Person} both {die Person und die Tage} other {die Tage}}: Dann steht hier, wie viel Urlaub das ist und was übrig bleibt.",
   "app.leave.request.noTypes": "Zurzeit kann keine Abwesenheitsart beantragt werden. Die Personalabteilung kann eine hinzufügen oder eine archivierte wiederherstellen.",

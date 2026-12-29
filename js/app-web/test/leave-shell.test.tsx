@@ -156,8 +156,13 @@ describe('useLeave', () => {
         userId: 'u-alice',
         activeUntil: null,
       },
-      can: { bookOthers: false, settings: true },
+      can: { bookOthers: false, seePrivate: false, settings: true },
     });
+  });
+
+  it('knows who is shown private leave', async () => {
+    renderTree('/o/a/leave', leaveWorld({ held: ['workspace.view', 'booking.view_private'] }), <Probe />);
+    expect((await read()).can).toEqual({ bookOthers: false, seePrivate: true, settings: false });
   });
 
   it('has no own entry for an account that is nobody in People', async () => {

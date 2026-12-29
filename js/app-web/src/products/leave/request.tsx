@@ -520,7 +520,11 @@ function Summary(props: {
   const { t, tag, translator } = useI18n();
   const { answer, problem, checking } = props.check;
   const found = answer?.warnings ?? [];
-  const planned = usePlanned(found.filter(isPlanned), { ...props, zone: props.data.zone });
+  const planned = usePlanned(found.filter(isPlanned), {
+    ...props,
+    zone: props.data.zone,
+    seesAll: props.data.can.seePrivate,
+  });
   const days = answer?.working_time?.[0]?.days;
   const usage = answer?.usage ?? [];
   const lines = usage.flatMap((item) => {

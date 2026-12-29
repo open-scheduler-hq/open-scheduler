@@ -1,7 +1,8 @@
 /**
  * The days of a leave on which the person has something else already, in the request form: the server's
  * `booking.over_capacity`, which counts hours and doesn't say of what. Leave they have on those days is read, so that a
- * day of illness in a vacation isn't called a project; what is left is Resource planning's.
+ * day of illness in a vacation isn't called a project; what is left is Resource planning's. A reader who isn't
+ * shown a colleague's private leave (sick leave) reads neither word for what is left, whichever it is.
  */
 import type { Schemas } from '@open-scheduler/core';
 import { unwrap } from '../../api/problems';
@@ -55,15 +56,22 @@ export const isPlanned = (warning: Warning) => warning.code === 'booking.over_ca
 
 /**
  * What `warnings` (`isPlanned`) say, in Leave's words; none until it's known what the person has on those days, and who
- * they are. `name`: whose leave it is, null for the reader's own. `except`: the leave being changed.
+ * they are. `name`: whose leave it is, null for the reader's own. `seesAll`: a colleague's private leave too.
+ * `except`: the leave being changed.
  */
 export function usePlanned(
   warnings: readonly Warning[],
-  of: { workspace: string; zone: string; name: string | null | undefined; except?: string | undefined },
+  of: {
+    workspace: string;
+    zone: string;
+    name: string | null | undefined;
+    seesAll: boolean;
+    except?: string | undefined;
+  },
 ): string[] {
   const { t, tag } = useI18n();
   const { library } = useClients();
-  const { workspace, zone, name, except } = of;
+  const { workspace, zone, name, seesAll, except } = of;
   const person = warnings[0]?.params.resource_id;
   const spans = joined(
     warnings.map(({ params }) => [Date.parse(String(params.start)), Date.parse(String(params.end))] as const),
@@ -98,7 +106,7 @@ export function usePlanned(
   if (asked === null) return [];
   if (read.problem) return warnings.map((warning) => t(warning.code, warning.params));
   if (read.data?.asked !== asked || name === undefined) return [];
-  const say = (key: 'project' | 'leave', stretches: readonly Stretch[]) => {
+  const say = (key: 'project' | 'leave' | 'busy', stretches: readonly Stretch[]) => {
     if (stretches.length === 0) return [];
     const days = stretches.map(([from, to]) => {
       const { first, last } = daysOf(new Date(from).toISOString(), new Date(to).toISOString(), zone);
@@ -108,5 +116,6 @@ export function usePlanned(
     return [t(`app.leave.request.${key}${name === null ? '' : 'Of'}`, { days: list, name: name ?? '' })];
   };
   const { leave } = read.data;
-  return [...say('leave', joined(common(spans, leave))), ...say('project', without(spans, leave))];
+  const rest = name === null || seesAll ? 'project' : 'busy';
+  return [...say('leave', joined(common(spans, leave))), ...say(rest, without(spans, leave))];
 }

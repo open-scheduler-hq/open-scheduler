@@ -33,7 +33,12 @@ export interface LeaveData {
   own: LeavePerson | null;
   /** Whether anyone is in People. */
   anyone: boolean;
-  can: { bookOthers: boolean; settings: boolean };
+  can: {
+    bookOthers: boolean;
+    settings: boolean;
+    /** Whether a colleague's private leave (sick leave) is shown to them: without it, a read leaves it out. */
+    seePrivate: boolean;
+  };
 }
 
 /** The product's sick leave, whatever HR calls it, while it can be asked for; null when there is none. */
@@ -90,7 +95,11 @@ export async function readLeave(library: ApiClient, workspace: string, signal: A
     me: me.user.id,
     own: mine.items.map((resource) => personIn(nodes, resource)).find((person) => person !== null) ?? null,
     anyone: nodes.some((node) => node.resource_id !== null),
-    can: { bookOthers: held.has('booking.book_any'), settings: held.has('workspace.admin') },
+    can: {
+      bookOthers: held.has('booking.book_any'),
+      settings: held.has('workspace.admin'),
+      seePrivate: held.has('booking.view_private'),
+    },
   };
 }
 

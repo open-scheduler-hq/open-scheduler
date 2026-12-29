@@ -210,6 +210,29 @@ describe('the check', () => {
       expect(all.said()).not.toContain('projects');
     });
 
+    it('calls it neither where a colleague’s private leave isn’t shown to the reader', async () => {
+      const days = { ...JANUARY, params: { ...JANUARY.params, resource_id: 'p-cleo' } };
+      const rights = [...EMPLOYEE, 'booking.book_any'];
+      const cleo = { held: rights, initial: { days: WEEK, personId: 'p-cleo' } };
+      const { form, said } = await planned([days], cleo);
+      expect(await form.findByText('Cleo already has something else on these days: Jan 11 – 15, 2027.')).toBeTruthy();
+      expect(said()).not.toMatch(/project|leave|away|sick/i);
+      cleanup();
+      const german = await planned([days], { ...cleo, language: 'de' });
+      const text = 'Cleo hat an diesen Tagen schon etwas anderes: 11.–15.01.2027.';
+      expect(await german.form.findByText(text)).toBeTruthy();
+      cleanup();
+      // Leave that is shown to them is still said, and their own is all theirs to see.
+      const shown = leave('p-cleo', '2027-01-10T23:00:00Z', '2027-01-12T23:00:00Z', { id: 'b-cleo' });
+      const more = { 'GET /api/v1/bookings': () => json({ items: [shown], next_cursor: null, users: [] }) };
+      const part = await planned([days], { ...cleo, more });
+      expect(await part.form.findByText('Cleo already has leave on these days: Jan 11 – 12, 2027.')).toBeTruthy();
+      expect(part.form.getByText('Cleo already has something else on these days: Jan 13 – 15, 2027.')).toBeTruthy();
+      cleanup();
+      const own = await planned([JANUARY], { held: rights });
+      expect(await own.form.findByText(/^You’re planned on projects/)).toBeTruthy();
+    });
+
     it('says what the rules say when it can’t be read which it is', async () => {
       const { form } = await planned([JANUARY], { more: { 'GET /api/v1/bookings': () => refused(500, 'internal') } });
       expect(await form.findByText(/^Already planned \(Jan 11/)).toBeTruthy();

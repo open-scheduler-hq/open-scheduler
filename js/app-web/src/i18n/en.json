@@ -2106,6 +2106,7 @@
   "app.leave.request.leaveOf": "{name} already has leave on these days: {days}.",
   "app.leave.request.project": "You’re planned on projects on these days: {days}.",
   "app.leave.request.projectOf": "{name} is planned on projects on these days: {days}.",
+  "app.leave.request.busyOf": "{name} already has something else on these days: {days}.",
   "app.leave.request.after": "{amount} left after this",
   "app.leave.request.empty": "Choose {missing, select, person {the person} both {the person and the days} other {the days}} to see how much leave that is and what’s left.",
   "app.leave.request.noTypes": "No leave type can be requested right now. HR can add one or restore an archived one.",
