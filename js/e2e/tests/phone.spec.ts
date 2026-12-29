@@ -1,5 +1,6 @@
 /**
- * Narrow elements (M5 spec §16.1): under 600 px of their own width the timeline folds its toolbar into "⋯", drops the
+ * Narrow elements (M5 spec §16.1): under 600 px of their own width the timeline's toolbar is one row, Today, Back and
+ * Forward with the period, and "⋯" for the rest; it drops the
  * year from its picker, narrows its name column and keeps bars finger-high; a view's sheet covers the view; the
  * calendar starts in the agenda; the list shows four columns; the form is one column. The element's width decides,
  * not the window's.
@@ -133,21 +134,45 @@ test.describe('a phone-sized page', () => {
     });
   }
 
-  test('done-when 17: the timeline’s toolbar is one ⋯ menu with every control and plugin button', async ({ page }) => {
+  test('done-when 17: the timeline’s toolbar is one row, with Today, Back and Forward, the period and a ⋯ menu for the rest', async ({
+    page,
+  }) => {
     await open(page, THIS_WEEK);
     await expect(more(page)).toBeVisible();
     await expect(more(page)).toHaveAttribute('aria-label', 'More');
-    await expect(control(page, 'today')).toBeHidden();
+    const rest = ['view', 'group-by', 'filter', 'utilization'];
+    for (const name of rest) await expect(control(page, name), name).toBeHidden();
+    // One row, down to the narrowest phone: the buttons side by side, and the period between them and the ⋯.
+    const period = page.locator('os-timeline .os-period');
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ ...PHONE, width });
+      const parts = [control(page, 'today'), control(page, 'back'), control(page, 'forward'), period, more(page)];
+      const boxes = await Promise.all(parts.map((part) => box(part)));
+      for (const [index, one] of boxes.entries()) {
+        const before = boxes[index - 1];
+        if (before) expect(one.x, `${index} at ${width}`).toBeGreaterThanOrEqual(before.x + before.width);
+      }
+      const toolbar = await box(page.locator('os-timeline .os-toolbar'));
+      expect(toolbar.height, `${width}`).toBeLessThanOrEqual(52);
+      const last = boxes.at(-1);
+      expect((last?.x ?? 0) + (last?.width ?? 0), `${width}`).toBeLessThanOrEqual(toolbar.x + toolbar.width);
+    }
+    await page.setViewportSize(PHONE);
+    // They work without the menu.
+    const shown = (await period.textContent()) ?? '';
+    await control(page, 'forward').click();
+    await expect(period).not.toHaveText(shown);
+    await control(page, 'back').click();
+    await expect(period).toHaveText(shown);
+
     await more(page).click();
     await expect(more(page)).toHaveAttribute('aria-expanded', 'true');
-    for (const name of ['today', 'back', 'forward', 'view', 'group-by', 'filter', 'utilization']) {
-      await expect(control(page, name), name).toBeVisible();
-    }
+    for (const name of rest) await expect(control(page, name), name).toBeVisible();
     expect(await viewChoices(page)).toEqual(['day', 'week', 'month']);
     await expect(page.locator('os-timeline .os-toolbar-actions button').first()).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(more(page)).toHaveAttribute('aria-expanded', 'false');
-    await expect(control(page, 'today')).toBeHidden();
+    await expect(control(page, 'view')).toBeHidden();
 
     // A choice runs and closes the menu.
     await more(page).click();
@@ -339,7 +364,7 @@ test('done-when 17: a timeline in a 500 px column of a wide page is narrow, and 
   });
   await expect(more(page)).toBeVisible();
   await more(page).click();
-  await expect(control(page, 'today')).toBeVisible();
+  await expect(control(page, 'view')).toBeVisible();
   await timeline.evaluate((element) => {
     element.style.width = '900px';
   });
@@ -351,7 +376,7 @@ test('done-when 17: a timeline in a 500 px column of a wide page is narrow, and 
     element.style.width = '500px';
   });
   await expect(more(page)).toHaveAttribute('aria-expanded', 'false');
-  await expect(control(page, 'today')).toBeHidden();
+  await expect(control(page, 'view')).toBeHidden();
 });
 
 test('done-when 17: the year view stays when the timeline narrows', async ({ page }) => {

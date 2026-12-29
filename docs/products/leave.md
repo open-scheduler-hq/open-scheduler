@@ -251,8 +251,7 @@ zone; the server needs email set up ([Email (SMTP)](../self-hosting.md#email-smt
   others". Copy the address at once: it's shown only once. Account settings → "Calendar feeds" lists your feeds, with
   "New address" and "Delete"; "Leave: Team calendar" there makes the same feed.
 - **"Export CSV"**, in the team calendar's toolbar, saves the leave of the period shown as a file. Where the
-  toolbar has no room for the two, they're in the "⋯" menu at its end; on a phone the whole toolbar is behind that
-  button.
+  toolbar has no room for the two, they're in the "⋯" menu at its end, as on a phone.
 - **"Export CSV"** on Reports saves the report.
 
 ## Describe it

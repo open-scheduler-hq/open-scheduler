@@ -870,8 +870,8 @@
 }
 
 /* In a row that is still too long with all in its menu (toolbar.ts), the buttons are narrower and a long choice is cut
-   short. */
-.os-toolbar-tight .os-toolbar-button {
+   short; so are the buttons that stay in a narrow element's row. */
+:is(.os-toolbar-tight, .os-toolbar-kept) .os-toolbar-button {
   padding-inline: 8px;
 }
 
@@ -980,8 +980,21 @@
   gap: 16px;
 }
 
-.os-nav .os-toolbar-button[name="back"],
-.os-nav .os-toolbar-button[name="forward"] {
+/* What stays in a narrow element's row beside the "⋯" button (M5 spec §16.1). */
+.os-toolbar-kept {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.os-toolbar-kept[hidden] {
+  display: none;
+}
+
+:is(.os-nav, .os-toolbar-kept) .os-toolbar-button[name="back"],
+:is(.os-nav, .os-toolbar-kept) .os-toolbar-button[name="forward"] {
   min-width: var(--os-control-height, auto); /* square, once the page sets the height */
   padding: 2px 8px;
 }
@@ -991,6 +1004,13 @@
   font-weight: 600;
 }
 
+/* It takes two lines beside the buttons rather than a row of its own. */
+.os-toolbar-kept .os-period {
+  flex: 1 1 0;
+  min-width: 0;
+  line-height: 1.2;
+}
+
 .os-grouping label {
   display: flex;
   align-items: center;
@@ -998,7 +1018,8 @@
 }
 
 /* Wide, the menu is no box of its own: the row holds the controls and the buttons. Narrow (M5 spec §16.1), the row is
-   the "⋯" button, and the menu opens under it, stacked; a panel opened from it (Filter, Resources) shows inside. */
+   Today, Back and Forward, the period and the "⋯" button, and the menu opens under it, stacked; a panel opened from it
+   (Filter, Resources) shows inside. */
 .os-toolbar-menu {
   display: contents;
 }
@@ -1078,6 +1099,11 @@
   position: relative;
 }
 
+.os-toolbar-narrow .os-toolbar-more {
+  flex: none;
+  margin-inline-start: auto;
+}
+
 .os-toolbar-narrow .os-toolbar-menu {
   display: none;
 }
@@ -1106,11 +1132,6 @@
 
 .os-toolbar-open .os-nav {
   flex-wrap: wrap;
-}
-
-.os-toolbar-open .os-period {
-  flex-basis: 100%;
-  order: -1;
 }
 
 .os-filter-panel {

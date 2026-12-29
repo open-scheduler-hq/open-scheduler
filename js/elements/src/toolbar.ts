@@ -4,8 +4,9 @@
  * Button texts go in with `textContent`. It's a labelled `group`, not a `toolbar`: that role promises arrow keys between
  * its controls, which its selects need for themselves; Tab reaches each control.
  *
- * Narrow (M5 spec §16.1), the row is one "⋯" button whose menu holds every control and button, stacked. Escape, a
- * click outside, or anything run from it closes the menu; a button that opens a panel of its own (`aria-haspopup`:
+ * Narrow (M5 spec §16.1), the row is the controls marked `data-keep` (Today, Back and Forward, the period's title) and a
+ * "⋯" button whose menu holds every other control and button, stacked. Escape, a click outside, a press on what stayed
+ * in the row, or anything run from it closes the menu; a button that opens a panel of its own (`aria-haspopup`:
  * Filter, the resource picker) keeps it open, its panel shows in it, and what the user does in the panel keeps it open
  * too.
  *
@@ -32,6 +33,9 @@ export class Toolbar {
   readonly #menu: HTMLElement;
   readonly #controls: HTMLElement;
   readonly #actions: HTMLElement;
+  /** Narrow: the controls that stay in the row, and the element they are at the start of otherwise. */
+  readonly #kept: HTMLElement;
+  #home: HTMLElement | null = null;
   #items: readonly ToolbarItem[] = [];
   #more: HTMLButtonElement | undefined;
   #moreLabel = '';
@@ -56,6 +60,9 @@ export class Toolbar {
     this.#actions = document.createElement('div');
     this.#actions.className = 'os-toolbar-actions';
     this.#menu.append(this.#controls, this.#actions);
+    this.#kept = document.createElement('div');
+    this.#kept.className = 'os-toolbar-kept';
+    this.#kept.addEventListener('click', () => this.#close());
     this.#bar.append(this.#menu);
     // Anything run from the open menu closes it, after it ran; a button with a panel of its own keeps it open, and so
     // does what the user does in that panel (Filter's Clear, its boxes).
@@ -90,21 +97,34 @@ export class Toolbar {
 
   showControls(on: boolean): void {
     this.#controls.hidden = !on;
+    this.#kept.hidden = !on;
     this.#syncHidden();
     this.#fit();
   }
 
-  /** Narrow, the row folds into the "⋯" menu; a change either way closes the menu. */
+  /** Narrow, the row folds into the "⋯" menu but for what stays; a change either way closes the menu. */
   set narrow(narrow: boolean) {
     if (narrow === this.#narrow) return;
-    const focused = this.#more !== undefined && this.#more === (this.#bar.getRootNode() as ShadowRoot).activeElement;
+    const root = this.#bar.getRootNode() as ShadowRoot;
+    const focused = root.activeElement;
     this.#narrow = narrow;
     this.#close();
-    if (narrow) this.#bar.prepend(this.#moreButton());
+    if (narrow) {
+      this.#bar.prepend(this.#moreButton());
+      const kept = [...this.#controls.querySelectorAll<HTMLElement>('[data-keep]')];
+      this.#home = kept[0]?.parentElement ?? null;
+      this.#kept.append(...kept);
+      if (kept.length > 0) this.#bar.prepend(this.#kept);
+    } else {
+      this.#home?.prepend(...this.#kept.children);
+      this.#kept.remove();
+    }
     this.#bar.classList.toggle('os-toolbar-narrow', narrow);
     if (this.#more) this.#more.hidden = !narrow;
     this.#fit();
-    if (focused) this.#more?.focus(); // it was moved to the row's other end
+    // What was moved lost it: the "⋯" button to the row's other end, what stays into the row or back.
+    if (focused instanceof HTMLElement && this.#bar.contains(focused) && root.activeElement !== focused)
+      focused.focus();
   }
 
   get narrow(): boolean {
@@ -113,7 +133,7 @@ export class Toolbar {
 
   /**
    * Shows a button per item; `label` names the toolbar for assistive technology, `more` the "⋯" button that holds
-   * everything when the element is narrow.
+   * what isn't in the row.
    */
   render(items: readonly ToolbarItem[], label: string, more = label): void {
     const same =

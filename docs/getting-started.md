@@ -3512,9 +3512,9 @@ or two on a phone 360 px wide or more, and on a small one a third while somethin
 
 What a narrow element does:
 
-- **Timeline:** the name column is 120 px wide. The toolbar becomes one "⋯" button whose panel holds every control and
-  plugin button; Escape, a click outside or any action in it closes it. The view picker leaves out the year view,
-  unless it's the view shown. Bars stay at least 32 px high.
+- **Timeline:** the name column is 120 px wide. The toolbar is one row: Today, Back and Forward, the period shown, and a
+  "⋯" button whose panel holds every other control and the plugins' buttons; Escape, a click outside or any action in it
+  closes it. The view picker leaves out the year view, unless it's the view shown. Bars stay at least 32 px high.
 - **Booking form:** one column. Opened from a narrow view, its sheet covers the element (on a phone, about the whole
   screen) instead of floating in the middle.
 - **Calendar:** starts in the agenda when it's under 600 px wide at its first render (see "The calendar" above).

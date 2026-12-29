@@ -1668,7 +1668,8 @@ export class OsTimeline extends HTMLElement {
 
   /** Our controls, in the element's language. */
   /**
-   * Narrow (M5 spec §16.1): the toolbar folds into "⋯", the picker leaves the year out unless it shows, and the name
+   * Narrow (M5 spec §16.1): the toolbar folds into "⋯" but for Today, Back and Forward and the period, the picker leaves
+   * the year out unless it shows, and the name
    * column is 120 px; widening brings them back. CSS follows the frame's `os-narrow` class. The filter's panel closes
    * either way: it was placed under a Filter button that moves into or out of the menu.
    */

@@ -191,6 +191,56 @@ describe('Toolbar', () => {
       expect(bar().classList.contains('os-toolbar-open')).toBe(true);
     });
 
+    describe('with controls that stay in the row', () => {
+      function keeping() {
+        const nav = document.createElement('div');
+        const [today, title] = [document.createElement('button'), document.createElement('span')];
+        for (const element of [today, title]) element.dataset.keep = '';
+        const view = document.createElement('select');
+        nav.append(today, title, view);
+        toolbar.controls.append(nav);
+        toolbar.showControls(true);
+        toolbar.render([{ id: 'export', text: 'Export', run: vi.fn() }], 'Actions', 'More');
+        return { nav, today, title, view };
+      }
+
+      it('shows them before the ⋯ button, and the rest in its menu', () => {
+        const { today, title, view } = keeping();
+        toolbar.narrow = true;
+        expect([...bar().children]).toEqual([today.parentElement, more(), menu()]);
+        expect([...(today.parentElement?.children ?? [])]).toEqual([today, title]);
+        expect(menu().contains(view)).toBe(true);
+      });
+
+      it('puts them back in their place as it widens, and keeps the focus on them either way', () => {
+        const { nav, today, title, view } = keeping();
+        today.focus();
+        toolbar.narrow = true;
+        expect(root.activeElement).toBe(today);
+        toolbar.narrow = false;
+        expect([...nav.children]).toEqual([today, title, view]);
+        expect(bar().querySelector('.os-toolbar-kept')).toBeNull();
+        expect(root.activeElement).toBe(today);
+      });
+
+      it('closes the menu when one of them is pressed', () => {
+        const { today } = keeping();
+        toolbar.narrow = true;
+        more().click();
+        today.click();
+        expect(bar().classList.contains('os-toolbar-open')).toBe(false);
+      });
+
+      it('hides them with the controls: the page has its own', () => {
+        const { today } = keeping();
+        toolbar.narrow = true;
+        toolbar.showControls(false);
+        expect(today.closest('[hidden]')).not.toBeNull();
+        toolbar.showControls(true);
+        expect(today.closest('[hidden]')).toBeNull();
+      });
+    });
+
     it('widening shows the row again and closes the menu; the ⋯ button hides', () => {
       narrowToolbar();
       more().click();
