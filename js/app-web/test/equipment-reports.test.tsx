@@ -204,6 +204,8 @@ describe('Reports', () => {
         step: 'month',
       }),
     );
+    // The results are named after the days they are of, not “Other dates”.
+    expect(screen.getByRole('group', { name: /^Mar 1\s–\s31, 2026$/ })).toBeTruthy();
     let before = reads(api).length;
 
     fireEvent.change(last, { target: { value: '2026-02-27' } });
@@ -551,8 +553,14 @@ describe('an item’s days in use', () => {
     const made = (item: Schemas['ResourceOut']) => ({ ...item, created_at: '2026-12-05T09:00:00Z' });
     const app = renderApp('/o/a/equipment/reports', world(EVERY, [...others, SPECTROMETER, PROJECTOR].map(made)));
     expect(await screen.findByText('There are no items to show for this period.')).toBeTruthy();
+    // What a screen reader says as the focus comes there.
+    const named: (string | null)[] = [];
+    screen
+      .getByRole('group', { name: 'Last month' })
+      .addEventListener('focus', (event) => named.push((event.target as HTMLElement).getAttribute('aria-label')));
     fireEvent.click(screen.getByRole('button', { name: 'Show this month' }));
     expect(app.location()).toBe('/o/a/equipment/reports?period=thisMonth');
+    expect(named).toEqual(['This month']);
     // The button is gone: what it brought has the focus.
     expect(document.activeElement).toBe(screen.getByRole('group', { name: 'This month' }));
     await shown();

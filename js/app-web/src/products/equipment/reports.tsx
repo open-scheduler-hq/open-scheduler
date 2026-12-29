@@ -21,7 +21,7 @@ import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { Schemas } from '@open-scheduler/core';
 import { csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { AdminList, type Column } from '../../admin/list';
 import { dayIn, dayStart, nextDay } from '../../admin/zoned';
@@ -38,6 +38,7 @@ import { SelectField } from '../../ui/field';
 import { Filters } from '../../ui/filters';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
+import { dayRange } from '../../ui/when';
 import type { BuiltinPageProps } from '../builtin';
 import { InEquipmentZone } from './book';
 import { type EquipmentCategory, type EquipmentData, useEquipment } from './data';
@@ -368,10 +369,22 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
       ? anyInUse(current.found, tree.data, category, { start: month.from, end: month.to }, data.zone)
       : false;
   const results = useRef<HTMLDivElement>(null);
+  // The button goes: the focus is the results', once they are named after the month they show.
+  const [toThisMonth, setToThisMonth] = useState(false);
+  useEffect(() => {
+    if (!toThisMonth || chosen.choice !== 'thisMonth') return;
+    setToThisMonth(false);
+    results.current?.focus();
+  }, [toThisMonth, chosen.choice]);
   const showThisMonth = () => {
     chosen.choose('thisMonth');
-    results.current?.focus(); // the button goes
+    setToThisMonth(true);
   };
+  // Days picked one by one have no name but themselves.
+  const name =
+    chosen.choice === 'custom' && period && from && to
+      ? dayRange(period.first, period.last, tag)
+      : t(`app.equipment.reports.${chosen.choice}`);
   const linkTo = useResourceLink(props.organization);
   const collator = new Intl.Collator(tag);
   const categories = [...data.allCategories].sort((a, b) => collator.compare(a.name, b.name));
@@ -439,7 +452,7 @@ function Report(props: { organization: string; workspace: string; data: Equipmen
         </Button>
       </Filters>
       {from && to && (
-        <Results ref={results} role="group" tabIndex={-1} aria-label={t(`app.equipment.reports.${chosen.choice}`)}>
+        <Results ref={results} role="group" tabIndex={-1} aria-label={name}>
           <Loaded
             loading={loading}
             problem={tree.problem ?? read.problem ?? split.problem}
