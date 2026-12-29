@@ -11,7 +11,7 @@ from sqlalchemy import JSON, Column, Date, String, Uuid, inspect, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
-from open_scheduler.storage import Database
+from open_scheduler.storage import Database, OSSession
 from open_scheduler.storage.migrate import schema_diff
 from open_scheduler.storage.models import Quota, QuotaGrant
 from open_scheduler.storage.types import DecimalType
@@ -79,6 +79,12 @@ def old_engine(empty_engine: Engine) -> Engine:
     return empty_engine
 
 
+def quota_of(s: OSSession, quota_id: uuid.UUID) -> Quota:
+    found = s.get(Quota, quota_id)  # SQLAlchemy has `get_one` only since 2.0.22
+    assert found is not None
+    return found
+
+
 def add_group_quota(engine: Engine) -> uuid.UUID:
     with Database(engine).session("acme") as s:
         quota = Quota(
@@ -101,17 +107,17 @@ def test_the_quotas_kept_name_no_group_and_a_quota_may_count_per_group(old_engin
     assert schema_diff(old_engine) == []
     made = add_group_quota(old_engine)
     with Database(old_engine).session("acme") as s:
-        kept = s.get_one(Quota, QUOTA)
+        kept = quota_of(s, QUOTA)
         assert (kept.name, kept.per, kept.group_ids) == ("Hours", "user", [])
         assert s.scalars(select(QuotaGrant.subject).where(QuotaGrant.quota_id == QUOTA)).all() == ["alice"]
-        assert s.get_one(Quota, made).group_ids == ["lab-a", "lab-b"]
+        assert quota_of(s, made).group_ids == ["lab-a", "lab-b"]
 
 
 @pytest.mark.parametrize("wrong", [{"per": "team"}, {"unit": "weeks"}, {"weight": "half"}])
 def test_the_checks_on_a_quota_still_hold(old_engine: Engine, wrong: dict[str, str]) -> None:
     to_revision(old_engine, "head")
     with Database(old_engine).session("acme") as s:
-        quota = s.get_one(Quota, QUOTA)
+        quota = quota_of(s, QUOTA)
         for name, value in wrong.items():
             setattr(quota, name, value)
         with pytest.raises(IntegrityError):
@@ -124,8 +130,8 @@ def test_a_downgrade_keeps_the_other_quotas_and_refuses_while_one_counts_per_gro
     with pytest.raises(RuntimeError, match="per group"):
         to_revision(old_engine, "0026", down=True)
     with Database(old_engine).session("acme") as s:
-        assert s.get_one(Quota, made).group_ids == ["lab-a", "lab-b"]
-        s.delete(s.get_one(Quota, made))
+        assert quota_of(s, made).group_ids == ["lab-a", "lab-b"]
+        s.delete(quota_of(s, made))
         s.commit()
     to_revision(old_engine, "0026", down=True)
     assert "group_ids" not in {c["name"] for c in inspect(old_engine).get_columns("os_quota")}
