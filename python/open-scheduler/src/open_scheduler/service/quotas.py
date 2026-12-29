@@ -1001,7 +1001,7 @@ def subject_facts(s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
     """What reading the log needs to hide a grant's or an allowance's event (M3 spec §4.5, §5.3): whether the quota
     tells about private bookings or keeps balances to their own (M8 spec §4.5), the user the subject is, and the
     quota, which may be gone by then."""
-    counted = _type_uuids(quota)
+    counted = [uuid.UUID(id) for id in quota.booking_type_ids]
     private = any(access.private_types(s, counted).values())
     return {
         "counts_private": private or access.holds_private(s, quota.id, quota.workspace_id, counted),

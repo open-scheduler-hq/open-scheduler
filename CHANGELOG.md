@@ -49,7 +49,9 @@ differently there too: see the end of Changed, and Fixed.
   it. In the API, `PUT /leave/year` sets the leave year of all allowances.
 - **Quotas can be shared by a group**: a booking counts in every chosen group its person is in, and is refused, naming
   the group, as soon as one of them is full. Advanced > Quotas has it as "Each group"; in Equipment, a category can have
-  a limit per group beside the one per person. The engine's migration 0027 adds what it needs.
+  limits per group beside the one per person. A person counts in the groups last known, so in service mode someone who
+  hasn't signed in for a day still does; a host can answer that with the optional hook `last_known_groups`. Deleting a
+  group says what its quotas lose. The engine's migration 0027 adds what it needs.
 - **Leave can be changed**: "Change" on My leave and on the leave's page opens the request form with the leave in it,
   and so does a click on it in the Team calendar, also once it has started. The form says when a change sends it back
   for approval. Approved leave that isn't yours to change says whom to ask.
