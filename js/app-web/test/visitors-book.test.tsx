@@ -247,7 +247,7 @@ describe('a link to one item', () => {
     const link = linkShown({ privacy_url: 'https://acme.example/privacy' });
     renderApp(PAGE, visiting(link));
     const way = await screen.findByRole('link', { name: 'Have an account? Sign in' });
-    expect(way.getAttribute('href')).toBe(`/o/a/r/${CAMERA}`);
+    expect(way.getAttribute('href')).toBe(`/r/${CAMERA}`); // which organization's, the public answer doesn't say
     const notice = screen.getByRole('link', { name: 'Privacy notice' });
     expect(notice.getAttribute('href')).toBe('https://acme.example/privacy');
     expect(notice.getAttribute('rel')).toContain('noreferrer');
@@ -335,6 +335,6 @@ describe('a link to a category', () => {
     answer = freeItems({ items: [], issues: [{ code: 'booking.too_far_ahead', params: { max: 'P30D' } }] });
     await setDay(screen.getByLabelText('Start day'), '2027-06-01');
     expect(await screen.findByText('This booking starts too far ahead: book at most 30 days ahead.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Have an account? Sign in' }).getAttribute('href')).toBe('/o/a/equipment');
+    expect(screen.getByRole('link', { name: 'Have an account? Sign in' }).getAttribute('href')).toBe('/');
   });
 });

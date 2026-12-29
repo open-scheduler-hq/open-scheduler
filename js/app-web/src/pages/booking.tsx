@@ -215,9 +215,9 @@ function BookingView(props: {
       {visitor && (
         <VisitorData
           visitor={visitor}
-          onForgotten={() => {
-            // A booking ahead was called off with it.
-            setNote(t('app.visitor.person.forgotten'));
+          onForgotten={(stays) => {
+            // Bookings ahead were called off with it. What stays until the item is back says so itself.
+            setNote(stays ? null : t('app.visitor.person.forgotten'));
             rereadVisitors();
             state.reload();
             bookingChanged(null, id);

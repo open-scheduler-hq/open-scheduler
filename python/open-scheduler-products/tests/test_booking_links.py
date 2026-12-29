@@ -669,6 +669,10 @@ def test_an_address_nobody_confirmed_deletes_its_own_booking_alone(front: Front,
     front.send("/visit/forget", {"visit": theirs}, status=200)
     assert front.visit(hers)["state"] == "requested"
     another = code_of(front.ask(link, room, ELEVEN, NOON)["visit"])
+    front.ask(link, room, NOON, "2027-03-15T12:00:00Z")
+    booked = "&".join(f"booking_id={b['id']}" for b in front.bookings() if b["status"] == "requested")
+    listed = front.shop.call("GET", f"{API}/visitors?{booked}", status=200, user="ada")["items"]
+    assert sorted((v["email_confirmed"], v["forgetting"]["now"]) for v in listed) == [(False, 1), (False, 1), (True, 3)]
     front.send("/visit/forget", {"visit": hers}, status=200)  # whose address it is may delete it wherever it stands
     front.visit(another, status=404)
 
@@ -687,6 +691,7 @@ def test_a_loan_that_is_out_goes_once_its_back(front: Front, own: bool) -> None:
     left = front.visit(out)
     assert (left["leaving"], left["name"], left["handed_out"]) == (True, VERA[0], True)
     assert left["forgetting"] == {"now": 0, "cancels": 0, "later": 1}
+    assert left["kept_until"] == "2027-04-14T10:00:00Z"  # as before, while it's out
     [seen] = front.shop.call("GET", f"{API}/visitors?booking_id={booking}", status=200, user="ada")["items"]
     assert (seen["name"], seen["leaving"]) == (VERA[0], True)
     front.clock.on(hours=2)
@@ -697,6 +702,21 @@ def test_a_loan_that_is_out_goes_once_its_back(front: Front, own: bool) -> None:
     front.shop.place.run_jobs()
     assert names(front) == [] and len(front.bookings()) == 2
     front.visit(out, status=404)
+
+
+def test_a_loan_asked_for_and_returned_on_one_day_goes_within_the_hour(front: Front) -> None:
+    """Younger than a day: the clean-up looks at it all the same, and its empty row stays for the limits."""
+    camera = front.shop.item("Camera", "loan")
+    link = front.code(camera, needs_approval=False)
+    front.clock.at = front.clock.at.replace(day=15, hour=7)
+    visit = front.confirmed(link, camera)
+    booking = handed_out(front, visit)
+    front.send("/visit/forget", {"visit": visit}, status=200)
+    front.shop.call("POST", f"/bookings/{booking}/return", status=200, user="desk")
+    front.clock.on(hours=1)
+    front.shop.place.run_jobs()
+    assert names(front) == [] and rows(front, VisitRow) == 1
+    front.visit(visit, status=404)
 
 
 def test_an_admin_deletes_the_same_as_the_visitor(front: Front, room: str) -> None:
@@ -710,10 +730,14 @@ def test_an_admin_deletes_the_same_as_the_visitor(front: Front, room: str) -> No
     assert (found["forgetting"], found["leaving"]) == ({"now": 2, "cancels": 2, "later": 0}, False)
     path = f"{API}/visitors/{first['id']}"
     front.shop.call("DELETE", path, status=403, user="desk")
+    front.shop.call("POST", f"/bookings/{first['id']}/approve", status=200, user="ada")
+    front.shop.place.run_jobs()
+    assert len(front.hooks.sent) == 1  # at the host, not sent yet
     assert front.shop.call("DELETE", path, status=200, user="ada") == {"stays": False, "later": 0}
     assert front.shop.call("GET", asked, status=200, user="ada")["items"] == []
     front.shop.call("DELETE", path, status=404, user="ada")
     front.visit(other, status=404)
+    assert front.mail() == []
 
 
 def test_no_email_goes_to_whoever_was_forgotten(front: Front, room: str) -> None:

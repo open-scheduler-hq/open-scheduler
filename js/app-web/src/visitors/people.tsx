@@ -18,6 +18,7 @@ import { useI18n } from '../i18n/provider';
 import { useClients } from '../session/session';
 import { ConfirmButton } from '../ui/confirm-button';
 import { Notice } from '../ui/notice';
+import { canForget, forgettingText } from './parts';
 
 export type Visitor = components['schemas']['VisitorOut'];
 export type Visitors = ReadonlyMap<string, Visitor>;
@@ -91,11 +92,15 @@ export function VisitorNote(props: { visitor: Visitor }) {
   );
 }
 
-/** What is kept of a visitor, in a booking's details: until when, and for an equipment admin a copy and its end. */
-export function VisitorData(props: { visitor: Visitor; onForgotten(): void }) {
+/**
+ * What is kept of a visitor, in a booking's details: until when, and for an equipment admin a copy and its end.
+ * `onForgotten`: it was deleted, or (`stays`) goes once the item is back.
+ */
+export function VisitorData(props: { visitor: Visitor; onForgotten(stays: boolean): void }) {
   const { t, translator, tag, zone } = useI18n();
   const { products } = useClients();
   const { visitor } = props;
+  const { forgetting, leaving } = visitor;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const until = dateFormat(tag, { timeZone: zone, dateStyle: 'medium' }).format(new Date(visitor.kept_until));
@@ -104,12 +109,12 @@ export function VisitorData(props: { visitor: Visitor; onForgotten(): void }) {
     setBusy(true);
     setProblem(null);
     try {
-      await unwrap(
+      const done = await unwrap(
         products.DELETE('/v1/plugins/products/equipment/visitors/{booking_id}', {
           params: { path: { booking_id: visitor.booking_id } },
         }),
       );
-      props.onForgotten();
+      props.onForgotten(done.stays);
     } catch (error) {
       const found = problemOf(error);
       if (!found.handled) setProblem(found.problem);
@@ -119,7 +124,7 @@ export function VisitorData(props: { visitor: Visitor; onForgotten(): void }) {
   }
 
   function save() {
-    const { can_forget: _, ...kept } = visitor;
+    const { forgetting: _, leaving: __, ...kept } = visitor;
     saveDownload(new Blob([JSON.stringify(kept, null, 2)], { type: 'application/json' }), 'visitor.json');
   }
 
@@ -127,21 +132,23 @@ export function VisitorData(props: { visitor: Visitor; onForgotten(): void }) {
     <Box sx={{ display: 'grid', gap: 1 }}>
       <VisitorNote visitor={visitor} />
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        {t('app.visitor.person.until', { until })}
+        {leaving ? t('app.visitor.person.leaving') : t('app.visitor.person.until', { until })}
       </Typography>
       {problem && <Notice kind="error">{translator.formatProblem(problem)}</Notice>}
-      {visitor.can_forget && (
+      {forgetting && (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
           <Button size="small" startIcon={<DownloadOutlined />} onClick={save}>
             {t('app.visitor.person.save')}
           </Button>
-          <ConfirmButton
-            label={t('app.visitor.person.forget')}
-            question={t('app.visitor.person.forgetQuestion')}
-            confirm={t('app.visitor.kept.deleteYes')}
-            disabled={busy}
-            onConfirm={() => void forget()}
-          />
+          {canForget({ forgetting, leaving }) && (
+            <ConfirmButton
+              label={t('app.visitor.person.forget')}
+              question={forgettingText(t, forgetting)}
+              confirm={t('app.visitor.kept.deleteYes')}
+              disabled={busy}
+              onConfirm={() => void forget()}
+            />
+          )}
         </Box>
       )}
     </Box>

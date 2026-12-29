@@ -381,14 +381,14 @@ function InZone(props: { zone: string }) {
   return browserZone() === props.zone ? null : <Small>{t('app.visitor.time.zone', { zone: props.zone })}</Small>;
 }
 
-/** For whoever has an account: the item's own page, or Find & book. */
+/** For whoever has an account: the item's own page, found among their organizations, or the app for a category. */
 function SignInInstead(props: { link: LinkShown }) {
   const { t } = useI18n();
   const { session } = useSession();
-  const { link } = props;
-  const organization = encodeURIComponent(link.tenant_id);
-  const to = link.item_id === null ? `/o/${organization}/equipment` : `/o/${organization}/r/${link.item_id}`;
-  return <PageLinks links={[{ to, text: t(session ? 'app.visitor.book.inApp' : 'app.visitor.book.haveAccount') }]} />;
+  const item = props.link.item_id;
+  const inApp = item === null ? 'app.visitor.book.openApp' : 'app.visitor.book.inApp';
+  const text = t(session ? inApp : 'app.visitor.book.haveAccount');
+  return <PageLinks links={[{ to: item === null ? '/' : `/r/${item}`, text }]} />;
 }
 
 function CategoryBody(props: BodyProps) {

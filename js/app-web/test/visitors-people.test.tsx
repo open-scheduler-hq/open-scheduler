@@ -37,7 +37,8 @@ const visitorOut = (more: Partial<Visitor> = {}): Visitor => ({
   note: 'For the open day',
   asked_at: '2027-03-15T08:00:00Z',
   kept_until: '2027-04-21T10:00:00Z',
-  can_forget: false,
+  forgetting: null,
+  leaving: false,
   ...more,
 });
 
@@ -135,7 +136,7 @@ describe('a booking’s details', () => {
   });
 
   it('give an approver who it is, and nothing to copy or to delete', async () => {
-    renderApp('/o/a/bookings/b-visit', world([visitorOut({ can_forget: false })]));
+    renderApp('/o/a/bookings/b-visit', world([visitorOut({ forgetting: null })]));
     expect(await screen.findByText('Vera Example (visitor)')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'vera@x.example' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save a copy' })).toBeNull();
@@ -143,12 +144,12 @@ describe('a booking’s details', () => {
   });
 
   it('give an equipment admin a copy of what is kept, and delete it when asked twice', async () => {
-    let kept = [visitorOut({ can_forget: true })];
+    let kept = [visitorOut({ forgetting: { now: 2, cancels: 1, later: 0 } })];
     const api = world([], {
       [`GET ${VISITORS}`]: () => json({ items: kept }),
       [`DELETE ${VISITORS}/{booking_id}`]: () => {
         kept = [];
-        return new Response(null, { status: 204 });
+        return json({ stays: false, later: 0 });
       },
     });
     renderApp('/o/a/bookings/b-visit', api);
@@ -159,8 +160,9 @@ describe('a booking’s details', () => {
     expect(file?.name).toBe('visitor.json');
     const copy = JSON.parse((await file?.blob.text()) ?? '{}') as Record<string, unknown>;
     expect(copy).toMatchObject({ name: 'Vera Example', email: 'vera@x.example', note: 'For the open day' });
-    expect(copy).not.toHaveProperty('can_forget');
+    for (const ours of ['forgetting', 'leaving']) expect(copy).not.toHaveProperty(ours);
     fireEvent.click(screen.getByRole('button', { name: 'Delete the visitor’s data' }));
+    expect(screen.getByText(/^The names, email addresses and notes of all 2 .* One booking or request/)).toBeTruthy();
     expect(sent(api.requests, 'DELETE', `${VISITORS}/b-visit`)).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Yes, delete it' }));
     expect(await screen.findByText('The visitor’s data is deleted.')).toBeTruthy();
@@ -169,16 +171,37 @@ describe('a booking’s details', () => {
     expect(await screen.findByText('Visitor')).toBeTruthy();
   });
 
-  it('say why it can’t be deleted while the item is out', async () => {
+  it('say that a loan’s data goes once the item is back', async () => {
+    const out = { now: 0, cancels: 0, later: 1 };
+    let kept = visitorOut({ forgetting: out });
+    const api = world([], {
+      [`GET ${VISITORS}`]: () => json({ items: [kept] }),
+      [`DELETE ${VISITORS}/{booking_id}`]: () => {
+        kept = { ...kept, leaving: true };
+        return json({ stays: true, later: 1 });
+      },
+    });
+    renderApp('/o/a/bookings/b-visit', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete the visitor’s data' }));
+    expect(screen.getByText('One loan is out: its data is deleted once the item is back.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete it' }));
+    expect(await screen.findByText('The visitor’s data is deleted once the item is back.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete the visitor’s data' })).toBeNull());
+    expect(screen.queryByText('The visitor’s data is deleted.')).toBeNull();
+    expect(screen.getByText('Vera Example (visitor)')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save a copy' })).toBeTruthy();
+  });
+
+  it('say why it couldn’t be deleted', async () => {
     renderApp(
       '/o/a/bookings/b-visit',
-      world([visitorOut({ can_forget: true })], {
-        [`DELETE ${VISITORS}/{booking_id}`]: () => refused(409, 'products.visit_out'),
+      world([visitorOut({ forgetting: { now: 1, cancels: 1, later: 0 } })], {
+        [`DELETE ${VISITORS}/{booking_id}`]: () => refused(404, 'products.not_a_visit'),
       }),
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Delete the visitor’s data' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, delete it' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/return/i);
+    expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByText('Vera Example (visitor)')).toBeTruthy();
   });
 });

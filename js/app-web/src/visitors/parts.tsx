@@ -3,7 +3,7 @@ import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
-import { dateFormat } from '@open-scheduler/core';
+import { dateFormat, type Translator } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { components } from '../api/products-schema';
@@ -235,6 +235,24 @@ export function Small(props: { children: ReactNode }) {
       {props.children}
     </Typography>
   );
+}
+
+type Forgetting = components['schemas']['Forgetting'];
+
+/** Whether there is something to delete now: not once only loans are left that go when they are back. */
+export function canForget(of: { forgetting: Forgetting; leaving: boolean }): boolean {
+  return !of.leaving || of.forgetting.now > 0;
+}
+
+/** What deleting a visitor's data does, a sentence each: it's about all that was asked for with their address. */
+export function forgettingText(t: Translator['t'], { now, cancels, later }: Forgetting): string {
+  return [
+    now > 0 && t('app.visitor.forgetting.now', { now }),
+    cancels > 0 && t('app.visitor.forgetting.cancels', { cancels }),
+    later > 0 && t('app.visitor.forgetting.later', { later }),
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export type Contact = Pick<components['schemas']['AskIn'], 'name' | 'email' | 'note'>;

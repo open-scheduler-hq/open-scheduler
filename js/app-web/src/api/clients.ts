@@ -10,7 +10,7 @@ import { type ApiClient, createApiClient, isProblem, type Problem } from '@open-
 import createClient, { type Client } from 'openapi-fetch';
 import type { paths as AiPaths } from './ai-schema';
 import type { paths } from './app-schema';
-import { type Connection, CSRF_HEADER } from './connection';
+import { type Connection, CSRF_HEADER, ORGANIZATION_HEADER } from './connection';
 import type { paths as ProductsPaths } from './products-schema';
 
 export type AppClient = Client<paths>;
@@ -26,6 +26,11 @@ export interface Clients {
   products: ProductsClient;
   /** The products plugin's public routes (`…/products/visitors/…`), with no cookie and no header of the session. */
   visitors: ProductsClient;
+  /**
+   * The library in one of the person's organizations, whichever the page is in: to look for something in each. What it
+   * refuses is the caller's to show.
+   */
+  libraryIn(organization: string): ApiClient;
 }
 
 /** The answers the connection acted on (the session ended, …): a page shows nothing for them. */
@@ -80,5 +85,11 @@ export function createClients(connection: Connection, fetchImpl?: typeof fetch):
       credentials: 'omit',
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
     }),
+    libraryIn: (organization) =>
+      createApiClient({
+        baseUrl: `${origin}/api`,
+        getHeaders: () => ({ ...connection.headers(), [ORGANIZATION_HEADER]: organization }),
+        ...(fetchImpl ? { fetch: fetchImpl } : {}),
+      }),
   };
 }

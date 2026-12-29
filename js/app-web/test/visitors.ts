@@ -24,7 +24,6 @@ export const ROUTES = {
 export function linkShown(more: Partial<Schemas['LinkShown']> = {}): Schemas['LinkShown'] {
   return {
     organization: 'Acme',
-    tenant_id: 'a',
     kind: 'item',
     name: 'Camera',
     category: 'Cameras',
@@ -81,8 +80,9 @@ export function visitShown(more: Partial<Schemas['VisitShown']> = {}): Schemas['
     returned: false,
     overdue: false,
     can_cancel: true,
-    can_forget: true,
-    forgetting_cancels: true,
+    can_confirm: false,
+    forgetting: { now: 1, cancels: 1, later: 0 },
+    leaving: false,
     name: 'Vera',
     email: 'vera@x.example',
     email_confirmed: true,

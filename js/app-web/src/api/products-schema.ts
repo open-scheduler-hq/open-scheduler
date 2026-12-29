@@ -994,8 +994,9 @@ export interface paths {
     post?: never;
     /**
      * Delete Visitor
-     * @description Delete the visitor's name, email and note, and cancel the booking unless it's over (Equipment's admins); 404
-     *     `products.not_a_visit`, 409 `products.visit_out` while the item is out.
+     * @description Delete all that is kept of the booking's visitor, as their own "Delete my data" does (Equipment's admins):
+     *     the name, email and note of everything asked for with their address, once they confirmed it, else of this
+     *     booking; what is ahead is cancelled, and a loan that is out goes once it's back. 404 `products.not_a_visit`.
      */
     delete: operations['products_delete_visitor'];
     options?: never;
@@ -1397,8 +1398,8 @@ export interface paths {
     put?: never;
     /**
      * Post Forget
-     * @description Delete all that is kept of the visitor, and cancel the booking unless it's over; 409 `products.visit_out`
-     *     while the item is out.
+     * @description Delete all that is kept of the visitor, their other bookings' too once their address is confirmed, and cancel
+     *     what is ahead. A loan that is out keeps its person, and its page, until it's back.
      */
     post: operations['products_post_forget'];
     delete?: never;
@@ -2293,6 +2294,31 @@ export interface components {
       /** Field */
       field: string;
     };
+    /**
+     * Forgetting
+     * @description What deleting a visitor's data does now. It's about the person: all that was asked for with their address, once
+     *     they confirmed it; else, since anyone may have typed it, about this one ask or booking. `now`: how many of them go
+     *     at once; `cancels`: how many of those are bookings ahead, which are cancelled; `later`: loans that are out, whose
+     *     data goes once they're back.
+     */
+    Forgetting: {
+      /** Now */
+      now: number;
+      /** Cancels */
+      cancels: number;
+      /** Later */
+      later: number;
+    };
+    /**
+     * Forgotten
+     * @description `stays`: this page is there until its loan is back. `later`: how many loans' data goes only then.
+     */
+    Forgotten: {
+      /** Stays */
+      stays: boolean;
+      /** Later */
+      later: number;
+    };
     /** FoundItem */
     FoundItem: {
       /**
@@ -2655,14 +2681,11 @@ export interface components {
      * @description `kind`: `item`, whose id is `item_id`, or `category`, whose free items `POST /visitors/items` lists. `shortest`,
      *     `longest`, `soonest` and `farthest`: the category's rules as ISO 8601 durations, `farthest` and `longest` narrowed
      *     by the link's; an item of a category may have others of its own. `by_email`: the visitor confirms their address
-     *     before anything is booked. `needs_approval`: an approver decides. `tenant_id`: for the address of the item's own
-     *     page, which a printed QR code holds too, for whoever has an account.
+     *     before anything is booked. `needs_approval`: an approver decides.
      */
     LinkShown: {
       /** Organization */
       organization: string;
-      /** Tenant Id */
-      tenant_id: string;
       /**
        * Kind
        * @enum {string}
@@ -3894,10 +3917,12 @@ export interface components {
     };
     /**
      * VisitShown
-     * @description The visitor's page, with all that is kept of them. `state` `cancelled` also stands for a booking that was
-     *     deleted or given to somebody else. `comment`: the approver's, or that of who cancelled it. `can_forget`: false while
-     *     the item is out; `forgetting_cancels`: the booking isn't over, so forgetting cancels it. `book`: the address to ask
-     *     again at, while the link is in use.
+     * @description The visitor's page, with all that is kept of them. While it's `unconfirmed`, `name`, `email` and `note` are null
+     *     though they're kept: anyone may have typed them, and an email of ours led here. `can_confirm`: false once the link
+     *     isn't in use any more. `state` `cancelled` also stands for a booking that was deleted or given to somebody else.
+     *     `comment`: the approver's, or that of who cancelled it. `leaving`: the visitor had their data deleted, and this goes
+     *     once the item is back. `book`: the address to ask again at, while it's the one they asked through and the link is in
+     *     use: a new address is told to nobody.
      */
     VisitShown: {
       /** Organization */
@@ -3933,16 +3958,17 @@ export interface components {
       returned: boolean;
       /** Overdue */
       overdue: boolean;
+      /** Can Confirm */
+      can_confirm: boolean;
       /** Can Cancel */
       can_cancel: boolean;
-      /** Can Forget */
-      can_forget: boolean;
-      /** Forgetting Cancels */
-      forgetting_cancels: boolean;
+      forgetting: components['schemas']['Forgetting'];
+      /** Leaving */
+      leaving: boolean;
       /** Name */
-      name: string;
+      name: string | null;
       /** Email */
-      email: string;
+      email: string | null;
       /** Email Confirmed */
       email_confirmed: boolean;
       /** Note */
@@ -3969,7 +3995,8 @@ export interface components {
     };
     /**
      * VisitorOut
-     * @description Who a visitor's booking is for. `can_forget`: the caller may delete the visitor's data (Equipment's admins).
+     * @description Who a visitor's booking is for. `forgetting`: what deleting the visitor's data does now, for those who may
+     *     (Equipment's admins), else null; `leaving`: it was deleted, and this goes once the item is back.
      */
     VisitorOut: {
       /**
@@ -3995,8 +4022,9 @@ export interface components {
        * Format: date-time
        */
       kept_until: string;
-      /** Can Forget */
-      can_forget: boolean;
+      forgetting: components['schemas']['Forgetting'] | null;
+      /** Leaving */
+      leaving: boolean;
     };
     /**
      * WarningOut
@@ -8264,11 +8292,13 @@ export interface operations {
     requestBody?: never;
     responses: {
       /** @description Successful Response */
-      204: {
+      200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['Forgotten'];
+        };
       };
       /** @description Unauthorized */
       401: {
@@ -9640,11 +9670,13 @@ export interface operations {
     };
     responses: {
       /** @description Successful Response */
-      204: {
+      200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['Forgotten'];
+        };
       };
       /** @description Forbidden */
       403: {

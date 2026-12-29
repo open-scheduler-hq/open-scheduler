@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { json, refused } from './fake-api';
 import { apiFor, renderApp, sessionOut, statusOut } from './render';
 
 describe('the routes', () => {
@@ -21,6 +22,39 @@ describe('the routes', () => {
   it("send a scanned resource's permalink, signed out, to sign in and back", async () => {
     const app = renderApp('/o/x/r/r-1', apiFor(null));
     await waitFor(() => expect(app.location()).toBe('/sign-in?next=%2Fo%2Fx%2Fr%2Fr-1'));
+  });
+
+  describe('open an item’s page for whoever has only its id, as from a booking link', () => {
+    const asked = 'GET /api/v1/resources/{resource_id}';
+    const HEADER = 'X-Open-Scheduler-Organization';
+    const inBeta = (request: { headers: Headers }) =>
+      request.headers.get(HEADER) === 'b' ? json({ id: 'r-1' }) : refused(404, 'not_found');
+
+    it('in the one of their organizations that has it', async () => {
+      const app = renderApp('/r/r-1', apiFor(sessionOut(), statusOut(), { [asked]: inBeta }));
+      await waitFor(() => expect(app.location()).toBe('/o/b/r/r-1'));
+      expect(app.visited()).not.toContain('/o/a/r/r-1');
+    });
+
+    it('at once where they are in one alone', async () => {
+      const one = sessionOut({ organizations: [{ id: 'a', name: 'Acme' }] });
+      const api = apiFor(one, statusOut(), { [asked]: () => refused(404, 'not_found') });
+      const app = renderApp('/r/r-1', api);
+      await waitFor(() => expect(app.location()).toBe('/o/a/r/r-1'));
+    });
+
+    it('and the not-found page where none has it, or they have none', async () => {
+      const lost = renderApp('/r/r-9', apiFor(sessionOut(), statusOut(), { [asked]: () => refused(404, 'not_found') }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
+      lost.unmount();
+      renderApp('/r/r-9', apiFor(sessionOut({ organizations: [], current_organization: null })));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeTruthy();
+    });
+
+    it('after they signed in', async () => {
+      const app = renderApp('/r/r-1', apiFor(null));
+      await waitFor(() => expect(app.location()).toBe('/sign-in?next=%2Fr%2Fr-1'));
+    });
   });
 
   it('send a signed-in person from the sign-in page to the start page, and that to the current organization', async () => {

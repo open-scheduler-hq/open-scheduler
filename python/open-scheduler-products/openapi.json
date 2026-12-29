@@ -5373,7 +5373,7 @@
           "plugin:products"
         ],
         "summary": "Delete Visitor",
-        "description": "Delete the visitor's name, email and note, and cancel the booking unless it's over (Equipment's admins); 404\n`products.not_a_visit`, 409 `products.visit_out` while the item is out.",
+        "description": "Delete all that is kept of the booking's visitor, as their own \"Delete my data\" does (Equipment's admins):\nthe name, email and note of everything asked for with their address, once they confirmed it, else of this\nbooking; what is ahead is cancelled, and a loan that is out goes once it's back. 404 `products.not_a_visit`.",
         "operationId": "products_delete_visitor",
         "parameters": [
           {
@@ -5388,8 +5388,15 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "Successful Response"
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forgotten"
+                }
+              }
+            }
           },
           "401": {
             "description": "Unauthorized",
@@ -7079,7 +7086,7 @@
           "plugin:products"
         ],
         "summary": "Post Forget",
-        "description": "Delete all that is kept of the visitor, and cancel the booking unless it's over; 409 `products.visit_out`\nwhile the item is out.",
+        "description": "Delete all that is kept of the visitor, their other bookings' too once their address is confirmed, and cancel\nwhat is ahead. A loan that is out keeps its person, and its page, until it's back.",
         "operationId": "products_post_forget",
         "requestBody": {
           "content": {
@@ -7092,8 +7099,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "Successful Response"
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forgotten"
+                }
+              }
+            }
           },
           "403": {
             "description": "Forbidden",
@@ -9170,6 +9184,49 @@
         "title": "FieldScope",
         "description": "A `concurrent` rule's scope by a field (M8 spec §2.4): the resources sharing the candidate resource's value of\nthis `select` (single or multiple) or `text` field."
       },
+      "Forgetting": {
+        "properties": {
+          "now": {
+            "type": "integer",
+            "title": "Now"
+          },
+          "cancels": {
+            "type": "integer",
+            "title": "Cancels"
+          },
+          "later": {
+            "type": "integer",
+            "title": "Later"
+          }
+        },
+        "type": "object",
+        "required": [
+          "now",
+          "cancels",
+          "later"
+        ],
+        "title": "Forgetting",
+        "description": "What deleting a visitor's data does now. It's about the person: all that was asked for with their address, once\nthey confirmed it; else, since anyone may have typed it, about this one ask or booking. `now`: how many of them go\nat once; `cancels`: how many of those are bookings ahead, which are cancelled; `later`: loans that are out, whose\ndata goes once they're back."
+      },
+      "Forgotten": {
+        "properties": {
+          "stays": {
+            "type": "boolean",
+            "title": "Stays"
+          },
+          "later": {
+            "type": "integer",
+            "title": "Later"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stays",
+          "later"
+        ],
+        "title": "Forgotten",
+        "description": "`stays`: this page is there until its loan is back. `later`: how many loans' data goes only then."
+      },
       "FoundItem": {
         "properties": {
           "resource_id": {
@@ -10050,10 +10107,6 @@
             "type": "string",
             "title": "Organization"
           },
-          "tenant_id": {
-            "type": "string",
-            "title": "Tenant Id"
-          },
           "kind": {
             "type": "string",
             "enum": [
@@ -10219,7 +10272,6 @@
         "type": "object",
         "required": [
           "organization",
-          "tenant_id",
           "kind",
           "name",
           "category",
@@ -10242,7 +10294,7 @@
           "privacy_url"
         ],
         "title": "LinkShown",
-        "description": "`kind`: `item`, whose id is `item_id`, or `category`, whose free items `POST /visitors/items` lists. `shortest`,\n`longest`, `soonest` and `farthest`: the category's rules as ISO 8601 durations, `farthest` and `longest` narrowed\nby the link's; an item of a category may have others of its own. `by_email`: the visitor confirms their address\nbefore anything is booked. `needs_approval`: an approver decides. `tenant_id`: for the address of the item's own\npage, which a printed QR code holds too, for whoever has an account."
+        "description": "`kind`: `item`, whose id is `item_id`, or `category`, whose free items `POST /visitors/items` lists. `shortest`,\n`longest`, `soonest` and `farthest`: the category's rules as ISO 8601 durations, `farthest` and `longest` narrowed\nby the link's; an item of a category may have others of its own. `by_email`: the visitor confirms their address\nbefore anything is booked. `needs_approval`: an approver decides."
       },
       "LocationIn": {
         "properties": {
@@ -13496,24 +13548,41 @@
             "type": "boolean",
             "title": "Overdue"
           },
+          "can_confirm": {
+            "type": "boolean",
+            "title": "Can Confirm"
+          },
           "can_cancel": {
             "type": "boolean",
             "title": "Can Cancel"
           },
-          "can_forget": {
-            "type": "boolean",
-            "title": "Can Forget"
+          "forgetting": {
+            "$ref": "#/components/schemas/Forgetting"
           },
-          "forgetting_cancels": {
+          "leaving": {
             "type": "boolean",
-            "title": "Forgetting Cancels"
+            "title": "Leaving"
           },
           "name": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Name"
           },
           "email": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Email"
           },
           "email_confirmed": {
@@ -13578,9 +13647,10 @@
           "handed_out",
           "returned",
           "overdue",
+          "can_confirm",
           "can_cancel",
-          "can_forget",
-          "forgetting_cancels",
+          "forgetting",
+          "leaving",
           "name",
           "email",
           "email_confirmed",
@@ -13591,7 +13661,7 @@
           "privacy_url"
         ],
         "title": "VisitShown",
-        "description": "The visitor's page, with all that is kept of them. `state` `cancelled` also stands for a booking that was\ndeleted or given to somebody else. `comment`: the approver's, or that of who cancelled it. `can_forget`: false while\nthe item is out; `forgetting_cancels`: the booking isn't over, so forgetting cancels it. `book`: the address to ask\nagain at, while the link is in use."
+        "description": "The visitor's page, with all that is kept of them. While it's `unconfirmed`, `name`, `email` and `note` are null\nthough they're kept: anyone may have typed them, and an email of ours led here. `can_confirm`: false once the link\nisn't in use any more. `state` `cancelled` also stands for a booking that was deleted or given to somebody else.\n`comment`: the approver's, or that of who cancelled it. `leaving`: the visitor had their data deleted, and this goes\nonce the item is back. `book`: the address to ask again at, while it's the one they asked through and the link is in\nuse: a new address is told to nobody."
       },
       "VisitorList": {
         "properties": {
@@ -13649,9 +13719,19 @@
             "format": "date-time",
             "title": "Kept Until"
           },
-          "can_forget": {
+          "forgetting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Forgetting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leaving": {
             "type": "boolean",
-            "title": "Can Forget"
+            "title": "Leaving"
           }
         },
         "type": "object",
@@ -13663,10 +13743,11 @@
           "note",
           "asked_at",
           "kept_until",
-          "can_forget"
+          "forgetting",
+          "leaving"
         ],
         "title": "VisitorOut",
-        "description": "Who a visitor's booking is for. `can_forget`: the caller may delete the visitor's data (Equipment's admins)."
+        "description": "Who a visitor's booking is for. `forgetting`: what deleting the visitor's data does now, for those who may\n(Equipment's admins), else null; `leaving`: it was deleted, and this goes once the item is back."
       },
       "WarningOut": {
         "properties": {

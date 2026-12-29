@@ -252,7 +252,7 @@ describe('a link there is', () => {
     renderApp(OF_LAPTOP, api);
     const form = await dialog('Booking link: Laptop');
     fireEvent.click(await form.findByRole('button', { name: 'Delete the link' }));
-    expect(form.getByText('The address stops working at once. Bookings made through it stay.')).toBeTruthy();
+    expect(form.getByText(/^The address stops working at once, and requests not confirmed yet end\./)).toBeTruthy();
     expect(api.requests.some((request) => request.method === 'DELETE')).toBe(false);
     fireEvent.click(form.getByRole('button', { name: 'Yes, delete it' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

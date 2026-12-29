@@ -40,6 +40,7 @@ import {
 } from '../admin/pages';
 import { ApprovalsPage } from '../pages/approvals';
 import { BookingPage } from '../pages/booking';
+import { FindResourcePage } from '../pages/find-resource';
 import { ForgotPassword } from '../pages/forgot-password';
 import { InboxPage } from '../pages/inbox';
 import { Invitation } from '../pages/invitation';
@@ -126,6 +127,9 @@ export function AppRoutes() {
         </Route>
         <Route element={<RequireSession />}>
           <Route index element={<Home />} />
+          <Route element={<OutsideFrame />}>
+            <Route path="/r/:resource" element={<FindResourcePage />} />
+          </Route>
           <Route element={<SignedInLayout />}>
             <Route element={<AccountLayout />}>
               <Route path="/welcome" element={<Welcome />} />
