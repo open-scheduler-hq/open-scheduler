@@ -309,9 +309,12 @@ test('a button at a form’s foot asks in the place of all of them', async ({ pa
   const dialog = page.getByRole('dialog', { name: t('app.planning.change.title') });
   // The timeline may still be reading, and moves what is pressed.
   await expect(async () => {
-    const bar = barOf(page, made.id).first();
-    await bar.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'center' }));
-    await bar.click({ position: { x: 8, y: 8 }, timeout: 1_000 });
+    // One that opened late lies over the bar: another press would only hit the dialog.
+    if (!(await dialog.isVisible())) {
+      const bar = barOf(page, made.id).first();
+      await bar.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'center' }));
+      await bar.click({ position: { x: 8, y: 8 }, timeout: 1_000 });
+    }
     await expect(dialog).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   const button = (key: string) => dialog.getByRole('button', { name: t(key), exact: true });
