@@ -125,7 +125,7 @@ class Bookings:
         `version` included, is unchanged; the plugin's notice kind tells its own reminders by the event's actor or `via`
         and the booking's workspace. 403 `plugin.only` for anyone else; 404 for a booking not in the tenant."""
         with self._ctx.write() as s:
-            if s.info.get(events.AS_PLUGIN_KEY) is None and not self._ctx.user.id.startswith("plugin:"):
+            if not self._ctx.writes_as_plugin(s):
                 raise Forbidden("only a plugin may remind about a booking", code="plugin.only")
             booking = get_or_404(s, Booking, id)
             out = booking_out(booking, now=self._ctx.now())
@@ -146,6 +146,7 @@ class Bookings:
             allocations = steps.resolve(data.resources, booking_type)
             if "booked_for" in data.model_fields_set:
                 booked_for = data.booked_for
+                steps.guard_guest(self._ctx, s, booked_for)
             else:
                 booked_for = access.default_booked_for(s, [r for r, _ in allocations], self._ctx.user.id)
             defs = field_defs(booking_type.field_defs)
@@ -269,6 +270,7 @@ class Bookings:
                 fields, field_issues = kept_values(defs, types, booking.fields, fields)
             start, end = changes.get("start", booking.start_at), changes.get("end", booking.end_at)
             booked_for = _booked_for(s, booking, changes, stored, allocations)
+            steps.guard_guest(self._ctx, s, booked_for, stored=booking.booked_for)
             # Times, resources or amounts: what the check reads (spec §3.3, M2 spec §4.3); and whom it's for, which
             # moves its usage and needs approval again, though it adds no time (M3 spec §2.2).
             moved = (start, end, allocations) != (booking.start_at, booking.end_at, stored)

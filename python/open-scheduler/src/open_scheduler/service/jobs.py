@@ -486,6 +486,25 @@ def next_run(kind: Kind, attempt: int, now: datetime, not_before: datetime | Non
     return max(at, not_before) if not_before is not None else at
 
 
+def own_context(scheduler: "Scheduler", tenant_id: str, user: User) -> "Context":
+    """A context of the library's own `user` (`SYSTEM_USER`, `plugin:<name>`) in the tenant, without hooks, so every
+    check in it passes: a job's, and a plugin's public route's."""
+    from .context import Context  # context.py imports this module (`queued`)
+
+    return Context(
+        scheduler.db,
+        tenant_id,
+        user,
+        None,
+        scheduler.plugins,
+        scheduler.clock,
+        notices=scheduler.notices,
+        files=scheduler.files,
+        unnamed_file_limit=scheduler.unnamed_file_limit,
+        lookups=scheduler.hooks,
+    )
+
+
 def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     """Run a claimed job with its kind, then record the outcome while the claim holds ("lost" when it no longer does:
     the lease ran out and another claim took the job over). The worker and `Scheduler.run_due_jobs` run jobs here.
@@ -496,23 +515,10 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     thread; `GiveUp` fails the job at once. Only `KeyboardInterrupt` on the main thread, Ctrl+C while
     `Scheduler.run_due_jobs` runs, ends the call: the claim holds until its lease runs out, then the job runs again. A
     job of a kind the scheduler doesn't know (it was claimed, then the kind went away) fails."""
-    from .context import Context  # context.py imports this module (`queued`)
-
     db = scheduler.db
     kind = scheduler.kinds.get(job.kind)
     user = SYSTEM_USER if kind is None or kind.plugin is None else User(id=f"plugin:{kind.plugin}")
-    ctx = Context(
-        db,
-        job.tenant_id,
-        user,
-        None,
-        scheduler.plugins,
-        scheduler.clock,
-        notices=scheduler.notices,
-        files=scheduler.files,
-        unnamed_file_limit=scheduler.unnamed_file_limit,
-        lookups=scheduler.hooks,
-    )
+    ctx = own_context(scheduler, job.tenant_id, user)
     if kind is None:
         _log.error("job %s of tenant %r has an unknown kind %r", job.id, job.tenant_id, job.kind)
         return _failed(db, job, f"unknown job kind {job.kind!r}", ctx.now())

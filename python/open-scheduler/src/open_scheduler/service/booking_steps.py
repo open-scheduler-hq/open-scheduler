@@ -20,7 +20,8 @@ from ..engine.localtime import local_date, zone
 from ..engine.quotas import QuotaCheck, QuotaSpec
 from ..engine.rules import BlockedPeriodSpec, ConcurrentRule, Granularity, OnViolation
 from ..engine.usage import WorkingTimeUse, working_time_used
-from ..errors import Conflict, NotFound, RuleRejected, Stale
+from ..errors import Conflict, Forbidden, NotFound, RuleRejected, Stale
+from ..hooks import is_guest
 from ..plugins import BookingCheck, Finding
 from ..plugins.read import WorkspaceRead
 from ..schemas import (
@@ -141,6 +142,13 @@ class Plan:
 def first_stage(booking_type: BookingType) -> str:
     """The key of the type's first approval stage, where every request starts (M8 spec §3.1)."""
     return type_stages(booking_type)[0].key
+
+
+def guard_guest(ctx: Context, s: OSSession, booked_for: str | None, *, stored: str | None = None) -> None:
+    """403 `plugin.only` when anyone but a plugin makes a booking a guest's (`hooks.guest_user_id`): only the plugin
+    knows who its guests are. A booking that is a guest's already (`stored`) may be changed by whoever may change it."""
+    if is_guest(booked_for) and booked_for != stored and not ctx.writes_as_plugin(s):
+        raise Forbidden("only a plugin may book for a guest", code="plugin.only")
 
 
 def authorize_confirm(ctx: Context, draft: BookingDraft, booking_type: BookingType) -> None:

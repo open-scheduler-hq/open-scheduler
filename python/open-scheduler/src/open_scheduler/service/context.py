@@ -342,6 +342,10 @@ class Context:
             del s.info[events.AS_PLUGIN_KEY]
             _forget(s)
 
+    def writes_as_plugin(self, s: OSSession) -> bool:
+        """Whether the write `s` is a plugin's own: its job's, its public route's, or inside `as_plugin()`."""
+        return s.info.get(events.AS_PLUGIN_KEY) is not None or self.user.id.startswith("plugin:")
+
     @contextmanager
     def operation(self) -> Generator[OSSession]:
         """The session of this context's operation that is running, or a read of its own: where a plugin's
