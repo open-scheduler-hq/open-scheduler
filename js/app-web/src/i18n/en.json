@@ -1190,6 +1190,7 @@
   "app.shell.switchOrganization": "Organization: {organization}. Switch organization",
   "app.shell.signOut": "Sign out",
   "app.shell.signOutFailed": "Couldn't sign out. Check your connection and try again.",
+  "app.showLess": "Show less",
   "app.showMore": "Show more",
   "app.shownOnce.copied": "Copied.",
   "app.shownOnce.copy": "Copy",

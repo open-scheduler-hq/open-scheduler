@@ -53,6 +53,7 @@ import { useClients, useSession } from '../session/session';
 import { DetailsDialog, useSectionHeading } from '../ui/details-dialog';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
+import { LongText } from '../ui/long-text';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { whenOf, windowFromToday } from '../ui/when';
@@ -290,11 +291,15 @@ function Picture(props: { library: ApiClient; file: string; name: string }) {
   return <PictureFrame src={url} alt={props.name} />;
 }
 
-/** Its description, as it was written, and under it its fields that have a value, but for pictures; null without any. */
+/**
+ * Its description, as it was written, and under it its fields that have a value, but for pictures; null without any.
+ * `folded`: a long description only begins, where what the page is for comes under it.
+ */
 function detailsOf(
   { resource, type }: ResourceRead,
   names: ReadonlyMap<string, string> | undefined,
   tag: string,
+  folded: boolean,
 ): ReactNode {
   const rows = ((type?.field_defs ?? []) as FieldDef[])
     .filter((def) => def.type !== 'image')
@@ -304,7 +309,12 @@ function detailsOf(
   if (!description && rows.length === 0) return null;
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5, maxWidth: '46rem' }}>
-      {description && <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{description}</Typography>}
+      {description &&
+        (folded ? (
+          <LongText>{description}</LongText>
+        ) : (
+          <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{description}</Typography>
+        ))}
       {rows.length > 0 && (
         <Facts>
           {rows.map(({ def, text }) => (
@@ -533,7 +543,7 @@ export function ResourceDetails(props: { organization: string; id: string; frame
   // Whose page it is, nobody knows before the organization's products are read.
   const asking = equipment === null && shell !== null && shell.loading && !shell.settled;
   const others = data?.agendas.filter((agenda) => item.is === 'not' || agenda !== own) ?? [];
-  const details = data ? detailsOf(data, names, tag) : null;
+  const details = data ? detailsOf(data, names, tag, item.is === 'not') : null;
   const picture = data ? pictureOf(data.resource, data.type) : null;
   const handover = data && <Handover out={data.out} overdue={data.overdue} failed={data.loansFailed} />;
   const agendas =

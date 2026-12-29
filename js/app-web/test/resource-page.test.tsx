@@ -1,5 +1,5 @@
 import { fromWallClock, wallClock } from '@open-scheduler/core';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatWhen } from '../src/ui/when';
 import { type FakeRequest, json, refused } from './fake-api';
@@ -192,6 +192,29 @@ describe("a resource's page", () => {
     renderApp('/o/a/r/r-1', api({ 'GET /api/v1/resources/{resource_id}': () => json(alone) }));
     const card = (await screen.findByText(/^Stands by the window/)).closest('.MuiCard-root');
     expect(card?.textContent).toBe(description);
+  });
+
+  it.each([
+    ['folds a long description to its first lines, and shows all of it once asked', 200, 'Show more'],
+    ['shows a short one as it is, with no button', 80, null],
+  ])('%s', async (_, height, more) => {
+    // a test’s page has no layout: four lines fit, and the text is `height` high.
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(80);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(height);
+    const described = { ...MICROSCOPE, description: 'Stands by the window.\n'.repeat(20) };
+    renderApp('/o/a/r/r-1', api({ 'GET /api/v1/resources/{resource_id}': () => json(described) }));
+    const text = await screen.findByText(/^Stands by the window/);
+    const button = screen.queryByRole('button', { name: 'Show more' });
+    expect(button?.textContent ?? null).toBe(more);
+    if (!button) return;
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(getComputedStyle(text).overflow).toBe('hidden');
+    fireEvent.click(button);
+    expect(getComputedStyle(text).overflow).not.toBe('hidden');
+    const less = screen.getByRole('button', { name: 'Show less' });
+    expect(less.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(less);
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
   });
 
   it('has no box for a description of blanks only', async () => {

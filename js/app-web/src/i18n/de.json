@@ -1190,6 +1190,7 @@
   "app.shell.switchOrganization": "Organisation: {organization}. Organisation wechseln",
   "app.shell.signOut": "Abmelden",
   "app.shell.signOutFailed": "Die Abmeldung ist fehlgeschlagen. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+  "app.showLess": "Weniger anzeigen",
   "app.showMore": "Mehr anzeigen",
   "app.shownOnce.copied": "Kopiert.",
   "app.shownOnce.copy": "Kopieren",
