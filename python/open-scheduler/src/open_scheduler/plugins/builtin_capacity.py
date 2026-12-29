@@ -1,7 +1,7 @@
 """The built-in capacity and conflict check, registered through the same hook as any plugin (spec §4.8)."""
 
 from .. import __version__
-from ..engine import check_capacity
+from ..engine import beyond_capacity, check_capacity
 from .spec import BookingCheck, Finding, hookimpl
 
 OPEN_SCHEDULER_REQUIRES = f"=={__version__}"
@@ -20,6 +20,7 @@ def validate_booking(check: BookingCheck) -> list[Finding]:
                 "load": overflow.peak_load,
                 "capacity": overflow.capacity,
                 "involved_ids": sorted(overflow.involved_ids),
+                **beyond_capacity(check.candidate, overflow),
             },
         )
         for overflow in check_capacity(check.candidate, check.existing, check.capacities)

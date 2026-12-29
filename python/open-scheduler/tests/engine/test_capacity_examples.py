@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from open_scheduler.engine import Blocks, OnConflict, check_capacity, oversized_allocations
+from open_scheduler.engine import Blocks, OnConflict, beyond_capacity, check_capacity, oversized_allocations
 
 from .helpers import booking, caps, t
 
@@ -90,6 +90,17 @@ def test_warn_amount_above_capacity_alone_overflows_and_is_reported_as_oversized
 def test_oversized_allocations_ignores_full_capacity_and_fitting_amounts() -> None:
     candidate = booking("p", 0, 60, ("alice", 100), "scope", ("laptops", 3))
     assert oversized_allocations(candidate, caps(alice=100, scope=1, laptops=2)) == ["laptops"]
+
+
+def test_an_amount_beyond_the_capacity_is_told_from_a_conflict_with_others() -> None:
+    def found(amount: int | None, on_conflict: OnConflict = REJECT) -> dict[str, Decimal]:
+        candidate = booking("b", 0, 60, ("laptops", amount), on_conflict=on_conflict)
+        [overflow] = check_capacity(candidate, [booking("a", 0, 60, ("laptops", 1))], caps(laptops=5))
+        return beyond_capacity(candidate, overflow)
+
+    assert found(6) == {"amount": Decimal(6)}
+    assert found(5) == {} and found(None) == {}  # it has as many: another has one of them
+    assert found(6, WARN) == {}  # only the other booking stops it
 
 
 def test_multi_resource_booking_reports_only_the_overflowing_resource() -> None:

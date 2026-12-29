@@ -747,6 +747,29 @@ describe('the list', () => {
     expect(laptop?.textContent).toContain('You can’t book Laptop.');
   });
 
+  it('says how many there are of an item when more are asked for, and not that it is taken', async () => {
+    const tooMany = foundItem({
+      resource_id: 'r-laptop',
+      name: 'Laptop',
+      left: 5,
+      capacity: 5,
+      issues: [
+        {
+          code: 'booking.conflict',
+          params: { resource_name: 'Laptop', start: START, end: END, amount: 6, capacity: 5 },
+        },
+      ],
+    });
+    await open(
+      `${NEXT_WEEK}&all=1&amount=6`,
+      world(() => foundPage([tooMany])),
+    );
+    const [laptop] = await items();
+    expect(laptop?.textContent).toContain('You asked for 6, but Laptop has only 5 in all.');
+    expect(laptop?.textContent).toContain('Not bookable then');
+    expect(laptop?.textContent).not.toMatch(/Taken|already booked/);
+  });
+
   it('says each of two issues with the same code', async () => {
     const errors = vi.spyOn(console, 'error');
     const twice = foundItem({

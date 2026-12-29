@@ -784,6 +784,15 @@ describe('a span of time in a message', () => {
     );
   });
 
+  it('says how many there are where more are asked for than that, whoever has them', () => {
+    const params = { resource_name: 'Laptop', start: '2027-01-18T12:15:00Z', end: '2027-01-18T13:30:00Z', load: 7 };
+    const asked = (tag: string, more: Record<string, unknown>) =>
+      createTranslator(tag, { timeZone: 'UTC' }).t('booking.conflict', { ...params, ...more });
+    expect(asked('en', { amount: 6, capacity: 5 })).toBe('You asked for 6, but Laptop has only 5 in all.');
+    expect(asked('de', { amount: 6, capacity: 5 })).toBe('Angefragt sind 6, Laptop hat aber insgesamt nur 5.');
+    expect(asked('en', { capacity: 5 })).toMatch(/^Laptop is already booked \(/);
+  });
+
   it('names both days when it ends on another', () => {
     expect(taken('en', '2027-01-18T12:15:00Z', '2027-01-20T09:00:00Z')).toBe(
       'Microscope is already booked (Jan 18, 2027, 12:15 PM – Jan 20, 2027, 9:00 AM).',

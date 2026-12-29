@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from .types import Blocks, BookingSpec, OnConflict
 
-__all__ = ["Overflow", "check_capacity", "counts_in", "oversized_allocations", "pools"]
+__all__ = ["Overflow", "beyond_capacity", "check_capacity", "counts_in", "oversized_allocations", "pools"]
 
 _SHARED = "shared"
 
@@ -183,6 +183,14 @@ def check_capacity(
         ]
         overflows.extend(_merge(resource_id, capacity, segments))
     return overflows
+
+
+def beyond_capacity(candidate: BookingSpec, overflow: Overflow) -> dict[str, Decimal]:
+    """The `amount` the candidate asks for, for an overflow it makes whoever else is there: more than the resource has
+    at all. Empty otherwise, and for a type that only warns, which another booking stops then."""
+    amount = candidate.amount_on(overflow.resource_id, overflow.capacity)
+    alone = candidate.on_conflict == OnConflict.REJECT and amount > overflow.capacity
+    return {"amount": amount} if alone else {}
 
 
 def oversized_allocations(candidate: BookingSpec, capacities: Mapping[str, Decimal]) -> list[str]:

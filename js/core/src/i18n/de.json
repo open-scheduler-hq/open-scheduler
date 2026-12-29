@@ -10,7 +10,7 @@
   "identity.keys_unavailable": "Die Anmeldung kann gerade nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
   "user.not_found": "Kein Benutzer mit dieser Kennung ist bekannt.",
   "schedule.not_found": "Einen regelmäßigen Ablauf „{name}“ gibt es nicht.",
-  "booking.conflict": "{resource_name} ist bereits belegt ({when}).",
+  "booking.conflict": "{beyondCapacity, select, yes {Angefragt sind {amount, number}, {resource_name} hat aber insgesamt nur {capacity, number}.} other {{resource_name} ist bereits belegt ({when}).}}",
   "resource.in_use": "Diese Ressource hat noch Buchungen und kann daher nicht gelöscht werden.",
   "resource_type.in_use": "Dieser Ressourcentyp wird noch von Ressourcen verwendet und kann daher nicht gelöscht werden.",
   "booking_type.in_use": "Diese Buchungsart wird noch von Buchungen verwendet und kann daher nicht gelöscht werden.",

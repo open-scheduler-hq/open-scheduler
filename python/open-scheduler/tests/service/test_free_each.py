@@ -100,7 +100,13 @@ def test_the_units_left_are_the_fewest_at_any_moment(s: SchedulerSession) -> Non
 
 def test_an_amount_above_the_capacity_says_so(s: SchedulerSession) -> None:
     ws, (tripods,), kind = _lab(s, "Tripods", capacity=2, default_amount=1)
-    assert _codes(_each(s, ws, [tripods], kind, 8, 9, amount=3)["Tripods"]) == ["booking.conflict"]
+    found = _each(s, ws, [tripods], kind, 8, 9, amount=3)["Tripods"]
+    assert _codes(found) == ["booking.conflict"]
+    # What a UI says it by: not "already booked", as nobody has any.
+    assert (found.issues[0].params["amount"], found.issues[0].params["capacity"]) == (3, 2)
+    book(s, kind, at(10), at(11), alloc(tripods, 1))
+    [taken] = _each(s, ws, [tripods], kind, 10, 11, amount=2)["Tripods"].issues
+    assert taken.code == "booking.conflict" and "amount" not in taken.params
 
 
 def test_bookings_of_other_workspaces_count(s: SchedulerSession) -> None:

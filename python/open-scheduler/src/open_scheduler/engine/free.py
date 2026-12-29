@@ -26,7 +26,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from .calendars import Calendar, HolidayLookup, working_time
-from .capacity import check_capacity, counts_in, pools
+from .capacity import beyond_capacity, check_capacity, counts_in, pools
 from .durations import Duration, add_duration
 from .holidays import holiday_names
 from .intervals import Interval, normalize, subtract
@@ -282,6 +282,7 @@ def free_at(
                     "start": overflow.start,
                     "end": overflow.end,
                     "capacity": overflow.capacity,
+                    **beyond_capacity(alone, overflow),
                 },
                 ("resources", 0),
             )

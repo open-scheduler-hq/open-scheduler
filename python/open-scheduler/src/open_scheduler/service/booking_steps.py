@@ -90,6 +90,7 @@ MAX_LENGTH_TEXT: Final = f"P{MAX_LENGTH_YEARS}Y"
 _AT_LEAST: Final = timedelta(days=1)
 _CAPACITY_CODES = ("booking.conflict", "booking.over_capacity")
 _CAPACITY_KEYS = ("resource_id", "start", "end", "load", "capacity")
+_CAPACITY_PARAMS = (*_CAPACITY_KEYS, "amount")  # `amount`: more than the resource has at all (`beyond_capacity`)
 
 Allocations = list[tuple[uuid.UUID, Decimal | None]]
 
@@ -643,7 +644,7 @@ def _warning_params(
     finding: Finding, split: SplitIds | None, resources: Mapping[uuid.UUID, Resource]
 ) -> dict[str, Any]:
     if finding.code in _CAPACITY_CODES:
-        return _with_name({k: finding.params[k] for k in _CAPACITY_KEYS if k in finding.params}, resources)
+        return _with_name({k: finding.params[k] for k in _CAPACITY_PARAMS if k in finding.params}, resources)
     return _with_name(_listed(finding.params, split), resources)
 
 
@@ -660,7 +661,7 @@ def _conflict(
         item = {k: finding.params[k] for k in _CAPACITY_KEYS}
         item["reject"] = finding.reject
         conflicts.append(to_json_value(_listed(item, split or SplitIds([], 0, 0))))
-    params: dict[str, Any] = {k: first.params[k] for k in _CAPACITY_KEYS if k in first.params}
+    params: dict[str, Any] = {k: first.params[k] for k in _CAPACITY_PARAMS if k in first.params}
     resource_id = params.get("resource_id")
     name = None
     if isinstance(resource_id, str):

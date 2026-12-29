@@ -231,6 +231,8 @@ function prepare(code: string, params: Params, path: Path, context: Context): Re
     hasScope: present(params.scope),
     // a quota finding about a subject the user may not see has no amounts (M3 spec §4.5)
     hasAmounts: params.used === undefined || params.used === null ? 'no' : 'yes',
+    // a conflict that is there whoever else has it: the booking asks for more than the resource has at all
+    beyondCapacity: Number(params.amount) > Number(params.capacity) ? 'yes' : 'no',
     // what a booking leaves of a quota, null when the user may not see it (M5 spec §3.5)
     hasRemaining: params.remaining === undefined || params.remaining === null ? 'no' : 'yes',
     // the other bookings a conflict names, those the user may see (M5 spec §4.5)

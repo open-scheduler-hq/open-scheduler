@@ -164,7 +164,9 @@ const isQualification = (item: FoundItem, issue: FoundItem['issues'][number]) =>
 function holdOf(item: FoundItem): Hold {
   if (item.issues.length === 0) return 'free';
   if (item.issues.every((issue) => isQualification(item, issue))) return 'qualification';
-  return item.issues.some((issue) => HELD.has(issue.code)) ? 'taken' : 'closed';
+  // Asked for more of it than there is at all (`amount`), it isn't taken: it could never be booked like that.
+  const held = item.issues.some((issue) => HELD.has(issue.code) && issue.params.amount === undefined);
+  return held ? 'taken' : 'closed';
 }
 
 /** An item: its picture, name, category and place, what is free of it or why not, and "Book" (`onBook`). */

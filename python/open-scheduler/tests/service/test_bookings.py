@@ -349,8 +349,11 @@ def test_amounts_and_moves_are_still_checked_against_a_lowered_capacity(s: Sched
     with pytest.raises(ValidationFailed) as error:
         s.bookings.update(booked.id, BookingPatch(resources=[alloc(room, 4)]))
     assert issue_codes(error.value) == [("booking.amount_exceeds_capacity", ("resources", 0, "amount"))]
-    with pytest.raises(Conflict):
+    with pytest.raises(Conflict) as moved:
         s.bookings.update(booked.id, BookingPatch(start=at(13), end=at(14)))  # its 5 lands where it wasn't
+    # Nobody else has the room then: the refusal says that it has only 3.
+    assert moved.value.code == "booking.conflict"
+    assert (moved.value.params["amount"], moved.value.params["capacity"]) == (5, 3)
     assert s.bookings.update(booked.id, BookingPatch(resources=[alloc(room, 3)])).version == 2
 
 
