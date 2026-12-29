@@ -2938,7 +2938,12 @@ export interface components {
        * Per
        * @enum {string}
        */
-      per: 'resource' | 'user' | 'workspace';
+      per: 'resource' | 'user' | 'group' | 'workspace';
+      /**
+       * Group Ids
+       * @description The groups a quota `per: group` covers, by the host's ids: 1 to 50, and none for any other quota. A booking counts whole in the balance of every one of them that the person it's for is in, and is refused as soon as one is full; a person in none of them isn't limited (M8 spec §14.9). Empty for a quota whose groups were all deleted: it limits nobody.
+       */
+      group_ids?: string[];
       /**
        * Period
        * @enum {string}
