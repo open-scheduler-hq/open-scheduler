@@ -15,8 +15,8 @@ import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
 import { type Details, noneOf, OnPage } from '../reads/details';
 import { readNames } from '../reads/names';
-import { bookingTitle } from '../reads/title';
-import { useClients } from '../session/session';
+import { myBookingTitle } from '../reads/title';
+import { useClients, useSignedIn } from '../session/session';
 import { approvalsChanged } from '../shell/approvals-count';
 import { peopleAround } from './booking';
 
@@ -47,6 +47,7 @@ export function SeriesDetails(props: { id: string; organization: string; frame(d
   const { t } = useI18n();
   const { id } = props;
   const { library } = useClients();
+  const { session } = useSignedIn();
   const [note, setNote] = useState<string | null>(null);
   const state = useApi((signal) => readSeries(library, id, signal), [library, id]);
   const data = state.data;
@@ -58,7 +59,7 @@ export function SeriesDetails(props: { id: string; organization: string; frame(d
     bookingChanged(null);
   };
   return props.frame({
-    title: bookingTitle(series, data?.names, t, t('app.series.title')),
+    title: myBookingTitle(series, data?.names, session.user.id, t, t('app.series.title')),
     note,
     read: { ...state, loading: state.loading && series?.id !== id },
     none: noneOf(state.problem, { private: t('app.series.private'), gone: t('app.series.gone') }),

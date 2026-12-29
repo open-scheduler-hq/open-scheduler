@@ -27,7 +27,7 @@ import { HandoverActions, HandoverState } from '../reads/handover-actions';
 import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
 import { StatusChip } from '../reads/rows';
-import { bookingTitle } from '../reads/title';
+import { myBookingTitle } from '../reads/title';
 import { useClients, useSignedIn } from '../session/session';
 import { approvalsChanged } from '../shell/approvals-count';
 import { Quote } from '../ui/quote';
@@ -243,7 +243,7 @@ function BookingView(props: {
     </>
   );
   return props.frame({
-    title: bookingTitle(booking, data?.names, t, t('app.booking.title')),
+    title: myBookingTitle(booking, data?.names, session.user.id, t, t('app.booking.title')),
     note,
     // While it's read again it stays: what was pressed keeps the focus.
     read: { ...state, loading: props.zoneless || (state.loading && read?.id !== id) },

@@ -87,6 +87,19 @@ describe("a booking's page", () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Camera, Tripod and 2 more' })).toBeTruthy();
   });
 
+  it('is titled by its kind to the person it is about, as in My bookings; a series’ page too', async () => {
+    const own = () => json(page([{ ...ROOM, user_id: 'u-alice' }]));
+    for (const path of ['bookings/b-1', 'series/s-1']) {
+      const view = renderApp(`/o/a/${path}`, api({ 'GET /api/v1/resources': own }));
+      const title = await screen.findByRole('heading', { level: 1, name: 'Vacation' });
+      expect(title.nextElementSibling).toBeNull();
+      await waitFor(() => expect(document.title).toMatch(/^Vacation · /));
+      // Whose it is stands among its facts.
+      expect(screen.getByRole('link', { name: 'Alice' })).toBeTruthy();
+      view.unmount();
+    }
+  });
+
   it('is titled by its kind where the names of what is booked aren’t known', async () => {
     renderApp('/o/a/bookings/b-1', api({ 'GET /api/v1/resources': () => json(page([])) }));
     const title = await screen.findByRole('heading', { level: 1, name: 'Vacation' });

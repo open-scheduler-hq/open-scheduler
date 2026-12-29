@@ -1,7 +1,7 @@
 /**
  * What a booking's or a series' page is called: what is booked (the item, the room, the person), and its kind under it
  * ("Camera X1", "Loan items"). In the tab the two stand beside each other. Where no name of what is booked is known,
- * the kind is the title.
+ * or it is the reader themself, the kind is the title.
  */
 import type { Booking, Series } from '@open-scheduler/core';
 import type { Names } from './names';
@@ -35,13 +35,15 @@ export function bookingTitle(
   return kind ? { title, subtitle: kind, documentTitle: `${title} · ${kind}` } : { title };
 }
 
-/** In a list of `user`'s own bookings: their own name would say nothing, so their leave is called by its kind. */
+/** To `user` themself their own name would say nothing, so their leave is called by its kind: in lists and details. */
 export function myBookingTitle(
-  booking: Booking,
-  names: Names,
+  item: Pick<Booking | Series, 'booking_type_id' | 'resources'> | null | undefined,
+  names: Names | undefined,
   user: string,
   t: (code: string, params?: Record<string, unknown>) => string,
+  fallback = t('app.names.unknown'),
 ): BookingTitle {
-  const resources = booking.resources.filter(({ resource_id }) => names.accountOf(resource_id) !== user);
-  return bookingTitle({ ...booking, resources }, names, t, t('app.names.unknown'));
+  if (!item || !names) return { title: fallback };
+  const resources = item.resources.filter(({ resource_id }) => names.accountOf(resource_id) !== user);
+  return bookingTitle({ ...item, resources }, names, t, fallback);
 }
