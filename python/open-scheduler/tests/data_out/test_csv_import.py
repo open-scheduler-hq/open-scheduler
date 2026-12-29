@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 import open_scheduler.data_out.csv_import as csv_import
-from open_scheduler.data_out.csv_import import import_resources
+from open_scheduler.data_out.csv_import import ImportTree, import_resources
 from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.errors import ValidationFailed
 from open_scheduler.hooks import AuthCheck, User
@@ -496,3 +496,32 @@ def test_an_import_makes_at_most_500_groups(s: SchedulerSession, monkeypatch: py
     assert answer.rows[2].errors[0].params == {"max": 3}
     assert s.nodes.list(ws) == []  # one row's error keeps none
     assert run(s, member, csv.replace("x3,Cid,D\n", "x3,Cid,A\n"), workspace_id=ws).applied
+
+
+def test_imports_of_one_write_may_share_the_tree(s: SchedulerSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Several types' files into one workspace (a plugin's import) read its tree once, find the groups the earlier ones
+    made, and share the number of groups one import may make."""
+    monkeypatch.setattr(csv_import, "MAX_NEW_GROUPS", 2)
+    person, device = kind(s), kind(s, name="Device")
+    ws = s.workspaces.create(WorkspaceIn(name="Team")).id
+    reads = 0
+    listed = s.nodes.list
+
+    def counted(*args: Any, **kw: Any) -> Any:
+        nonlocal reads
+        reads += 1
+        return listed(*args, **kw)
+
+    with s.write():
+        monkeypatch.setattr(s.nodes, "list", counted)
+        tree = ImportTree(s, ws)
+        assert run(s, person, "external_id,name,path\nx1,Ann,A / B\n", workspace_id=ws, tree=tree).applied
+        assert run(s, device, "external_id,name,path\ny1,Laptop,A / B\n", workspace_id=ws, tree=tree).applied
+        refused = run(s, device, "external_id,name,path\ny2,Phone,C\n", workspace_id=ws, tree=tree)
+        assert reads == 1
+    assert errors(refused) == [[("csv.too_many_groups", "path")]]
+    nodes = listed(ws)
+    assert sorted(n.label for n in nodes if n.label) == ["A", "B"]
+    rows = by_name(s)
+    parents = {n.resource_id: n.parent_id for n in nodes if n.resource_id}
+    assert parents[rows["Ann"].id] == parents[rows["Laptop"].id] is not None

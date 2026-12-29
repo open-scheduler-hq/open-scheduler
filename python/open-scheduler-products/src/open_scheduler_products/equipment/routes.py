@@ -6,7 +6,7 @@ settings use the core API."""
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final
 
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, StringConstraints
@@ -24,8 +24,9 @@ from open_scheduler.schemas import (
 from open_scheduler.service import SchedulerSession
 
 from ..models import EquipmentCategoryRow, EquipmentItemRow
-from .catalogue_import import ItemsImportIn, import_items
+from .catalogue_import import CatalogueImportIn, CatalogueImportOut, ItemsImportIn, import_catalogue, import_items
 from .categories import (
+    CategoryIn,
     add_category,
     categories,
     category_row,
@@ -83,15 +84,6 @@ QUALIFICATIONS: Final = "products.equipment_qualifications"
 
 class _In(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class CategoryIn(_In):
-    """`preset`: what the new category starts as; everything can be changed afterwards. `language`: of its fields'
-    names."""
-
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-    preset: Preset = "loan"
-    language: Literal["en", "de"] = "en"
 
 
 class RequiredIn(_In):
@@ -275,6 +267,13 @@ def add_equipment_routes(found: APIRouter) -> None:
         """Add and update a category's items from a CSV file, matched by external id, placed in the tree by their
         `path`. All rows are kept, or none when any has an error or on a dry run."""
         return import_items(session, body, permission=CATALOGUE)
+
+    @found.post("/equipment/import")
+    def post_catalogue_import(session: Session, body: CatalogueImportIn) -> CatalogueImportOut:
+        """Add and update items of several categories in one write, each part as `POST /equipment/items/import` takes
+        one category's file, and make the categories that aren't there. At most 5,000 rows in all. Every part is kept,
+        or none when any row has an error or on a dry run; 409 `products.category_name_taken`."""
+        return import_catalogue(session, body, permission=CATALOGUE)
 
     @found.post("/equipment/categories/{resource_type_id}/ids")
     def post_category_ids(session: Session, resource_type_id: uuid.UUID) -> IdsGiven:

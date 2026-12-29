@@ -56,7 +56,7 @@ from ..schemas import (
 )
 from .csv_format import FORMULA_STARTS, parse_csv
 
-__all__ = ["MAX_CHARS", "MAX_NEW_GROUPS", "MAX_PATH", "MAX_ROWS", "import_resources"]
+__all__ = ["MAX_CHARS", "MAX_NEW_GROUPS", "MAX_PATH", "MAX_ROWS", "ImportTree", "import_resources"]
 
 MAX_ROWS = 5_000
 MAX_PATH: Final = 10  # names in a path
@@ -87,10 +87,15 @@ def import_resources(
     workspace_id: uuid.UUID | None = None,
     columns: Mapping[str, str] | None = None,
     dry_run: bool = False,
+    tree: "ImportTree | None" = None,
 ) -> ResourceImportOut:
     """Create and update resources of one type from a CSV file (M10 spec §3.13); see the module. A file that can't be
     read, has too many rows, or whose columns don't fit raises `ValidationFailed` (422) before any row is read; an
-    unknown type or workspace, `NotFound`. A row's own problems are its outcome's `errors`."""
+    unknown type or workspace, `NotFound`. A row's own problems are its outcome's `errors`.
+
+    `tree`: `workspace_id`'s tree, for a caller that imports several types' files in one write: it is read once, and
+    they share the groups one import may make. An import that kept nothing leaves groups in it that aren't there, so
+    the next one needs a new `ImportTree`."""
     if len(csv) > MAX_CHARS:
         raise ValidationFailed([Issue("csv.too_large", ("csv",), {"limit": MAX_CHARS})])
     try:
@@ -107,7 +112,7 @@ def import_resources(
     _check_match(match, defs, names)
     try:
         with session.write(dry_run=dry_run):
-            answer = _Import(session, kind, defs, match, names, workspace_id).run(rows)
+            answer = _Import(session, kind, defs, match, names, workspace_id, tree).run(rows)
             if dry_run or not answer.applied:
                 raise _RollBack(answer)
     except _RollBack as back:
@@ -268,6 +273,7 @@ class _Import:
         match: str,
         names: Sequence[str | None],
         workspace_id: uuid.UUID | None,
+        tree: "ImportTree | None",
     ) -> None:
         self.session, self.kind, self.defs = session, kind, defs
         self.match, self.names, self.workspace_id = match, names, workspace_id
@@ -275,7 +281,7 @@ class _Import:
         self.match_def = defs.get(match)
         self.by_key: dict[str, _Row] = {}
         self.known: dict[str, ResourceOut] = {}  # the resources the file's keys and references name, by folded key
-        self.tree: _Tree | None = None
+        self.tree = tree
 
     def fold(self, key: str) -> str:
         """How two match keys compare: as the unique field compares its stored values, so a key reads as that field's
@@ -300,8 +306,8 @@ class _Import:
         }
         self.known = self.existing(sorted(named))
         self.find(rows)
-        if self.workspace_id is not None:
-            self.tree = _Tree(self.session, self.workspace_id)
+        if self.workspace_id is not None and self.tree is None:
+            self.tree = ImportTree(self.session, self.workspace_id)
         for row in rows:
             if not row.errors:
                 self.plan(row)
@@ -597,7 +603,7 @@ def _pydantic_issues(error: pydantic.ValidationError) -> list[ImportIssueOut]:
 # --- the tree --------------------------------------------------------------------------------------------------------
 
 
-class _Tree:
+class ImportTree:
     """A workspace's tree, read once, kept up to date as the import places resources. A path's names are matched
     against the children of each level in tree order: a group by its label, a resource by its name."""
 
