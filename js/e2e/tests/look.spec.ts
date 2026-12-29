@@ -42,8 +42,11 @@ function part(target: Locator, which: Which = {}): Promise<string> {
       const ends = (animation: Animation) => animation.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY;
       return found.filter((animation) => animation.playState === 'running' && ends(animation));
     };
-    for (let found = moving(); found.length > 0; found = moving())
-      await Promise.allSettled(found.map((animation) => animation.finished));
+    // Until a frame passes with nothing moving: WebKit shows a change's last step a moment longer than the change runs.
+    for (let still = false; !still; still = moving().length === 0) {
+      await Promise.allSettled(moving().map((animation) => animation.finished));
+      await new Promise(requestAnimationFrame);
+    }
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const hex = (color: string): string => {
       if (!canvas) throw new Error('no canvas');

@@ -27,8 +27,8 @@ differently there too: see the end of Changed, and Fixed.
   wide enough to see an hour and to point at it, and scrolls to those that don't fit; a booking's tooltip says whom it
   is for, to those who may see that. The browser remembers which of the two you used last.
 - **Equipment & rooms has "All bookings"**: the desk sees every item on one timeline, by day, week or month, under the
-  catalogue's sites and groups. A category and a search narrow it, and the address keeps both; drawing on a row books the
-  item, for others too, and a click on a booking opens it. In the month, a time drawn over days runs from opening to
+  catalogue's sites and groups. A category and a search narrow it, and the address keeps both; drawing on a row books
+  the item, for others too, and a click on a booking opens it. In the month, a time drawn over days runs from opening to
   closing. Items that are no longer offered stay as long as they have bookings, and say so. The calendar feeds offer it
   as well, at first with everyone's bookings.
 - **"Export CSV" on All bookings and on Rooms** saves the bookings shown. In the API, `POST /v1/plugins/csv/bookings`
