@@ -68,7 +68,7 @@ differently there too: see the end of Changed, and Fixed.
   "Repeats", and "Cancel booking" asks whether to cancel only this one or all that are still to come.
 - **Members shows who administers the organization**, with "Make an administrator" and "Take administration away".
   Giving someone a role says what it allows, and what it doesn't.
-- **"Report sick" on My leave** opens the form with sick leave for today.
+- **"Report sick" on My leave** opens the form with sick leave for today, or for your next working day.
 - **The Team calendar says who is off next week**, with the days, under who is off today.
 - **Resource planning: "New allocation"**, on the Schedule and on a project's page, plans someone without drawing. One
   click or tap on an allocation opens it, to change or remove it; on an open role's, it leads to swapping a person in.
@@ -254,6 +254,13 @@ differently there too: see the end of Changed, and Fixed.
   - A change counts the leave from this leave year on, where 0.1.1 counted earlier years again too. It answers what it
     did instead of the leave type, and needs `booking.view_private` when that tells about private leave.
   - `products.leave_quota_gone` is no longer answered: without the vacation allowance, its ID is a 404.
+- **Users, members and the search for people are ordered by name**, in the app and in the API, not by when each was
+  added. A page's cursor from before the update starts the list again.
+- **The imports of people and of items take the same steps in the same words.**
+- **A member who administers the organization is marked "Organization admin"**, as the page is named, not
+  "Administrator".
+- **A stop during a migration, or with jobs still running, says so in one line** and ends the server with exit code 1,
+  not with a traceback. No migration is left half applied.
 
 ### Fixed
 
@@ -483,6 +490,11 @@ differently there too: see the end of Changed, and Fixed.
   `Retry-After`, not with an internal error. The app's pages go on loading meanwhile. On PostgreSQL bookings go on during
   an import.
 - A quota's balances are up to date right after its settings are saved.
+- **A long description on a resource's page folds to four lines**, with "Show more", so that "Book" stays on a phone's
+  first screen.
+- **An invitation's actions are a menu**, as a member's are: at 1440 px they ran out of the table, in German cut off.
+- **"Try again" on the Plugins page reads everything again at the first press**, also while a part is still loading.
+- **Escape closes the dialog on top of a page of your own**, not the booking form under it.
 
 ## [0.1.1] - 2026-12-24
 
