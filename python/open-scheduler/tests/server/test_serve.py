@@ -377,6 +377,44 @@ def test_a_database_newer_than_the_engine_stops_the_start(minimal: dict[str, str
     assert "error: the database is newer than this engine" in done.stderr, done.stderr
 
 
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize(
+    ("at", "says"),
+    [
+        (
+            "checked_server",
+            "stopped before the database was ready: no migration is half applied, and the next start goes on",
+        ),
+        ("_announce", "stopped before serving: the database is ready, and the next start goes on"),
+    ],
+)
+def test_a_stop_before_it_listens_says_how_far_it_came(
+    at: str, says: str, stop: signal.Signals, minimal: dict[str, str]
+) -> None:
+    """Between the database and listening it ended with 1 and no line; while the app was made, with a traceback. The
+    second stop comes as it cleans up."""
+    script = f"""
+import signal, sys
+from open_scheduler import cli
+from open_scheduler.server import serve
+serve = sys.modules["open_scheduler.server.serve"]
+real, clean_up = serve.{at}, serve.clean_up
+def stopped(*args, **options):
+    real(*args, **options)
+    signal.raise_signal(signal.{stop.name})
+def again(scheduler):
+    signal.raise_signal(signal.{stop.name})
+    clean_up(scheduler)
+serve.{at}, serve.clean_up = stopped, again
+sys.argv = ["open-scheduler", "serve"]
+cli.run()
+"""
+    env = environment(minimal, free_port())
+    done = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.splitlines()[-1] == f"error: {says}" and "Traceback" not in done.stderr
+
+
 def test_without_migrate_an_empty_database_stops_the_start(minimal: dict[str, str]) -> None:
     done = run_serve(environment(minimal, free_port(), MIGRATE="false"))
     assert done.returncode == 1

@@ -690,6 +690,41 @@ def test_a_stop_while_app_migrate_reads_its_settings_is_a_line_too(
     assert (printed.out, printed.err) == ("", STOPPED_MIGRATING)
 
 
+@both
+@pytest.mark.parametrize(
+    ("at", "says"),
+    [
+        ("_built", "stopped before the database was ready: no migration is half applied, and the next start goes on"),
+        ("_announce", "stopped before serving: the database is ready, and the next start goes on"),
+    ],
+)
+def test_a_stop_before_app_serve_listens_says_how_far_it_came(
+    at: str, says: str, stop: signal.Signals, tmp_path: Path
+) -> None:
+    """Between the database and listening it ended with 1 and no line; while the app was made, with a traceback. The
+    second stop comes as it cleans up."""
+    script = f"""
+import signal, sys
+from open_scheduler import cli
+from open_scheduler_app import serve
+real, clean_up = serve.{at}, serve.clean_up
+def stopped(*args):
+    real(*args)
+    signal.raise_signal(signal.{stop.name})
+def again(scheduler):
+    signal.raise_signal(signal.{stop.name})
+    clean_up(scheduler)
+serve.{at}, serve.clean_up = stopped, again
+sys.argv = ["open-scheduler", "app", "serve"]
+cli.run()
+"""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("OPEN_SCHEDULER_")}
+    env |= {"OPEN_SCHEDULER_DATA_DIR": str(tmp_path / "data"), "OPEN_SCHEDULER_PORT": str(free_port())}
+    done = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 1, done.stderr
+    assert done.stderr.splitlines()[-1] == f"error: {says}" and "Traceback" not in done.stderr
+
+
 def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))

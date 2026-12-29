@@ -22,10 +22,14 @@ from .database import DatabaseNotReady, prepare_database
 from .settings import EngineSettings, masked_url
 
 if TYPE_CHECKING:
+    import uvicorn
+    from starlette.applications import Starlette
+
     from ..identity import JwtSettings, KeyRing
     from ..service import Scheduler
+    from ..service.stream import Hub
 
-__all__ = ["GRACE_S", "KEEP_ALIVE_S", "STOPPED_EARLY", "clean_up", "serve"]
+__all__ = ["GRACE_S", "KEEP_ALIVE_S", "STOPPED_EARLY", "STOPPED_READY", "clean_up", "serve"]
 
 _log = logging.getLogger("open_scheduler.server")
 
@@ -35,6 +39,7 @@ GRACE_S: Final = 30  # for the requests still running at a stop, then for the wo
 KEEP_ALIVE_S: Final = 130
 _FORMAT: Final = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 STOPPED_EARLY: Final = "stopped before the database was ready: no migration is half applied, and the next start goes on"
+STOPPED_READY: Final = "stopped before serving: the database is ready, and the next start goes on"
 _KEYS: Final = {
     "pem": "public keys",
     "secret": "a shared secret",
@@ -86,27 +91,63 @@ def serve(
     plugins: Sequence[object] = (),
 ) -> int:
     """Run the engine for `settings` until stopped; the exit code: 0 after a stop, 1 when it can't start (each problem
-    printed to stderr) or a stop left work unfinished. `hooks`, `keys` and `plugins` as for `create_server`."""
+    printed to stderr) or a stop left work unfinished. `hooks`, `keys` and `plugins` as for `create_server`. For a
+    process that ends then: after a stop, SIGTERM and SIGINT do nothing any more."""
     try:
         import uvicorn
     except ImportError:
         _error("serve needs uvicorn: pip install 'open-scheduler[server]'")
         return 1
     logging.basicConfig(level=settings.log_level.upper(), format=_FORMAT)
-    app, problems = checked_server(settings, hooks=hooks, keys=keys, plugins=plugins)
-    if app is None:
-        for problem in problems:
-            _error(problem)
+    state: ServerState | None = None
+    server: uvicorn.Server | None = None
+    ready = False
+    try:
+        with stops_raise(once=True):  # uvicorn takes the stops while it runs, and raises them again at its end
+            app, problems = checked_server(settings, hooks=hooks, keys=keys, plugins=plugins)
+            if app is None:
+                for problem in problems:
+                    _error(problem)
+                return 1
+            state = server_state(app)
+            server = _server(settings, app, state.scheduler.hub)
+            prepare_database(state.database, state.migrations, migrate=settings.migrate)
+            if state.scheduler.secrets is not None:
+                warning = check_fingerprint(state.database, state.scheduler.secrets)
+                if warning is not None:
+                    _log.warning("%s", warning)
+            ready = True
+            _announce(settings, state, own_hooks=hooks is not None)
+            server.run()
+    except DatabaseNotReady as error:
+        _error(error.reason)
         return 1
-    state = server_state(app)
-    hub = state.scheduler.hub
+    except SecretError as error:
+        _error(str(error))
+        return 1
+    except KeyboardInterrupt:
+        if server is None or not server.started:
+            _error(STOPPED_READY if ready else STOPPED_EARLY)
+            return 1
+    except SystemExit as stopped:  # uvicorn exits when it can't listen, having logged why
+        return stopped.code if isinstance(stopped.code, int) else 1
+    finally:
+        if state is not None:
+            clean_up(state.scheduler)
+    if state is None or not server.started:
+        return 1
+    return 1 if state.scheduler.worker_left_jobs else 0  # its log names them
+
+
+def _server(settings: EngineSettings, app: "Starlette", hub: "Hub") -> "uvicorn.Server":
+    import uvicorn
 
     class Server(uvicorn.Server):
         async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
             hub.close()  # the streams end now, before uvicorn waits for connections to close
             await super().shutdown(sockets)
 
-    server = Server(
+    return Server(
         uvicorn.Config(
             app,
             host=settings.host,
@@ -122,31 +163,3 @@ def serve(
             server_header=False,
         )
     )
-    try:
-        try:
-            with stops_raise():
-                prepare_database(state.database, state.migrations, migrate=settings.migrate)
-                if state.scheduler.secrets is not None:
-                    warning = check_fingerprint(state.database, state.scheduler.secrets)
-                    if warning is not None:
-                        _log.warning("%s", warning)
-                _announce(settings, state, own_hooks=hooks is not None)
-        except DatabaseNotReady as error:
-            _error(error.reason)
-            return 1
-        except SecretError as error:
-            _error(str(error))
-            return 1
-        except KeyboardInterrupt:
-            _error(STOPPED_EARLY)
-            return 1
-        try:
-            with stops_raise():  # uvicorn raises a signal it caught again once it has stopped
-                server.run()
-        except KeyboardInterrupt:
-            pass
-        except SystemExit as stopped:  # uvicorn exits when it can't listen, having logged why
-            return stopped.code if isinstance(stopped.code, int) else 1
-    finally:
-        clean_up(state.scheduler)
-    return 0 if server.started and not state.scheduler.worker_left_jobs else 1

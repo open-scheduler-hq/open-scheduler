@@ -10,13 +10,14 @@ import contextlib
 import logging
 import socket
 import sys
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
+import uvicorn
 from starlette.applications import Starlette
 
 from open_scheduler.plugins import PluginError
 from open_scheduler.server import DatabaseNotReady
-from open_scheduler.server.serve import GRACE_S, KEEP_ALIVE_S, STOPPED_EARLY, clean_up
+from open_scheduler.server.serve import GRACE_S, KEEP_ALIVE_S, STOPPED_EARLY, STOPPED_READY, clean_up
 from open_scheduler.stopping import stops_ignored, stops_raise
 
 from . import __version__
@@ -26,6 +27,9 @@ from .housekeeping import Housekeeper, housekeeping
 from .settings import AppSettings
 from .start import finish_start, missing_database, start
 from .state import AppState, app_state
+
+if TYPE_CHECKING:
+    from open_scheduler.service.stream import Hub
 
 __all__ = ["serve", "worker"]
 
@@ -71,23 +75,53 @@ def _built(settings: AppSettings) -> _Built | None:
 
 
 def serve(settings: AppSettings) -> int:
-    """Run the app until stopped; the exit code: 0 after a stop, 1 when it can't start (the reason on stderr)."""
-    import uvicorn
-
+    """Run the app until stopped; the exit code: 0 after a stop, 1 when it can't start (the reason on stderr) or a stop
+    left work unfinished. For a process that ends then: after a stop, SIGTERM and SIGINT do nothing any more."""
     logging.basicConfig(level=settings.engine.log_level.upper(), format=_FORMAT)
-    built = _built(settings)
-    if built is None:
+    state: AppState | None = None
+    server: uvicorn.Server | None = None
+    ready = False
+    try:
+        with stops_raise(once=True):  # uvicorn takes the stops while it runs, and raises them again at its end
+            built = _built(settings)
+            if built is None:
+                return 1
+            state = built.state
+            server = _server(settings, built.app, state.scheduler.hub)
+            for warning in start(state, migrate=settings.engine.migrate):
+                _log.warning("%s", warning)
+            ready = True
+            _announce(state)
+            server.run()
+    except DatabaseNotReady as error:
+        _error(error.reason)
         return 1
-    app, state = built.app, built.state
+    except StartError as error:
+        _error(str(error))
+        return 1
+    except KeyboardInterrupt:
+        if server is None or not server.started:
+            _error(STOPPED_READY if ready else STOPPED_EARLY)
+            return 1
+    except SystemExit as stopped:  # uvicorn exits when it can't listen, having logged why
+        return stopped.code if isinstance(stopped.code, int) else 1
+    finally:
+        if state is not None:
+            clean_up(state.scheduler)
+    if state is None or not server.started:
+        return 1
+    return 1 if state.scheduler.worker_left_jobs else 0  # its log names them
+
+
+def _server(settings: AppSettings, app: Starlette, hub: "Hub") -> uvicorn.Server:
     engine = settings.engine
-    hub = state.scheduler.hub
 
     class Server(uvicorn.Server):
         async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
             hub.close()  # the streams end now, before uvicorn waits for connections to close
             await super().shutdown(sockets)
 
-    server = Server(
+    return Server(
         uvicorn.Config(
             app,
             host=engine.host,
@@ -102,31 +136,6 @@ def serve(settings: AppSettings) -> int:
             server_header=False,
         )
     )
-    try:
-        try:
-            with stops_raise():
-                for warning in start(state, migrate=engine.migrate):
-                    _log.warning("%s", warning)
-                _announce(state)
-        except DatabaseNotReady as error:
-            _error(error.reason)
-            return 1
-        except StartError as error:
-            _error(str(error))
-            return 1
-        except KeyboardInterrupt:
-            _error(STOPPED_EARLY)
-            return 1
-        try:
-            with stops_raise():  # uvicorn raises a signal it caught again once it has stopped
-                server.run()
-        except KeyboardInterrupt:
-            pass
-        except SystemExit as stopped:  # uvicorn exits when it can't listen, having logged why
-            return stopped.code if isinstance(stopped.code, int) else 1
-    finally:
-        clean_up(state.scheduler)
-    return 0 if server.started and not state.scheduler.worker_left_jobs else 1
 
 
 def worker(settings: AppSettings) -> int:
