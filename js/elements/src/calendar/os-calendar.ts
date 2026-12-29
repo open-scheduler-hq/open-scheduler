@@ -838,12 +838,14 @@ export class OsCalendar extends HTMLElement {
   /** The entries again, e.g. with a plugin's lines; after an edit on its way, which a repaint would disturb. */
   #repaintEntries(): void {
     if (!this.#calendar || this.#repaintPending) return;
-    // The days' heads over a week, with the entries of whole days, are a view of their own.
+    // Every view drawn so far: one that isn't on screen would keep its old picture, and Bryntum draws it once it is
+    // shown. The days' heads over a week, with the entries of whole days, are a view of their own.
     type Drawn = { refresh?: () => void; allDayEvents?: Drawn };
     const repaint = () => {
-      const view = (this.#calendar as unknown as { activeView?: Drawn } | undefined)?.activeView;
-      view?.refresh?.();
-      view?.allDayEvents?.refresh?.();
+      for (const view of (this.#calendar as unknown as { views?: Drawn[] } | undefined)?.views ?? []) {
+        view.refresh?.();
+        view.allDayEvents?.refresh?.();
+      }
     };
     if (!this.#session.busy) {
       repaint();

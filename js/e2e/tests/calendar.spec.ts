@@ -2,7 +2,7 @@
  * `<os-calendar>` on the demo's calendar page (M5 spec §11; done-when 11). Lab equipment opens with Microscope 1 picked,
  * in the week view the address asks for. The tests that make bookings make them after the other files' weeks: Lab
  * equipment in the week of 2027-04-19, Vacation in the week of 2027-04-26 (Berlin is two hours ahead of UTC then).
- * What is marked as today has bookings of its own, in the weeks of 2027-11-15 and 2027-11-22.
+ * What is marked as today has bookings of its own, in the weeks of 2027-11-15, 2027-11-22 and 2027-12-06.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
@@ -561,6 +561,32 @@ test('today moves on at the shown zone’s midnight in a page that stays open, i
     await page.locator('os-calendar').evaluate((element) => element.setAttribute('live', 'off'));
     await page.clock.fastForward(3 * 60_000);
     await expect.poll(() => markedIn(page, view), `${view} after`).toEqual(['2027-11-24']);
+  }
+});
+
+test('a view drawn before midnight and not on screen then marks the new day once it is shown again', async ({
+  page,
+}) => {
+  const eve = new Date('2027-12-07T22:58:00Z'); // two minutes to Wednesday in Berlin
+  await page.clock.install({ time: eve });
+  await openPage(page, CALENDAR, 'locale=en&view=week&date=2027-12-07', 'Alice', 'os-calendar');
+  await bookedOn(page, ['2027-12-07', '2027-12-08']);
+  const orders = [
+    ['week', 'day'],
+    ['agenda', 'week'],
+    ['month', 'week'],
+  ] as const;
+  for (const [first, then] of orders) {
+    await page.clock.setSystemTime(eve);
+    await page.goto(`${CALENDAR}?locale=en&view=${first}&date=2027-12-07`);
+    await expect.poll(() => markedIn(page, first), first).toEqual(['2027-12-07']);
+    await control(page, 'view').selectOption(then);
+    await expect.poll(() => markedIn(page, then), `${first}, ${then}`).toEqual(['2027-12-07']);
+    await page.locator('os-calendar').evaluate((element) => element.setAttribute('live', 'off'));
+    await page.clock.fastForward(3 * 60_000);
+    await expect.poll(() => markedIn(page, then), `${first}, ${then} after`).toEqual(['2027-12-08']);
+    await control(page, 'view').selectOption(first);
+    await expect.poll(() => markedIn(page, first), `${first} again`).toEqual(['2027-12-08']);
   }
 });
 
