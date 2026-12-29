@@ -47,6 +47,8 @@ if TYPE_CHECKING:
     from .context import Context
 
 __all__ = [
+    "BUSY_AGAIN",
+    "BUSY_AT_MOST",
     "KEEP_DONE",
     "KEEP_FAILED",
     "KINDS",
@@ -82,6 +84,8 @@ __all__ = [
 LEASE: Final = timedelta(minutes=5)
 RECORD_FOR = LEASE  # how long what a job did is tried to be recorded while the database is busy; tests make it short
 RECORD_AGAIN = timedelta(seconds=1)  # the pause between two tries, each of which waits for the lock itself
+BUSY_AGAIN = timedelta(minutes=1)  # when a job runs again that was refused only because the database is busy
+BUSY_AT_MOST: Final = 60  # how often that costs a job no attempt, about an hour; then it's a failure like any other
 KEEP_DONE: Final = timedelta(days=7)
 KEEP_FAILED: Final = timedelta(days=30)
 UNKNOWN_AFTER: Final = timedelta(days=30)  # how long a job no worker knows waits before maintenance fails it
@@ -89,6 +93,7 @@ UNKNOWN_KIND: Final = "no worker knows this job's kind"  # its `last_error` then
 SYSTEM_USER: Final = User(id=SYSTEM_USER_ID, display_name="Open Scheduler")  # the actor of what jobs write
 
 _QUEUED: Final = "open_scheduler.jobs_queued"  # in a write session's `info`: the write queued jobs
+_BUSY: Final = "open_scheduler.busy"  # in a put-off job's stored payload: how often it was; its kind never sees it
 _MAX_ERROR: Final = 2000  # characters of an error kept in `last_error`
 _MAX_LANE: Final = 255  # characters of a lane, as `os_job.lane` holds them
 _LIMITS_LOCK: Final = text("SELECT pg_try_advisory_xact_lock(hashtext('open_scheduler.job_limits'))")
@@ -103,13 +108,15 @@ Outcome = Literal["done", "retried", "failed", "lost"]
 @dataclass(frozen=True)
 class Claimed:
     """A job a worker claimed. `attempt` is the job's `attempts` after the claim (1 the first time): it names the
-    claim, and only the claim that still holds records an outcome."""
+    claim, and only the claim that still holds records an outcome. `busy`: how often the job was put off because the
+    database was busy (`_put_off`)."""
 
     id: uuid.UUID
     tenant_id: str
     kind: str
     payload: dict[str, Any]
     attempt: int
+    busy: int = 0
 
 
 @dataclass(frozen=True)
@@ -372,7 +379,12 @@ def claim(
             connection.execute(update(Job).where(Job.id.in_(ids)).values(values))
             rows = connection.execute(select(*columns).where(Job.id.in_(ids))).all()
     rows = sorted(rows, key=lambda row: (row.run_at, row.id))
-    return [Claimed(row.id, row.tenant_id, row.kind, row.payload, row.attempts) for row in rows]
+    return [_claimed(row.id, row.tenant_id, row.kind, row.payload, row.attempts) for row in rows]
+
+
+def _claimed(id: uuid.UUID, tenant_id: str, kind: str, stored: Mapping[str, Any], attempt: int) -> Claimed:
+    payload = {key: value for key, value in stored.items() if key != _BUSY}
+    return Claimed(id, tenant_id, kind, payload, attempt, busy=int(stored.get(_BUSY, 0)))
 
 
 def _ranked(now: datetime, eligible: list[ColumnElement[bool]], shares: Shares | None) -> Any:
@@ -539,7 +551,8 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     The job runs with a context of its own tenant, acting as `SYSTEM_USER` (a plugin's kind: as `plugin:<name>`) without
     hooks. Anything it raises fails the attempt and is logged, `BaseException`s included (`SystemExit`, asyncio's
     `CancelledError`, …), so a bug in a kind, or a database that's briefly gone, costs a retry, never the worker's
-    thread; `GiveUp` fails the job at once. Only `KeyboardInterrupt` on the main thread, Ctrl+C while
+    thread; `GiveUp` fails the job at once, and a write refused because another holds SQLite's one write lock costs no
+    attempt, `BUSY_AT_MOST` times (`_put_off`). Only `KeyboardInterrupt` on the main thread, Ctrl+C while
     `Scheduler.run_due_jobs` runs, ends the call: the claim holds until its lease runs out, then the job runs again. A
     job of a kind the scheduler doesn't know (it was claimed, then the kind went away) fails."""
     db = scheduler.db
@@ -560,13 +573,25 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     except BaseException as error:
         if isinstance(error, KeyboardInterrupt) and threading.current_thread() is threading.main_thread():
             raise  # Ctrl+C; elsewhere, only the job itself can raise it (a signal goes to the main thread)
-        said = "job %s (%s) of tenant %r failed on attempt %d"
+        said = f"{type(error).__name__}: {error}"
+        what = "job %s (%s) of tenant %r failed on attempt %d"
         if database_busy(error):  # no fault of the job's
-            _log.warning(f"{said}: another write holds the database", job.id, job.kind, job.tenant_id, job.attempt)
+            _log.warning(f"{what}: another write holds the database", job.id, job.kind, job.tenant_id, job.attempt)
+            if job.busy < BUSY_AT_MOST:
+                return _put_off(db, job, said, ctx.now())
         else:
-            _log.exception(said, job.id, job.kind, job.tenant_id, job.attempt)
-        return _again(db, kind, job, f"{type(error).__name__}: {error}", ctx.now(), None)
+            _log.exception(what, job.id, job.kind, job.tenant_id, job.attempt)
+        return _again(db, kind, job, said, ctx.now(), None)
     return "done" if finish(db, job, ctx.now()) else "lost"
+
+
+def _put_off(db: Database, job: Claimed, error: str, now: datetime) -> Outcome:
+    """Queue the job again in a minute, whatever its kind's schedule, and give its attempt back: it did nothing wrong,
+    and a kind with one attempt would lose what it was for. The number given back names the next claim, never one that
+    may still record: this claim ends here, and an earlier one has a lower number."""
+    payload = {**job.payload, _BUSY: job.busy + 1}
+    values: dict[str, object] = {"attempts": job.attempt - 1, "payload": payload, "last_error": _cut(error)}
+    return "retried" if _settle(db, job, status="queued", run_at=now + BUSY_AGAIN, **values) else "lost"
 
 
 def _again(db: Database, kind: Kind, job: Claimed, error: str, now: datetime, not_before: datetime | None) -> Outcome:

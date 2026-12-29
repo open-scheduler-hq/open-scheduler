@@ -204,6 +204,29 @@ def test_a_job_that_did_its_work_is_recorded_once_the_database_is_free(
     assert "Traceback" not in caplog.text
 
 
+def test_a_job_whose_own_write_is_refused_runs_again(
+    hasty: None, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Of a kind without retries, such as the products' reminders."""
+    monkeypatch.setattr(jobs, "BUSY_AGAIN", timedelta(milliseconds=50), raising=False)
+    ran: list[int] = []
+    holders: list[threading.Thread] = []
+
+    def work(running: jobs.Running) -> None:
+        if not holders:
+            holders.append(hold_for(running.ctx.db, 0.3))
+        with running.ctx.write():
+            ran.append(running.job.attempt)
+
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(work))
+    queue(scheduler.db, n=1)
+    scheduler.start_worker(threads=1, poll_every=timedelta(milliseconds=30))
+    eventually(lambda: statuses(scheduler.db) in (["done"], ["failed"]))
+    holders[0].join()
+    assert ran == [1] and statuses(scheduler.db) == ["done"]
+    assert "Traceback" not in caplog.text
+
+
 def test_a_job_whose_outcome_never_finds_the_database_free_is_given_up(
     hasty: None, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

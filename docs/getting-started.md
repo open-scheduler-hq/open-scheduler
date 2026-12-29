@@ -2080,8 +2080,8 @@ allowed one of the plugin's own actions in that write: checks inside the block a
 route that only reads does the same in its `session.read()`, where nothing can be written, and so waits for nobody's
 write. It works only on a session that serves the plugin's own route, not inside another `as_plugin()`, and is a
 `RuntimeError` otherwise. Inside it, the services return what they return to the plugin's jobs, private values included,
-so don't hand that to the user as it is. Records and events keep the user as their actor, and the events name the plugin in
-`via`; the plugin's handlers skip events with its own `via`, as they skip its jobs' writes. Use it to keep derived
+so don't hand that to the user as it is. Records and events keep the user as their actor, and the events name the plugin
+in `via`; the plugin's handlers skip events with its own `via`, as they skip its jobs' writes. Use it to keep derived
 records in step, never to skip a check the user should face. A booking written with `override_rules` inside the block is
 also saved over a capacity conflict, which comes back as an overridden warning: for a booking that has to stand beside
 the others, such as an item out of service. Nobody else can do that, whatever their role, nor can the plugin's jobs.
@@ -2118,7 +2118,8 @@ log's), and a failed attempt is tried again on the webhooks' schedule. Without `
 hear private bookings' events, as webhooks don't. A plugin doesn't hear its own writes, which stops the simplest loop,
 but two plugins can still feed each other, each writing what the other hears: make sure yours don't. A plugin's own
 `JobKind`s run the same way. `queue(s, kind, payload)` queues one inside a `session.write()`, so a write that rolls
-back queues nothing; raising `Retry`, or anything else, fails the attempt, and `GiveUp` fails the job at once. A worker
+back queues nothing; raising `Retry`, or anything else, fails the attempt, and `GiveUp` fails the job at once. An
+attempt that fails only because a long write held SQLite doesn't count: the job runs again a minute later. A worker
 has four threads for every tenant's jobs, so give a kind whose jobs take long a limit: `lane` runs a tenant's jobs in
 one lane one at a time, and `max_running` lets at most that many of the kind's jobs run at once in the whole instance,
 on every worker together. The others wait, the earliest due next, without using up attempts; a crashed worker's job

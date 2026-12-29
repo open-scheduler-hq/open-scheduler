@@ -2,6 +2,7 @@
 tenant, tried again on their kind's schedule, and pruned. A fixed clock drives every time."""
 
 import logging
+import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -575,3 +576,73 @@ def test_a_share_keeps_one_tenants_jobs_to_their_room_on_the_worker(
 def test_webhook_jobs_share_one_room_per_tenant() -> None:
     """A tenant's deliveries and pings, which wait on other servers, take at most half of a worker's threads."""
     assert jobs.shares_of(jobs.KINDS) == {"webhooks": ["webhook.delivery", "webhook.ping"]}
+
+
+# --- a database too busy for a job ------------------------------------------------------------------------------------
+
+
+def busy() -> sqlite3.OperationalError:
+    """What a write is refused with that waited half a minute for SQLite's one write lock."""
+    error = sqlite3.OperationalError("database is locked")
+    error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+    return error
+
+
+def test_a_job_refused_by_a_busy_database_runs_a_minute_later_and_keeps_its_attempts(
+    scheduler: Scheduler, clock: Clock, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A long write, such as a large import, is no fault of the job's: its kind's schedule is for its own failures."""
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(recorder, retries=(10 * MINUTE,)))
+    recorder.outcomes = [busy(), busy(), RuntimeError("its own fault"), None]
+    queue(scheduler, payload={"n": 1})
+    for minutes in (1, 2):
+        assert scheduler.run_due_jobs() == JobsRun(done=0, retried=1, failed=0)
+        [job] = stored(scheduler.db)
+        assert (job.status, job.attempts, job.run_at) == ("queued", 0, T0 + minutes * MINUTE)
+        assert job.last_error is not None and "database is locked" in job.last_error
+        assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=0)  # not before
+        clock.advance(MINUTE)
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=1, failed=0)
+    [job] = stored(scheduler.db)
+    assert (job.attempts, job.run_at) == (1, T0 + 12 * MINUTE)
+    clock.advance(10 * MINUTE)
+    assert scheduler.run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
+    assert [(run.payload, run.attempt) for run in recorder.runs] == [({"n": 1}, n) for n in (1, 1, 1, 2)]
+
+
+def test_a_job_the_database_is_always_too_busy_for_ends(
+    scheduler: Scheduler, clock: Clock, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After an hour of it, a refusal is a failure like any other."""
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(recorder))  # one attempt
+    recorder.outcomes = [busy() for _ in range(100)]
+    queue(scheduler)
+    for _ in range(60):
+        assert scheduler.run_due_jobs() == JobsRun(done=0, retried=1, failed=0)
+        clock.advance(MINUTE)
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=0, failed=1)
+    [job] = stored(scheduler.db)
+    assert (job.status, job.attempts, len(recorder.runs)) == ("failed", 1, 61)
+
+
+def test_a_claim_taken_over_records_nothing_though_the_next_one_gave_its_attempt_back(
+    scheduler: Scheduler, clock: Clock, recorder: Recorder
+) -> None:
+    """An attempt's number names its claim: given back, it's still never the number of a claim that may record."""
+    recorder.outcomes = [busy()]
+    queue(scheduler)
+
+    def claim() -> jobs.Claimed:
+        [claimed] = jobs.claim(scheduler.db, clock(), limit=1, kinds=[KIND])
+        return claimed
+
+    first = claim()
+    clock.advance(jobs.LEASE)
+    second = claim()  # the first one's lease ran out
+    assert jobs.run(scheduler, second) == "retried"
+    assert not jobs.finish(scheduler.db, first, clock())
+    clock.advance(MINUTE)
+    third = claim()
+    assert (first.attempt, second.attempt, third.attempt) == (1, 2, 2)
+    assert not jobs.finish(scheduler.db, first, clock())
+    assert jobs.finish(scheduler.db, third, clock())

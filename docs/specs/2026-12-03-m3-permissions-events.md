@@ -626,7 +626,9 @@ the jobs of every tenant through a session without a tenant, and each job runs i
   time.
 - A kind may put its jobs in lanes: a tenant's jobs in one lane run one at a time, the earliest due first. A job that
   fails comes due again after the lane's jobs due before it.
-- A failed job runs again on its kind's schedule, then is marked `failed`.
+- A failed job runs again on its kind's schedule, then is marked `failed`. One refused only because another write held
+  SQLite's one write lock too long runs again a minute later whatever its kind, and that uses up no attempt, 60 times
+  at most.
 - Done jobs are deleted after 7 days, failed ones after 30.
 
 ### 7.2 The worker
