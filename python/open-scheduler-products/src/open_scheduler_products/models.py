@@ -222,6 +222,7 @@ class VisitRow(Record, Base):
     )
 
     link_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    link_code: Mapped[str] = mapped_column(String(64))  # the hash of the link's code it was asked through
     resource_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     start_at: Mapped[datetime] = mapped_column(UTCDateTime(timezone=True))  # as asked; the booking may be moved since
     end_at: Mapped[datetime] = mapped_column(UTCDateTime(timezone=True))

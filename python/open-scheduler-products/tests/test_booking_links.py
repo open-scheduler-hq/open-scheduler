@@ -11,6 +11,8 @@ from sqlalchemy import func, select, update
 from open_scheduler.hooks import is_guest
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Booking, Event, Job
+from open_scheduler_products.equipment.visitors.codes import LinkGone, opened_link
+from open_scheduler_products.equipment.visitors.visits import AskIn, ask
 from open_scheduler_products.models import BookingLinkRow, LinkCodeRow, VisitRow
 
 from .equipment_helpers import API, EQUIPMENT, activate_equipment, codes
@@ -83,6 +85,51 @@ def test_a_new_address_ends_the_old_one(front: Front, room: str) -> None:
     assert front.send("/link", {"link": code_of(made["url"])}, status=404)["code"] == "products.link_gone"
     assert front.send("/link", {"link": code_of(renewed["url"])}, status=200)["name"] == "Blue room"
     assert rows(front, LinkCodeRow) == 1
+
+
+def test_a_new_address_ends_what_was_asked_through_the_old_one_and_not_confirmed(front: Front, room: str) -> None:
+    made = front.link(room)
+    old = code_of(made["url"])
+    booked = front.confirmed(old, room)
+    assert front.visit(booked)["book"] == f"book#link={old}"
+    front.ask(old, room, ELEVEN, NOON, email="max@visitor.example")
+    [email] = front.mail()
+    waiting = code_of(email.url)
+    renewed = front.shop.call("POST", f"{API}/links/{made['id']}/new-address", status=200, user="ada")
+    front.visit(waiting, status=404)
+    assert front.send("/visit/confirm", {"visit": waiting}, status=404)["code"] == "products.visit_gone"
+    with front.shop.place.session() as session, session.read() as s:
+        assert [row.name for row in s.scalars(select(VisitRow).where(VisitRow.booking_id.is_(None)))] == [None]
+    # What was confirmed stays the visitor's, and never tells them the new address.
+    assert (front.visit(booked)["state"], front.visit(booked)["book"]) == ("requested", None)
+    assert front.send("/visit/cancel", {"visit": booked}, status=200)["book"] is None
+    front.send("/visit/forget", {"visit": booked}, status=204)
+    new = code_of(renewed["url"])
+    assert front.visit(front.confirmed(new, room))["book"] == f"book#link={new}"
+
+
+def test_whoever_has_the_old_address_open_asks_for_nothing_any_more(front: Front, room: str) -> None:
+    """The address was read just before the admin made a new one."""
+    made, scheduler = front.link(room), front.shop.place.scheduler
+    old = code_of(made["url"])
+    opened = opened_link(scheduler, old)
+    front.shop.call("POST", f"{API}/links/{made['id']}/new-address", status=200, user="ada")
+    data = AskIn.model_validate(
+        {"link": old, "item_id": room, "start": TEN, "end": ELEVEN, "name": VERA[0], "email": VERA[1]}
+    )
+    for by_email in (True, False):
+        with pytest.raises(LinkGone):
+            ask(scheduler, opened, data, client="phone", by_email=by_email)
+    assert rows(front, VisitRow) == 0
+
+
+def test_what_isnt_confirmed_goes_with_its_link(front: Front, room: str) -> None:
+    made = front.link(room)
+    front.ask(code_of(made["url"]), room)
+    [email] = front.mail()
+    front.shop.call("DELETE", f"{API}/links/{made['id']}", status=204, user="ada")
+    refused = front.send("/visit/confirm", {"visit": code_of(email.url)}, status=404)
+    assert refused["code"] == "products.visit_gone"
 
 
 def test_a_host_that_takes_no_visitors_offers_no_links(db: Database) -> None:

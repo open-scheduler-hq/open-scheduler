@@ -15,6 +15,7 @@ from open_scheduler.storage.models import Resource
 
 from ...models import BookingLinkRow, EquipmentCategoryRow, VisitRow
 from .codes import drop_codes
+from .links import drop_links
 from .visits import booking_of, kept_until
 
 __all__ = ["clean", "job_kinds", "schedules"]
@@ -36,10 +37,7 @@ def clean(session: SchedulerSession) -> None:
         known = select(EquipmentCategoryRow.resource_type_id)
         items = select(Resource.id).where(Resource.resource_type_id.in_(known))
         lost = BookingLinkRow.target_id.not_in(union(known, items))
-        links = list(s.scalars(select(BookingLinkRow.id).where(lost)))
-        if links:
-            s.execute(delete(BookingLinkRow).where(BookingLinkRow.id.in_(links)))
-            drop_codes(s, session.tenant_id, links)
+        drop_links(session, lost)
     after = None
     while True:
         with session.read() as s:

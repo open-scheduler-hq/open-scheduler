@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from open_scheduler.errors import NotFound
@@ -33,7 +33,9 @@ __all__ = [
     "give_code",
     "opened_link",
     "opened_visit",
+    "opens",
     "read_code",
+    "wipe",
 ]
 
 CodeKind = Literal["link", "visit"]
@@ -94,18 +96,35 @@ def drop_codes(s: Session, tenant_id: str, row_ids: list[uuid.UUID]) -> None:
     s.execute(delete(LinkCodeRow).where(LinkCodeRow.tenant_id == tenant_id, LinkCodeRow.row_id.in_(row_ids)))
 
 
+def opens(s: Session, tenant_id: str, link_id: uuid.UUID, code_hash: str | None) -> bool:
+    """Whether the code with this hash is the link's still: not after a new address, nor once the link is deleted."""
+    wanted = LinkCodeRow.hash == code_hash, LinkCodeRow.tenant_id == tenant_id, LinkCodeRow.row_id == link_id
+    return code_hash is not None and s.scalars(select(LinkCodeRow.hash).where(*wanted)).first() is not None
+
+
+def wipe(s: Session, tenant_id: str, visits: list[VisitRow]) -> None:
+    """Nothing of the visitors is left, and their pages are gone. The rows stay for a day, so that forgetting and asking
+    again passes no limit."""
+    for visit in visits:
+        visit.name = visit.email = visit.email_key = visit.note = visit.code_sealed = None
+    drop_codes(s, tenant_id, [visit.id for visit in visits])
+    s.flush()
+
+
 def _of(row: BookingLinkRow | VisitRow) -> tuple[CodeKind, EncryptedColumn]:
     return ("link", LINK_CODE) if isinstance(row, BookingLinkRow) else ("visit", VISIT_CODE)
 
 
 @dataclass(frozen=True, slots=True)
 class Opened:
-    """What a code opened: its row's id, the tenant, whose name is `organization`, and the host that takes visitors."""
+    """What a code opened: its row's id, the tenant, whose name is `organization`, and the host that takes visitors.
+    `code_hash`: the code's, to see later whether it still opens it (`opens`)."""
 
     host: VisitorHost
     tenant_id: str
     row_id: uuid.UUID
     organization: str
+    code_hash: str
 
 
 def opened_link(scheduler: Scheduler, code: str) -> Opened:
@@ -129,9 +148,10 @@ def _opened(scheduler: Scheduler, kind: CodeKind, code: str) -> Opened | None:
     if host is None:
         return None
     with scheduler.system_read() as s:
-        row = s.get(LinkCodeRow, _hashed(code))
+        code_hash = _hashed(code)
+        row = s.get(LinkCodeRow, code_hash)
         found = (row.tenant_id, row.row_id) if row is not None and row.kind == kind else None
     if found is None:
         return None
     organization = host.visitor_organization(found[0], EQUIPMENT)
-    return Opened(host, *found, organization) if organization is not None else None
+    return Opened(host, *found, organization, code_hash) if organization is not None else None

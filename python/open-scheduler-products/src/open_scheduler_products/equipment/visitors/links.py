@@ -7,7 +7,7 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from pydantic_core import PydanticCustomError
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.orm import Session
 
 from open_scheduler.engine import BookingStatus
@@ -20,7 +20,7 @@ from open_scheduler.storage.models import Booking, BookingType, Resource, Resour
 
 from ...models import BookingLinkRow, EquipmentCategoryRow, EquipmentItemRow, VisitRow
 from ..categories import category_row, equipment_workspace_id, item_of
-from .codes import address, drop_codes, give_code, read_code
+from .codes import address, drop_codes, give_code, read_code, wipe
 
 __all__ = [
     "BookingLinkIn",
@@ -29,6 +29,7 @@ __all__ = [
     "BookingLinks",
     "change_link",
     "delete_link",
+    "drop_links",
     "drop_links_of",
     "list_links",
     "lock_links",
@@ -283,10 +284,12 @@ def change_link(session: SchedulerSession, link_id: uuid.UUID, patch: BookingLin
 
 
 def new_address(session: SchedulerSession, link_id: uuid.UUID) -> BookingLinkOut:
-    """A new code: whoever has the old address, on a poster too, can't use it any more."""
+    """A new code: whoever has the old address, on a poster too, can't use it any more, nor confirm what they asked for
+    through it. What was booked stays its visitor's."""
     host, store = takes_visitors(session)
     with session.write() as s:
         row = _link(s, link_id)
+        _end_asks(s, session.tenant_id, [link_id])
         give_code(s, store, session.tenant_id, row)
         s.flush()
         return _one(session, row, host)
@@ -295,14 +298,30 @@ def new_address(session: SchedulerSession, link_id: uuid.UUID) -> BookingLinkOut
 def delete_link(session: SchedulerSession, link_id: uuid.UUID) -> None:
     """The bookings made through it stay, and their visitors' pages."""
     with session.write() as s:
-        s.delete(_link(s, link_id))
+        row = _link(s, link_id)
+        _end_asks(s, session.tenant_id, [link_id])
+        s.delete(row)
         drop_codes(s, session.tenant_id, [link_id])
 
 
-def drop_links_of(session: SchedulerSession, target_id: uuid.UUID) -> None:
-    """The link of an item or a category that is gone."""
+def _end_asks(s: Session, tenant_id: str, link_ids: list[uuid.UUID]) -> None:
+    """What was asked through the links and not confirmed: nobody can confirm it any more, so nothing of it is kept. The
+    links are locked, so nobody asks or confirms meanwhile."""
+    asked = select(VisitRow).where(VisitRow.link_id.in_(link_ids), VisitRow.booking_id.is_(None))
+    kept = asked.where(VisitRow.name.is_not(None)).order_by(VisitRow.id).with_for_update()
+    wipe(s, tenant_id, list(s.scalars(kept)))
+
+
+def drop_links(session: SchedulerSession, which: ColumnElement[bool]) -> None:
+    """The links of items and categories that are gone, with what was asked through them and not confirmed."""
     with session.write() as s:
-        ids = list(s.scalars(select(BookingLinkRow.id).where(BookingLinkRow.target_id == target_id)))
+        held = select(BookingLinkRow.id).where(which).order_by(BookingLinkRow.id).with_for_update()
+        ids = list(s.scalars(held))
         if ids:
+            _end_asks(s, session.tenant_id, ids)
             s.execute(delete(BookingLinkRow).where(BookingLinkRow.id.in_(ids)))
             drop_codes(s, session.tenant_id, ids)
+
+
+def drop_links_of(session: SchedulerSession, target_id: uuid.UUID) -> None:
+    drop_links(session, BookingLinkRow.target_id == target_id)

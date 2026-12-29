@@ -46,6 +46,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("tenant_id", sa.String(length=64), nullable=False),
         sa.Column("link_id", sa.Uuid(), nullable=False),
+        sa.Column("link_code", sa.String(length=64), nullable=False),
         sa.Column("resource_id", sa.Uuid(), nullable=False),
         sa.Column("start_at", _UTC(timezone=True), nullable=False),
         sa.Column("end_at", _UTC(timezone=True), nullable=False),

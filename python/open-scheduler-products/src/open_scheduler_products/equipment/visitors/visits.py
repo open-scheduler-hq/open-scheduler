@@ -36,7 +36,7 @@ from open_scheduler.storage.tenant import OSSession
 
 from ...models import BookingLinkRow, VisitRow
 from ..categories import EQUIPMENT
-from .codes import LinkGone, Opened, VisitGone, address, drop_codes, give_code, read_code
+from .codes import LinkGone, Opened, VisitGone, address, give_code, opens, read_code, wipe
 from .links import lock_links, waiting_of
 from .shown import PLUGIN, TAKEN, Usable, check_times, places, plain_issue, problems, usable_link
 
@@ -55,7 +55,6 @@ __all__ = [
     "kept_until",
     "show_visit",
     "visitors_of",
-    "wipe",
 ]
 
 CONFIRM: Final = "products.visit_confirm"  # the job that emails the address to confirm
@@ -242,12 +241,12 @@ def ask(scheduler: Scheduler, opened: Opened, data: AskIn, *, client: str, by_em
         usable = usable_link(session, opened.row_id)
         check_times(usable, data.start, data.end, now)  # 422 at its field, unlike what the engine refuses
         with _plainly():
-            return _keep(session, opened.row_id, usable, data, client=client, by_email=by_email, now=now)
+            return _keep(session, opened, usable, data, client=client, by_email=by_email, now=now)
 
 
 def _keep(
     session: SchedulerSession,
-    link_id: uuid.UUID,
+    opened: Opened,
     usable: Usable,
     data: AskIn,
     *,
@@ -255,17 +254,21 @@ def _keep(
     by_email: bool,
     now: datetime,
 ) -> Asked:
+    link_id = opened.row_id
     with session.read() as s:  # most refusals need no turn
         _refuse_too_many(s, link_id, client, now)
     _refuse(session, usable, data.item_id, data.start, data.end, data.amount)
     with session.write() as s:
         lock_links(s)
+        if not opens(s, session.tenant_id, link_id, opened.code_hash):  # a new address since it was opened
+            raise LinkGone
         _refuse_too_many(s, link_id, client, now)
         key = _key(data.email)
         sent = VisitRow.email_key == key, VisitRow.emailed.is_(True), VisitRow.created_at > now - HOUR
         visit = VisitRow(
             id=uuid.uuid4(),
             link_id=link_id,
+            link_code=opened.code_hash,
             resource_id=data.item_id,
             start_at=data.start,
             end_at=data.end,
@@ -348,7 +351,7 @@ class VisitShown(BaseModel):
     """The visitor's page, with all that is kept of them. `state` `cancelled` also stands for a booking that was
     deleted or given to somebody else. `comment`: the approver's, or that of who cancelled it. `can_forget`: false while
     the item is out; `forgetting_cancels`: the booking isn't over, so forgetting cancels it. `book`: the address to ask
-    again at, while the link is in use."""
+    again at, while it's the one they asked through and the link is in use: a new address is told to nobody."""
 
     organization: str
     state: State
@@ -429,7 +432,8 @@ def _shown(session: SchedulerSession, s: OSSession, opened: Opened, visit: Visit
     link = s.scalars(select(BookingLinkRow).where(BookingLinkRow.id == visit.link_id)).first()
     try:
         usable_link(session, visit.link_id)
-        code = read_code(session.secrets, link) if link is not None else None
+        same = opens(s, session.tenant_id, visit.link_id, visit.link_code)
+        code = read_code(session.secrets, link) if link is not None and same else None
     except LinkGone:
         code = None
     out = booking is not None and _is_out(booking)
@@ -477,7 +481,10 @@ def confirm(scheduler: Scheduler, opened: Opened) -> VisitShown:
             visit = _visit(session, s, opened.row_id, lock=True)
             if visit.booking_id is None:
                 now = session.now()
-                usable = usable_link(session, visit.link_id)
+                try:
+                    usable = usable_link(session, visit.link_id)
+                except LinkGone:
+                    raise VisitGone from None
                 check_times(usable, visit.start_at, visit.end_at, now)
                 if waiting_of(s, [visit.link_id]).get(visit.link_id, 0) >= LINK_WAITING:
                     raise TooManyAsks("waiting")
@@ -521,14 +528,7 @@ def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> None:
         raise StillOut
     if booking is not None and _active(booking) and booking.end > session.now():
         _call_off(session, booking.id)
-    wipe(session, s, visit)
-
-
-def wipe(session: SchedulerSession, s: OSSession, visit: VisitRow) -> None:
-    """The row stays for a day, with nothing of the visitor, so that forgetting and asking again passes no limit."""
-    visit.name = visit.email = visit.email_key = visit.note = visit.code_sealed = None
-    drop_codes(s, session.tenant_id, [visit.id])
-    s.flush()
+    wipe(s, session.tenant_id, [visit])
 
 
 # --- for the organization's people ------------------------------------------------------------------------------------
