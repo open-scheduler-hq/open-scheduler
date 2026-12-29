@@ -197,7 +197,11 @@ def test_a_quota_per_group_in_the_vacations_place_is_none_of_leaves_allowances(
     leave.quota = leave.place.call("POST", "/quotas", {**team, "booking_type_ids": both}, status=201)
     leave.book("Sick leave", linked(leave.place, "Anna", "u-anna"), "2027-02-01", "2027-02-02", booked_for="u-anna")
     asked: list[str] = []
-    monkeypatch.setattr(leave.place.hooks, "get_user", lambda tenant_id, user_id: asked.append(user_id))
+
+    def get_user(tenant_id: str, user_id: str) -> None:
+        asked.append(user_id)
+
+    monkeypatch.setattr(leave.place.hooks, "get_user", get_user)
 
     leave.against("Training", FIVE)
     assert leave.counted("Team days") == {"Vacation", "Training"}
