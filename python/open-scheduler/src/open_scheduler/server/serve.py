@@ -183,6 +183,7 @@ def uvicorn_server(
                 if not self.gave_up:
                     raise
             finally:
+                logging.getLogger("uvicorn.error").removeFilter(_NOT_CUT_OFF)
                 for signum, handler in before.items():
                     signal.signal(signum, handler)
             if stops:
@@ -203,6 +204,7 @@ def uvicorn_server(
                 connection.transport.abort()
 
         async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+            logging.getLogger("uvicorn.error").addFilter(_NOT_CUT_OFF)
             scheduler.hub.close()  # the streams end now, before uvicorn waits for connections to close
             hanging_up = asyncio.create_task(self.hang_up())
             await super().shutdown(sockets)
@@ -215,7 +217,6 @@ def uvicorn_server(
                 await self.lifespan.shutdown()
             asyncio.get_running_loop().call_later(_CUT_OFF_S, self.give_up)
 
-    logging.getLogger("uvicorn.error").addFilter(_NOT_CUT_OFF)
     return Server(
         uvicorn.Config(
             app,

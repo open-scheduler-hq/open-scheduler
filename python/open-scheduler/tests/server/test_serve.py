@@ -1,9 +1,11 @@
 """`open-scheduler serve` (M6 spec §3.1): the real command in a
 subprocess, on a free port, with the test key pair and SQLite in `tmp_path`."""
 
+import asyncio
 import contextlib
 import http.client
 import json
+import logging
 import os
 import queue
 import signal
@@ -27,12 +29,14 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from open_scheduler import __version__
+from open_scheduler.server.app import server_state
 from open_scheduler.server.database import MIGRATION_LOCK
+from open_scheduler.server.serve import uvicorn_server
 from open_scheduler.storage.migrate import VERSION_TABLE
 
 from ..conftest import POSTGRES_URL
 from ..timing import quick
-from .conftest import Keys, P, bearer, engine
+from .conftest import Keys, P, bearer, engine, settings_of
 
 OWNER = '{"admins": "owner"}'
 
@@ -318,6 +322,15 @@ def test_a_second_ctrl_c_ends_it_at_once(
         assert running.stop(signal.SIGINT) == 0
     cut_off = "1 request cut off" if requests == 1 else f"{requests} requests cut off"
     assert cut_off in running.text and "Traceback" not in running.text
+
+
+def test_a_request_cancelled_by_anything_but_a_stop_is_logged(minimal: dict[str, str]) -> None:
+    """The traceback of what a stop cut off is left out. Any other is a bug, in a host's middleware say."""
+    app = engine(minimal)
+    uvicorn_server(settings_of(minimal), app, server_state(app).scheduler)
+    log, cancelled = logging.getLogger("uvicorn.error"), asyncio.CancelledError()
+    error = (asyncio.CancelledError, cancelled, None)
+    assert log.filter(log.makeRecord(log.name, logging.ERROR, __file__, 1, "Exception in ASGI application", (), error))
 
 
 def test_a_connection_a_proxy_keeps_is_still_there_after_a_pause(
