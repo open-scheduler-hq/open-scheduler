@@ -2,18 +2,22 @@
 downgrade keeps them, and refuses, changing nothing, while a quota has such days."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 from sqlalchemy import JSON, Column, String, Uuid, inspect, select
 from sqlalchemy.engine import Engine
 
+from open_scheduler.hooks import User
+from open_scheduler.schemas import QuotaPatch
+from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database, OSSession
 from open_scheduler.storage.migrate import schema_diff
 from open_scheduler.storage.models import Quota
 from open_scheduler.storage.types import DecimalType
 
+from ..service.quota_build import annual_leave, make_office
 from .migration_helpers import old_table, to_revision
 
 NOW = datetime(2026, 12, 1, tzinfo=UTC)
@@ -97,3 +101,31 @@ def test_a_downgrade_keeps_the_quotas_and_refuses_while_one_counts_from_a_day(ol
         )
     to_revision(old_engine, "head")
     assert schema_diff(old_engine) == []
+
+
+def test_the_refusal_says_how_to_get_rid_of_the_days_and_a_deleted_type_leaves_none(old_engine: Engine) -> None:
+    to_revision(old_engine, "head")
+    scheduler = Scheduler(Database(old_engine), load_entry_points=False)
+    with scheduler.session("acme", User(id="setup")) as s:
+        office = make_office(s)
+        vacation, training = office.vacation.id, office.training.id
+        both, one = QuotaPatch(booking_type_ids=[vacation, training]), QuotaPatch(booking_type_ids=[vacation])
+        left, joined, deleted = (annual_leave(s, office, name=name) for name in ("Left", "Joined", "Deleted"))
+        for quota in (left, deleted):
+            s.quotas.update(quota.id, both)
+            s.quotas.update(quota.id, one, counts_from=date(2027, 1, 1))
+        s.quotas.update(joined.id, both, counts_from=date(2027, 1, 1))
+    said = "For a type the quota counts now, take it out and add it again; for another, add it and take it out again"
+    with pytest.raises(RuntimeError, match=f"3 quotas count a booking type from or until a day.*{said}"):
+        to_revision(old_engine, "0027", down=True)
+    with scheduler.session("acme", User(id="setup")) as s:
+        for patch in (one, both):
+            s.quotas.update(joined.id, patch)
+        for patch in (both, one):
+            s.quotas.update(left.id, patch)
+    with pytest.raises(RuntimeError, match="1 quotas count"):
+        to_revision(old_engine, "0027", down=True)
+    with scheduler.session("acme", User(id="setup")) as s:
+        s.booking_types.delete(training)
+    to_revision(old_engine, "0027", down=True)
+    assert "counted_days" not in {c["name"] for c in inspect(old_engine).get_columns("os_quota")}

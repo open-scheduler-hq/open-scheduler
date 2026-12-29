@@ -34,8 +34,9 @@ def downgrade() -> None:
     dated = sum(1 for days in op.get_bind().scalars(sa.select(quotas.c.counted_days)) if days)
     if dated:
         raise RuntimeError(
-            f"{dated} quotas count a booking type from or until a day, which an older version can't: take the type out "
-            "and add it again without a day, or delete the quotas first"
+            f"{dated} quotas count a booking type from or until a day, which an older version can't. For a type the "
+            "quota counts now, take it out and add it again; for another, add it and take it out again: by hand, in "
+            "the quota's settings, which know no such days. Or delete the type or the quota"
         )
     with op.batch_alter_table("os_quota") as batch:
         batch.drop_column("counted_days")

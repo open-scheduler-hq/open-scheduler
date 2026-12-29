@@ -169,6 +169,25 @@ def test_without_a_day_a_type_counts_always_or_never(s: SchedulerSession, office
     assert used(s, quota, office) == (0, 0)
 
 
+def test_a_type_that_is_deleted_takes_its_days_with_it(s: SchedulerSession, office: Office) -> None:
+    """It has no bookings any more, so they say nothing. The days of the other types stay."""
+    left = annual_leave(s, office, name="Left", booking_type_ids=[office.vacation.id, office.training.id])
+    left = s.quotas.update(left.id, types(office, "vacation"), counts_from=JANUARY)
+    joined = annual_leave(s, office, name="Joined", counts_from=JANUARY)
+    joined = s.quotas.update(joined.id, types(office, "vacation", "training"), counts_from=THIS_YEAR)
+    without = annual_leave(s, office, name="Without")
+    before = s.events.list().last_seq
+    s.booking_types.delete(office.training.id)
+    assert counted_days(s.quotas.get(left.id), office) == []
+    assert counted_days(s.quotas.get(joined.id), office) == [("vacation", JANUARY, None)]
+    assert {(event.type, event.subject_id) for event in s.events.list(after=before).items} == {
+        ("quota.updated", left.id),
+        ("quota.updated", joined.id),
+        ("booking_type.deleted", office.training.id),
+    }
+    assert s.quotas.get(without.id) == without
+
+
 def test_a_change_of_something_else_leaves_the_days(s: SchedulerSession, office: Office) -> None:
     quota = annual_leave(s, office)
     s.quotas.update(quota.id, types(office, "vacation", "training"), counts_from=JANUARY)

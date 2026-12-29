@@ -325,8 +325,22 @@ class BookingTypes:
                 raise InUse("bookings still use this booking type", code="booking_type.in_use")
             if s.scalar(select(BookingSeries.id).where(BookingSeries.booking_type_id == id).limit(1)) is not None:
                 raise InUse("a series still uses this booking type", code="booking_type.in_use")
+            self._forget_days(s, booking_type)
             events.deleted(s, "booking_type", booking_type_out(booking_type), workspace_id=booking_type.workspace_id)
             s.delete(booking_type)
+
+    def _forget_days(self, s: OSSession, booking_type: BookingType) -> None:
+        """Take the days on which quotas count the type, or once did, out of them (`Quota.counted_days`): it has no
+        bookings any more, and going back to a version that knows no such days is refused while a quota has some."""
+        key, here = str(booking_type.id), select(Quota).where(Quota.workspace_id == booking_type.workspace_id)
+        dated = [quota.id for quota in s.scalars(here) if key in quota.counted_days]
+        self._ctx.db.lock_quotas(s, dated)
+        locked = here.where(Quota.id.in_(dated)).order_by(Quota.id).execution_options(populate_existing=True)
+        for quota in s.scalars(locked).all():
+            before = quota_out(quota)
+            quota.counted_days = {id: days for id, days in quota.counted_days.items() if id != key}
+            s.flush()
+            events.updated(s, "quota", before, quota_out(quota), workspace_id=quota.workspace_id)
 
 
 def _publishes(s: OSSession, booking_type: BookingType, patch: BookingTypePatch) -> bool:

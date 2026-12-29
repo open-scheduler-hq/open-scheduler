@@ -404,6 +404,8 @@ changes hold for all time). The quota keeps the days, per type:
   joins. A booking across the day uses the quota on its days on the right side. The change itself leaves the usage of
   the days before as it is.
 - **Without a day** a type counts always, and one that leaves is forgotten, with its usage.
+- **A type that is deleted** takes its days with it, out of the quotas it once left too (`quota.updated`). A type can
+  only be deleted without bookings.
 - `counted_days` lists `booking_type_id`, `counts_from` and `counts_until` (both included, null for no bound), only for
   types that don't count always. A quota's copy counts its type always, and an export and a template take no days.
 
