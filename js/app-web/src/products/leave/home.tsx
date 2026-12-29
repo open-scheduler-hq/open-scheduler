@@ -48,6 +48,7 @@ import { OffTodayCard, useOffToday } from './off-today';
 import type { BuiltinPageProps } from './pages';
 import { paletteOf, Quiet, tint, typeText } from './parts';
 import { ChangeDialog, changedText, fitsForm, RequestDialog, type RequestInitial, savedText } from './request';
+import { firstSickDay } from './sick-day';
 
 /** The library's widest window. */
 const AHEAD_DAYS = 400;
@@ -146,8 +147,13 @@ export function HomePage(props: BuiltinPageProps) {
   };
   const mayAsk = data !== undefined && (own !== null || data.can.bookOthers);
   const sick = data && mayAsk ? sickType(data.types) : null;
-  const reportSick = (type: string) => {
-    const day = off.today;
+  const opening = useRef(false);
+  const reportSick = async (type: string) => {
+    if (opening.current) return;
+    opening.current = true;
+    const { today } = off;
+    const day = data && own && today ? await firstSickDay(library, own.id, today, data.zone) : today;
+    opening.current = false;
     setAsking({
       typeId: type,
       title: t('app.leave.home.reportSick'),
@@ -163,7 +169,7 @@ export function HomePage(props: BuiltinPageProps) {
       actions={
         mayAsk && (
           <>
-            {sick && <Button onClick={() => reportSick(sick.id)}>{t('app.leave.home.reportSick')}</Button>}
+            {sick && <Button onClick={() => void reportSick(sick.id)}>{t('app.leave.home.reportSick')}</Button>}
             <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setAsking({})}>
               {askLabel}
             </Button>

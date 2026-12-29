@@ -2,7 +2,7 @@
 import { createRegistry } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { balanceOut, page as onePage, quotaOut } from './admin';
+import { balanceOut, page as onePage, quotaOut, resourceTypeOut } from './admin';
 import { choose } from './controls';
 import { json, refused } from './fake-api';
 import {
@@ -746,6 +746,56 @@ describe('reporting sick', () => {
         resources: [{ resource_id: 'p-alice' }],
       },
     ]);
+  });
+
+  /** Alice's own calendar, or her kind's, working from `start` on: no more is read of it than its first day. */
+  const working = (starts: string[], own: string | null = 'cal-own'): LeaveWorld['more'] => ({
+    'GET /api/v1/resources/{resource_id}': () => json({ ...RESOURCES[0], calendar_id: own }),
+    'GET /api/v1/resource-types/{resource_type_id}': () =>
+      json(resourceTypeOut({ id: 'type-person', name: 'Person', calendar_id: 'cal-kind' })),
+    'GET /api/v1/calendars/{calendar_id}/working-time': (request) =>
+      request.path.includes(own ?? 'cal-kind')
+        ? json({
+            calendar_id: own ?? 'cal-kind',
+            time_zone: 'Europe/Berlin',
+            working: starts.map((start) => ({
+              start,
+              end: new Date(Date.parse(start) + 8 * 3_600_000).toISOString(),
+            })),
+            non_working: [],
+          })
+        : refused(404, 'not_found'),
+  });
+  const reported = async (more: LeaveWorld['more']) => {
+    const api = posts(undefined, { more });
+    renderApp('/o/a/leave', api);
+    await rows(); // the company's day is known
+    fireEvent.click(await screen.findByRole('button', { name: 'Report sick' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Report sick' }));
+    const day = (label: string) => (dialog.getByLabelText(label) as HTMLInputElement).value;
+    return { api, first: day('First day'), last: day('Last day') };
+  };
+
+  // Today is Monday, January 11.
+  it.each([
+    ['today, when they work today', ['2027-01-11T08:00:00Z', '2027-01-12T08:00:00Z'], 'cal-own', '2027-01-11'],
+    ['their next working day, when they don’t', ['2027-01-13T08:00:00Z'], 'cal-own', '2027-01-13'],
+    ['the day it is there: 23:30 in UTC is after midnight', ['2027-01-13T23:30:00Z'], 'cal-own', '2027-01-14'],
+    ['the next one of their kind’s calendar, without their own', ['2027-01-12T08:00:00Z'], null, '2027-01-12'],
+    ['today, when no day of the next month is one', [], 'cal-own', '2027-01-11'],
+  ])('starts on %s', async (_, starts, own, first) => {
+    const { api, ...days } = await reported(working(starts, own));
+    expect(days).toEqual({ first, last: first });
+    const [read] = api.requests.filter((request) => request.path.endsWith('/working-time'));
+    expect(read?.query.get('from')).toBe('2027-01-10T23:00:00.000Z');
+  });
+
+  it('starts today where their working days can’t be read', async () => {
+    const days = await reported({
+      ...working([]),
+      'GET /api/v1/calendars/{calendar_id}/working-time': () => refused(500, 'internal'),
+    });
+    expect(days).toMatchObject({ first: '2027-01-11', last: '2027-01-11' });
   });
 
   it('is the usual form again once another type is chosen', async () => {
