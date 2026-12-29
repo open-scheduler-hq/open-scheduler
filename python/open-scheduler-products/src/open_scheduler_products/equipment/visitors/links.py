@@ -16,6 +16,7 @@ from open_scheduler.errors import NotFound, SchedulerError, Unsupported
 from open_scheduler.hooks import VisitorHost
 from open_scheduler.secrets import SecretStore
 from open_scheduler.service import SchedulerSession
+from open_scheduler.storage import name_key
 from open_scheduler.storage.models import Booking, BookingType, Resource, ResourceType
 
 from ...models import BookingLinkRow, EquipmentCategoryRow, EquipmentItemRow, LinkCodeRow, VisitRow
@@ -233,7 +234,7 @@ def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorH
                     created_at=row.created_at,
                 )
             )
-    return sorted(found, key=lambda link: (link.name.casefold(), str(link.id)))
+    return sorted(found, key=lambda link: (name_key(link.name), str(link.id)))
 
 
 def list_links(session: SchedulerSession, *, email_ready: bool) -> BookingLinks:

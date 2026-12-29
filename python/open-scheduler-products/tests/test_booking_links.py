@@ -49,6 +49,13 @@ def test_an_equipment_admin_makes_a_link_and_reads_its_address_again(front: Fron
     assert (listed["offered"], listed["email_ready"], listed["items"]) == (True, True, [made])
 
 
+def test_the_links_are_listed_by_name_an_accent_beside_its_letter(front: Front) -> None:
+    for name in ("Zuse", "Örsted", "Ohm"):
+        front.link(front.shop.item(name, "room"))
+    listed = front.shop.call("GET", f"{API}/links", status=200, user="ada")
+    assert [link["name"] for link in listed["items"]] == ["Ohm", "Örsted", "Zuse"]
+
+
 def test_only_equipment_admins_make_and_see_links(front: Front, room: str) -> None:
     made = front.link(room)
     for user in ("mia", "desk"):
