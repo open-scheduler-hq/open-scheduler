@@ -584,6 +584,8 @@ differently there too: see the end of Changed, and Fixed.
 - **A booking link's dialog says why nobody can book through it**, as the list in Settings does.
 - **A quota's balances add up**: "Used" no longer includes what is only requested, which stands beside it, under
   Advanced and in `<os-balances>`. The API's `used` still holds both.
+- **A stop ends the server with anyio 4.17 or newer too**, which a new installation with pip brings, when a request waits
+  for good. A second Ctrl+C no longer waits up to half a minute when requests have all the threads.
 
 ## [0.1.1] - 2026-12-24
 
