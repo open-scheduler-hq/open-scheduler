@@ -25,6 +25,8 @@ export function DetailsDialog(props: {
   foot?: ReactNode;
   /** `md` for what has parts beside each other; `sm` otherwise. */
   maxWidth?: 'md';
+  /** It takes the place of the one that stood there while its script came (pages/details-over.tsx). */
+  inPlace?: boolean;
 }) {
   const foot = useRef<HTMLDivElement>(null);
   const discarded = useRef(false);
@@ -49,6 +51,7 @@ export function DetailsDialog(props: {
       title={props.title}
       parts
       yields
+      inPlace={props.inPlace ?? false}
       {...(props.maxWidth ? { maxWidth: props.maxWidth } : {})}
       onClose={(how) => (asked && how === 'escape' ? stay() : leave(props.onClose))}
     >

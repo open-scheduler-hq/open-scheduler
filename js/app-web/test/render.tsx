@@ -19,10 +19,16 @@ import { fakeApi, type Handler, json, refused } from './fake-api';
 import '../src/admin/areas/instance';
 import '../src/admin/areas/organization';
 import '../src/admin/areas/scheduling';
+import '../src/pages/shared';
 import '../src/people/area';
+import '../src/products/equipment/everyone';
 import '../src/products/equipment/manage';
+import '../src/products/leave/everyone';
 import '../src/products/leave/manage';
+import '../src/products/planning/everyone';
 import '../src/products/planning/manage';
+import '../src/settings/area';
+import '../src/setup/start';
 import '../src/visitors/area';
 
 export function statusOut(overrides: Partial<StatusOut> = {}): StatusOut {

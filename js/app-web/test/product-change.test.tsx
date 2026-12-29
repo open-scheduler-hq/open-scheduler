@@ -11,11 +11,11 @@ import { renderApp } from './render';
 
 const asked = vi.hoisted(() => ({ with: [] as unknown[][] }));
 
-vi.mock('../src/products/words', async (original) => ({
-  ...(await original<typeof import('../src/products/words')>()),
+vi.mock('../src/products/own-buttons', async (original) => ({
+  ...(await original<typeof import('../src/products/own-buttons')>()),
   productChangeButton: (...given: unknown[]) => {
     asked.with.push(given);
-    const props = given[3] as import('../src/products/words').ChangeButtonProps;
+    const props = given[3] as import('../src/products/own-buttons').ChangeButtonProps;
     return (
       <>
         <button

@@ -7,8 +7,8 @@ import Button from '@mui/material/Button';
 import { useState } from 'react';
 import { stillThere } from '../../admin/zoned';
 import { useI18n } from '../../i18n/provider';
+import type { BookButtonProps } from '../own-buttons';
 import { FirstRead } from '../parts/first-read';
-import type { BookButtonProps } from '../words';
 import { AllocateDialog } from './allocate';
 import { type PlanningData, usePlanning, usePlanPeople } from './data';
 

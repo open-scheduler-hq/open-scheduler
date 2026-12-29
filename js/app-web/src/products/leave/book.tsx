@@ -6,8 +6,8 @@ import EventAvailableOutlined from '@mui/icons-material/EventAvailableOutlined';
 import Button from '@mui/material/Button';
 import { useState } from 'react';
 import { useI18n } from '../../i18n/provider';
+import type { BookButtonProps } from '../own-buttons';
 import { FirstRead } from '../parts/first-read';
-import type { BookButtonProps } from '../words';
 import { useLeave } from './data';
 import { RequestDialog, savedText } from './request';
 

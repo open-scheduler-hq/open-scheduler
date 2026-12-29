@@ -6,8 +6,8 @@ import Button from '@mui/material/Button';
 import type { Booking } from '@open-scheduler/core';
 import { useState } from 'react';
 import { useI18n } from '../../i18n/provider';
+import type { ChangeButtonProps } from '../own-buttons';
 import { FirstRead } from '../parts/first-read';
-import type { ChangeButtonProps } from '../words';
 import { useLeave } from './data';
 import { ChangeDialog, changedText } from './request';
 

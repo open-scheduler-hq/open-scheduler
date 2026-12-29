@@ -25,18 +25,23 @@ import { firstControl, openerNow } from './focus';
 const TOP = 'clamp(32px, 8vh, 96px)';
 const BELOW = '32px';
 
+/** Its close button. */
+const CLOSE = '.dialog-close';
+
 /**
  * Moves the focus into the dialog, and back to what opened it at the end. A part of its own in the dialog: MUI puts the
  * dialog into the page only after its caller is drawn.
  */
-function Focus(props: { paper: RefObject<HTMLElement | null>; before: HTMLElement | null }) {
-  const { paper, before } = props;
+function Focus(props: { paper: RefObject<HTMLElement | null>; before: HTMLElement | null; inPlace: boolean }) {
+  const { paper, before, inPlace } = props;
   useEffect(() => {
     // A field with `autoFocus` has the focus already: then what opened the dialog is what had it before.
     const inside = paper.current?.contains(document.activeElement) ?? false;
     const opener = inside ? before : openerNow();
     const content = paper.current?.querySelector('.dialog-body');
-    if (!inside) ((content && firstControl(content)) ?? paper.current)?.focus();
+    // The one whose place it takes had it on its close button: so has this one.
+    const close = inPlace && before?.matches(CLOSE) ? paper.current?.querySelector<HTMLElement>(CLOSE) : null;
+    if (!inside) (close ?? (content && firstControl(content)) ?? paper.current)?.focus();
     return () => {
       if (opener?.isConnected) return opener.focus();
       // One that closed with it has given the focus back already.
@@ -47,7 +52,7 @@ function Focus(props: { paper: RefObject<HTMLElement | null>; before: HTMLElemen
       const body = under?.querySelector('.dialog-body');
       ((body && firstControl(body)) ?? under ?? document.querySelector<HTMLElement>('main h1'))?.focus();
     };
-  }, [paper, before]);
+  }, [paper, before, inPlace]);
   return null;
 }
 
@@ -94,6 +99,8 @@ export function Dialog(props: {
   narrowWith?: string;
   /** Another dialog over it takes its place: it is out of sight until that one has gone. */
   yields?: boolean;
+  /** It takes the place of one that stood there while its content came: it is just there, without coming in again. */
+  inPlace?: boolean;
 }) {
   const { t } = useI18n();
   const titleId = useId();
@@ -105,6 +112,7 @@ export function Dialog(props: {
     <MuiDialog
       {...FLOATING}
       open
+      {...(props.inPlace ? { transitionDuration: 0 } : {})}
       fullWidth
       maxWidth={props.maxWidth ?? 'sm'}
       fullScreen={narrow}
@@ -143,13 +151,14 @@ export function Dialog(props: {
       {props.parts ? props.children : <DialogBody>{props.children}</DialogBody>}
       {/* After the content: the keyboard comes to the first field before the way out. */}
       <IconButton
+        className="dialog-close"
         aria-label={t('app.close')}
         onClick={() => props.onClose('button')}
         sx={{ position: 'absolute', top: 10, right: 12, color: 'text.secondary', [TOUCH]: { top: 5 } }}
       >
         <CloseOutlined fontSize="small" />
       </IconButton>
-      <Focus paper={paper} before={before} />
+      <Focus paper={paper} before={before} inPlace={props.inPlace ?? false} />
     </MuiDialog>
   );
 }

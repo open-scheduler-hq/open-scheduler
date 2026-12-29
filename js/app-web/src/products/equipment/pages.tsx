@@ -5,14 +5,16 @@
  * sites (§9).
  */
 import type { ComponentType } from 'react';
+import { areaOf } from '../../routing/area';
 import { pagesOf } from '../../routing/on-demand';
 import type { BuiltinPageProps } from '../builtin';
-import { FindPage } from './find';
-import { MyBookingsPage } from './my-bookings';
-import { RoomsPage } from './rooms';
 import { EquipmentWords } from './words';
 
-/** Their script comes when one of them is opened. */
+/** The script of everyone's pages: it comes when one is opened, or ahead of that (../ahead.ts). */
+export const EQUIPMENT = areaOf(() => import('./everyone'));
+
+const everyone = pagesOf(EQUIPMENT, { wide: true });
+/** The desk's and the admin's. */
 const manage = pagesOf(() => import('./manage'), { wide: true });
 
 const inEquipmentWords = (Body: ComponentType<BuiltinPageProps>) =>
@@ -25,9 +27,9 @@ const inEquipmentWords = (Body: ComponentType<BuiltinPageProps>) =>
   };
 
 export const EQUIPMENT_PAGES: Readonly<Record<string, ComponentType<BuiltinPageProps>>> = {
-  'equipment.home': inEquipmentWords(FindPage),
-  'equipment.calendar': inEquipmentWords(RoomsPage),
-  'equipment.bookings': inEquipmentWords(MyBookingsPage),
+  'equipment.home': inEquipmentWords(everyone((pages) => pages.FindPage)),
+  'equipment.calendar': inEquipmentWords(everyone((pages) => pages.RoomsPage)),
+  'equipment.bookings': inEquipmentWords(everyone((pages) => pages.MyBookingsPage)),
   'equipment.desk': inEquipmentWords(manage((pages) => pages.DeskPage)),
   'equipment.all': inEquipmentWords(manage((pages) => pages.AllBookingsPage)),
   'equipment.catalogue': inEquipmentWords(manage((pages) => pages.CataloguePage)),

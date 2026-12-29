@@ -41,8 +41,8 @@ import { useApi } from '../api/use-api';
 import { useImages } from '../api/use-images';
 import { useI18n } from '../i18n/provider';
 import { equipmentWorkspaceOf, ItemPage, placeIn, useItem } from '../products/equipment/item-section';
+import { productBookButton } from '../products/own-buttons';
 import { useShell } from '../products/shell-data';
-import { productBookButton } from '../products/words';
 import { bookingChanged, useBookingChanged } from '../reads/booking-changed';
 import { Facts } from '../reads/describe';
 import { readFieldNames } from '../reads/field-names';
@@ -501,10 +501,16 @@ export function ResourcePermalinkPage() {
   );
 }
 
-export function ResourceInDialog(props: ResourceShown & { address: OwnAddress; onClose(): void }) {
+export function ResourceInDialog(props: ResourceShown & { address: OwnAddress; onClose(): void; inPlace: boolean }) {
   const { t } = useI18n();
   return (
-    <DetailsDialog title={props.title} address={props.address} onClose={props.onClose} maxWidth="md">
+    <DetailsDialog
+      title={props.title}
+      address={props.address}
+      onClose={props.onClose}
+      maxWidth="md"
+      inPlace={props.inPlace}
+    >
       {props.gone ? (
         <p>{t('app.resource.gone')}</p>
       ) : (

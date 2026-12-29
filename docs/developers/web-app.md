@@ -158,6 +158,23 @@ useBookingChanged((booking) => (booking ? list.replace(booking) : list.reload())
   other after a reload. Text typed in one is lost where that part is no longer in the next address: then the dialog on
   top asks, also for those under it.
 
+## What comes later
+
+The first page is the sign-in, the frame and what they stand on. Everything else comes as a script of its own when it's
+needed, so a new page must not find its way back into the first one:
+
+- **A page** belongs to an area: one file that exports its pages (`src/products/leave/everyone.ts`, `src/pages/shared.ts`,
+  `src/settings/area.ts`), fetched as a whole. The router gets the page from `pagesOf()` (`src/routing/on-demand.tsx`).
+  It shows the loading page meanwhile, and "Try again" when the script can't be fetched. Import a page from the
+  `pages.ts` beside its area, never from the file it is written in: that one line brings the whole page along.
+- **A dialog that opens by an address** (a booking's or an item's details) stands at once, with its title, and is filled
+  when its script is here (`src/pages/details-over.tsx`). The first press counts, and the focus is in it from the start.
+- **What is needed next comes ahead** (`src/products/ahead.ts`): the product an address leads to while the organization
+  is still read, then the details and the pages of the products the person sees, once the browser has nothing to do.
+- **After an update of the server** a tab may ask for a script that is gone. "Try again" loads the app anew then, at the
+  same address; the app never does that by itself.
+- **The texts of a language are one script**, all of them: a page never waits for its words.
+
 ## What checks it
 
 | Check | What it refuses | Runs with |

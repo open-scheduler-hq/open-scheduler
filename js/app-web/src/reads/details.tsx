@@ -72,12 +72,18 @@ export function OnPage({ title, note, read, none, shown }: Details) {
   );
 }
 
-export function InDialog(props: Details & { address: OwnAddress; onClose(): void }) {
-  const { title, note, read, none, shown, address, onClose } = props;
+export function InDialog(props: Details & { address: OwnAddress; onClose(): void; inPlace: boolean }) {
+  const { title, note, read, none, shown, address, onClose, inPlace } = props;
   // Buttons only for what is there to be read, as on the page.
   const ready = !none && !read.loading && !read.problem;
   return (
-    <DetailsDialog title={title.title} address={address} onClose={onClose} foot={ready && shown?.actions}>
+    <DetailsDialog
+      title={title.title}
+      address={address}
+      onClose={onClose}
+      foot={ready && shown?.actions}
+      inPlace={inPlace}
+    >
       <StatusLine>{note}</StatusLine>
       {none ? (
         <p>{none.text}</p>

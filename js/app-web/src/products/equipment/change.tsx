@@ -20,10 +20,10 @@ import { stale } from '../../reads/decide';
 import { useClients } from '../../session/session';
 import { TextAreaField } from '../../ui/field';
 import { FormDialog } from '../../ui/form-dialog';
+import type { ChangeButtonProps } from '../own-buttons';
 import { FirstRead } from '../parts/first-read';
 import { ToDetails } from '../parts/to-details';
 import { withoutNote } from '../parts/use-check';
-import type { ChangeButtonProps } from '../words';
 import {
   type BookItem,
   CheckLines,

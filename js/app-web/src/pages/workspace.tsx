@@ -63,12 +63,18 @@ export const OwnBalances = styled('div')({
   '& > .own-balances[hidden]': { display: 'none' },
 });
 
-/**
- * `/o/<org>/w/<workspace>`, or a product's generic page (M10 spec §2.4): `workspace` its product's workspace, whose
- * zone its times are in, `view` the one view it shows (no switch; a timeline, as the calendar on a phone), `title` its
- * heading.
- */
-export function WorkspacePage(props: { workspace?: string; view?: WorkspaceView; title?: string } = {}) {
+/** For a product's generic page (M10 spec §2.4). */
+export interface WorkspacePageProps {
+  /** Its product's workspace, whose zone its times are in. */
+  workspace?: string;
+  /** The one view it shows: no switch; a timeline, as the calendar on a phone. */
+  view?: WorkspaceView;
+  /** Its heading. */
+  title?: string;
+}
+
+/** `/o/<org>/w/<workspace>`, or a product's generic page. */
+export function WorkspacePage(props: WorkspacePageProps) {
   const { t, tag, translator } = useI18n();
   const params = useParams();
   const id = props.workspace ?? params.workspace ?? '';

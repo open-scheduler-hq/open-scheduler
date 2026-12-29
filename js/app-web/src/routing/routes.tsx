@@ -38,19 +38,21 @@ import {
   WorkspacePanelPage,
   WorkspaceSettingsPage,
 } from '../admin/pages';
-import { ApprovalsPage } from '../pages/approvals';
-import { BookingPage } from '../pages/booking';
-import { FindResourcePage } from '../pages/find-resource';
 import { ForgotPassword } from '../pages/forgot-password';
-import { InboxPage } from '../pages/inbox';
 import { Invitation } from '../pages/invitation';
 import { LinkAccount } from '../pages/link';
-import { MyBookingsPage } from '../pages/my-bookings';
 import { NotFound } from '../pages/not-found';
+import {
+  ApprovalsPage,
+  BookingPage,
+  FindResourcePage,
+  InboxPage,
+  MyBookingsPage,
+  ResourcePermalinkPage,
+  SeriesPage,
+} from '../pages/pages';
 import { ResetPassword } from '../pages/reset-password';
-import { ResourcePermalinkPage } from '../pages/resource';
 import { SecondFactor } from '../pages/second-factor';
-import { SeriesPage } from '../pages/series';
 import { Setup } from '../pages/setup';
 import { SignIn } from '../pages/sign-in';
 import { CheckEmail, SignUp } from '../pages/sign-up';
@@ -61,16 +63,18 @@ import { ImportPage, ListsPage, LocationsPage, PeopleRoute } from '../people/pag
 import { BUILTIN_BASES } from '../products/addresses';
 import { Landing, ProductRoute, WorkspaceRoute } from '../products/product-page';
 import { SettingsLayout } from '../settings/layout';
-import { NotificationsPage } from '../settings/notifications';
-import { PanelPage } from '../settings/panel';
-import { PasswordPage } from '../settings/password';
-import { ProfilePage } from '../settings/profile';
-import { SecondFactorPage } from '../settings/second-factor';
-import { SessionsPage } from '../settings/sessions';
-import { SignInMethodsPage } from '../settings/sign-in';
-import { SubstitutesPage } from '../settings/substitutes';
-import { TokensPage } from '../settings/tokens';
-import { StartPage } from '../setup/start';
+import {
+  NotificationsPage,
+  PanelPage,
+  PasswordPage,
+  ProfilePage,
+  SecondFactorPage,
+  SessionsPage,
+  SignInMethodsPage,
+  SubstitutesPage,
+  TokensPage,
+} from '../settings/pages';
+import { StartPage } from '../setup/pages';
 import { OutsideFrame } from '../shell/frame';
 import { Book, Visit } from '../visitors/pages';
 import {

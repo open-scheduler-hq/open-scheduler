@@ -15,7 +15,7 @@ import { createElement, useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigationType, useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { NotFound } from '../pages/not-found';
-import { WorkspacePage } from '../pages/workspace';
+import { WorkspacePage } from '../pages/pages';
 import type { WorkspaceView } from '../pages/workspace-url';
 import { WorkspacesPage } from '../pages/workspaces';
 import { PluginsFailed } from '../plugins/failed';
@@ -24,6 +24,7 @@ import { useSignedIn } from '../session/session';
 import { LoadingPage } from '../ui/loading-page';
 import { Page, PageTop } from '../ui/page';
 import { BUILTIN_BASES, builtinProduct, DATED_PAGES, productBase, productPagePath } from './addresses';
+import { PRODUCT_PARTS, useProductSoon } from './ahead';
 import { Checklist } from './checklist';
 import { EQUIPMENT_PAGES } from './equipment/pages';
 import { LEAVE_PAGES } from './leave/pages';
@@ -47,6 +48,7 @@ export function ProductRoute(props: { base?: string }) {
   const org = params.org ?? '';
   const rest = params['*'] ?? '';
   const productId = props.base !== undefined ? (builtinProduct(props.base) ?? '') : (params.product ?? '');
+  useProductSoon(productId);
   if (props.base === undefined && BUILTIN_BASES[productId]) {
     return <Navigate to={`${productBase(org, productId)}${rest ? `/${rest}` : ''}${search}`} replace />;
   }
@@ -153,6 +155,8 @@ export function Landing() {
   const { org = '' } = useParams();
   const { session } = useSignedIn();
   const shell = useShell();
+  // Most often the one used last, which is known before it is known which ones the person sees.
+  useProductSoon(readRememberedProduct(browserStorage(), session.user.id, org, Object.keys(PRODUCT_PARTS)));
   if (!shell || shell.loading) return <Loading />;
   const ids = shell.shown.map((item) => item.product.id);
   const target = readRememberedProduct(browserStorage(), session.user.id, org, ids) ?? ids[0];

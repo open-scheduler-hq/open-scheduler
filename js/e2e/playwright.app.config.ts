@@ -15,13 +15,13 @@
  * loan, a booking link for people without an account, Describe it on Find & book) set their own screen and language:
  * `chromium` runs them in English on a desktop and in German on a phone, `mobile-safari` the phone; so do
  * equipment-snipe-it.spec.ts, moving over from Snipe-IT, and group-quotas.spec.ts, a limit per group, in `chromium`
- * alone; phone-header.spec.ts and phone-bar.spec.ts are a German phone in both. `firefox` runs nine files (M11):
+ * alone; phone-header.spec.ts and phone-bar.spec.ts are a German phone in both. `firefox` runs ten files (M11):
  * policy.spec.ts, as the theme's styles are inserted by script and each browser reads the security policy its own way,
- * and eight that `mobile-safari` runs too: controls.spec.ts, the app's lists, days and times, mode.spec.ts, the switch
- * between light and dark, admin-pages.spec.ts and language.spec.ts, the pages and the texts that load when they are
- * needed, details.spec.ts and dialogs.spec.ts, what opens over a list, and Back, plan-room.spec.ts, the height a plan
- * has, and every-page.spec.ts, every page's contrast, names, order and width in Chromium, the long forms in the other
- * two. The support servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
+ * and nine that `mobile-safari` runs too: controls.spec.ts, the app's lists, days and times, mode.spec.ts, the switch
+ * between light and dark, admin-pages.spec.ts, language.spec.ts and later-parts.spec.ts, the pages, the texts and the
+ * details that load when they are needed, details.spec.ts and dialogs.spec.ts, what opens over a list, and Back,
+ * plan-room.spec.ts, the height a plan has, and every-page.spec.ts, every page's contrast, names, order and width in
+ * Chromium, the long forms in the other two. The support servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -118,7 +118,7 @@ export default defineConfig({
       testMatch: [
         MAIN_FLOW,
         /admin-phone\.spec\.ts/,
-        /\/(admin-pages|details|dialogs|every-page|language)\.spec\.ts$/,
+        /\/(admin-pages|details|dialogs|every-page|language|later-parts)\.spec\.ts$/,
         /feeds-panel\.spec\.ts/,
         /\/plan-room\.spec\.ts$/,
         /shell\.spec\.ts/,
@@ -134,8 +134,11 @@ export default defineConfig({
     {
       name: 'firefox',
       dependencies: ['setup'],
-      // admin-pages, language: scripts that come when they are needed; what a browser says of a missing one is its own.
-      testMatch: /\/(policy|controls|details|dialogs|mode|admin-pages|language|every-page|plan-room)\.spec\.ts$/,
+      testMatch: [
+        /\/(policy|controls|details|dialogs|mode|every-page|plan-room)\.spec\.ts$/,
+        // Scripts that come when they are needed: what a browser says of a missing one is its own.
+        /\/(admin-pages|language|later-parts)\.spec\.ts$/,
+      ],
       use: { ...devices['Desktop Firefox'], viewport: { width: 1400, height: 800 }, locale: 'en-US' },
     },
   ],

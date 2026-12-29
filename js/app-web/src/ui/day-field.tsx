@@ -8,10 +8,12 @@
  */
 
 import OutlinedInput from '@mui/material/OutlinedInput';
+import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { DesktopDatePicker } from '@mui/x-date-pickers/DesktopDatePicker';
 import { DesktopDateTimePicker } from '@mui/x-date-pickers/DesktopDateTimePicker';
 import { DesktopTimePicker } from '@mui/x-date-pickers/DesktopTimePicker';
 import { usePickerTranslations } from '@mui/x-date-pickers/hooks';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { PickerDay, type PickerDayProps } from '@mui/x-date-pickers/PickerDay';
 import dayjs, { type Dayjs } from 'dayjs';
 import utc from 'dayjs/plugin/utc';
@@ -28,7 +30,7 @@ import {
 import { flushSync } from 'react-dom';
 import { todayIn } from '../admin/zoned';
 import { useI18n } from '../i18n/provider';
-import { dayFormat, fieldLocale, timeFormat } from './day-format';
+import { dayFormat, fieldLocale, pickerLocale, timeFormat } from './day-format';
 import { type FieldParts, FieldShell, useFieldParts } from './field-shell';
 import { FLOATING } from './floating';
 import { firstControl } from './focus';
@@ -101,7 +103,23 @@ export function DayTimeField(props: TimeFieldProps) {
   return <IsoField {...props} kind="both" />;
 }
 
+/**
+ * The pickers' language and their week. Around each field, not around the app: the pickers come with the first page that
+ * has a day to enter, and the page to sign in has none.
+ */
 function IsoField(props: TimeFieldProps & { kind: Kind }) {
+  const { language, tag } = useI18n();
+  return (
+    <LocalizationProvider
+      dateAdapter={AdapterDayjs}
+      adapterLocale={pickerLocale(language, fieldLocale(tag, navigator.languages))}
+    >
+      <IsoControl {...props} />
+    </LocalizationProvider>
+  );
+}
+
+function IsoControl(props: TimeFieldProps & { kind: Kind }) {
   const { kind, name, required = false, disabled = false } = props;
   const { t, tag } = useI18n();
   const words = usePickerTranslations();

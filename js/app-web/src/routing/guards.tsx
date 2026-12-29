@@ -10,6 +10,7 @@ import { useI18n } from '../i18n/provider';
 import { DetailsOver } from '../pages/details-over';
 import { NotFound } from '../pages/not-found';
 import { usePlugins } from '../plugins/load';
+import { Ahead } from '../products/ahead';
 import { ShellProvider } from '../products/shell-data';
 import {
   accountOrganization,
@@ -91,6 +92,7 @@ export function SignedInLayout() {
     <ShellProvider organization={session.second_factor_required ? null : organization}>
       <SignedInFrame organization={organization} />
       {org !== undefined && <DetailsOver key={org} organization={org} />}
+      {org !== undefined && <Ahead />}
     </ShellProvider>
   );
 }
