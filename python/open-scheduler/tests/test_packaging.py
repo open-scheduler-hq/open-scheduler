@@ -57,9 +57,9 @@ def test_each_python_package_has_a_readme_and_links(name: str) -> None:
 
 
 def pythons_ci_runs() -> list[int]:
-    """The minor versions of Python 3 that CI tests: its matrix names the oldest and the newest supported."""
+    """The minor versions of Python 3 that CI tests: its matrices name the oldest and the newest supported."""
     workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text("utf-8")
-    [matrix] = re.findall(r'^\s+python: \["3\.(\d+)", "3\.(\d+)"\]', workflow, re.MULTILINE)
+    [matrix] = set(re.findall(r'^\s+python: \["3\.(\d+)", "3\.(\d+)"\]', workflow, re.MULTILINE))
     return list(range(int(matrix[0]), int(matrix[1]) + 1))
 
 
