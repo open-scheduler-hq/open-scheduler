@@ -28,6 +28,7 @@ from sqlalchemy import delete, select
 from open_scheduler.hooks import User
 from open_scheduler.plugins import Delivery, GiveUp, JobKind, NotificationChannel, Retry, Running, hookimpl
 from open_scheduler.schemas import PrivateBookingOut, SeriesOut
+from open_scheduler.storage import database_busy
 
 from .. import __version__
 from ..accounts import user_by_email
@@ -257,5 +258,8 @@ class EmailPlugin:
             raise GiveUp(f"the {message.kind} email can't be made ({type(error).__name__})") from None
         try:
             _forget(state, email_id)
-        except Exception:  # it went: running the job again would send it twice; housekeeping deletes the row
-            _log.exception("an email (%s) was sent, but its row couldn't be deleted", message.kind)
+        except Exception as error:  # it went: running the job again would send it twice; housekeeping deletes the row
+            if database_busy(error):
+                _log.warning("an email (%s) was sent; its row goes later: the database is busy", message.kind)
+            else:
+                _log.exception("an email (%s) was sent, but its row couldn't be deleted", message.kind)

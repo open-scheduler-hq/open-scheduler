@@ -2,6 +2,8 @@
 
 import dataclasses
 import logging
+import threading
+import time
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
@@ -9,11 +11,12 @@ from email import message_from_bytes
 from email.message import EmailMessage
 from email.policy import default
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import select
 
+import open_scheduler.storage.db as storage
 from open_scheduler.hooks import User
 from open_scheduler.plugins import queue
 from open_scheduler.service import JobsRun
@@ -106,6 +109,39 @@ def test_the_job_sends_the_rendered_email_and_deletes_its_row(mailer: AppState, 
     assert message["Message-ID"].endswith("@localhost>") and message["Auto-Submitted"] == "auto-generated"
     assert SIGN_IN in body_text(message)
     assert rows(mailer) == [] and run(mailer) == JobsRun(done=0, retried=0, failed=0)
+
+
+def test_an_email_goes_once_though_the_database_is_busy_afterwards(
+    mailer: AppState, smtp: SmtpServer, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The email went, and a large import holds SQLite's one write lock when that is to be recorded: it's recorded
+    once the lock is free, so the job doesn't run, and send, again. The email's row may stay for housekeeping."""
+    if mailer.database.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    began = threading.Event()
+
+    def imports() -> None:
+        with writing(mailer.database):
+            began.set()
+            time.sleep(0.6)
+
+    importer = threading.Thread(target=imports)
+
+    def then_somebody_imports(*args: Any, **options: Any) -> None:
+        send_now(*args, **options)
+        importer.start()
+        assert began.wait(5)
+
+    send_now = mail_plugin.send_now
+    monkeypatch.setattr(mail_plugin, "send_now", then_somebody_imports)
+    mailer.outbox.send(email())
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 50)
+    assert run(mailer) == JobsRun(done=1, retried=0, failed=0)
+    importer.join()
+    [job] = jobs(mailer)
+    assert (job.status, job.attempts) == ("done", 1)
+    assert len(smtp.received) == 1
+    assert "Traceback" not in caplog.text
 
 
 def test_without_a_locale_the_email_is_in_its_organizations_language(

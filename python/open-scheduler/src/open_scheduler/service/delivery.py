@@ -432,6 +432,14 @@ def _target(running: jobs.Running, webhook: Webhook) -> _Target:
     return _Target(webhook.id, webhook.url, secret)
 
 
+@dataclass(frozen=True)
+class _Logged:
+    """What logging an attempt found: the webhook deleted meanwhile, or failing for so long that it's now off."""
+
+    deleted: bool = False
+    switched_off: bool = False
+
+
 def _attempt(
     running: jobs.Running,
     target: _Target,
@@ -464,40 +472,48 @@ def _attempt(
     )
     duration_ms = round((time.monotonic() - started) * 1000)
     gone = answer.status == 410
-    switched_off = False
-    with running.ctx.write() as s:
-        webhook = lock_webhook(s, target.webhook_id, update=not answer.succeeded)
-        if webhook is None:
-            return  # deleted while the attempt was out
-        s.add(
-            WebhookAttempt(
-                id=uuid7(),
-                webhook_id=webhook.id,
-                message_id=message_id,
-                type=message_type,
-                attempt=running.job.attempt,
-                attempted_at=at,
-                duration_ms=duration_ms,
-                status_code=answer.status,
-                error=answer.error,
-                response=answer.response,
-                succeeded=answer.succeeded,
-                private=private,
+
+    def log_attempt() -> _Logged:
+        with running.ctx.write() as s:
+            webhook = lock_webhook(s, target.webhook_id, update=not answer.succeeded)
+            if webhook is None:
+                return _Logged(deleted=True)
+            s.add(
+                WebhookAttempt(
+                    id=uuid7(),
+                    webhook_id=webhook.id,
+                    message_id=message_id,
+                    type=message_type,
+                    attempt=running.job.attempt,
+                    attempted_at=at,
+                    duration_ms=duration_ms,
+                    status_code=answer.status,
+                    error=answer.error,
+                    response=answer.response,
+                    succeeded=answer.succeeded,
+                    private=private,
+                )
             )
-        )
-        if not answer.succeeded and not gone and webhook.active:
-            s.flush()
-            switched_off = _failing_for_a_day(s, webhook.id, at)
-        if (gone or switched_off) and webhook.active:
-            before = webhook_out(webhook)
-            webhook.active = False
-            webhook.updated_at = utcnow()
-            events.updated(s, "webhook", before, webhook_out(webhook), workspace_id=None)  # by `open-scheduler`
+            switched_off = False
+            if not answer.succeeded and not gone and webhook.active:
+                s.flush()
+                switched_off = _failing_for_a_day(s, webhook.id, at)
+            if (gone or switched_off) and webhook.active:
+                before = webhook_out(webhook)
+                webhook.active = False
+                webhook.updated_at = utcnow()
+                # by `open-scheduler`
+                events.updated(s, "webhook", before, webhook_out(webhook), workspace_id=None)
+            return _Logged(switched_off=switched_off)
+
+    logged = jobs.record(log_attempt)  # the receiver has it: an attempt that isn't logged would be sent again
+    if logged.deleted:
+        return  # while the attempt was out
     if answer.succeeded:
         return
     if gone:
         raise jobs.GiveUp("the receiver answered 410 Gone: the webhook is switched off")
-    if switched_off:
+    if logged.switched_off:
         failed = f"{SWITCH_OFF_FAILURES} attempts in a row failed, the first more than a day ago"
         raise jobs.GiveUp(f"{failed}: the webhook is switched off")
     raise jobs.Retry(

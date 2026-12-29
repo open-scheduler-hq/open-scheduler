@@ -3,6 +3,7 @@ and checking every few seconds for the rest, surviving jobs that raise and a dat
 after the jobs it runs, and pruning at start."""
 
 import asyncio
+import logging
 import signal
 import sys
 import threading
@@ -15,6 +16,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
+import open_scheduler.storage.db as storage
 from open_scheduler.hooks import User
 from open_scheduler.ids import uuid7
 from open_scheduler.plugins import Plugins
@@ -137,6 +139,87 @@ def test_the_worker_outlives_a_database_that_is_briefly_gone(
     scheduler.start_worker(poll_every=timedelta(milliseconds=50))
     eventually(lambda: kind.ran == [{"n": 1}])
     assert caplog.text.count("could not claim jobs") == 1  # the first failure in a row; the rest go to debug
+
+
+# --- while another write holds SQLite ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def hasty(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    """SQLite, whose writes wait for each other a moment only, not half a minute."""
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 50)
+    monkeypatch.setattr(jobs, "RECORD_AGAIN", timedelta(milliseconds=20))
+
+
+def test_a_busy_database_is_one_line_in_the_log(
+    hasty: None, scheduler: Scheduler, kind: Kind, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It's no fault: a large import holds the one write lock for a minute or two, and the jobs wait for it."""
+    queue(scheduler.db, n=1)
+    with caplog.at_level(logging.INFO, logger="open_scheduler"):
+        with scheduler.db.system_write():
+            scheduler.start_worker(poll_every=timedelta(milliseconds=30))
+            time.sleep(0.6)  # several cycles, each refused
+            assert kind.ran == []
+        eventually(lambda: statuses(scheduler.db) == ["done"])
+    said = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [r.exc_info for r in said] == [None] * len(said), caplog.text
+    assert sum("could not claim jobs" in r.getMessage() for r in said) == 1
+    assert all("another write holds the database" in r.getMessage() for r in said)
+
+
+def hold_for(db: Database, seconds: float) -> threading.Thread:
+    """Another write that holds SQLite's lock from now on, for `seconds`."""
+    began = threading.Event()
+
+    def write() -> None:
+        with db.system_write(wait=5):
+            began.set()
+            time.sleep(seconds)
+
+    holder = threading.Thread(target=write)
+    holder.start()
+    assert began.wait(5)
+    return holder
+
+
+def test_a_job_that_did_its_work_is_recorded_once_the_database_is_free(
+    hasty: None, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Its email went: were its outcome lost, it would run again after its lease, and the email go out twice."""
+    ran: list[int] = []
+    holders: list[threading.Thread] = []
+
+    def send(running: jobs.Running) -> None:
+        ran.append(running.job.attempt)
+        holders.append(hold_for(running.ctx.db, 0.5))  # ten times as long as a write waits
+
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(send))
+    queue(scheduler.db, n=1)
+    assert scheduler.run_due_jobs().done == 1
+    holders[0].join()
+    assert ran == [1] and statuses(scheduler.db) == ["done"]
+    assert "Traceback" not in caplog.text
+
+
+def test_a_job_whose_outcome_never_finds_the_database_free_is_given_up(
+    hasty: None, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(jobs, "RECORD_FOR", timedelta(milliseconds=200))
+    holders: list[threading.Thread] = []
+
+    def send(running: jobs.Running) -> None:
+        holders.append(hold_for(running.ctx.db, 1.0))
+
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(send))
+    queue(scheduler.db, n=1)
+    scheduler.start_worker(threads=1, poll_every=LONG)
+    eventually(lambda: "could not record how job" in caplog.text)
+    holders[0].join()
+    assert statuses(scheduler.db) == ["running"]  # until its lease runs out
+    assert scheduler.worker_running
 
 
 class Stopped(BaseException):

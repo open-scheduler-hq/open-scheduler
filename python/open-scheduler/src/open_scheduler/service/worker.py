@@ -25,6 +25,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Final
 
 from ..stopping import interrupted
+from ..storage import database_busy
 from . import delivery, jobs, notices, webhooks
 
 if TYPE_CHECKING:
@@ -190,8 +191,8 @@ class Worker:
             claimed = jobs.claim(
                 scheduler.db, scheduler.clock(), limit=free, kinds=kinds, limits=scheduler.job_limits, shares=shares
             )
-        except Exception:
-            self._trouble("could not claim jobs")
+        except Exception as error:
+            self._trouble("could not claim jobs", error)
             return
         self._fine("could not claim jobs")
         with self._idle:
@@ -211,8 +212,8 @@ class Worker:
         """Queue the periodic schedules' jobs whose slot came (M8 spec §4.1)."""
         try:
             self._scheduler.queue_schedules(self._scheduler.clock())
-        except Exception:
-            self._trouble("could not queue the periodic schedules")
+        except Exception as error:
+            self._trouble("could not queue the periodic schedules", error)
             return
         self._fine("could not queue the periodic schedules")
 
@@ -230,8 +231,8 @@ class Worker:
             attempts = delivery.prune_attempts(scheduler.db, scheduler.clock())
             unknown = jobs.fail_unknown(scheduler.db, scheduler.clock(), scheduler.kinds)
             sealed = webhooks.seal_kept_secrets(scheduler.db, scheduler.secrets) if scheduler.secrets else 0
-        except Exception:
-            self._trouble("could not prune")
+        except Exception as error:
+            self._trouble("could not prune", error)
             return
         self._fine("could not prune")
         self._maintain_at = time.monotonic() + MAINTAIN_EVERY.total_seconds()
@@ -281,13 +282,17 @@ class Worker:
         with self._idle:
             return self._idle.wait_for(lambda: not self._running, timeout)
 
-    def _trouble(self, what: str) -> None:
-        """Log a failure (a database that's gone, mostly): with its traceback the first time in a row, then quietly."""
+    def _trouble(self, what: str, error: Exception) -> None:
+        """Log a failure (a database that's gone, mostly): with its traceback the first time in a row, then quietly. A
+        SQLite database that another write holds, such as a large import, is no fault: one line, without a traceback."""
         if what in self._failing:
             _log.debug("the worker failed again", exc_info=True)
             return
         self._failing.add(what)
-        _log.exception("the worker %s; it tries again in %g seconds", what, self._poll)
+        if database_busy(error):
+            _log.warning("the worker %s: another write holds the database; it tries again", what)
+        else:
+            _log.exception("the worker %s; it tries again in %g seconds", what, self._poll)
 
     def _fine(self, what: str) -> None:
         if what in self._failing:

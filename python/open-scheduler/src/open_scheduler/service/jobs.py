@@ -4,9 +4,10 @@ back queues nothing.
 `os_job` is a system table: the tenant filter doesn't touch it. A worker claims due jobs of every tenant through the
 engine (`claim`), holding each for a lease; runs each with a context of the job's own tenant (`run`); and records the
 outcome (`finish`, `retry`, `fail`) only while its claim still holds, that is while the job is `running` with the
-`attempts` the claim left. A job whose lease ran out (its worker crashed) is claimed again, so a job runs at least
-once, and never twice at the same time. A failed attempt runs again on its kind's schedule; after the last one, the job
-is `failed`. Done jobs are deleted after 7 days, failed ones after 30 (`prune`).
+`attempts` the claim left; while another write holds SQLite, that is tried again until it's free (`record`). A job whose
+lease ran out (its worker crashed) is claimed again, so a job runs at least once, and never twice at the same time. A
+failed attempt runs again on its kind's schedule; after the last one, the job is `failed`. Done jobs are deleted after 7
+days, failed ones after 30 (`prune`).
 
 Each kind of job registers in `KINDS`: the function that runs one attempt, its retry schedule, and the lane its jobs run
 in, if any. A tenant's jobs in one lane run one at a time, the earliest due first: a webhook's deliveries share a lane,
@@ -24,19 +25,20 @@ tenant's earliest due first, so one tenant's backlog never holds up another's jo
 import logging
 import random
 import threading
+import time
 import uuid
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
 
 from sqlalchemy import ColumnElement, Connection, and_, case, delete, func, literal, or_, select, text, update
 from sqlalchemy.orm import Session, aliased
 
 from ..hooks import SYSTEM_USER_ID, User
 from ..ids import uuid7
-from ..storage import Database
+from ..storage import Database, database_busy
 from ..storage.models import Job
 from ..storage.tenant import session_tenant
 
@@ -49,6 +51,8 @@ __all__ = [
     "KEEP_FAILED",
     "KINDS",
     "LEASE",
+    "RECORD_AGAIN",
+    "RECORD_FOR",
     "SYSTEM_USER",
     "UNKNOWN_AFTER",
     "UNKNOWN_KIND",
@@ -69,12 +73,15 @@ __all__ = [
     "prune",
     "queue",
     "queued",
+    "record",
     "retry",
     "run",
     "shares_of",
 ]
 
 LEASE: Final = timedelta(minutes=5)
+RECORD_FOR = LEASE  # how long what a job did is tried to be recorded while the database is busy; tests make it short
+RECORD_AGAIN = timedelta(seconds=1)  # the pause between two tries, each of which waits for the lock itself
 KEEP_DONE: Final = timedelta(days=7)
 KEEP_FAILED: Final = timedelta(days=30)
 UNKNOWN_AFTER: Final = timedelta(days=30)  # how long a job no worker knows waits before maintenance fails it
@@ -89,6 +96,7 @@ _LIMITS_LOCK: Final = text("SELECT pg_try_advisory_xact_lock(hashtext('open_sche
 _log = logging.getLogger(__name__)
 _random = random.Random()
 
+T = TypeVar("T")
 Outcome = Literal["done", "retried", "failed", "lost"]
 
 
@@ -409,15 +417,34 @@ def _room(ranked: Any, shares: Shares | None) -> list[ColumnElement[bool]]:
     return conditions
 
 
+def record(write: Callable[[], T]) -> T:
+    """Do `write`, which records what a job did: what went out, such as an email, can't be called back, and a job whose
+    outcome isn't recorded runs again. So while another write holds SQLite's one write lock, such as a large import, it
+    is tried again, for `RECORD_FOR`. A refused write kept nothing, so it can be done over from its start."""
+    until = time.monotonic() + RECORD_FOR.total_seconds()
+    while True:
+        try:
+            return write()
+        except Exception as error:
+            if not database_busy(error) or time.monotonic() >= until:
+                raise
+        _log.debug("another write holds the database: what a job did is recorded once it's free")
+        time.sleep(RECORD_AGAIN.total_seconds())
+
+
 def _settle(db: Database, job: Claimed, **values: object) -> bool:
     """Change the job as `values` say if `job`'s claim still holds, and end its lease; whether it did."""
-    with db.system_write() as connection:
-        result = connection.execute(
-            update(Job)
-            .where(Job.id == job.id, Job.status == "running", Job.attempts == job.attempt)
-            .values(locked_until=None, **values)
-        )
-        return result.rowcount == 1
+
+    def settle() -> bool:
+        with db.system_write() as connection:
+            result = connection.execute(
+                update(Job)
+                .where(Job.id == job.id, Job.status == "running", Job.attempts == job.attempt)
+                .values(locked_until=None, **values)
+            )
+            return result.rowcount == 1
+
+    return record(settle)
 
 
 def _cut(error: str) -> str:
@@ -527,7 +554,11 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
     except BaseException as error:
         if isinstance(error, KeyboardInterrupt) and threading.current_thread() is threading.main_thread():
             raise  # Ctrl+C; elsewhere, only the job itself can raise it (a signal goes to the main thread)
-        _log.exception("job %s (%s) of tenant %r failed on attempt %d", job.id, job.kind, job.tenant_id, job.attempt)
+        said = "job %s (%s) of tenant %r failed on attempt %d"
+        if database_busy(error):  # no fault of the job's
+            _log.warning(f"{said}: another write holds the database", job.id, job.kind, job.tenant_id, job.attempt)
+        else:
+            _log.exception(said, job.id, job.kind, job.tenant_id, job.attempt)
         return _again(db, kind, job, f"{type(error).__name__}: {error}", ctx.now(), None)
     return "done" if finish(db, job, ctx.now()) else "lost"
 

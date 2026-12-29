@@ -18,18 +18,20 @@ from sqlalchemy import delete, select
 from standardwebhooks.webhooks import Webhook as StandardWebhook
 from standardwebhooks.webhooks import WebhookVerificationError
 
+import open_scheduler.storage.db as storage
 from open_scheduler import __version__
 from open_scheduler.engine.fields import FieldDef, FieldType
 from open_scheduler.hooks import User
 from open_scheduler.ids import uuid7
 from open_scheduler.schemas import WebhookIn, WebhookPatch, WebhookSecretOut, WorkspacePatch
 from open_scheduler.secrets import SecretBox
-from open_scheduler.service import JobsRun, Scheduler, SchedulerSession, delivery
+from open_scheduler.service import JobsRun, Scheduler, SchedulerSession, delivery, jobs
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, Job, Webhook, WebhookAttempt
 
 from .build import at, book, booking_type, place, resource, workspace
 from .receivers import Receiver, Reply
+from .test_worker import hold_for
 
 ALICE = User(id="alice", display_name="Alice")
 NOTE = FieldDef(key="note", label="Note", type=FieldType.TEXT, private=True)
@@ -114,6 +116,27 @@ def test_a_receiver_that_fails_twice_gets_the_event_on_the_third_attempt(
     assert {got.headers["webhook-id"] for got in receiver.received} == {str(attempts[0].message_id)}
     [job] = jobs_of(scheduler.db)
     assert (job.status, job.attempts) == ("done", 3)
+
+
+def test_an_event_goes_out_once_though_the_database_is_busy_when_its_logged(
+    s: SchedulerSession, scheduler: Scheduler, receiver: Receiver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The receiver took it while a large import holds SQLite's one write lock: the attempt is logged once the lock is
+    free, not sent again because it couldn't be."""
+    db = scheduler.db
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    holders: list[threading.Thread] = []
+    receiver.replies = [Reply(before=lambda: holders.append(hold_for(db, 0.5)))]
+    made = hook(s, receiver, events=["workspace.*"])
+    workspace(s)
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 50)
+    monkeypatch.setattr(jobs, "RECORD_AGAIN", timedelta(milliseconds=20))
+    assert scheduler.run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
+    holders[0].join()
+    assert len(receiver.received) == 1
+    [attempt] = s.webhooks.attempts(made.id).items
+    assert (attempt.attempt, attempt.succeeded) == (1, True)
 
 
 def test_every_attempt_is_signed_afresh_as_the_reference_library_checks(
