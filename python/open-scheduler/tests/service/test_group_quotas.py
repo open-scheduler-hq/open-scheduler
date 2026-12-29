@@ -476,3 +476,12 @@ def test_a_quota_per_group_names_groups_and_no_other_does(s: SchedulerSession, b
     assert reasons(lambda: s.quota_grants.create(quota.id, grant)) == [(("subject",), "group_not_covered")]
     assert reasons(lambda: s.quotas.balances(quota.id, subjects=["lab-b"])) == [(("subject", 0), "group_not_covered")]
     assert s.quotas.update(person.id, QuotaPatch(group_ids=[])).group_ids == []
+
+
+def test_a_template_of_the_workspace_leaves_quotas_per_group_out(s: SchedulerSession, bench: Bench) -> None:
+    """Their groups are this organization's: elsewhere they'd be nobody's, or someone else's."""
+    group_quota(s, bench, "lab-a", name="Hours of a lab")
+    group_quota(s, bench, per="user", name="Hours of a person")
+    document = s.templates.export(bench.ws.id)
+    assert [quota["name"] for quota in document["quotas"]] == ["Hours of a person"]
+    assert "lab-a" not in str(document) and "group_ids" not in str(document)

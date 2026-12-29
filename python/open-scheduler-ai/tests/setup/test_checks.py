@@ -97,6 +97,20 @@ def test_people_the_model_named_on_resources_are_refused(env: Env) -> None:
     ]
 
 
+def test_groups_the_model_named_in_a_quota_are_refused(env: Env) -> None:
+    """A quota per group (M8 spec §14.9) names the organization's groups by their ids, which only its admins know."""
+    document = lab()
+    kind = document["booking_types"][0]["ref"]
+    made_up = {"name": "Hours", "booking_types": [{"$ref": kind}], "unit": "hours", "per": "group", "period": "week"}
+    document["quotas"] = [{**made_up, "group_ids": ["lab-a"]}]
+    assert paths(check(env, {"template": document, "summary": "s"})) == [
+        ("value.invalid", ["template", "quotas", 0, "group_ids"], "ai_ids")
+    ]
+    document["quotas"] = [made_up]  # and without them it isn't a quota: the dry run says so, for another try
+    [(code, path, reason)] = paths(check(env, {"template": document, "summary": "s"}))
+    assert (code, path[-1], reason) in (("value.invalid", "group_ids", "groups_required"),)
+
+
 def test_people_a_parameters_default_names_on_resources_are_refused(env: Env) -> None:
     """The same people through a parameter: its default is the model's too, and applying puts it in the field."""
     bob = {"kind": "user", "id": "bob"}

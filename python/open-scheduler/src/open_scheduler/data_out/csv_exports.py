@@ -478,7 +478,8 @@ def balances_export(
     records = Records(session)
     quota = session.quotas.get(quota_id)
 
-    def subject_name(subject: str) -> str:
+    def subject_name(balance: BalanceOut) -> str:
+        subject = balance.subject
         match quota.per:
             case "resource":
                 try:
@@ -488,7 +489,9 @@ def balances_export(
                 return resource.name if resource is not None else subject
             case "user":
                 return records.person(subject)
-            case _:
+            case "group":
+                return balance.subject_name or subject
+            case "workspace":
                 return records.workspace(quota.workspace_id).name
 
     read = _pages(
@@ -499,7 +502,7 @@ def balances_export(
         records.read_resources(_uuids(b.subject for b in balances))
     elif quota.per == "user":
         records.read_people(b.subject for b in balances)
-    named = [(subject_name(b.subject), b) for b in balances]
+    named = [(subject_name(b), b) for b in balances]
     named.sort(key=lambda entry: (entry[0].casefold(), entry[0], entry[1].subject))
     unit = options.text(f"unit.{quota.unit}") if options.csv.labels else quota.unit
     rows = [_balance_row(name, balance, unit) for name, balance in named]

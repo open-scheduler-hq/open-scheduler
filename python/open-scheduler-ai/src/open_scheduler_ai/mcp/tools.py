@@ -564,21 +564,24 @@ def my_balances(session: SchedulerSession, scheduler: Scheduler, args: Workspace
             continue  # its numbers are health data too (spec §2.8)
         match quota.per:
             case "resource":
-                if own is None:
-                    continue
-                subject = str(own)
+                subjects = [] if own is None else [str(own)]
             case "user":
-                subject = me
-            case _:
-                subject = ""
+                subjects = [me]
+            case "group":  # one for each of the person's groups it covers: their bookings use every one of them
+                subjects = sorted(set(quota.group_ids).intersection(session.user.groups))
+            case "workspace":
+                subjects = [""]
+        if not subjects:
+            continue
         try:
-            found = session.quotas.balances(quota.id, subjects=[subject]).items
+            found = session.quotas.balances(quota.id, subjects=subjects).items
         except (Forbidden, NotFound, ValidationFailed):
             continue
         for balance in found:
             balances.append(
                 {
                     "quota": quota.name,
+                    **({} if balance.subject_name is None else {"group": balance.subject_name}),
                     "unit": quota.unit,
                     "period": {
                         "start": None if balance.period_start is None else balance.period_start.isoformat(),
