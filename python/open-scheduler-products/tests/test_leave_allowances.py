@@ -27,7 +27,7 @@ from open_scheduler_products.leave.allowances import (
 )
 from open_scheduler_products.models import LeaveAllowanceRow, LeaveDefaultRow
 
-from .leave_helpers import activate_leave, linked
+from .leave_helpers import activate_leave, linked, types_of
 from .people_helpers import LOCATIONS, PEOPLE, Place, place_at
 
 LEAVE_API = "/plugins/products/leave"
@@ -174,6 +174,24 @@ def test_a_changed_default_applies_from_the_next_leave_year(world: World) -> Non
         "GET", f"/quotas/{world.quota['id']}/balances", status=200, params={"subjects": anna["id"]}
     )["items"]
     assert Decimal(str(balances[0]["allowance_full"])) == 30
+
+
+@pytest.mark.parametrize("job_first", [True, False])
+def test_a_new_allowances_default_applies_from_the_next_leave_year_too(world: World, job_first: bool) -> None:
+    """Also before the job has given everybody their row of it, which says what this year's is."""
+    mia = world.person("Mia", location=world.munich)
+    training = types_of(world.place, world.workspace)["Training"]["id"]
+    path = f"{LEAVE_API}/types/{training}/allowance"
+    world.place.call("PUT", path, {"own": {"amount": 5}}, status=200)
+    quotas = world.place.call("GET", "/quotas", status=200, params={"workspace_id": world.workspace})["items"]
+    (own,) = [quota["id"] for quota in quotas if quota["name"] == "Training"]
+    if job_first:
+        world.place.run_jobs()
+    world.place.call("PUT", f"{LEAVE_API}/defaults/{own}/{world.munich}", {"amount": 3}, status=200)
+    world.place.run_jobs()
+    rows = world.place.call("GET", f"/quotas/{own}/allowances", status=200, params={"subject": mia["id"]})["items"]
+    dated = sorted((date.fromisoformat(row["valid_from"]), row["amount"]) for row in rows)
+    assert dated == [(THIS_YEAR, 5), (NEXT_YEAR, 3)]
 
 
 def test_moving_location_applies_the_new_default_from_the_next_leave_year(world: World) -> None:

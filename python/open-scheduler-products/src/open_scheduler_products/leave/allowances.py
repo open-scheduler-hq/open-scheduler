@@ -356,13 +356,15 @@ class NotALocation(SchedulerError):
 
 
 def set_default(session: SchedulerSession, quota_id: uuid.UUID, location_id: uuid.UUID, amount: Decimal) -> None:
-    """The location's default for the quota, applied to its people from the next leave year (their first, for those
-    without a row yet)."""
+    """The location's default for the quota, applied to its people from the next leave year (their first, for those who
+    join later). A new allowance's rows are written by a job, which may not have run: they are first, with the default
+    they had so far, or this year's days would depend on it."""
     with session.write() as s:
         lock_directory(s)
         _quota(session, quota_id)
         if location_id not in _location_ids(s):
             raise NotALocation("no location has this id")
+        sync_allowances(session, quota_ids=[quota_id])
         row = s.scalars(
             select(LeaveDefaultRow).where(
                 LeaveDefaultRow.quota_id == quota_id, LeaveDefaultRow.location_id == location_id
