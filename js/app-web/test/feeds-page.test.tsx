@@ -326,6 +326,19 @@ describe('making a feed there', () => {
     await waitFor(() => expect(rowOf('f-new-1')?.contains(document.activeElement)).toBe(true));
   });
 
+  it('makes one of all that Equipment books, of items added later too, called like the desk’s page', async () => {
+    const server = feedsServer();
+    renderApp(FEEDS, inEquipment(server, { held: DESK }));
+    await press('Equipment & rooms: All bookings');
+    const asked = await dialogNamed(TITLE);
+    expect(asked.getByText(/^Calendar apps can show the bookings of every item .* items added later too/)).toBeTruthy();
+    expect((asked.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('All bookings');
+    fireEvent.click(asked.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(server.sent).toHaveLength(1));
+    expect(server.sent[0]).toMatchObject({ name: 'All bookings', workspace_ids: [EQUIPMENT_WORKSPACE] });
+    expect(server.sent[0]).not.toHaveProperty('resource_ids');
+  });
+
   it('makes none of rooms that aren’t there: it would hold all that Equipment books', async () => {
     const server = feedsServer();
     const more = { 'GET /api/v1/resources': () => onePage(ITEMS.slice(0, 2)) };

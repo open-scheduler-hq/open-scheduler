@@ -85,8 +85,8 @@ A page's `delivery` says how it's shown:
 - `{"kind": "builtin", "page": "…"}`: a page the app ships
 
 A page's `icon` is a name the app draws in its navigation: `badge`, `box`, `calendar`, `chart`, `check`, `door`,
-`folder`, `gear`, `grid`, `home`, `search` or `user`. Don't count on any other name: one the app doesn't know shows a
-plain circle.
+`folder`, `gear`, `grid`, `home`, `search`, `timeline` or `user`. Don't count on any other name: one the app doesn't
+know shows a plain circle.
 
 A generic page shows its times in the product's workspace's zone, whatever the person's own. On a phone a timeline
 page shows as the calendar, as the workspace page does, and the calendar opens in its agenda, as it does anywhere under

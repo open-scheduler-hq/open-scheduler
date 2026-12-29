@@ -4,7 +4,8 @@
  * dialog over the list, and makes the feed that page's own "Subscribe" makes:
  *
  * - a calendar or timeline: the plugin's toolbar action, or a host's under the same id, with what a view gives it;
- * - Rooms: the same for every room, called like the page (products/equipment/rooms-feed.ts);
+ * - Rooms: the same for every room, called like the page (products/equipment/plan-actions.ts);
+ * - All bookings: the same for all that Equipment books, called like the page;
  * - My bookings and My schedule: their own dialog (products/parts/subscribe.tsx).
  *
  * The list is read again as soon as the feed is made, under the dialog that shows its address once. Then the page says
@@ -23,9 +24,10 @@ import { problemOf, unwrap } from '../api/problems';
 import { type I18n, useI18n } from '../i18n/provider';
 import { usePluginDialogs } from '../plugins/dialog';
 import { nameOf, usePlugins } from '../plugins/load';
+import { forFeed, itemsFeed, roomsFeed } from '../products/equipment/plan-actions';
 import { readRooms } from '../products/equipment/rooms';
-import { inRooms, roomsFeed } from '../products/equipment/rooms-feed';
-import { feedsThrough, runSubscribe, SUBSCRIBE } from '../products/parts/feed-action';
+import { feedsThrough, SUBSCRIBE } from '../products/parts/feed-action';
+import { runAction } from '../products/parts/run-action';
 import { SubscribeDialog } from '../products/parts/subscribe';
 import { readPlanning } from '../products/planning/data';
 import { type Shell, useShell } from '../products/shell-data';
@@ -37,8 +39,8 @@ import { Notice } from '../ui/notice';
 /** The panel's id, as its plugin gives it. */
 export const FEEDS_PANEL = 'ics.feeds';
 
-/** Whose "Subscribe" a page has: a view's toolbar's, that of Rooms, or that of a page of one's own. */
-type Way = 'view' | 'rooms' | OwnPage;
+/** Whose "Subscribe" a page has: a view's toolbar's, that of Rooms, of All bookings, or of a page of one's own. */
+type Way = 'view' | 'rooms' | 'items' | OwnPage;
 type OwnPage = 'bookings' | 'schedule';
 
 /** What the feed of a page of one's own holds, in its product's words. */
@@ -53,6 +55,7 @@ const PAGES: ReadonlyMap<unknown, Way> = new Map([
   ['leave.calendar', 'view'],
   ['equipment.calendar', 'rooms'],
   ['equipment.bookings', 'bookings'],
+  ['equipment.all', 'items'],
   ['planning.home', 'view'],
   ['planning.mine', 'schedule'],
 ]);
@@ -256,10 +259,11 @@ function PlaceButton({ place, making }: { place: Place; making: Making }) {
         const rooms = await readRooms({ library, products }, place.workspace, tag, signal);
         // A feed of no rooms would be one of all that is booked there.
         if (rooms.length === 0) return making.tell(t('app.equipment.rooms.none'), 'warning');
-        ctx = inRooms(ctx, roomsFeed(t, place.title, rooms));
+        ctx = forFeed(ctx, roomsFeed(t, place.title, rooms));
       }
+      if (place.way === 'items') ctx = forFeed(ctx, itemsFeed(t, place.title));
       setReading(false);
-      await runSubscribe(action, ctx);
+      await runAction(action, ctx);
     } catch (error) {
       if (signal.aborted) return;
       const found = problemOf(error);

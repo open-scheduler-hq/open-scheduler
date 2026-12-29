@@ -12,56 +12,14 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
-import { type Api, addDays, every, invite, mondayIn, PEOPLE, person, signedIn } from './api';
+import { addDays, every, invite, mondayIn, PEOPLE, person, signedIn } from './api';
 import { choose, dayField, expectChosen, expectDay, setTime } from './controls';
+import { drawHours, fits, planMenu, pressPlanButton, ROOMS, shop, todayHere, ZONE } from './equipment-plan';
 import { expect, test } from './fixtures';
-import { germanOrganization, RUNS, said, startOfDay, tagOf } from './products';
+import { RUNS, said, startOfDay, tagOf } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
-import { barOf, dayCell, row, treeRows } from './timeline';
-
-const ZONE = 'Europe/Berlin';
-const PLUGIN = '/plugins/products/equipment';
-const ALL_DAY = [{ start: '00:00', end: '24:00' }];
-const WEEK = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => [day, ALL_DAY]));
-const ROOMS = ['Ada', 'Turing'] as const;
-const INSTRUMENT = 'Microscope';
-
-const todayHere = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date());
-
-/** Equipment with two meeting rooms and an instrument at its site, open day and night. */
-async function shop(alice: Api, name: string, language: 'en' | 'de') {
-  const organization = await germanOrganization(alice, name, language, ZONE);
-  await alice.app('POST', '/products/products.equipment', { answers: {} }, organization);
-  const library = <R>(method: string, path: string, body?: unknown) =>
-    alice.library<R>(method, path, body, organization);
-  const equipment = await library<{
-    workspace_id: string;
-    categories: { resource_type_id: string; booking_type_id: string; preset: string }[];
-  }>('GET', PLUGIN);
-  const { calendar_id } = await library<{ calendar_id: string }>('PUT', `${PLUGIN}/hours`, { weeks: [{ days: WEEK }] });
-  await library('PATCH', `/calendars/${calendar_id}`, { holidays: [] });
-  const nodes = await library<{ id: string; parent_id: string | null; resource_id: string | null; label: string }[]>(
-    'GET',
-    `/workspaces/${equipment.workspace_id}/nodes`,
-  );
-  const site = nodes.find((node) => node.parent_id === null && node.resource_id === null);
-  if (!site) throw new Error('Equipment has no site');
-  const add = async (item: string, preset: string) => {
-    const category = equipment.categories.find((found) => found.preset === preset);
-    const body = { category_id: category?.resource_type_id, name: item, parent_id: site.id };
-    return { id: (await library<{ id: string }>('POST', `${PLUGIN}/items`, body)).id, type: category?.booking_type_id };
-  };
-  const rooms = [await add(ROOMS[0], 'room'), await add(ROOMS[1], 'room')] as const;
-  const instrument = await add(INSTRUMENT, 'instrument');
-  return { organization, workspace: equipment.workspace_id, site: site.label, rooms, instrument };
-}
-
-/** What stands on the page is no wider than the screen, so nothing scrolls sideways but the timeline itself. */
-async function fits(page: Page): Promise<void> {
-  const width = page.viewportSize()?.width ?? 0;
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-}
+import { barOf, dayCell, treeRows } from './timeline';
 
 /** Today's cell of the week, 12 px an hour: all of it on screen, or its first hours where the rows have less room. */
 async function showsToday(page: Page): Promise<void> {
@@ -71,33 +29,6 @@ async function showsToday(page: Page): Promise<void> {
   expect(Math.round(today.width)).toBe(288);
   expect(today.x).toBeGreaterThanOrEqual(axis.x - 1);
   expect(today.x + Math.min(today.width, axis.width)).toBeLessThanOrEqual(axis.x + axis.width + 1);
-}
-
-/**
- * Draws on `room`'s row in the day view, from `from` to `to`, hours of the morning (8.1 is six minutes past eight),
- * once the timeline stands still: the same place three times in a row, as another day scrolls in.
- */
-async function drawHours(page: Page, room: string, from: number, to: number): Promise<void> {
-  const hour = page
-    .locator('os-timeline .b-sch-header-time-axis-cell')
-    .filter({ hasText: new RegExp(`^\\s*${Math.floor(from)} AM\\s*$`) })
-    .first();
-  let [last, same] = ['', 0];
-  let at = { from: 0, to: 0, y: 0 };
-  await expect(async () => {
-    const [cell, line] = [await hour.boundingBox(), await (await row(page, room)).boundingBox()];
-    if (!cell || !line) throw new Error(`no ${room} at ${from} on screen`);
-    const x = (time: number) => cell.x + (time - Math.floor(from)) * cell.width;
-    at = { from: x(from), to: x(to), y: line.y + line.height / 2 };
-    const now = Object.values(at).map(Math.round).join();
-    same = now === last ? same + 1 : 1;
-    last = now;
-    expect(same, 'the timeline still moves').toBeGreaterThanOrEqual(3);
-  }).toPass({ intervals: [100], timeout: 10_000 });
-  await page.mouse.move(at.from, at.y);
-  await page.mouse.down();
-  await page.mouse.move(at.to, at.y, { steps: 8 });
-  await page.mouse.up();
 }
 
 for (const run of RUNS) {
@@ -134,13 +65,16 @@ for (const run of RUNS) {
       const feeds = page.locator('.settings-panel .os-ics-feed');
       const names = feeds.locator('.os-ics-feed-name');
 
-      // The feeds' settings make those of this product's pages in a dialog over their list: of all rooms, and one's own.
+      // The feeds' settings make those of this product's pages in a dialog over their list: of all rooms, one's own,
+      // and, for an admin, of all that Equipment books.
       await signIn(page, PEOPLE.alice, t);
       await page.goto(settings);
       await expect(page.getByText(t('ui.ics.feeds_none'), { exact: true })).toBeVisible();
       const places = page.getByRole('list', { name: t('app.settings.feeds.make') }).getByRole('button');
       await expect(places).toHaveText(
-        [rows, own].map((name) => t('app.settings.feeds.place', { product, page: name })),
+        [rows, own, t('products.equipment.page.all')].map((name) =>
+          t('app.settings.feeds.place', { product, page: name }),
+        ),
       );
       for (const [at, name, says, bookings] of [
         [0, rows, t('app.equipment.rooms.feedRooms'), 2],
@@ -185,11 +119,11 @@ for (const run of RUNS) {
        */
       const made = async (view: 'os-calendar' | 'os-timeline', says: string, entered = false) => {
         await expect(page.locator(view)).toBeVisible();
-        // Beside "Book": alone in the view's own toolbar, it would take a line from the rooms.
-        const buttons = page.locator('[data-page-actions] button');
-        await expect(buttons).toHaveText([t('ui.ics.subscribe'), t('app.equipment.rooms.book')]);
+        // Beside "Book", in one menu where the line is short: in the view's own toolbar, they'd take one from the rooms.
+        const own = planMenu(page, t) ? [''] : [t('ui.csv.export'), t('ui.ics.subscribe')];
+        await expect(page.locator('[data-page-actions] button')).toHaveText([...own, t('app.equipment.rooms.book')]);
         await expect(page.locator(`${view} .os-toolbar`)).toBeHidden();
-        await buttons.first().click();
+        const subscribe = await pressPlanButton(page, t, 'ui.ics.subscribe');
         const dialog = page.getByRole('dialog', { name: t('ui.ics.title') });
         await expect(dialog.getByText(says)).toBeVisible();
         await fits(page);
@@ -208,7 +142,7 @@ for (const run of RUNS) {
           .getByRole('dialog')
           .getByRole('button', { name: t('ui.close'), exact: true })
           .click();
-        await expect(buttons.first()).toBeFocused();
+        await expect(subscribe).toBeFocused();
         return { name, bookings };
       };
       expect(await made('os-calendar', t('app.equipment.rooms.feedRoom', { room: ROOMS[0] }))).toEqual({
@@ -284,7 +218,7 @@ for (const run of RUNS) {
       await fits(page);
 
       // It opens in a day, which nobody picked: the calendar keeps its own.
-      const [aDay, aWeek] = [button('app.equipment.rooms.day'), button('app.equipment.rooms.week')];
+      const [aDay, aWeek] = [button('app.equipment.plan.day'), button('app.equipment.plan.week')];
       await expect(aDay).toHaveAttribute('aria-pressed', 'true');
       await page.waitForTimeout(500); // as long as the timeline takes to say that it moved
       expect(new URL(page.url()).searchParams.get('view')).toBeNull();
@@ -300,8 +234,8 @@ for (const run of RUNS) {
       expect(new URL(page.url()).searchParams.get('date') ?? todayHere()).toBe(todayHere());
 
       const day = addDays(todayHere(), 1);
-      await button('app.equipment.rooms.day').click();
-      await button('app.equipment.rooms.forward').click();
+      await button('app.equipment.plan.day').click();
+      await button('app.equipment.plan.forward').click();
       await expect(page).toHaveURL(new RegExp(`date=${day}`));
       const dialog = page.getByRole('dialog', { name: t('app.equipment.book.title', { name: ROOMS[1] }) });
       if (desktop) {

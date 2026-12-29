@@ -75,6 +75,7 @@ test('the timelines and calendars have the window but for a line above them', as
   const pages: [path: string, desktop: number, phone?: number][] = [
     ['equipment/calendar?show=timeline', 185, 340],
     ['equipment/calendar?show=calendar', 185, 340],
+    ['equipment/all', 185, 350],
     ['leave/calendar', 190], // with the notice that the reader isn't in People
     ['planning', 175], // with the checklist
     // With an AI that books, which another test may have set up, "Describe it" is there and the hint under it.
@@ -82,10 +83,21 @@ test('the timelines and calendars have the window but for a line above them', as
     [`w/${workspace}?view=calendar`, 150, 330],
     [`w/${workspace}?view=list`, 150, 330],
   ];
-  for (const [path, desktop, narrow] of pages) {
+  // Equipment's in a smaller window too: they have the most beside the title.
+  const smaller = { width: 1280, height: 800 };
+  const sizes = [page.viewportSize() ?? smaller, ...(phone ? [] : [smaller])];
+  const menu = page.getByRole('button', { name: t('app.equipment.plan.menu'), exact: true });
+  const seen = pages.flatMap((entry) =>
+    (entry[0].startsWith('equipment/') ? sizes : sizes.slice(0, 1)).map((size) => ({ entry, size })),
+  );
+  for (const { entry, size } of seen) {
+    const [path, desktop, narrow] = entry;
+    await page.setViewportSize(size);
     await page.goto(`/o/${organization}/${path}`);
+    // What stands beside the title comes with the plan, a moment after the page.
+    if (path.startsWith('equipment/')) await expect(menu).toBeVisible();
     const plan = await measured(page);
-    const said = `${path}: ${JSON.stringify(plan)}`;
+    const said = `${path} at ${size.width}: ${JSON.stringify(plan)}`;
     expect.soft(plan.across, said).toBeLessThanOrEqual(0);
     const top = phone ? narrow : desktop;
     if (top !== undefined) expect.soft(plan.top, said).toBeLessThanOrEqual(top);

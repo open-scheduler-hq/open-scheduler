@@ -3,7 +3,7 @@
  * settings): the action as its plugin, or a host's under the same id, has it in a toolbar, and the requests it makes a
  * feed with, for a page to add to them or to learn of the feed made.
  */
-import type { ActionContribution, ApiClient, ViewContext } from '@open-scheduler/core';
+import type { ApiClient } from '@open-scheduler/core';
 
 /** The action's id in the registry. */
 export const SUBSCRIBE = 'ics.subscribe';
@@ -29,14 +29,4 @@ export function feedsThrough(
   const POST: Post = (path, init) =>
     path === FEEDS ? through(init.body ?? {}, (body) => post(path, { ...init, body })) : post(path, init);
   return { ...client, POST: POST as unknown as ApiClient['POST'] };
-}
-
-/** Runs `action`; one that fails is told, as a view's toolbar does. */
-export async function runSubscribe(action: ActionContribution<ViewContext>, ctx: ViewContext): Promise<void> {
-  try {
-    await action.run(ctx);
-  } catch (error) {
-    console.error(error);
-    ctx.toast(ctx.t('unknown'), 'error');
-  }
 }

@@ -1,7 +1,8 @@
 /**
  * Equipment & rooms' pages (M10 spec §6.3), by the `page` its product declares: everyone's (Find & book, Rooms, My
- * bookings), the desk's (Today at the desk) and the admin's (Catalogue, Qualifications, Reports, Settings). Which ones
- * a person sees, the product's declared permissions decide; each speaks of items, categories and sites (§9).
+ * bookings), the desk's (Today at the desk, All bookings) and the admin's (Catalogue, Qualifications, Reports,
+ * Settings). Which ones a person sees, the product's declared permissions decide; each speaks of items, categories and
+ * sites (§9).
  */
 import type { ComponentType } from 'react';
 import { pagesOf } from '../../routing/on-demand';
@@ -28,6 +29,7 @@ export const EQUIPMENT_PAGES: Readonly<Record<string, ComponentType<BuiltinPageP
   'equipment.calendar': inEquipmentWords(RoomsPage),
   'equipment.bookings': inEquipmentWords(MyBookingsPage),
   'equipment.desk': inEquipmentWords(manage((pages) => pages.DeskPage)),
+  'equipment.all': inEquipmentWords(manage((pages) => pages.AllBookingsPage)),
   'equipment.catalogue': inEquipmentWords(manage((pages) => pages.CataloguePage)),
   'equipment.qualifications': inEquipmentWords(manage((pages) => pages.QualificationsPage)),
   'equipment.reports': inEquipmentWords(manage((pages) => pages.ReportsPage)),

@@ -119,6 +119,13 @@ categories and items.
 5. **Overdue.** A loan that was checked out and isn't back after its end is "Overdue" on Today at the desk and on the
    borrower's My bookings, and both the borrower and the desk get a notice.
 
+**All bookings** shows desk staff and equipment admins every item on one timeline, by day, week or month, under the
+sites and groups of the Catalogue: who has what, what is free, what is out of service. A bar says how many of an item
+with several pieces it takes ("2 of 5"), whom it is for, and its note; "Overdue" comes first when a loan should be back
+already. Click or tap it to open the booking, where you check it out, take it back, change or cancel it. To book an item
+for someone, draw a time on its row; in the month, double-click a day and give the times. "Category" and "Search" narrow
+the rows. On a phone, book on Find & book instead.
+
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
 the times. "Book" starts with the first hour the room is free, as an item's details do for their item. "Timeline" beside
 "Calendar" shows all rooms under each other, so you see which is free: draw a time on a room's row to book it, or
@@ -148,6 +155,7 @@ series in Advanced.
 | Rooms | everyone | a meeting room's day or week on a calendar, or all rooms' on a timeline; drawing on either books the room |
 | My bookings | everyone | their loans out (due back, or overdue since, and where each belongs) with "Change", their bookings to come with "Change" and "Cancel booking", their qualifications |
 | Today at the desk | desk staff | loans overdue, to hand over, due back today and (folded) due back later; items out of service now with the bookings in the way, and (folded) those planned to go out of service later |
+| All bookings | desk staff | a timeline with a row for every item, by day, week or month, narrowed by category or a search; drawing on a row books the item |
 | Catalogue | equipment admins | sites, groups and items; categories and their fields; CSV files; QR codes |
 | Qualifications | equipment admins | who may use what, until when |
 | Reports | equipment admins | how much each item and category was used over a period |
@@ -330,15 +338,20 @@ is wanted: Notification settings, in the menu behind their initials at the top r
 
 ## Data out
 
+- **"Export CSV"** on All bookings and on Rooms saves the bookings of the items shown, in the day, week or month shown,
+  one line for each. On Rooms' calendar that is the one room, on its timeline all rooms. On a phone, and in a smaller
+  window, it is behind "…", with "Subscribe".
 - **"Export CSV"** on Reports saves the use per item and category over the period.
 - **"Download CSV"**, in a category's "Actions" menu in the Catalogue, saves its items; "Import CSV" reads them back.
   An export of Snipe-IT's can be imported too ([Moving over from Snipe-IT](#moving-over-from-snipe-it)).
 - **"Subscribe"**, on Rooms, makes a private calendar address for Google Calendar, Outlook or another calendar app: on
   the calendar for the room it shows, on the timeline for all its rooms. Choose "Only my bookings" or everyone's, and
-  whether to "Show details": without them, each booking shows as "Busy". Copy the address at once: it's shown only
-  once. On a phone's timeline the button is behind "…". Account settings → "Calendar feeds" lists your feeds, with
-  "New address" and "Delete", and says which rooms a feed has; its buttons make one of all rooms or of My bookings.
-  A room added later isn't in a feed made before: make a new one.
+  whether to "Show details": without them, each booking shows as "Busy". Copy the address at once: it's shown only once.
+  Account settings → "Calendar feeds" lists your feeds, with "New address" and "Delete", and says which rooms a feed
+  has; its buttons make one of all rooms, of My bookings or, for desk staff, of All bookings. A room added later isn't
+  in a feed made before: make a new one.
+- **"Subscribe", on All bookings**, does the same for every item, those added later too. With a category or a search it
+  is a feed of the items shown then.
 - **"Subscribe", on My bookings**, does the same for the bookings that are yours, loans and rooms alike. What the desk
   enters for others isn't in its feed, unless it ticks "Also bookings I entered for others", which only those who may
   book for others see; then the time an item it took out of service is in the feed too. The same choice is on Rooms,

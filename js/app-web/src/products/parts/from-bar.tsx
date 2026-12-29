@@ -14,6 +14,27 @@ export function barOf(event: Event): HTMLElement | null {
   return active instanceof HTMLElement ? active : null;
 }
 
+/** Whether a press is the second of a double click: `detail` counts those that follow each other, a keyboard's as 0. */
+const isSecond = (event: { detail: number }) => event.detail >= 2;
+
+const PRESSES = ['mousedown', 'click', 'dblclick'] as const;
+
+/**
+ * The first of the two for a dialog that the page doesn't draw itself, a booking's details over the page. From the
+ * click that opens them on, a double click's second one does nothing: neither in the dialog, nor on the bar, which
+ * would open them once more.
+ */
+export function onlyFirstClick(): void {
+  const press = (event: Event) => {
+    if (isSecond(event as UIEvent)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    } else for (const kind of PRESSES) document.removeEventListener(kind, press, true);
+  };
+  // At once: the second click may be waiting already, before any timer. This one has passed the document.
+  for (const kind of PRESSES) document.addEventListener(kind, press, true);
+}
+
 /** Gives the focus back when it goes. A part of its own, after the dialog: what goes together goes in this order. */
 function Back(props: { to: HTMLElement | null }) {
   const { to } = props;
@@ -24,8 +45,7 @@ function Back(props: { to: HTMLElement | null }) {
 export function FromBar(props: { bar: HTMLElement | null; children: ReactNode }) {
   const begun = useRef(false);
   const press = (event: MouseEvent) => {
-    // `detail` counts the clicks that follow each other: the first one in the dialog counts 1, from a keyboard 0.
-    if (begun.current || event.detail < 2) {
+    if (begun.current || !isSecond(event)) {
       begun.current = true;
       return;
     }

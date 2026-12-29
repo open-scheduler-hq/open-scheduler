@@ -4,11 +4,9 @@
  * category's step, in Equipment's zone.
  */
 import {
-  type ApiClient,
   type BookingContext,
   createRegistry,
-  createTranslator,
-  type DialogOptions,
+  type Registry,
   type Schemas,
   type ViewContext,
 } from '@open-scheduler/core';
@@ -29,6 +27,7 @@ import {
 } from './equipment';
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { csvMessages, type Handler, json, productsMessages, refused } from './fake-api';
+import { besideTitle, exportedIn, subscribedIn, toolbarOf, viewContext } from './plan-buttons';
 import { mediaOf } from './pointer';
 import { renderApp } from './render';
 
@@ -144,58 +143,11 @@ function draw(start: string, end: string, resources = ['r-ada']) {
   return event;
 }
 
-/** What the calendar or the timeline that shows is asked for its toolbar's buttons with, once it has read its own. */
-function viewContext(over: Partial<ViewContext> = {}): ViewContext {
-  const translator = createTranslator('en');
-  return {
-    workspaceId: EQUIPMENT_WORKSPACE,
-    workspace: { name: 'Equipment' } as Schemas['WorkspaceOut'],
-    actions: [],
-    range: null,
-    client: {} as ApiClient,
-    translator,
-    t: (code, params) => translator.t(code, params),
-    toast: (message) => expect.fail(message),
-    dialog: async () => null,
-    reload: async () => undefined,
-    ...over,
-  };
-}
-
-/** As a view does when it draws its toolbar: which of the plugins' buttons are visible in it. */
-function toolbar(context: ViewContext): string[] {
-  const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
-  let shown: string[] = [];
-  act(() => {
-    const buttons = registry.list('toolbarActions', new Set(['csv', 'ics']));
-    shown = buttons.filter((button) => button.visible?.(context) ?? true).map(({ id }) => id);
-  });
-  return shown;
-}
-
-const besideTitle = () =>
-  [...document.querySelectorAll('main [data-page-actions] button')].map((button) => button.textContent);
-
-/** Presses the page's "Subscribe" and "Create" in its dialog: what the dialog says first, and what is sent. */
-async function subscribed() {
-  const dialogs: DialogOptions[] = [];
-  const sent: unknown[] = [];
-  const POST = async (path: string, init: { body: unknown }) => {
-    expect(path).toBe('/v1/plugins/ics/feeds');
-    sent.push(init.body);
-    return { data: { url: 'https://x.example/f.ics', path: '/f.ics' }, response: new Response() };
-  };
-  const dialog = async (options: DialogOptions) => {
-    dialogs.push(options);
-    return options.actions.some(({ id }) => id === 'create') ? 'create' : null;
-  };
-  toolbar(viewContext({ client: { POST } as unknown as ApiClient, dialog }));
-  fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
-  await waitFor(() => expect(dialogs).toHaveLength(2));
-  expect(dialogs.map(({ title }) => title)).toEqual(['Subscribe in a calendar app', 'Your calendar address']);
-  expect(sent).toHaveLength(1);
-  return { said: [dialogs[0]?.body].flat()[0], sent: sent[0] };
-}
+/** The registry the calendar or the timeline that shows has, whose buttons stand beside the page's title. */
+const registryShown = () => seen.props.registry as Registry;
+const toolbar = (context: ViewContext) => toolbarOf(registryShown(), context);
+const subscribed = () => subscribedIn(registryShown());
+const exported = (name?: string, language?: 'en' | 'de') => exportedIn(registryShown(), name, language);
 
 /** What the calendar and the timeline do when someone clicks a booking once, or opens it (a tap, a double click). */
 function press(
@@ -252,32 +204,56 @@ describe('the rooms', () => {
     expect(words.some((item) => item.id === 'app.equipment.words.en')).toBe(true);
   });
 
-  it('has Subscribe beside “Book” and no toolbar for it: the export is elsewhere', async () => {
+  it('has “Export CSV” and “Subscribe” beside “Book”, and no toolbar for them', async () => {
     renderApp('/o/a/equipment/calendar', world());
     await calendar();
     const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
     const buttons = (...plugins: string[]) => registry.list('toolbarActions', new Set(plugins)).map(({ id }) => id);
-    expect(buttons('csv', 'ics')).toEqual(['ics.subscribe']);
-    expect(buttons('csv')).toEqual([]); // a server without the feeds
+    expect(buttons('csv', 'ics')).toEqual(['csv.export', 'ics.subscribe']);
+    expect(buttons('csv')).toEqual(['csv.export']); // a server without the feeds
     expect(besideTitle()).toEqual(['Book']); // the calendar hasn't read what it needs yet
+    expect(toolbar(viewContext({ range: null }))).toEqual([]);
+    expect(besideTitle()).toEqual(['Subscribe', 'Book']); // nor which days it shows
     expect(toolbar(viewContext())).toEqual([]);
-    expect(besideTitle()).toEqual(['Subscribe', 'Book']);
+    expect(besideTitle()).toEqual(['Export CSV', 'Subscribe', 'Book']);
     // The rest is the app's registry's, Equipment's words too; the same one at each draw.
     expect(registry.list('messages').some((item) => item.id === 'app.equipment.words.en')).toBe(true);
     fireEvent.change(roomSelect(), { target: { value: 'r-babbage' } });
     await waitFor(() => expect(seen.props.resources).toBe('r-babbage'));
     expect(seen.props.registry).toBe(registry);
-    // The timeline shows it once it can run it itself: the calendar it came from is gone.
+    // The timeline shows them once it can run them itself: the calendar they came from is gone.
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
     await timeline();
     expect(besideTitle()).toEqual(['Book']);
     toolbar(viewContext());
-    expect(besideTitle()).toEqual(['Subscribe', 'Book']);
+    expect(besideTitle()).toEqual(['Export CSV', 'Subscribe', 'Book']);
+  });
+
+  it('exports the bookings of the room and the period its bar names, whatever part of it is on screen', async () => {
+    renderApp('/o/a/equipment/calendar?room=r-turing&date=2027-03-24', world({ language: 'de' }));
+    await calendar();
+    // A German week, in which the clocks change: Monday to Sunday, in Equipment's zone.
+    expect(await exported('CSV exportieren', 'de')).toEqual({
+      workspace_id: EQUIPMENT_WORKSPACE,
+      from: '2027-03-21T23:00:00.000Z',
+      to: '2027-03-28T22:00:00.000Z',
+      locale: 'de',
+      delimiter: 'semicolon',
+      time_zone: 'Europe/Berlin',
+      resource_ids: ['r-turing'],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tag' }));
+    await waitFor(() => expect(seen.props.view).toBe('day'));
+    expect(await exported('CSV exportieren', 'de')).toMatchObject({
+      from: '2027-03-23T23:00:00.000Z',
+      to: '2027-03-24T23:00:00.000Z',
+      resource_ids: ['r-turing'],
+    });
   });
 
   it.each([
-    ['beside the title', false, ['Room', 'Subscribe', 'Book']],
-    ['under the title and its buttons', true, ['Subscribe', 'Book', 'Room']],
+    ['beside the title', false, ['Room', 'Export CSV', 'Subscribe', 'Book']],
+    ['under the title and its buttons', true, ['Export CSV', 'Subscribe', 'Book', 'Room']],
   ])('has the room %s, and Tab goes the way one reads', async (_, narrower, order) => {
     vi.spyOn(window, 'matchMedia').mockImplementation(mediaOf((query) => narrower && query.includes('max-width:1199')));
     renderApp('/o/a/equipment/calendar', world());
@@ -287,6 +263,7 @@ describe('the rooms', () => {
       ['Book', screen.getByRole('button', { name: 'Book' })],
       ['Room', roomSelect()],
       ['Subscribe', screen.getByRole('button', { name: 'Subscribe' })],
+      ['Export CSV', screen.getByRole('button', { name: 'Export CSV' })],
     ];
     parts.sort(([, a], [, b]) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     expect(parts.map(([name]) => name)).toEqual(order);
@@ -360,7 +337,7 @@ describe('the rooms', () => {
     await calendar();
     const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
     const active = new Set(['csv', 'ics', 'open-scheduler-products']);
-    const added = registry.list('tooltipLines', active).filter((item) => item.id.startsWith('app.equipment.rooms.'));
+    const added = registry.list('tooltipLines', active).filter((item) => item.id.startsWith('app.equipment.plan.'));
     expect(added).toHaveLength(1);
     const lines = (overrides: Partial<Schemas['BookingOut']>, names: Record<string, string> = {}) =>
       added[0]?.render({
@@ -494,7 +471,8 @@ describe('the timeline', () => {
       getHeaders: headers,
     });
     const registry = seen.props.registry as ReturnType<typeof equipmentRegistry>;
-    expect(registry.list('toolbarActions', new Set(['csv', 'ics'])).map(({ id }) => id)).toEqual(['ics.subscribe']);
+    const buttons = registry.list('toolbarActions', new Set(['csv', 'ics'])).map(({ id }) => id);
+    expect(buttons).toEqual(['csv.export', 'ics.subscribe']);
     expect(registry.list('barName', new Set(['open-scheduler-products']))).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
     await calendar();
@@ -507,6 +485,17 @@ describe('the timeline', () => {
     const { said, sent } = await subscribed();
     expect(said).toMatch(/^Calendar apps can show the bookings of these rooms through a private address\./);
     expect(sent).toMatchObject({ name: 'Rooms', resource_ids: ALL_ROOMS, workspace_ids: [EQUIPMENT_WORKSPACE] });
+  });
+
+  it('exports the bookings of every room it shows', async () => {
+    renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    expect(await exported()).toMatchObject({
+      from: '2027-03-14T23:00:00.000Z',
+      to: '2027-03-15T23:00:00.000Z',
+      locale: 'en',
+      resource_ids: ALL_ROOMS,
+    });
   });
 
   it('says in German what the feed has, for one room and for all', async () => {

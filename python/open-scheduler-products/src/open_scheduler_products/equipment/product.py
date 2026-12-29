@@ -205,6 +205,7 @@ def equipment_product() -> Product:
             _page("calendar", "door"),
             _page("bookings", "calendar"),
             _page("desk", "check", "booking.handover"),
+            _page("all", "timeline", "booking.handover"),
             _page("catalogue", "box", "workspace.admin"),
             _page("qualifications", "badge", "workspace.admin"),
             _page("reports", "chart", "workspace.admin"),

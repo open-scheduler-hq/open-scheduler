@@ -34,3 +34,13 @@ export function systemIs(query: string): boolean | null {
 export function mediaOf(width: (query: string) => boolean): (query: string) => MediaQueryList {
   return (query) => answer(query, systemIs(query) ?? width(query));
 }
+
+/** For `mediaOf`: a window `width` px wide, as every query about a width is answered. */
+export function windowOf(width: number): (query: string) => boolean {
+  return (query) => {
+    const asked = [...query.matchAll(/\((min|max)-width:\s*([\d.]+)px\)/g)];
+    return (
+      asked.length > 0 && asked.every(([, side, at]) => (side === 'min' ? width >= Number(at) : width <= Number(at)))
+    );
+  };
+}

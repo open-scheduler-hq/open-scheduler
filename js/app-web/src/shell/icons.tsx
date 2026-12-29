@@ -41,6 +41,7 @@ const ICONS = new Map<string, ComponentType<SvgIconProps>>([
   ['grid', GridViewOutlined],
   ['home', EventAvailableOutlined],
   ['search', SearchOutlined],
+  ['timeline', ViewTimelineOutlined],
   ['user', PersonOutlined],
   // The organization's own pages.
   ['people', GroupsOutlined],

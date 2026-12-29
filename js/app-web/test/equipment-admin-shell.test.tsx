@@ -49,7 +49,7 @@ const ADMIN_PAGES = [
   ['reports', 'Reports'],
   ['settings', 'Settings'],
 ] as const;
-const NEW_PAGES = [...ADMIN_PAGES, ['calendar', 'Rooms']] as const;
+const NEW_PAGES = [...ADMIN_PAGES, ['calendar', 'Rooms'], ['all', 'All bookings']] as const;
 const LANGUAGES = ['en', 'de'] as const;
 
 const ARCHIVED = {
@@ -114,6 +114,7 @@ describe('the admin’s pages and Rooms', () => {
       'Rooms',
       'My bookings',
       'Today at the desk',
+      'All bookings',
       ...ADMIN_PAGES.map(([, title]) => title),
     ];
     expect(shown.filter(([name]) => titles.includes(name ?? '')).map(([name]) => name)).toEqual(titles);

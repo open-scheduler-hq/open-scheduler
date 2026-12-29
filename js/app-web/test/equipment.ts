@@ -134,6 +134,7 @@ export const EQUIPMENT: ProductStateOut = {
       ['calendar', []],
       ['bookings', []],
       ['desk', ['booking.handover']],
+      ['all', ['booking.handover']],
       ['catalogue', ['workspace.admin']],
       ['qualifications', ['workspace.admin']],
       ['reports', ['workspace.admin']],
