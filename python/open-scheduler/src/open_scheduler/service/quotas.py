@@ -230,13 +230,11 @@ def _counting(quota: QuotaOut, types: Iterable[str], days: Mapping[str, list[lis
 
 
 def _first_shown(
-    visibility: Visibility, quota: QuotaOut, ordered: Sequence[str], limit: int, private: Callable[[], bool]
+    visibility: Visibility, quota: QuotaOut, ordered: Sequence[str], limit: int, private: Callable[[str], bool]
 ) -> tuple[list[str], bool]:
     """The first `limit` of `ordered` whose numbers the user may see (M3 spec §4.5), and whether more follow. Subjects
-    are asked about a page at a time, so a page is still full when some are left out. `private`: whether the numbers
-    tell about private bookings."""
-    if visibility.quota_action(quota, private) is None:
-        return list(ordered[:limit]), len(ordered) > limit
+    are asked about a page at a time, so a page is still full when some are left out. `private`: whether a subject's
+    numbers tell about private bookings."""
     shown: list[str] = []
     for start in range(0, len(ordered), limit + 1):
         chunk = ordered[start : start + limit + 1]
@@ -263,7 +261,9 @@ class _ShownRows:
         for row in rows:
             told.setdefault(self._private is not None and self._private(row), []).append(row)
         for private, some in told.items():
-            allowed = self._visibility.quota_subjects(self._quota, [row.subject for row in some], lambda p=private: p)
+            allowed = self._visibility.quota_subjects(
+                self._quota, [row.subject for row in some], lambda _, p=private: p
+            )
             self._shown.update(row.id for row in some if row.subject in allowed)
 
     def keep(self, item: QuotaGrantOut | QuotaAllowanceOut) -> bool:
@@ -352,7 +352,8 @@ class _QuotaAccess:
         allowance, and writing one, since nobody changes what they can't see (§4.2). `private`: whether what is read or
         written tells about private bookings."""
         visibility, shown = Visibility(self._ctx, s), quota_out(quota)
-        visibility.require_quota_subject(shown, subject, partial(private, visibility.private_days(shown)))
+        days = visibility.private_days(shown)
+        visibility.require_quota_subject(shown, subject, lambda _: private(days))
 
     def _require_grant(self, s: OSSession, quota: Quota, subject: str, *windows: GrantDays) -> None:
         """`_require_subject` for a grant that holds, or would hold, in these days."""
@@ -376,7 +377,7 @@ class _QuotaAccess:
         days, from_now = visibility.private_days(shown), self._tells_from_now(s, quota)
         stored = None if subject is None else _filter_subject(quota, subject)
         if stored is not None:
-            visibility.require_quota_subject(shown, stored, lambda: from_now(days))
+            visibility.require_quota_subject(shown, stored, lambda _: from_now(days))
 
         def private(row: QuotaGrant | QuotaAllowance) -> bool:
             return days.grant(grant_days(row)) if isinstance(row, QuotaGrant) else from_now(days)
@@ -634,17 +635,19 @@ class Quotas(_QuotaAccess):
         with self._ctx.write() as s:
             self._ctx.db.lock_quota_counting(s, workspace_id, exclusive=True)
 
-    def tells_private(self, id: uuid.UUID, *, day: date | None = None, later: bool = False) -> bool:
+    def tells_private(
+        self, id: uuid.UUID, *, day: date | None = None, later: bool = False, subject: str | None = None
+    ) -> bool:
         """Whether the quota's numbers of the period that contains `day` (default: today in the workspace's zone), and
-        with `later` also those of every later one, tell about private bookings, for a plugin about to say some of them:
-        whoever may not see private data in the workspace (`workspace.view_private`) must not get them (M3 spec
-        §4.5)."""
+        with `later` also those of every later one, tell about private bookings: `subject`'s, or anybody's without one.
+        For a plugin about to say some of them: whoever may not see private data in the workspace
+        (`workspace.view_private`) must not get them (M3 spec §4.5)."""
         with self._ctx.read() as s:
             quota = self._readable(s, id)
             if day is None:
                 day = local_date(self._ctx.now(), zone(get_or_404(s, Workspace, quota.workspace_id).time_zone))
             first, last = period_days(quota, day)
-            return private_days(s, quota).period((first, None if later else last))
+            return private_days(s, quota).period((first, None if later else last), subject)
 
     def recompute(self, id: uuid.UUID, data: QuotaRecomputeIn) -> QuotaRecomputeOut:
         """Count the quota's active bookings again with today's calendars (M2 spec §6.2) and, per group, today's

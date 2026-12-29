@@ -405,7 +405,8 @@ was a private booking.
 - **Without carry-over, the later periods show.** If the quota used to carry over, they show after the last period in
   which something carried over is valid.
 - **A grant that somebody entered** can be valid in more than one period, and then holds a rest as well: when it's
-  valid in a period that tells, the later ones it's valid in tell too.
+  valid in a period that tells, the later ones it's valid in tell too, but only the numbers of the subject it was
+  entered for.
 - **A grant itself** tells when a private type counts on a day it's valid on. A carry-over also tells when the period it
   comes from does.
 - **An own allowance** tells when a private type counts in the current period or later. It says nothing of what was

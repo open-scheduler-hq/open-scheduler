@@ -5,8 +5,9 @@ days, always or from or until a day (M2 spec §6.1), and every number that says 
   goes on from period to period: more of a period's own days is left where the rest it began with was larger, and that
   depends on the private bookings before. So while the quota carries over, every period after the first one with such a
   day tells, also one that nothing was carried into: if it showed, it would say that nothing was left. Once it carries
-  nothing over any more, they tell for as long as something carried over is valid. A grant that somebody entered holds
-  a rest too, when it's valid in more than one period;
+  nothing over any more, they tell for as long as something carried over is valid. That goes for the whole quota:
+  whether someone has something carried over depends on what they booked. A grant that somebody entered, and that is
+  valid in more than one period, holds a rest too, and hides the later ones of whom it was entered for;
 - a grant's: of the days it's valid on, and for a carry-over of the period it comes from;
 - an own allowance's: of the current period and those to come. It says nothing of what was used, and may hold for years.
 
@@ -18,6 +19,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, timedelta
 from functools import cached_property, partial
+from itertools import groupby
 from typing import NamedTuple
 
 from sqlalchemy import select
@@ -94,14 +96,16 @@ class PrivateDays:
         """Whether a private type counts on one of `days`."""
         return overlap(self._days, days)
 
-    def period(self, days: Span) -> bool:
-        """Whether the numbers of a period, or of several in a row, tell."""
-        return overlap(self._told, days)
+    def period(self, days: Span, subject: str | None = None) -> bool:
+        """Whether the numbers of a period, or of several in a row, tell: the subject's, or anybody's without one."""
+        everyone, own = self._told
+        found = {everyone, *own.values()} if subject is None else {own.get(subject, everyone)}
+        return any(overlap(told, days) for told in found)
 
     def grant(self, grant: GrantDays) -> bool:
         if self.count(grant.reach):
             return True
-        return grant.carried_from is not None and self.period((grant.carried_from, grant.valid_from - _DAY))
+        return grant.carried_from is not None and overlap(self._told[0], (grant.carried_from, grant.valid_from - _DAY))
 
     def _whole(self, days: Span) -> Span:
         """The periods that `days` are in."""
@@ -110,25 +114,36 @@ class PrivateDays:
         return first and first[0], last and last[1]
 
     @cached_property
-    def _told(self) -> Spans:
-        """The days of the periods whose numbers tell."""
+    def _told(self) -> tuple[Spans, Mapping[str, Spans]]:
+        """The days of the periods whose numbers tell: everybody's, and all those of the subjects with more."""
         told = union(self._whole(days) for days in self._days)
         if not told or told[0][1] is None:
-            return told
+            return told, {}
         since = told[0][0]
         if self._quota.carry_over is not None:
-            return ((since, None),)
+            return ((since, None),), {}
         grants = select(QuotaGrant.valid_until).where(QuotaGrant.quota_id == self._quota.id).distinct()
         ends = self._s.scalars(grants.where(QuotaGrant.carried_from.is_not(None)))
         carried = [self._whole((since, end)) for end in ends if end is None or since is None or end >= since]
-        told = union([*told, *carried])
-        entered = select(QuotaGrant.valid_from, QuotaGrant.valid_until).where(QuotaGrant.quota_id == self._quota.id)
-        entered = entered.where(QuotaGrant.carried_from.is_(None), QuotaGrant.amount > 0)  # a deduction holds no rest
-        for first, last in self._s.execute(entered.distinct().order_by(QuotaGrant.valid_from)):
-            since = _first_day(told, first, last)
-            if since is not None:
-                told = union([*told, self._whole((since, last))])
-        return told
+        everyone = union([*told, *carried])
+        return everyone, self._entered(everyone)
+
+    def _entered(self, everyone: Spans) -> Mapping[str, Spans]:
+        """What the grants that somebody entered add to `everyone`, by subject. A deduction holds nothing that could be
+        left. In the order they start, so that what one adds counts for those after it."""
+        window = QuotaGrant.valid_from, QuotaGrant.valid_until
+        entered = select(*window, QuotaGrant.subject).where(QuotaGrant.quota_id == self._quota.id)
+        entered = entered.where(QuotaGrant.carried_from.is_(None), QuotaGrant.amount > 0).order_by(*window)
+        found: dict[str, Spans] = {}
+        for days, rows in groupby(self._s.execute(entered), key=lambda row: (row[0], row[1])):
+            if self._whole(days) == self._whole((days[0], days[0])):
+                continue  # it's gone with its period
+            for *_, subject in rows:
+                told = found.get(subject, everyone)
+                since = _first_day(told, *days)
+                if since is not None:
+                    found[subject] = union([*told, self._whole((since, days[1]))])
+        return found
 
 
 def _first_day(spans: Spans, first: date, last: date | None) -> date | None:

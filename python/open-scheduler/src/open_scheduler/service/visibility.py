@@ -232,14 +232,16 @@ class Visibility:
         """Which of the quota's numbers tell about private bookings (§4.5), for what the methods below ask of them."""
         return PrivateDays(self._s, quota, partial(self._ctx.private_types, self._s))
 
-    def quota_action(self, quota: QuotaOut, private: Callable[[], bool], *, own_balances: bool = True) -> str | None:
-        """The action that guards a subject's numbers of the quota, if any: `quota.view_private` when they tell about
+    def quota_action(
+        self, quota: QuotaOut, subject: str, private: Callable[[str], bool], *, own_balances: bool = True
+    ) -> str | None:
+        """The action that guards the subject's numbers of the quota, if any: `quota.view_private` when they tell about
         private bookings (M3 spec §4.5), which `private` says, asked only where a host decides; else
         `quota.view_balance` when its `balances` is `own` (M8 spec §4.5) and `own_balances`, which the booking check's
         findings and usage lines leave out (§4.5's last point)."""
         if self._ctx.hooks is None:
             return None
-        if private():
+        if private(subject):
             return "quota.view_private"
         if own_balances and quota.balances == "own":
             return "quota.view_balance"
@@ -264,21 +266,21 @@ class Visibility:
         return not self.private_days(before).within(self.private_days(after))
 
     def quota_subjects(
-        self, quota: QuotaOut, subjects: Iterable[str], private: Callable[[], bool], *, own_balances: bool = True
+        self, quota: QuotaOut, subjects: Iterable[str], private: Callable[[str], bool], *, own_balances: bool = True
     ) -> set[str]:
-        """The subjects whose numbers of the quota the user may see: every one, unless `quota_action` names an action;
-        then those it allows, each asked with the user the subject is (M3 spec §4.5)."""
-        listed = list(dict.fromkeys(subjects))
-        action = self.quota_action(quota, private, own_balances=own_balances) if listed else None
-        if action is None:
-            return set(listed)
-        users = subject_users(self._s, quota.per, listed)
-        return {subject for subject in listed if self._ask(action, _quota_subject(quota, subject, users.get(subject)))}
+        """The subjects whose numbers of the quota the user may see: those `quota_action` names no action for, and those
+        it allows, each asked with the user the subject is (M3 spec §4.5)."""
+        listed = dict.fromkeys(subjects)
+        actions = {name: self.quota_action(quota, name, private, own_balances=own_balances) for name in listed}
+        asked = {name: action for name, action in actions.items() if action is not None}
+        users = subject_users(self._s, quota.per, list(asked))
+        refused = {n for n, action in asked.items() if not self._ask(action, _quota_subject(quota, n, users.get(n)))}
+        return listed.keys() - refused
 
-    def require_quota_subject(self, quota: QuotaOut, subject: str, private: Callable[[], bool]) -> None:
+    def require_quota_subject(self, quota: QuotaOut, subject: str, private: Callable[[str], bool]) -> None:
         """403 unless the user may see the subject's numbers of the quota (M3 spec §4.5, M8 spec §4.5)."""
         if subject not in self.quota_subjects(quota, [subject], private):
-            raise Forbidden(f"{self.quota_action(quota, private)} is not allowed")
+            raise Forbidden(f"{self.quota_action(quota, subject, private)} is not allowed")
 
     def usage(self, quotas: Iterable[QuotaOut], items: Sequence[UsageOut]) -> list[UsageOut]:
         """A dry run's `usage` without the lines whose numbers the user may not see (M3 spec §4.5): a subject's, in a

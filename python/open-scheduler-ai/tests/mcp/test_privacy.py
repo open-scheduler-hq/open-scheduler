@@ -161,8 +161,10 @@ def test_a_quota_that_counts_a_private_type_stays_out_of_a_proposals_check(db: D
 
 
 def test_a_quota_shows_the_periods_that_tell_nothing_of_a_private_type(db: Database) -> None:
-    """Sick leave counted until the end of 2026: that year stays out, the next one is as any other."""
+    """Sick leave counted until the end of 2026: that year stays out, the next one is as any other, but for a person
+    with a grant that lasts from one into the other."""
     with mcp_world(db) as w:
+        anna, ben = (w.resources["vacation"][name] for name in ("Anna Schmidt", "Ben Okafor"))
         vacation = w.workspaces["vacation"]["id"]
         sick, leave = w.types["vacation"]["Sick leave"], w.types["vacation"]["Vacation"]
         quota = {
@@ -180,11 +182,11 @@ def test_a_quota_shows_the_periods_that_tell_nothing_of_a_private_type(db: Datab
             alone = QuotaPatch(booking_type_ids=[uuid.UUID(leave)])
             s.quotas.update(uuid.UUID(made), alone, counts_from=date(2027, 1, 1))
 
-        def proposed(first: str, last: str) -> tuple[list[str], list[Any]]:
+        def proposed(first: str, last: str, who: str = anna) -> tuple[list[str], list[Any]]:
             args = {
                 "workspace_id": vacation,
                 "booking_type": leave,
-                "resources": [{"id": w.resources["vacation"]["Anna Schmidt"]}],
+                "resources": [{"id": who}],
                 "start": first,
                 "end": last,
             }
@@ -198,10 +200,16 @@ def test_a_quota_shows_the_periods_that_tell_nothing_of_a_private_type(db: Datab
         def balances() -> list[str]:
             return [b["quota"] for b in ok(w, "my_balances", {"workspace_id": vacation}, user=ADMIN)["balances"]]
 
-        api(w, "PATCH", f"/v1/resources/{w.resources['vacation']['Anna Schmidt']}", {"user_id": ADMIN})
+        api(w, "PATCH", f"/v1/resources/{anna}", {"user_id": ADMIN})
         assert "Absence days" not in balances()
         w.env.clock.at = datetime(2027, 1, 11, 9, tzinfo=UTC)
         assert "Absence days" in balances()
+        for who, seen in ((ben, True), (anna, False)):
+            grant = {"subject": who, "amount": 0.5, "valid_from": "2026-12-01", "valid_until": "2027-01-31"}
+            api(w, "POST", f"/v1/quotas/{made}/grants", grant, status=201)
+            assert ("Absence days" in balances()) is seen
+            assert proposed("2027-01-12", "2027-01-13") == ((["2027-01-01"], ["2027-01-01"]) if seen else ([], [None]))
+            assert proposed("2027-01-12", "2027-01-13", ben) == ([], [None])
 
 
 def test_private_fields_stay_out_of_every_tool_even_for_the_admin(db: Database) -> None:

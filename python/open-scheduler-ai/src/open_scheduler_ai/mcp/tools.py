@@ -559,8 +559,6 @@ def my_balances(session: SchedulerSession, scheduler: Scheduler, args: Workspace
     own = next((r.id for r in read.resources if r.user_id == me and r.id in placed), None)
     balances: list[dict[str, Any]] = []
     for quota in session.quotas.list(args.workspace_id, limit=MAX_ITEMS).items:
-        if session.quotas.tells_private(quota.id):
-            continue  # its numbers of today are health data too (spec §2.8)
         match quota.per:
             case "resource":
                 subjects = [] if own is None else [str(own)]
@@ -570,8 +568,8 @@ def my_balances(session: SchedulerSession, scheduler: Scheduler, args: Workspace
                 subjects = sorted(set(quota.group_ids).intersection(session.user.groups))
             case "workspace":
                 subjects = [""]
-        if not subjects:
-            continue
+        if not subjects or any(session.quotas.tells_private(quota.id, subject=subject) for subject in subjects):
+            continue  # none of the person's, or its numbers of today are health data too (spec §2.8)
         try:
             found = session.quotas.balances(quota.id, subjects=subjects).items
         except (Forbidden, NotFound, ValidationFailed):
@@ -685,8 +683,8 @@ def _summary(draft: Draft, context: Any, zone: ZoneInfo) -> str:
 
 def _without_private(session: SchedulerSession, check: CheckOut) -> CheckOut:
     """The check without private details (decision 11): an item naming a booking of a private type keeps only its
-    code; so does a finding about a quota's period that tells of a private type, whose usage row is left out (its
-    numbers are health data too)."""
+    code; so does a finding about a quota's period that tells of a private type, for the one it's about, whose usage row
+    is left out (its numbers are health data too)."""
     seen: dict[str, bool] = {}
 
     def private(booking_id: str) -> bool:
@@ -698,29 +696,33 @@ def _without_private(session: SchedulerSession, check: CheckOut) -> CheckOut:
                 seen[booking_id] = True
         return seen[booking_id]
 
-    told: dict[tuple[str, str | None], bool] = {}
+    told: dict[tuple[str, str | None, str | None], bool] = {}
 
-    def quota_tells(quota_id: str, period_start: str | None) -> bool:
-        key = (quota_id, period_start)
+    def quota_tells(quota_id: str, period_start: str | None, subject: str | None) -> bool:
+        key = (quota_id, period_start, subject)
         if key not in told:
             try:
                 day = None if period_start is None else date.fromisoformat(period_start)
-                told[key] = session.quotas.tells_private(uuid.UUID(quota_id), day=day)
+                told[key] = session.quotas.tells_private(uuid.UUID(quota_id), day=day, subject=subject)
             except (NotFound, Forbidden, ValueError):
                 told[key] = True
         return told[key]
 
     def names_private(code: str, params: Mapping[str, Any]) -> bool:
         if code.startswith("quota."):
-            first = params.get("period_start")
-            if quota_tells(str(params.get("quota_id")), None if first is None else str(first)):
+            first, subject = (params.get(name) for name in ("period_start", "subject"))
+            if quota_tells(
+                str(params.get("quota_id")),
+                None if first is None else str(first),
+                None if subject is None else str(subject),
+            ):
                 return True
         ids = params.get("booking_ids")
         return isinstance(ids, list) and any(private(str(id)) for id in cast(list[object], ids))
 
     errors = [e.model_copy(update={"params": {}}) if names_private(e.code, e.params) else e for e in check.errors]
     warnings = [w.model_copy(update={"params": {}}) if names_private(w.code, w.params) else w for w in check.warnings]
-    usage = [u for u in check.usage if not quota_tells(str(u.quota_id), _day(u.period_start))]
+    usage = [u for u in check.usage if not quota_tells(str(u.quota_id), _day(u.period_start), u.subject)]
     return check.model_copy(update={"errors": errors, "warnings": warnings, "usage": usage})
 
 
