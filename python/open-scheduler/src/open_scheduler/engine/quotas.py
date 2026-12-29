@@ -39,6 +39,7 @@ __all__ = [
     "by_period",
     "check_quota",
     "combined",
+    "dates_in_play",
     "deductions",
     "full_allowance_for",
     "period_of",
@@ -406,7 +407,7 @@ class _Reach:
         spans = [(b.first or date.min, b.last or date.max) for b in found]
         spans = [(first, last) for first, last in spans if first <= last]  # one valid on no date reaches nothing
         reach = cls(tuple(ranges))
-        while joining := [span for span in spans if reach._meets(*span) and not reach._holds(*span)]:
+        while joining := [span for span in spans if reach.meets(*span) and not reach.holds(*span)]:
             reach = cls(tuple(_joined([*reach.ranges, *joining])))
         if reach.ranges and reach.ranges[0][0] == date.min and reach.ranges[0][1] == date.max:
             return cls((), everything=True)
@@ -418,27 +419,61 @@ class _Reach:
         if len(self.ranges) == 1:
             first, last = self.ranges[0]
             return {day: amount for day, amount in amounts.items() if first <= day <= last}
-        return {day: amount for day, amount in amounts.items() if self._meets(day, day)}
+        return {day: amount for day, amount in amounts.items() if self.meets(day, day)}
 
     def buckets(self, found: Sequence[Bucket]) -> Sequence[Bucket]:
         if self.everything:
             return found
-        return [b for b in found if (b.first or date.min) <= (b.last or date.max) and self._meets(b.first, b.last)]
+        return [b for b in found if (b.first or date.min) <= (b.last or date.max) and self.meets(b.first, b.last)]
 
     def _range(self, day: date) -> tuple[date, date] | None:
         """The last range that starts on or before `day`."""
         index = bisect_right(self.ranges, (day, date.max)) - 1
         return self.ranges[index] if index >= 0 else None
 
-    def _meets(self, first: date | None, last: date | None) -> bool:
+    def meets(self, first: date | None, last: date | None) -> bool:
         """Whether a range of the reach has a date from `first` to `last` (None: no bound)."""
         last = last or date.max
         found = self._range(last)
         return found is not None and (first or date.min) <= found[1]
 
-    def _holds(self, first: date, last: date) -> bool:
+    def holds(self, first: date, last: date) -> bool:
         found = self._range(first)
         return found is not None and last <= found[1]
+
+
+def dates_in_play(
+    quota: QuotaSpec, grants: Sequence[GrantSpec], changed: Iterable[date]
+) -> tuple[tuple[date, date], ...] | None:
+    """The dates whose usage can matter to `check_quota` when usage on `changed` changes, or to `balance` on a day of
+    `changed`, as ranges in date order, apart; None: every date.
+
+    The whole periods of `changed`, with every positive grant valid on one of their dates, the whole periods of its
+    dates, and so on. It holds every reach the check can come to (`_Reach`), whichever periods have usage: a reach
+    grows by allowances, each a whole period, and by those grants. Usage outside takes from none of the buckets inside,
+    so leaving it unread changes neither what's over quota nor what's left; and the numbers a violation says are of a
+    whole period inside. A quota without periods has one balance for all time: every date."""
+    if quota.period is QuotaPeriod.NONE:
+        return None
+
+    def whole(first: date, last: date) -> tuple[date, date]:
+        return _period_edge(quota, first, 0), _period_edge(quota, last, 1)
+
+    spans = [(grant.valid_from, grant.valid_until or date.max) for grant in grants if grant.amount > 0]
+    spans = [(first, last) for first, last in spans if first <= last]
+    reach = _Reach(tuple(_joined(whole(day, day) for day in set(changed))))
+    while joining := [span for span in spans if reach.meets(*span) and not reach.holds(*span)]:
+        reach = _Reach(tuple(_joined([*reach.ranges, *(whole(*span) for span in joining)])))
+    return reach.ranges
+
+
+def _period_edge(quota: QuotaSpec, day: date, edge: int) -> date:
+    """The first (0) or last (1) date of the period of `day`; `day` itself where the calendar ends inside it."""
+    try:
+        period = period_of(day, quota.period, quota.year_start_month)
+    except (OverflowError, ValueError):
+        return day if edge == 0 else date.max
+    return day if period is None else period[edge]
 
 
 def _joined(ranges: Iterable[tuple[date, date]]) -> list[tuple[date, date]]:
