@@ -1589,6 +1589,8 @@ export interface components {
       active: boolean;
       /** Ended */
       ended: boolean;
+      /** Closed */
+      closed: ('archived' | 'prototype') | null;
       /** Needs Approval */
       needs_approval: boolean;
       /** Category Needs Approval */

@@ -47,6 +47,7 @@ MAX_MINUTES: Final = 366 * 24 * 60
 MAX_DAYS: Final = 3650
 
 Kind = Literal["item", "category"]
+Closed = Literal["archived", "prototype"]
 
 
 class LinkExists(SchedulerError):
@@ -130,6 +131,7 @@ class BookingLinkOut(BaseModel):
     url: str | None  # null: the host's key no longer opens it; a new address can be made
     active: bool
     ended: bool  # its last day is over, or its item's
+    closed: Closed | None  # why its category takes no bookings, as long as it doesn't
     needs_approval: bool
     category_needs_approval: bool  # then its visitors' bookings do, whatever `needs_approval` says
     qualification_required: bool  # since the link was made: nobody can book through it
@@ -182,6 +184,13 @@ def waiting_of(s: Session, link_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
     return {link_id: count for link_id, count in rows}
 
 
+def _closed(booking_type: BookingType | None) -> Closed | None:
+    """As `usable_link` refuses it. Both can be taken back, so the link hasn't ended."""
+    if booking_type is None:
+        return None
+    return "archived" if booking_type.archived else "prototype" if booking_type.prototype else None
+
+
 def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorHost) -> list[BookingLinkOut]:
     """By name. A link whose item or category is gone since is left out: the clean-up deletes it."""
     today = session.now().astimezone(zone(session.workspaces.get(equipment_workspace_id(session)).time_zone)).date()
@@ -197,10 +206,7 @@ def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorH
         names = {id: name for id, name in s.execute(select(ResourceType.id, ResourceType.name))}
         kinds = {row.resource_type_id: row for row in s.scalars(select(EquipmentCategoryRow))}
         types = [row.booking_type_id for row in kinds.values()]
-        approvals = {
-            id: approval
-            for id, approval in s.execute(select(BookingType.id, BookingType.approval).where(BookingType.id.in_(types)))
-        }
+        booking_types = {row.id: row for row in s.scalars(select(BookingType).where(BookingType.id.in_(types)))}
         marked = set(s.scalars(select(EquipmentItemRow.resource_id)))
         waiting = waiting_of(s, [row.id for row in rows])
         found: list[BookingLinkOut] = []
@@ -212,6 +218,7 @@ def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorH
             if category is None:
                 continue
             code = read_code(session.secrets, row)
+            booking_type = booking_types.get(category.booking_type_id)
             found.append(
                 BookingLinkOut(
                     id=row.id,
@@ -221,8 +228,9 @@ def _shown(session: SchedulerSession, rows: list[BookingLinkRow], host: VisitorH
                     url=host.visitor_url(address("link", code)) if code is not None else None,
                     active=row.active,
                     ended=any(day is not None and day < today for day in (row.last_day, last)),
+                    closed=_closed(booking_type),
                     needs_approval=row.needs_approval,
-                    category_needs_approval=approvals.get(category.booking_type_id) != "none",
+                    category_needs_approval=booking_type is None or booking_type.approval != "none",
                     qualification_required=category.qualification_required
                     or (row.kind == "item" and row.target_id in marked),
                     max_minutes=row.max_minutes,

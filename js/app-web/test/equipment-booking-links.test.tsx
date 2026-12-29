@@ -38,6 +38,7 @@ function linkOut(more: Partial<Link> = {}): Link {
     url: addressOf('A'),
     active: true,
     ended: false,
+    closed: null,
     needs_approval: true,
     category_needs_approval: false,
     qualification_required: false,
@@ -268,6 +269,40 @@ describe('a link there is', () => {
     expect(form.getByText(/needs a qualification since the link was made/)).toBeTruthy();
     expect(form.queryByRole('textbox', { name: 'Address' })).toBeNull();
     expect(form.getByRole('button', { name: 'New address' })).toBeTruthy();
+  });
+});
+
+describe.each(['en', 'de'] as const)('a link whose category takes no bookings (%s)', (language) => {
+  const en = language === 'en';
+  const why = {
+    archived: en ? 'Category archived' : 'Kategorie archiviert',
+    prototype: en ? 'Category takes no bookings' : 'Kategorie nimmt keine Buchungen an',
+  };
+
+  it('says why in the list', async () => {
+    const links = [
+      linkOut(),
+      linkOut({ id: 'l-2', target_id: 'r-microscope', name: 'Microscope', closed: 'prototype' }),
+      linkOut({ id: 'l-3', kind: 'category', target_id: 'rt-loan', name: 'Loan items', closed: 'archived' }),
+    ];
+    renderApp('/o/a/equipment/settings', world({ links, language }));
+    const heading = await screen.findByRole('heading', { level: 2, name: en ? 'Booking links' : 'Buchungslinks' });
+    const list = within(heading.closest('section') as HTMLElement);
+    const rows = (await list.findAllByRole('listitem')).map((row) => row.textContent ?? '');
+    const found = rows.map((row) => Object.values(why).filter((tag) => row.includes(tag)));
+    expect(found).toEqual([[], [why.prototype], [why.archived]]);
+    expect(forbiddenIn(pageText(), language)).toEqual([]);
+  });
+
+  it('says so in its dialog, and never that it works', async () => {
+    const made = linkOut({ kind: 'category', target_id: 'rt-loan', name: 'Loan items', closed: 'archived' });
+    renderApp(OF_LOANS, world({ language, more: { [`POST ${LINKS}`]: () => json(made, 201) } }));
+    const form = await dialog(en ? 'Booking link: Loan items' : 'Buchungslink: Loan items');
+    fireEvent.click(await form.findByRole('button', { name: en ? 'Make the link' : 'Link anlegen' }));
+    const said = en ? /^The category is archived, so nobody can book/ : /^Die Kategorie ist archiviert\. Über den Link/;
+    expect(await form.findByText(said)).toBeTruthy();
+    expect(form.getByRole('textbox', { name: en ? 'Address' : 'Adresse' })).toBeTruthy();
+    expect(form.queryByText(en ? 'The link works now.' : 'Der Link funktioniert jetzt.')).toBeNull();
   });
 });
 

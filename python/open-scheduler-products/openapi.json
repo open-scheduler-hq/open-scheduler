@@ -7533,6 +7533,21 @@
             "type": "boolean",
             "title": "Ended"
           },
+          "closed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "archived",
+                  "prototype"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed"
+          },
           "needs_approval": {
             "type": "boolean",
             "title": "Needs Approval"
@@ -7613,6 +7628,7 @@
           "url",
           "active",
           "ended",
+          "closed",
           "needs_approval",
           "category_needs_approval",
           "qualification_required",

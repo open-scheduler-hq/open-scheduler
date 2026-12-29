@@ -238,6 +238,30 @@ def test_an_item_has_no_free_times_after_its_last_day_and_no_link_leads_to_it_th
     front.ask(category, other)
 
 
+@pytest.mark.parametrize("why", ["archived", "prototype"])
+def test_the_list_says_when_a_links_category_takes_no_bookings(front: Front, room: str, why: str) -> None:
+    """Its visitors read that the link isn't in use, so the admin's list doesn't show it as if it worked."""
+    shop = front.shop
+    links = [front.code(room), front.code(shop.types["room"], "category")]
+    front.link(shop.item("Camera", "loan"))
+    categories = shop.call("GET", API, status=200, user="ada")["categories"]
+    [rooms] = [c["booking_type_id"] for c in categories if c["resource_type_id"] == shop.types["room"]]
+
+    def closed() -> list[tuple[str, str | None]]:
+        items = shop.call("GET", f"{API}/links", status=200, user="ada")["items"]
+        return [(item["name"], item["closed"]) for item in items]
+
+    assert closed() == [("Blue room", None), ("Camera", None), ("Meeting rooms", None)]
+    change = {"archived": True} if why == "archived" else {"kind": "room", "prototype": True}
+    shop.call("PATCH", f"/booking-types/{rooms}", change, status=200, user="ada")
+    assert closed() == [("Blue room", why), ("Camera", None), ("Meeting rooms", why)]
+    for link in links:
+        front.send("/link", {"link": link}, status=404)
+    shop.call("PATCH", f"/booking-types/{rooms}", {why: False}, status=200, user="ada")
+    assert [why for _, why in closed()] == [None] * 3
+    front.send("/link", {"link": links[0]}, status=200)
+
+
 def test_the_free_times_of_a_day_are_joined_and_leave_out_what_is_booked(front: Front, room: str) -> None:
     link = front.code(room)
     front.shop.book("room", room, TEN, ELEVEN)

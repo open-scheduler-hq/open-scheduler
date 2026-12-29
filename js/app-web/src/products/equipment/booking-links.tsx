@@ -152,7 +152,7 @@ export function BookingLinkDialog(props: {
           body: { kind: target.kind, target_id: target.id, ...limits },
         }),
       );
-      took(made, t('app.equipment.links.made'));
+      took(made, made.closed ? '' : t('app.equipment.links.made')); // else the warning says how it stands
       return 'stay'; // open, with the address
     }
     await unwrap(
@@ -218,6 +218,7 @@ export function BookingLinkDialog(props: {
         <Hint>{t(target.kind === 'item' ? 'app.equipment.links.introItem' : 'app.equipment.links.introCategory')}</Hint>
       )}
       {link?.qualification_required && <Notice kind="warning">{t('app.equipment.links.qualificationSince')}</Notice>}
+      {link?.closed && <Notice kind="warning">{t(`app.equipment.links.closedSince.${link.closed}`)}</Notice>}
       <LimitFields key={link?.id ?? 'new'} link={link} fixed={fixed} emails={emails} />
     </FormDialog>
   );
@@ -369,7 +370,10 @@ function AddressCode(props: { url: string; name: string }) {
   );
 }
 
-/** How a link stands, for the list: switched off, over, of an item that now needs a qualification; waiting requests. */
+/**
+ * How a link stands, for the list: switched off, over, of a category that takes no bookings or an item that now needs a
+ * qualification; waiting requests.
+ */
 function LinkTags(props: { link: Link }) {
   const { t } = useI18n();
   const { link } = props;
@@ -377,6 +381,7 @@ function LinkTags(props: { link: Link }) {
     <>
       {!link.active && <Tag>{t('app.equipment.links.off')}</Tag>}
       {link.ended && <Tag>{t('app.equipment.links.ended')}</Tag>}
+      {link.closed && <Tag tone="warning">{t(`app.equipment.links.closed.${link.closed}`)}</Tag>}
       {link.qualification_required && <Tag tone="warning">{t('app.equipment.links.blocked')}</Tag>}
       {link.waiting > 0 && <Tag tone="primary">{t('app.equipment.links.waiting', { count: link.waiting })}</Tag>}
     </>
