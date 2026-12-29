@@ -15,7 +15,15 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from sys import UnraisableHookArgs
 
-__all__ = ["Stopped", "interrupted", "stops_end", "stops_ignored", "stops_raise"]
+__all__ = [
+    "Stopped",
+    "ctrl_c_ends",
+    "ctrl_c_interrupts",
+    "interrupted",
+    "stops_end",
+    "stops_ignored",
+    "stops_raise",
+]
 
 _AGAIN_S: Final = 0.01
 _LOCK_NOT_HELD: Final = {"release unlocked lock", "cannot release un-acquired lock"}  # a Lock's words, and an RLock's
@@ -44,6 +52,24 @@ def _alarm(every: float) -> None:
     """SIGALRM every so many seconds, or no more with 0. Windows has none: a dropped stop waits for the block's end."""
     if sys.platform != "win32":
         signal.setitimer(signal.ITIMER_REAL, every, every)
+
+
+def _not_begun(*_: object) -> None:
+    os.write(2, b"error: stopped\n")
+    os._exit(130)
+
+
+def ctrl_c_ends() -> None:
+    """Ctrl+C ends the process at once, with a line, while the command line loads: it's a traceback else, and lost where
+    the code that is loaded goes on after any error, as pydantic does. Nothing has begun yet that it could break off."""
+    if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+        signal.signal(signal.SIGINT, _not_begun)
+
+
+def ctrl_c_interrupts() -> None:
+    """After `ctrl_c_ends`: Ctrl+C is a KeyboardInterrupt again, for a command with something to tidy up."""
+    if signal.getsignal(signal.SIGINT) is _not_begun:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
 
 
 @contextlib.contextmanager

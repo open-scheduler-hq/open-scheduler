@@ -45,7 +45,7 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from . import __version__, env
 from .env import Retention as _Retention
 from .env import Timeout as _Timeout
-from .stopping import stops_end, stops_ignored, stops_raise
+from .stopping import ctrl_c_interrupts, stops_end, stops_ignored, stops_raise
 
 if TYPE_CHECKING:
     from .file_settings import FileSettings
@@ -425,6 +425,7 @@ def _run_extension(args: argparse.Namespace) -> int:
     plugins = _plugins(parser, args.plugin, args.disable) if command.plugins else _Plugins((), ())
     from .plugins import PluginError
 
+    ctrl_c_interrupts()
     try:
         return command.run(args, CommandContext(url, plugins.given, plugins.disabled, parser))
     except PluginError as error:
@@ -1075,8 +1076,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run() -> None:
-    """The `open-scheduler` command: `main`, whose exit code no late stop changes. Ctrl+C where the command itself
-    doesn't take it, such as in the second it takes to load, is a line and the exit code shells know, 130."""
+    """The `open-scheduler` command, once this module has loaded (`__main__`): `main`, whose exit code no late stop
+    changes. Ctrl+C where the command itself doesn't take it is a line and the exit code shells know, 130."""
     try:
         code = main()
         stops_end(code)

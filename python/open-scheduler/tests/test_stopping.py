@@ -3,7 +3,8 @@
 import signal
 import subprocess
 import sys
-from importlib.metadata import entry_points
+import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -313,6 +314,56 @@ cli.run()
     assert (done.returncode, done.stdout, done.stderr) == (130, "", "error: stopped\n")
 
 
-def test_the_installed_command_is_the_one_whose_exit_code_no_late_stop_changes() -> None:
-    [command] = entry_points(group="console_scripts", name="open-scheduler")
-    assert command.value == "open_scheduler.cli:run"
+LOADS = """
+import importlib.metadata, signal, sys
+class Asked:  # Ctrl+C as this module is first asked for
+    def find_spec(self, name, path=None, target=None):
+        if name == {module!r}:
+            signal.raise_signal(signal.SIGINT)
+class Unhashable:  # pydantic goes on, whatever is raised here
+    def __hash__(self): signal.raise_signal(signal.SIGINT)
+class Extension:
+    name = "app"
+    def load(self):
+        from pydantic_core import SchemaValidator, core_schema
+        if {module!r} == "app":
+            SchemaValidator(core_schema.literal_schema([Unhashable()]))
+        return lambda commands: commands.add("app run", help="", run=self.run, database=False, plugins=False)
+    def run(self, args, context):
+        try:
+            signal.raise_signal(signal.SIGINT)
+        finally:
+            print("tidied up")
+real = importlib.metadata.entry_points
+importlib.metadata.entry_points = lambda *, group: [Extension()] if group == "open_scheduler.cli" else real(group=group)
+sys.meta_path.insert(0, Asked())
+sys.argv = ["open-scheduler", "app", "run"]
+from open_scheduler.__main__ import run
+run()
+"""
+
+
+def loads(module: str) -> tuple[int, str, str]:
+    script = LOADS.format(module=module)
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+    return done.returncode, done.stdout, done.stderr
+
+
+@pytest.mark.parametrize("module", ["open_scheduler.cli", "pydantic", "sqlalchemy", "app"])
+def test_ctrl_c_while_the_command_line_loads_is_a_line(module: str) -> None:
+    """It was a traceback until the command line itself had loaded. After that, a library that goes on after any error
+    lost it, or the extension that was loading was skipped with a warning."""
+    assert loads(module) == (130, "", "error: stopped\n")
+
+
+def test_ctrl_c_lets_an_extensions_command_tidy_up() -> None:
+    assert loads("") == (130, "tidied up\n", "error: stopped\n")
+
+
+def test_the_installed_command_loads_nothing_heavy_before_it_takes_ctrl_c() -> None:
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
+    assert project["scripts"] == {"open-scheduler": "open_scheduler.__main__:run"}
+    script = "import sys; had = set(sys.modules); import open_scheduler.__main__; print(*(set(sys.modules) - had))"
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=True)
+    loaded = {name for name in done.stdout.split() if name.split(".")[0] not in sys.stdlib_module_names}
+    assert loaded == {"open_scheduler", "open_scheduler.__main__", "open_scheduler.stopping"}
