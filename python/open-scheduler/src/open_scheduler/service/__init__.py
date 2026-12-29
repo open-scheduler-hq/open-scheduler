@@ -33,6 +33,7 @@ from ..hooks import (
     UserLookup,
     UserRecords,
     VerifiedMemberLookup,
+    VisitorHost,
     reserved_user_id,
 )
 from ..i18n import pick
@@ -124,6 +125,9 @@ class SchedulerSession:
     def __init__(self, ctx: Context, hub: Hub, *, secrets: SecretStore | None = None) -> None:
         self._ctx = ctx
         self._hub = hub
+        self.secrets = secrets
+        """The scheduler's store of sealed values (`Scheduler.secrets`), for a plugin's own (`sealed_columns`); None:
+        the host keeps no secrets."""
         self.workspaces = Workspaces(ctx)
         self.bridges = Bridges(ctx)
         self.availability = Availability(ctx)
@@ -357,6 +361,13 @@ class SchedulerSession:
             _log.exception("the host's get_user() failed; the user is taken as unknown")
             return False
 
+    @property
+    def visitor_host(self) -> VisitorHost | None:
+        """The host's hooks when they take visitors (`hooks.VisitorHost`), a job's too; else None. What it's asked, ask
+        it outside `read()` and `write()`."""
+        hooks = self._lookups()
+        return hooks if isinstance(hooks, VisitorHost) else None
+
     def _lookups(self) -> object | None:
         return self._ctx.lookups if self._ctx.lookups is not None else self._ctx.hooks
 
@@ -549,6 +560,25 @@ class Scheduler:
             plugin=plugin,
         )
         yield SchedulerSession(ctx, self.hub, secrets=self.secrets)
+
+    @contextmanager
+    def plugin_session(self, tenant_id: str, plugin: str) -> Generator[SchedulerSession]:
+        """A session of the tenant as the active plugin `plugin` itself (`plugin:<name>`), as its jobs have one (M4 spec
+        §4.1): for its **public** routes, which have no user (M10 spec §6.5). No host hook is asked, so **every check
+        passes**, private values included: the route decides itself what the request may do and what its answer shows.
+        The bookings' rules, capacities and quotas hold as for anyone. `ValueError` for a plugin that isn't active and
+        for a tenant id that isn't 1 to 64 characters."""
+        if plugin not in self.plugins.names:
+            raise ValueError(f"no active plugin {plugin!r}")
+        self.db.session(tenant_id).close()  # validates the tenant id
+        ctx = jobs.own_context(self, tenant_id, User(id=f"plugin:{plugin}"))
+        yield SchedulerSession(ctx, self.hub, secrets=self.secrets)
+
+    @property
+    def visitor_host(self) -> VisitorHost | None:
+        """The hooks when they take visitors (`hooks.VisitorHost`), else None. What it's asked, ask it outside
+        operations."""
+        return self.hooks if isinstance(self.hooks, VisitorHost) else None
 
     def holders(self, tenant_id: str, workspace_id: uuid.UUID, permission: str) -> set[str]:
         """The users who hold `permission` in the workspace (M7 spec §2.4): named in role assignments of roles holding

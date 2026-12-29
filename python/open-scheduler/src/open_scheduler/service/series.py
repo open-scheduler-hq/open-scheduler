@@ -152,6 +152,7 @@ class Series:
             _covering(occurrences, allocations)
             if "booked_for" in data.model_fields_set:
                 booked_for = data.booked_for
+                steps.guard_guest(self._ctx, s, booked_for)
             else:
                 booked_for = access.default_booked_for(s, [r for r, _ in allocations], self._ctx.user.id)
             defs = field_defs(booking_type.field_defs)
@@ -221,6 +222,7 @@ class Series:
             series = self._lock(s, series, expected_version)
             steps.require_rule_lock(s, taken, self._types(s, series))  # under the series' lock, they stay
             changes = _changed(series, changes)
+            steps.guard_guest(self._ctx, s, changes.get("booked_for"), stored=series.booked_for)
             if _SCHEDULE & changes.keys():
                 return self._reschedule(s, series, patch, changes, resources)
             return self._retemplate(s, series, patch, changes, resources)
