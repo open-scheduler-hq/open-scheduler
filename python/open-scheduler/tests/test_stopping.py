@@ -360,6 +360,24 @@ def test_ctrl_c_lets_an_extensions_command_tidy_up() -> None:
     assert loads("") == (130, "tidied up\n", "error: stopped\n")
 
 
+def test_ctrl_c_lets_the_librarys_own_commands_tidy_up() -> None:
+    script = """
+import signal, sys
+from open_scheduler import cli
+from open_scheduler.__main__ import run
+def prune(*args):
+    try:
+        signal.raise_signal(signal.SIGINT)
+    finally:
+        print("tidied up")
+cli._prune = prune
+sys.argv = ["open-scheduler", "events", "prune", "--url", "sqlite://"]
+run()
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60, check=False)
+    assert (done.returncode, done.stdout, done.stderr) == (130, "tidied up\n", "error: stopped\n")
+
+
 def test_the_installed_command_loads_nothing_heavy_before_it_takes_ctrl_c() -> None:
     project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
     assert project["scripts"] == {"open-scheduler": "open_scheduler.__main__:run"}

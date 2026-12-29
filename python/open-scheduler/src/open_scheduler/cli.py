@@ -1028,6 +1028,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     plugins = _plugins(parser, values, args.disable)
     from .plugins import PluginError
 
+    ctrl_c_interrupts()
     try:
         if named == "db upgrade":
             return _upgrade(url, plugins)
