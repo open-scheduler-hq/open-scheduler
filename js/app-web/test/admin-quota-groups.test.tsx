@@ -202,6 +202,42 @@ describe('the form of a quota per group', () => {
     expect(sent(fake.requests, 'PATCH', '/api/v1/quotas/q-lab')).toHaveLength(2);
   });
 
+  it('says that there is no group yet and where to make one, as soon as a quota per group is chosen', async () => {
+    const empty = { 'GET /api/app/v1/organization/groups': () => json({ items: [] }) };
+    const fake = api({}, { ...empty, 'GET /api/v1/principals': () => json([]) });
+    renderApp(`${BASE}/new`, fake);
+    const dialog = await opened('New quota');
+    const whose = await within(dialog).findByLabelText('Whose');
+    expect(sent(fake.requests, 'GET', '/api/app/v1/organization/groups')).toHaveLength(0);
+    await choose(whose, 'Each group');
+    const link = await within(dialog).findByRole('link', { name: 'Make one under Groups' });
+    expect(link.getAttribute('href')).toBe('/o/a/admin/groups');
+    expect(link.parentElement?.textContent).toMatch(/^There are no groups yet\./);
+    // Whoever searches all the same reads no other story.
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Groups' }), { target: { value: 'phy' } });
+    await waitFor(() => expect(within(dialog).getAllByText(/There are no groups yet\./)).toHaveLength(2), {
+      timeout: 5000,
+    });
+    expect(within(dialog).queryByText('No group found.')).toBeNull();
+  });
+
+  it('says what a search finds where there are groups, and who makes them to one who can’t', async () => {
+    const list = 'GET /api/app/v1/organization/groups';
+    for (const admin of [true, false]) {
+      const me = { 'GET /api/v1/me': () => json({ user: { id: 'u-alice', groups: [] }, tenant_admin: admin }) };
+      const fake = api({}, { ...me, 'GET /api/v1/principals': () => json([]) });
+      const view = renderApp(`${BASE}/new`, fake);
+      const dialog = await opened('New quota');
+      await choose(await within(dialog).findByLabelText('Whose'), 'Each group');
+      fireEvent.change(within(dialog).getByRole('combobox', { name: 'Groups' }), { target: { value: 'phy' } });
+      const said = admin ? 'No group found.' : 'No group found. An administrator of the organization makes new ones.';
+      expect(await within(dialog).findByText(said, {}, { timeout: 5000 })).toBeTruthy();
+      expect(within(dialog).queryByRole('link', { name: 'Make one under Groups' })).toBeNull();
+      expect(sent(fake.requests, 'GET', list.slice(4)).length > 0, `admin ${admin}`).toBe(admin);
+      view.unmount();
+    }
+  });
+
   it('says that the search for groups failed, not one for people', async () => {
     renderApp(`${BASE}/new`, api({}, { 'GET /api/v1/principals': () => refused(500, 'internal') }));
     const dialog = await opened('New quota');

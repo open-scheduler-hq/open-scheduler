@@ -201,6 +201,7 @@ function QuotaFields(props: {
             hint={t('app.quotas.groupsHint')}
             groups={quota?.group_ids ?? []}
             disabled={disabled}
+            shown={per === 'group'}
           />
         </div>
         <SelectField

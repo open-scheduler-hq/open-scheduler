@@ -13,6 +13,7 @@ import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { quotaOut, sent } from './admin';
 import { choose, chosen, mouse, setTime } from './controls';
 import {
+  ADMIN,
   CATALOGUE,
   EQUIPMENT_STATE,
   EQUIPMENT_WORKSPACE,
@@ -861,6 +862,18 @@ describe('a category’s limit per group', () => {
     save(form);
     expect(await form.findByText('Enter a number of hours greater than 0.')).toBeTruthy();
     expect(writes(api)).toEqual([]);
+  });
+
+  it('says where there is no group yet, and where to make one', async () => {
+    const none = {
+      'GET /api/v1/me': () => json({ user: { id: 'u-alice', groups: [] }, tenant_admin: true, permissions: ADMIN }),
+      'GET /api/v1/principals': () => json([]),
+      'GET /api/app/v1/organization/groups': () => json({ items: [] }),
+    };
+    await open('?category=rt-instrument', world({ more: none }));
+    const form = await limit();
+    const link = await form.findByRole('link', { name: 'Make one under Groups' });
+    expect(link.getAttribute('href')).toBe('/o/a/admin/groups');
   });
 
   it('says that one without groups limits nobody', async () => {
