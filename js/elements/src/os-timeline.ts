@@ -1027,6 +1027,9 @@ export class OsTimeline extends HTMLElement {
       detectCSSCompatibilityIssues: false,
       // A year shows its twelve months and moves by Back and Forward; the rest scroll on (M5 spec §10).
       infiniteScroll: view !== 'year',
+      // Bryntum's own zoom leaves the view the toolbar names; the wheel with Ctrl, and a pinch, are the browser's zoom.
+      zoomOnMouseWheel: false,
+      zoomOnTimeAxisDoubleClick: false,
       // Only a year's days fit the width. Bryntum's fitting also gives the finest snap a pixel: in a workspace that
       // books by the minute, a week's days got 1440 px as soon as the axis was laid out again.
       suppressFit: view !== 'year',

@@ -3190,6 +3190,7 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
   28 December 2026 to 3 January 2027 is "Woche 53, 2026".
 - **Scrolling:** the day, week and month views scroll on without end, and the title follows what's visible. The year
   view doesn't: Back and Forward move by a year, so a read never asks for more than its limit of 400 days.
+- **Zooming** is the browser's: the wheel with Ctrl and a trackpad's pinch do over the timeline what they do elsewhere.
 - **Leaving the year view** for another opens the period of the day the year was opened around (the month shown before,
   the page's `date`, or today after "Today"), if it's in the year shown; else today's, or the year's first.
 - **The attributes** `view` and `date` set where the element starts, and changing either moves it there. The element

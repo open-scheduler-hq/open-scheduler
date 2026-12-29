@@ -498,6 +498,9 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
 - **A scroll to a day lands up to 1.4 px beside it**, and `visibleDateRange` says so: a few minutes before midnight.
   `os-view-change` takes an edge within 2 px of a midnight for that midnight (`midnightNear`), so a page can ask whether
   a day is on screen.
+- **Bryntum zooms by itself**: the wheel with Ctrl (a trackpad's pinch sends the same) and a double press on a head of
+  the axis change the tick's width and the preset, while our toolbar still names the view. Both are off
+  (`zoomOnMouseWheel`, `zoomOnTimeAxisDoubleClick`). The first also kept the wheel from the browser's own zoom.
 - **Fitting also gives each step of `timeResolution` a pixel** (`TimeAxisViewModel.calculateTickSize`): with a
   resolution of a minute, a day is 1,440 px at the next layout. `suppressFit` switches all fitting off, which a week and
   a month want; the year needs its days fitted, so the timeline replaces the model's `calculateTickSize` for it. A drag

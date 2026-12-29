@@ -367,6 +367,29 @@ test('a week’s first and last day are told whole, whichever width its days sha
   }
 });
 
+test('Ctrl and the wheel, a pinch and a double press on a day’s name don’t zoom the timeline its own way', async ({
+  page,
+}) => {
+  await open(page, 'locale=en&view=week&date=2026-12-24');
+  await settles(page);
+  const before = await days(page);
+  const head = page.locator('os-timeline .b-sch-header-row:last-of-type .b-sch-header-time-axis-cell').nth(2);
+  for (const place of [head, axis(page)]) {
+    // As a trackpad's pinch comes. What the timeline leaves alone, the browser takes for its own zoom.
+    const left = await place.evaluate((node) =>
+      node.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true, composed: true }),
+      ),
+    );
+    expect(left).toBe(true);
+    await settles(page);
+    expect(await days(page)).toEqual(before);
+  }
+  await head.dblclick();
+  await settles(page);
+  expect(await days(page)).toEqual(before);
+});
+
 test('a name column made wider or narrower leaves the days it moves beside their week', async ({ page }) => {
   await page.setViewportSize({ width: 2150, height: 800 });
   await dressedFrom(page, WIDE);
