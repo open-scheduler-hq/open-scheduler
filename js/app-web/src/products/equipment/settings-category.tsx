@@ -26,7 +26,6 @@ import { useStored } from '../use-stored';
 import type { EquipmentCategory, Handover } from './data';
 import type { SettingsViewProps } from './settings';
 import { OwnHoursSection } from './settings-own-hours';
-import { PerPersonSection } from './settings-per-person';
 import {
   CategoryLimitsSection,
   categoryLimits,
@@ -34,6 +33,7 @@ import {
   putCategoryLimits,
   qualificationChecked,
 } from './settings-rules';
+import { SharedLimits } from './settings-shared-limits';
 import type { EquipmentTree } from './tree';
 import { BackTo } from './view';
 
@@ -101,7 +101,7 @@ function CategoryView(props: SettingsViewProps & { category: EquipmentCategory }
               saved={saved}
             />
           )}
-          <PerPersonSection workspace={props.workspace} category={category} />
+          <SharedLimits workspace={props.workspace} category={category} />
         </div>
         <Last>
           <OwnHoursSection of={{ category: category.id }} />

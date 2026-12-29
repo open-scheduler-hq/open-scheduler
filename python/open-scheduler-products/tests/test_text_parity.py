@@ -128,6 +128,7 @@ def test_the_modules_tables_are_found() -> None:
     assert {
         "open_scheduler_products.leave.presets._NAMES",
         "open_scheduler_products.planning.product.TEAMS",
+        "open_scheduler_products.equipment.categories.PER_GROUP",
         "open_scheduler_products.equipment.categories.PER_PERSON",
         "open_scheduler_products.equipment.product.SITE",
     } <= paths
