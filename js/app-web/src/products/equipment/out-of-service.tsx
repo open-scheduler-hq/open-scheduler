@@ -3,15 +3,12 @@
  * reopened or an end, in Equipment's zone; how many of an item with several pieces (empty: all that are still in
  * service then); and a note, which everyone who can see the item reads. The plugin's route saves it over the bookings
  * the item has, which stay; the page then lists those that can't take place as booked, as Today at the desk does.
- *
- * Also `DayAndTime`, a day and a time picked in Equipment's zone, which the item's own "Book" uses too.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import FormHelperText from '@mui/material/FormHelperText';
 import Typography from '@mui/material/Typography';
 import type { Booking } from '@open-scheduler/core';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChoiceLine, ChoiceList } from '../../admin/choices';
 import type { ProductsClient } from '../../api/clients';
 import { ApiProblem, unwrap } from '../../api/problems';
@@ -20,12 +17,11 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { MAX_PAGES } from '../../reads/pages';
 import { useClients } from '../../session/session';
-import { DayField, TimeField } from '../../ui/day-field';
 import { FieldGroup, TextAreaField } from '../../ui/field';
-import { useFormState } from '../../ui/form';
 import { FormDialog } from '../../ui/form-dialog';
 import { Notice } from '../../ui/notice';
 import type { EquipmentData } from './data';
+import { DayAndTime } from './day-and-time';
 import { InTheWay as Overlapping } from './desk-rows';
 import { instantOrNull, openingTimes } from './find';
 import { CountField } from './parts';
@@ -42,56 +38,6 @@ export interface OutItem {
 const MAX_NOTE = 2000;
 /** A planned window starts on the hour after now, by default. */
 const HOUR = 60;
-
-/**
- * A day and a time, in Equipment's zone, side by side; `name` is what a refusal names (the form's focus lands on the
- * day), `error` a text of the page's own. What is wrong with the two is said once, under both.
- */
-export function DayAndTime(props: {
-  name: string;
-  dayLabel: string;
-  timeLabel: string;
-  day: string;
-  time: string;
-  /** In minutes. */
-  step: number;
-  error?: string | undefined;
-  /** Neither can be left empty, so neither has a clear button. */
-  required?: boolean;
-  onChange(next: { day: string; time: string }): void;
-}) {
-  const { errors } = useFormState();
-  const id = useId();
-  const error = props.error ?? errors[props.name];
-  const shared = { error, errorId: id, showError: false, required: props.required ?? false };
-  return (
-    <Box
-      data-field={props.name}
-      sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 7fr) minmax(0, 6fr)', gap: 1.5, alignItems: 'start' }}
-    >
-      <DayField
-        {...shared}
-        name={`${props.name}_day`}
-        label={props.dayLabel}
-        value={props.day}
-        onChange={(day) => props.onChange({ day, time: props.time })}
-      />
-      <TimeField
-        {...shared}
-        name={`${props.name}_time`}
-        label={props.timeLabel}
-        step={props.step}
-        value={props.time}
-        onChange={(time) => props.onChange({ day: props.day, time })}
-      />
-      {error && (
-        <FormHelperText id={id} error sx={{ gridColumn: '1 / -1', mt: -1 }}>
-          {error}
-        </FormHelperText>
-      )}
-    </Box>
-  );
-}
 
 /** "Take out of service", its dialog, and after it what it says: done, and the bookings in the way. */
 export function TakeOutOfService(props: { data: EquipmentData; item: OutItem; onTaken(): void }) {

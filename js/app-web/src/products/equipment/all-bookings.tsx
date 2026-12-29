@@ -11,8 +11,9 @@
  *   (plan-actions.ts): the file has the bookings of the items and the period shown; the feed, those of the items shown,
  *   or, while nothing narrows them, all of Equipment's, of items added later too.
  * - Drawing opens Equipment's booking dialog for the item, where the desk says for whom, the times rounded to its
- *   category's step in Equipment's zone; a double click is an hour. In a month an hour is a pixel or two: what is drawn
- *   within a day has its times to pick there. Find & book is the way in without drawing.
+ *   category's step in Equipment's zone; a double click is an hour. In a month an hour is a pixel or two: the days are
+ *   what was drawn, and the times are picked in the dialog, from the first hour the item is free that day, or over
+ *   several days from the first one's opening to the last one's closing. Find & book is the way in without drawing.
  * - A booking opens its details over the page, with one click, a tap or Enter, whoever's it is: there the desk hands it
  *   over and takes it back. An item's name opens the item's.
  */
@@ -22,12 +23,12 @@ import { Timeline } from '@open-scheduler/react';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDay } from '../../admin/numbers';
-import { nextDay } from '../../admin/zoned';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
 import { useBookingChanged } from '../../reads/booking-changed';
 import { useBookingDialog, usePageQuery, useResourceDialog, withChosen } from '../../routing/dialog-address';
+import { useClients } from '../../session/session';
 import { Empty } from '../../ui/empty';
 import { SelectField } from '../../ui/field';
 import { Loaded } from '../../ui/loaded';
@@ -41,6 +42,7 @@ import { BookDialog, InEquipmentZone, type SeriesMade } from './book';
 import { Booked } from './booked';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 import { MAX_NAME, NameField } from './name-field';
+import { daysOf, hourOf } from './open-times';
 import { itemsFeed, type PlanFeed, usePlanActions } from './plan-actions';
 import { PlanBar, Said } from './plan-bar';
 import { PlanButtons } from './plan-buttons';
@@ -110,14 +112,9 @@ interface Asked {
   editTimes: boolean;
 }
 
-/** Whether `[start, end)` is within one day of `zone`, whose midnight may be its end. */
-function withinDay(start: string, end: string, zone: string): boolean {
-  const [from, to] = [localOf(start, zone), localOf(end, zone)];
-  return from.day === to.day || (to.time === '00:00' && to.day === nextDay(from.day));
-}
-
 function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: EquipmentItem[]; today: string }) {
   const { t, tag } = useI18n();
+  const { library } = useClients();
   const { registry } = usePlugins(props.organization);
   const { data, items, today } = props;
   const [search, write] = usePageQuery();
@@ -148,23 +145,40 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
   const details = useBookingDialog();
   const itemDetails = useResourceDialog();
 
+  const opening = useRef(false);
+  /** The days from `first` to `last` are what was drawn in a month: the dialog opens once their times are found. */
+  const openDays = async (item: EquipmentItem, step: number, first: string, last: string) => {
+    if (opening.current) return;
+    opening.current = true;
+    const kind = data.allCategories.find(({ id }) => id === item.categoryId);
+    const calendar = item.calendarId ?? kind?.calendarId ?? null;
+    const asked = { workspace: props.workspace, id: item.id, bookingType: kind?.bookingType, step, calendar };
+    const proposed = await (first === last
+      ? hourOf(library, asked, data.zone, first)
+      : daysOf(library, asked, data.zone, first, last));
+    opening.current = false;
+    setBooking({ item, ...proposed, editTimes: true });
+  };
   const drawn = (event: Drawn) => {
     event.preventDefault();
     const { resources, start, end } = event.detail;
     const item = items.find(({ id }) => id === resources[0]);
     if (!item) return;
     const kind = data.allCategories.find(({ id }) => id === item.categoryId);
-    const times = drawnTimes(start, end, data.zone, kind?.minuteStep ?? 1);
+    const step = kind?.minuteStep ?? 1;
+    const times = drawnTimes(start, end, data.zone, step);
+    const [first, last] = [localOf(times.start, data.zone).day, lastDayOf(times.end, data.zone)];
     const until = item.activeUntil;
     // Find & book doesn't offer them either, though the server would book a retired one (§3.15).
     const refused = kind?.archived
       ? t('app.equipment.all.archivedDrawn', { name: item.name, category: kind.name })
-      : until !== null && until < lastDayOf(times.end, data.zone)
+      : until !== null && until < last
         ? t('app.equipment.all.retiredDrawn', { name: item.name, date: formatDay(until, tag) })
         : null;
     setRefusal(refused);
     if (refused) return;
-    setBooking({ item, ...times, editTimes: view === 'month' && withinDay(times.start, times.end, data.zone) });
+    if (view === 'month') void openDays(item, step, first, last);
+    else setBooking({ item, ...times, editTimes: false });
   };
   const clicked = (event: Opened) => {
     onlyFirstClick();

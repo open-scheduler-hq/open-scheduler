@@ -15,8 +15,9 @@
  *
  * When the dry run says the time is taken and the item has units out of service then (its page's read), so many that
  * what is asked for can't fit, the dialog says it is out of service then, as Find & book's list does, rather than the
- * engine's "already booked". With `editTimes` (Rooms' "Book", the phone's way) the day and the times are picked in it,
- * in Equipment's zone at the category's step; the dry run runs again as they change.
+ * engine's "already booked". With `editTimes` (Rooms' "Book", the phone's way, and what is drawn in a month) the day and
+ * the times are picked in it, over several days a start and an end, in Equipment's zone at the category's step; the dry
+ * run runs again as they change.
  *
  * A time within one day can repeat (`repeat.tsx`): then a series is checked and sent. The dry run says how many times
  * that is and which of them aren't possible; the button then books the others, and never leaves any out unsaid: a
@@ -54,12 +55,13 @@ import { useApi } from '../../api/use-api';
 import { useI18n, WordsProvider } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 import { DayField, TimeField } from '../../ui/day-field';
-import { TextAreaField } from '../../ui/field';
+import { FieldGroup, TextAreaField } from '../../ui/field';
 import { FormDialog } from '../../ui/form-dialog';
 import { Notice } from '../../ui/notice';
 import { type BookingIn, type Check, type DryRun, useCheck, useSeriesCheck, withoutNote } from '../parts/use-check';
 import { instantOf, localOf, movedAlong } from '../times';
 import type { EquipmentCategory, EquipmentData } from './data';
+import { DayAndTime } from './day-and-time';
 import { CountField, ItemPicture, PlaceLine, toneOf } from './parts';
 import { PersonSearch } from './person-search';
 import {
@@ -177,6 +179,17 @@ function instantOrNull(day: string, time: string, zone: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** `[start, end)` as the fields of a start and an end in `zone` hold it. */
+export function timesOf(start: string, end: string, zone: string): Times {
+  const [from, to] = [localOf(start, zone), localOf(end, zone)];
+  return { startDay: from.day, startTime: from.time, endDay: to.day, endTime: to.time };
+}
+
+/** Whether `[start, end)` is within one day of `zone`, whose midnight may be its end. */
+export function withinDay(start: string, end: string, zone: string): boolean {
+  return timesOfDay(dayTimesOf(start, end, zone)).endDay === localOf(end, zone).day;
 }
 
 export function dayTimesOf(start: string, end: string, zone: string): DayTimes {
@@ -457,7 +470,7 @@ export function BookDialog(props: {
   amount: number;
   /** How many of it are free then, when the page knows (Find & book's list): the most "How many" asks for. */
   left?: number;
-  /** The day and the times are picked in the dialog (Rooms' "Book"): `start` and `end` are where they start. */
+  /** The days and times are picked in the dialog (Rooms' "Book", a month's drawing): `start` and `end` come first. */
   editTimes?: boolean;
   /** The note it starts with (Describe it's description). */
   note?: string;
@@ -489,8 +502,10 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   const [note, setNote] = useState(() => (props.note ?? '').slice(0, MAX_NOTE));
   const amount = Number(amountText);
   const amountOk = !several || (Number.isInteger(amount) && amount >= 1);
-  const [times, setTimes] = useState(() => dayTimesOf(props.start, props.end, data.zone));
-  const picked = props.editTimes ? spanOf(timesOfDay(times), data.zone, Date.now()) : null;
+  const [times, setTimes] = useState(() => timesOf(props.start, props.end, data.zone));
+  // Within one day, it has a day and two times; over several, a first and a last day.
+  const [oneDay] = useState(() => withinDay(props.start, props.end, data.zone));
+  const picked = props.editTimes ? spanOf(times, data.zone, Date.now()) : null;
   const start = picked ? picked.start : props.start;
   const end = picked ? picked.end : props.end;
   const timesOk = start !== null && end !== null && !picked?.errors.start && !picked?.errors.end;
@@ -603,8 +618,17 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             look={props.look}
             when={picked ? null : spanText(tag, data.zone, firstSpan.start, firstSpan.end)}
           />
-          {picked && (
+          {picked && oneDay && (
             <DayAndTimes
+              zone={data.zone}
+              step={category.minuteStep}
+              times={{ day: times.startDay, from: times.startTime, to: times.endTime }}
+              errors={picked.errors}
+              onChange={(next) => setTimes(timesOfDay(next))}
+            />
+          )}
+          {picked && !oneDay && (
+            <StartAndEnd
               zone={data.zone}
               step={category.minuteStep}
               times={times}
@@ -721,6 +745,51 @@ export function DayAndTimes(props: {
         onChange={(to) => onChange({ ...times, to })}
       />
     </Box>
+  );
+}
+
+/** A start and an end in `zone`, each a day and a time, for a booking over several days. A new start keeps the length. */
+export function StartAndEnd(props: {
+  zone: string;
+  /** In minutes. */
+  step: number;
+  times: Times;
+  errors: TimeErrors;
+  /** The start stays: a loan that is out has begun. */
+  endOnly?: boolean;
+  onChange(times: Times): void;
+}) {
+  const { t } = useI18n();
+  const { step, times, errors, onChange } = props;
+  return (
+    <FieldGroup name="when" legend={t('app.equipment.book.when')}>
+      <Box sx={{ display: 'grid', gap: 2 }}>
+        {!props.endOnly && (
+          <DayAndTime
+            name="start"
+            dayLabel={t('app.equipment.find.startDay')}
+            timeLabel={t('app.equipment.find.startTime')}
+            day={times.startDay}
+            time={times.startTime}
+            step={step}
+            error={errors.start && t(errors.start)}
+            required
+            onChange={(next) => onChange(startMoved(times, next, props.zone))}
+          />
+        )}
+        <DayAndTime
+          name="end"
+          dayLabel={t('app.equipment.find.endDay')}
+          timeLabel={t('app.equipment.find.endTime')}
+          day={times.endDay}
+          time={times.endTime}
+          step={step}
+          error={errors.end && t(errors.end)}
+          required
+          onChange={(next) => onChange({ ...times, endDay: next.day, endTime: next.time })}
+        />
+      </Box>
+    </FieldGroup>
   );
 }
 

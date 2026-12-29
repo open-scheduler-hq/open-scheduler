@@ -31,7 +31,6 @@ import { Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { nextDay } from '../../admin/zoned';
 import type { Clients } from '../../api/clients';
 import { useI18n } from '../../i18n/provider';
 import { browserStorage, readRemembered, remember } from '../../pages/remembered-view';
@@ -50,12 +49,12 @@ import { Page } from '../../ui/page';
 import { At, FREE_ROOM, Plan } from '../../ui/plan-page';
 import type { BuiltinPageProps } from '../builtin';
 import { barOf, FromBar } from '../parts/from-bar';
-import { instantOf, localOf } from '../times';
+import { localOf } from '../times';
 import { BookDialog, type BookItem, InEquipmentZone, type SeriesMade } from './book';
 import { Booked } from './booked';
 import { ChangeDialog, categoryOf, changeable } from './change';
 import { type EquipmentData, linkedDay, readEquipment, useEquipment } from './data';
-import { firstFree, freeHoursOf, openHoursOf, openingTimes } from './find';
+import { nextHour } from './open-times';
 import { roomsFeed, usePlanActions } from './plan-actions';
 import { PlanBar, Said } from './plan-bar';
 import { PlanButtons } from './plan-buttons';
@@ -254,21 +253,12 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   const bookNow = async () => {
     if (opening.current) return;
     opening.current = true;
-    const later = date > today ? date : null;
-    const open = await openHoursOf(library, room.calendar, data.zone, later);
-    const opens = openingTimes(data.zone, step(room), later, Date.now(), open, true);
+    const { id, calendar } = room;
     const bookingType = categoryOfRoom(room)?.bookingType;
-    const asked = bookingType && { workspace: props.workspace, id: room.id, bookingType, step: step(room) };
-    const free = asked ? await freeHoursOf(library, asked, opens, data.zone, later !== null) : [];
+    const asked = { workspace: props.workspace, id, bookingType, step: step(room), calendar };
+    const hour = await nextHour(library, asked, data.zone, date > today ? date : null);
     opening.current = false;
-    const first = firstFree(free, data.zone, Date.now()) ?? opens;
-    const start = instantOf(first.startDay, first.startTime, data.zone);
-    // The dialog picks one day: an hour past midnight ends at it.
-    const end =
-      first.endDay === first.startDay
-        ? instantOf(first.endDay, first.endTime, data.zone)
-        : instantOf(nextDay(first.startDay), '00:00', data.zone);
-    setBooking({ room, start, end, editTimes: true });
+    setBooking({ room, ...hour, editTimes: true });
   };
   const viewChanged = (event: CustomEvent<Moved>) => {
     const next = followed({ view, date }, event.detail, VIEWS, show === 'timeline' ? data.zone : null);

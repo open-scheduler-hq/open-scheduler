@@ -9,7 +9,6 @@
  * - A booking of several items, or of a series, has more than the form shows, and one that is cancelled, declined or
  *   returned is over: `changeable` says no.
  */
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { type Booking, changedPatch, storedDraft, type Translator } from '@open-scheduler/core';
 import { useState } from 'react';
@@ -19,31 +18,29 @@ import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
 import { stale } from '../../reads/decide';
 import { useClients } from '../../session/session';
-import { FieldGroup, TextAreaField } from '../../ui/field';
+import { TextAreaField } from '../../ui/field';
 import { FormDialog } from '../../ui/form-dialog';
 import { FirstRead } from '../parts/first-read';
 import { ToDetails } from '../parts/to-details';
 import { withoutNote } from '../parts/use-check';
-import { localOf } from '../times';
 import type { ChangeButtonProps } from '../words';
 import {
   type BookItem,
   CheckLines,
   DayAndTimes,
-  dayTimesOf,
   InEquipmentZone,
   MAX_NOTE,
+  StartAndEnd,
   spanOf,
   spanText,
-  startMoved,
-  type Times,
+  timesOf,
   timesOfDay,
   useItemCheck,
   What,
+  withinDay,
   wrongTimes,
 } from './book';
 import { type EquipmentData, useEquipment } from './data';
-import { DayAndTime } from './out-of-service';
 import { CountField } from './parts';
 
 /** Whether there is something to change, and the form can show all of `booking`: one item, on its own. */
@@ -95,15 +92,9 @@ function ChangeForm(props: ChangeProps) {
   const { zone } = data;
   const category = categoryOf(data, booking);
   const out = isOut(booking);
-  const [opened] = useState((): Times => {
-    const [start, end] = [localOf(booking.start, zone), localOf(booking.end, zone)];
-    return { startDay: start.day, startTime: start.time, endDay: end.day, endTime: end.time };
-  });
+  const [opened] = useState(() => timesOf(booking.start, booking.end, zone));
   const [times, setTimes] = useState(opened);
-  const [oneDay] = useState(() => {
-    const day = timesOfDay(dayTimesOf(booking.start, booking.end, zone));
-    return category?.preset === 'room' && !out && day.endDay === opened.endDay;
-  });
+  const [oneDay] = useState(() => category?.preset === 'room' && !out && withinDay(booking.start, booking.end, zone));
   const held = booking.resources[0]?.amount ?? item.capacity;
   const [amountText, setAmountText] = useState(String(held));
   const [note, setNote] = useState(booking.description ?? '');
@@ -168,19 +159,6 @@ function ChangeForm(props: ChangeProps) {
   }
 
   if (!category) return null;
-  const endField = (
-    <DayAndTime
-      name="end"
-      dayLabel={t('app.equipment.find.endDay')}
-      timeLabel={t('app.equipment.find.endTime')}
-      day={times.endDay}
-      time={times.endTime}
-      step={category.minuteStep}
-      error={errors.end && t(errors.end)}
-      required
-      onChange={(next) => setTimes({ ...times, endDay: next.day, endTime: next.time })}
-    />
-  );
   return (
     <FormDialog
       title={t('app.equipment.change.title')}
@@ -211,24 +189,14 @@ function ChangeForm(props: ChangeProps) {
           onChange={(next) => setTimes(timesOfDay(next))}
         />
       ) : (
-        <FieldGroup name="when" legend={t('app.equipment.book.when')}>
-          <Box sx={{ display: 'grid', gap: 2 }}>
-            {!out && (
-              <DayAndTime
-                name="start"
-                dayLabel={t('app.equipment.find.startDay')}
-                timeLabel={t('app.equipment.find.startTime')}
-                day={times.startDay}
-                time={times.startTime}
-                step={category.minuteStep}
-                error={errors.start && t(errors.start)}
-                required
-                onChange={(next) => setTimes(startMoved(times, next, zone))}
-              />
-            )}
-            {endField}
-          </Box>
-        </FieldGroup>
+        <StartAndEnd
+          zone={zone}
+          step={category.minuteStep}
+          times={times}
+          errors={errors}
+          endOnly={out}
+          onChange={setTimes}
+        />
       )}
       {several && (
         <CountField

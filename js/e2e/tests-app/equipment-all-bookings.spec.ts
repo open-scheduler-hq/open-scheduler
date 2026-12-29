@@ -14,11 +14,11 @@ import { expect, test } from './fixtures';
 import { RUNS, tagOf } from './products';
 import { signIn } from './session';
 import { textsOf } from './texts';
-import { barOf, treeRows } from './timeline';
+import { barOf, drawDays, treeRows } from './timeline';
 
 const SHELF = 'Tripod';
 const GROUP = 'Shelf 1';
-const RETIRED = 'Old camera';
+const RETIRED = 'Old hall';
 
 for (const run of RUNS) {
   test.describe(run.title, () => {
@@ -55,7 +55,7 @@ for (const run of RUNS) {
         });
       const loan = await book(shelf, ['09:00', '14:00'], { amount: 2 });
       await book(rooms[0], ['09:00', '10:00'], {});
-      const old = await add(RETIRED, 'instrument', { parent_id: group.id });
+      const old = await add(RETIRED, 'room', { parent_id: group.id });
       await book(old, ['09:00', '14:00'], {});
       await library('PATCH', `/resources/${old.id}`, { active_until: addDays(todayHere(), -1) });
       const broken = { start: `${day}T08:00:00Z`, end: `${day}T18:00:00Z`, note: 'Lens' };
@@ -175,3 +175,93 @@ for (const run of RUNS) {
     });
   });
 }
+
+test('All bookings: drawn in the month, a booking runs from opening to closing; dragged, it asks first', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'chromium', 'a mouse');
+  test.slow();
+  const t = textsOf('en');
+  const alice = await signedIn(PEOPLE.alice);
+  const tag = tagOf('en', info);
+  const { organization, workspace, rooms, add, library } = await shop(alice, `Month ${tag}`, 'en');
+  const names = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  const days = Object.fromEntries(names.map((name) => [name, [{ start: '08:00', end: '18:00' }]]));
+  await library('PUT', `${PLUGIN}/hours`, { weeks: [{ days }] });
+  const shelf = await add(SHELF, 'loan', { capacity: 5 });
+  const guest = person(`Guest-${tag}`);
+  const guestId = await invite(alice, organization, guest);
+  // A day in the middle of next month, so that three days in a row are in it whenever the test runs.
+  const month = addDays(`${todayHere().slice(0, 8)}28`, 4).slice(0, 8);
+  const [first, last] = [`${month}10`, `${month}12`];
+  const at = (instant: string) =>
+    new Intl.DateTimeFormat('sv-SE', { timeZone: ZONE, dateStyle: 'short', timeStyle: 'short' }).format(
+      new Date(instant),
+    );
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/equipment/all?view=month&date=${first}`);
+
+  const dialog = page.getByRole('dialog', { name: t('app.equipment.book.title', { name: SHELF }) });
+  await expect(async () => {
+    await drawDays(page, SHELF, first, last);
+    await expect(dialog).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(dialog.getByRole('status')).toHaveText(t('app.equipment.book.free'));
+  await dialog.getByRole('button', { name: t('app.equipment.book.submit'), exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const found = await every<{ start: string; end: string; resources: { resource_id: string }[] }>(
+    alice,
+    `/bookings?limit=100&workspace_id=${workspace}&from=${first}T00:00:00Z&to=${last}T23:00:00Z`,
+    organization,
+  );
+  const made = found.find((booking) => booking.resources[0]?.resource_id === shelf.id);
+  expect([at(made?.start ?? ''), at(made?.end ?? '')]).toEqual([`${first} 08:00`, `${last} 18:00`]);
+
+  // Someone else's booking, dragged: a question says whose it is and that they will be told, and nothing moves before.
+  const meeting = await library<{ id: string; start: string }>('POST', '/bookings', {
+    booking_type_id: rooms[0].type,
+    start: `${first}T10:00:00Z`,
+    end: `${first}T11:00:00Z`,
+    resources: [{ resource_id: rooms[0].id }],
+    booked_for: guestId,
+    description: 'Team sync',
+  });
+  const start = async () => (await library<{ start: string }>('GET', `/bookings/${meeting.id}`)).start;
+  await page.goto(`/o/${organization}/equipment/all?view=day&date=${first}`);
+  const bar = barOf(page, meeting.id);
+  const question = page.locator('os-timeline dialog.os-dialog');
+  const drag = async () => {
+    await bar.hover();
+    const box = await bar.boundingBox();
+    if (!box) throw new Error('no bar on screen');
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + box.width, y, { steps: 8 }); // an hour
+    await page.mouse.up();
+    await expect(question.getByRole('heading')).toHaveText(t('ui.move_title'));
+  };
+  await drag();
+  await expect(question.locator('.os-dialog-body p')).toHaveText([
+    `${guest.name} · Team sync`,
+    `${guest.name} · ${ROOMS[0]}`,
+    /^Before: /,
+    /^After: /,
+    `${guest.name} will be told.`,
+  ]);
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  expect(await start()).toBe(meeting.start);
+  await drag();
+  const saved = page.waitForResponse((answer) => answer.request().method() === 'PATCH');
+  await page.keyboard.press('Enter');
+  expect((await saved).status()).toBe(200);
+  await expect(question).toHaveCount(0);
+  expect(Date.parse(await start()) - Date.parse(meeting.start)).toBe(3_600_000);
+
+  // The menu cancels, with a word on why; it doesn't delete.
+  await bar.click({ button: 'right' });
+  const entries = page.locator('os-timeline .b-menu-item:visible');
+  await expect(entries.filter({ hasText: t('ui.cancel_booking') })).toBeVisible();
+  await expect(entries.filter({ hasText: /^\s*Delete\s*$/ })).toHaveCount(0);
+});

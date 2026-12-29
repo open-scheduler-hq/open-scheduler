@@ -54,6 +54,7 @@ import { instantOf, localOf } from '../times';
 import { BookDialog, InEquipmentZone, type SeriesMade, spanOf, startMoved, type Times } from './book';
 import { Booked } from './booked';
 import { type EquipmentCategory, type EquipmentData, linkedDay, readEquipment } from './data';
+import { DayAndTime } from './day-and-time';
 import { DeskList, LoanLine } from './desk-rows';
 import {
   firstFree,
@@ -65,7 +66,7 @@ import {
   useWhenPassed,
 } from './find';
 import { shortSpan } from './find-form';
-import { DayAndTime, TakeOutOfService } from './out-of-service';
+import { TakeOutOfService } from './out-of-service';
 import { IconLine, ItemHead } from './parts';
 import { type DeskItem, ReturnLoan, readDeskItems } from './return';
 

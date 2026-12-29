@@ -19,6 +19,9 @@ import {
   isDryRun,
   LOANS,
   MAINTENANCE,
+  RESOURCE_TYPES,
+  ROOMS,
+  weekdays,
 } from './equipment';
 import { ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { type Handler, json } from './fake-api';
@@ -58,6 +61,14 @@ const EVERYTHING = ['r-microscope', 'r-old', 'r-laptop', 'r-ada'];
 const LOANS_ARCHIVED = {
   'GET /api/v1/booking-types': () =>
     onePage(BOOKING_TYPES.map((type) => (type.id === LOANS.id ? { ...type, archived: true } : type))),
+};
+
+/** Everything is open on weekdays, from 07:00 to 19:00. */
+const OPEN = {
+  more: {
+    'GET /api/v1/resource-types': () => onePage(RESOURCE_TYPES.map((type) => ({ ...type, calendar_id: 'c-shop' }))),
+    'GET /api/v1/calendars/{calendar_id}/working-time': weekdays('07:00', '19:00'),
+  },
 };
 
 function world(options: { held?: string[]; language?: 'en' | 'de'; more?: Record<string, Handler> } = {}) {
@@ -335,13 +346,109 @@ describe('a time drawn on an item’s row', () => {
     expect(screen.getByText(/^Booked: Laptop\./)).toBeTruthy();
   });
 
-  it('has its day and times to pick in a month, where an hour is a pixel or two', async () => {
-    renderApp(`${PAGE}?view=month`, world());
+  it('is what was drawn in a day and a week: there the hours are wide enough to hit', async () => {
+    renderApp(`${PAGE}?view=week`, world(OPEN));
     await timeline();
-    draw('r-ada', '2027-03-22T09:00:00Z', '2027-03-22T09:00:00Z');
+    draw('r-ada', '2027-03-22T09:07:00Z', '2027-03-22T10:20:00Z');
     const dialog = within(await screen.findByRole('dialog'));
-    expect((dialog.getByLabelText('Day') as HTMLInputElement).value).toBe('2027-03-22');
-    expect((dialog.getByLabelText('From') as HTMLInputElement).value).toBe('10:00');
+    expect(dialog.queryByLabelText('Day')).toBeNull();
+    expect(dialog.getByText('Mar 22, 2027, 10:00 – 11:30 AM')).toBeTruthy();
+  });
+});
+
+describe('a time drawn in the month, where an hour is a pixel or two', () => {
+  /** The fields of the dialog that opens, by their labels; the page goes again. */
+  async function proposed(
+    options: Parameters<typeof world>[0],
+    drawn: [resource: string, start: string, end: string],
+  ): Promise<Record<string, string>> {
+    const view = renderApp(`${PAGE}?view=month`, world(options));
+    await timeline();
+    draw(...drawn);
+    const dialog = await screen.findByRole('dialog');
+    const labels = ['Day', 'From', 'To', 'Start day', 'Start time', 'End day', 'End time'];
+    const fields = labels.flatMap((label): [string, string][] => {
+      const field = within(dialog).queryByLabelText<HTMLInputElement>(label);
+      return field ? [[label, field.value]] : [];
+    });
+    view.unmount();
+    return Object.fromEntries(fields);
+  }
+  const hour = (Day: string, From: string, To: string) => ({ Day, From, To });
+  const days = (start: [string, string], end: [string, string]) => ({
+    'Start day': start[0],
+    'Start time': start[1],
+    'End day': end[0],
+    'End time': end[1],
+  });
+
+  it('within a day opens with the first hour the item is free that day', async () => {
+    const asked: string[] = [];
+    const free: Handler = ({ query }) => {
+      asked.push(['resource_id', 'booking_type_id', 'from', 'to', 'step'].map((name) => query.get(name)).join(' '));
+      return json({ slots: [{ start: '2027-03-22T13:15:00Z', end: '2027-03-22T14:15:00Z' }], cut: true, refused: [] });
+    };
+    const options = { more: { ...OPEN.more, 'GET /api/v1/availability/free': free } };
+    // Drawn around midnight and noon, wherever the pixels are.
+    for (const span of [
+      ['2027-03-21T23:10:00Z', '2027-03-22T04:00:00Z'],
+      ['2027-03-22T11:00:00Z', '2027-03-22T11:00:00Z'],
+      ['2027-03-21T23:00:00Z', '2027-03-22T23:00:00Z'],
+    ] as const) {
+      expect(await proposed(options, ['r-ada', ...span])).toEqual(hour('2027-03-22', '14:15', '15:15'));
+    }
+    const all = `r-ada ${ROOMS.id} 2027-03-22T06:00:00.000Z 2027-03-22T23:00:00.000Z PT15M`;
+    expect(asked).toEqual([all, all, all]);
+  });
+
+  it('within a day stays on that day, also where nothing is free or open then', async () => {
+    // Nothing is free: the time it opens. Closed on Saturday: at nine. Today, closed already: the next step from now.
+    expect(await proposed(OPEN, ['r-ada', '2027-03-22T09:00:00Z', '2027-03-22T09:00:00Z'])).toEqual(
+      hour('2027-03-22', '07:00', '08:00'),
+    );
+    expect(await proposed(OPEN, ['r-ada', '2027-03-27T09:00:00Z', '2027-03-27T09:00:00Z'])).toEqual(
+      hour('2027-03-27', '09:00', '10:00'),
+    );
+    vi.setSystemTime(new Date('2027-03-15T19:07:00Z'));
+    expect(await proposed(OPEN, ['r-ada', '2027-03-15T09:00:00Z', '2027-03-15T09:00:00Z'])).toEqual(
+      hour('2027-03-15', '20:15', '21:15'),
+    );
+  });
+
+  it('over several days keeps the days: from the first one’s opening to the last one’s closing', async () => {
+    const drawn = ['r-laptop', '2027-03-21T23:00:00Z', '2027-03-23T23:00:00Z'] as const; // Monday and Tuesday
+    expect(await proposed(OPEN, [...drawn])).toEqual(days(['2027-03-22', '07:00'], ['2027-03-23', '19:00']));
+    const within = ['r-laptop', '2027-03-22T15:20:00Z', '2027-03-24T02:40:00Z'] as const;
+    expect(await proposed(OPEN, [...within])).toEqual(days(['2027-03-22', '07:00'], ['2027-03-24', '19:00']));
+  });
+
+  it('over several days takes a whole day where it is closed, or open at any time, and from now on today', async () => {
+    // From Friday to Saturday, when it's closed.
+    expect(await proposed(OPEN, ['r-laptop', '2027-03-25T23:00:00Z', '2027-03-27T10:00:00Z'])).toEqual(
+      days(['2027-03-26', '07:00'], ['2027-03-28', '00:00']),
+    );
+    expect(await proposed({}, ['r-laptop', '2027-03-22T09:00:00Z', '2027-03-23T10:00:00Z'])).toEqual(
+      days(['2027-03-22', '00:00'], ['2027-03-24', '00:00']),
+    );
+    expect(await proposed(OPEN, ['r-laptop', '2027-03-15T06:00:00Z', '2027-03-16T10:00:00Z'])).toEqual(
+      days(['2027-03-15', '10:30'], ['2027-03-16', '19:00']),
+    );
+  });
+
+  it('over several days can be set to other times, and is booked at them', async () => {
+    const api = world(OPEN);
+    renderApp(`${PAGE}?view=month`, api);
+    await timeline();
+    draw('r-laptop', '2027-03-21T23:00:00Z', '2027-03-24T10:00:00Z');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Book Laptop' }));
+    fireEvent.change(dialog.getByLabelText('Start time'), { target: { value: '09:30' } });
+    fireEvent.change(dialog.getByLabelText('End time'), { target: { value: '12:00' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Book' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const [sent] = api.requests.filter(
+      (request) => request.method === 'POST' && request.path === '/api/v1/bookings' && !isDryRun(request),
+    );
+    expect(sent?.body).toMatchObject({ start: '2027-03-22T08:30:00.000Z', end: '2027-03-24T11:00:00.000Z' });
   });
 });
 
