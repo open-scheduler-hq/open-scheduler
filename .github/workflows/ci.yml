@@ -247,7 +247,7 @@ jobs:
         run: |
           (cd js && pnpm install --frozen-lockfile)
           (cd examples/fastapi && uv sync)
-          (cd js/e2e && pnpm exec playwright install --with-deps chromium firefox webkit)
+          (cd js/e2e && ../../scripts/install_browsers.sh chromium firefox webkit)
       - name: Build <os-timeline>
         working-directory: js
         run: pnpm build
@@ -316,7 +316,7 @@ jobs:
         run: |
           (cd js && pnpm install --frozen-lockfile)
           (cd python && uv sync)
-          (cd js/e2e && pnpm exec playwright install --with-deps ${{ matrix.install }})
+          (cd js/e2e && ../../scripts/install_browsers.sh ${{ matrix.install }})
       - name: Build the web app
         run: just app-web
       - name: The app's wheel carries the web app
@@ -462,7 +462,7 @@ jobs:
         run: |
           (cd js && pnpm install --frozen-lockfile)
           (cd python && uv sync)
-          (cd js/e2e && pnpm exec playwright install --with-deps chromium)
+          (cd js/e2e && ../../scripts/install_browsers.sh chromium)
       - name: Build the elements' bundle
         working-directory: js
         run: pnpm build
@@ -520,7 +520,7 @@ jobs:
       - name: Install
         run: |
           (cd js && pnpm install --frozen-lockfile)
-          (cd js/e2e && pnpm exec playwright install --with-deps chromium)
+          (cd js/e2e && ../../scripts/install_browsers.sh chromium)
       - name: Playwright against the example and the engine (both images built by compose)
         working-directory: js/e2e
         run: pnpm exec playwright test -c playwright.service.config.ts
