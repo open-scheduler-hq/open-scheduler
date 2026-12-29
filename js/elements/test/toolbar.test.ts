@@ -251,6 +251,31 @@ describe('Toolbar', () => {
       toolbar.narrow = true;
       expect(bar().classList.contains('os-toolbar-open')).toBe(false);
     });
+
+    it('hands the focus over as it widens, from the ⋯ button that goes to the first of what its menu held', () => {
+      const { today } = narrowToolbar();
+      more().focus();
+      toolbar.narrow = false;
+      expect(root.activeElement).toBe(today);
+    });
+
+    it('hands the focus over as it narrows, from what goes into the menu to the ⋯ button', () => {
+      const { filter } = narrowToolbar();
+      toolbar.narrow = false;
+      filter.focus();
+      toolbar.narrow = true;
+      expect(root.activeElement).toBe(more());
+    });
+
+    it('takes no focus that isn’t in the row', () => {
+      narrowToolbar();
+      const elsewhere = document.createElement('button');
+      document.body.append(elsewhere);
+      elsewhere.focus();
+      toolbar.narrow = false;
+      expect(document.activeElement).toBe(elsewhere);
+      elsewhere.remove();
+    });
   });
 
   describe('too wide for its row', () => {
@@ -447,6 +472,19 @@ describe('Toolbar', () => {
       expect(root.activeElement).toBe(more());
       toolbar.narrow = false;
       expect(more()).not.toBeNull();
+      expect(root.activeElement).toBe(more());
+    });
+
+    it('hands the focus over between the ⋯ button and what it folds, as the row gets room and loses it', () => {
+      room = 450;
+      const { items } = wideToolbar();
+      more()?.focus();
+      room = 600;
+      toolbar.render(items, 'Actions', 'More');
+      expect(more()).toBeNull();
+      expect(root.activeElement?.textContent).toBe('Expand'); // the first that came out of the menu
+      room = 450;
+      toolbar.render(items, 'Actions', 'More');
       expect(root.activeElement).toBe(more());
     });
 

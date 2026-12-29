@@ -105,26 +105,23 @@ export class Toolbar {
   /** Narrow, the row folds into the "⋯" menu but for what stays; a change either way closes the menu. */
   set narrow(narrow: boolean) {
     if (narrow === this.#narrow) return;
-    const root = this.#bar.getRootNode() as ShadowRoot;
-    const focused = root.activeElement;
-    this.#narrow = narrow;
-    this.#close();
-    if (narrow) {
-      this.#bar.prepend(this.#moreButton());
-      const kept = [...this.#controls.querySelectorAll<HTMLElement>('[data-keep]')];
-      this.#home = kept[0]?.parentElement ?? null;
-      this.#kept.append(...kept);
-      if (kept.length > 0) this.#bar.prepend(this.#kept);
-    } else {
-      this.#home?.prepend(...this.#kept.children);
-      this.#kept.remove();
-    }
-    this.#bar.classList.toggle('os-toolbar-narrow', narrow);
-    if (this.#more) this.#more.hidden = !narrow;
-    this.#fit();
-    // What was moved lost it: the "⋯" button to the row's other end, what stays into the row or back.
-    if (focused instanceof HTMLElement && this.#bar.contains(focused) && root.activeElement !== focused)
-      focused.focus();
+    this.#keepingFocus(() => {
+      this.#narrow = narrow;
+      this.#close();
+      if (narrow) {
+        this.#bar.prepend(this.#moreButton());
+        const kept = [...this.#controls.querySelectorAll<HTMLElement>('[data-keep]')];
+        this.#home = kept[0]?.parentElement ?? null;
+        this.#kept.append(...kept);
+        if (kept.length > 0) this.#bar.prepend(this.#kept);
+      } else {
+        this.#home?.prepend(...this.#kept.children);
+        this.#kept.remove();
+      }
+      this.#bar.classList.toggle('os-toolbar-narrow', narrow);
+      if (this.#more) this.#more.hidden = !narrow;
+      this.#fit();
+    });
   }
 
   get narrow(): boolean {
@@ -167,6 +164,10 @@ export class Toolbar {
    * meanwhile, and isn't counted: hidden for a moment, it would lose the focus.
    */
   #fit(): void {
+    this.#keepingFocus(() => this.#fold());
+  }
+
+  #fold(): void {
     const marked = [...this.#controls.querySelectorAll<HTMLElement>('[data-fold]')];
     for (const element of [this.#actions, ...marked]) element.classList.remove('os-folded');
     this.#bar.classList.remove('os-toolbar-tight');
@@ -199,6 +200,34 @@ export class Toolbar {
     this.#bar.classList.toggle('os-toolbar-folds', folded.length > 0);
     if (changed) this.#close();
     this.#placeMenu();
+  }
+
+  /**
+   * Runs `change`, which may move what has the focus or take it out of the row, and keeps the focus: on the same
+   * control where it still shows, on the "⋯" button where that now holds it, and where the "⋯" button is gone, on the
+   * first of what came out of its menu.
+   */
+  #keepingFocus(change: () => void): void {
+    const root = this.#bar.getRootNode() as ShadowRoot;
+    const focused = root.activeElement;
+    const had = focused instanceof HTMLElement && this.#shows(focused);
+    const held = had ? this.#held() : [];
+    change();
+    if (!had) return;
+    const next = [focused, this.#more, ...held].find((element) => element && this.#shows(element));
+    if (next && next !== root.activeElement) next.focus();
+  }
+
+  /** What the "⋯" button's menu holds: when narrow all but what stays in the row, else what is folded. */
+  #held(): HTMLElement[] {
+    const controls = [...this.#menu.querySelectorAll<HTMLElement>(':is(button, input, select):not(:disabled)')];
+    return this.#narrow ? controls : controls.filter((control) => control.closest('.os-folded'));
+  }
+
+  /** Whether a control stands in the row, or in the open menu. */
+  #shows(control: HTMLElement): boolean {
+    if (!this.#bar.contains(control) || control.closest('[hidden], .os-folded')) return false;
+    return !this.#narrow || this.#open !== undefined || !this.#menu.contains(control);
   }
 
   /**

@@ -386,6 +386,35 @@ test('done-when 17: a timeline in a 500 px column of a wide page is narrow, and 
   await expect(control(page, 'view')).toBeHidden();
 });
 
+test('the focus on ⋯ goes to a control that was in its menu as the timeline widens, and back to ⋯ as it narrows', async ({
+  page,
+}) => {
+  await open(page, THIS_WEEK);
+  const timeline = page.locator('os-timeline');
+  const wide = (width: string) =>
+    timeline.evaluate((element, size) => {
+      element.style.flex = size ? 'none' : '';
+      element.style.width = size;
+    }, width);
+  /** The toolbar's control with the focus, by its name; '⋯' for that button, null when none has it. */
+  const focused = () =>
+    timeline.evaluate((element) => {
+      const active = element.shadowRoot?.activeElement;
+      return active?.closest('.os-toolbar') ? active.getAttribute('name') || active.textContent : null;
+    });
+  await wide('500px');
+  await more(page).focus();
+  await wide('');
+  await expect(more(page)).toBeHidden();
+  await expect.poll(focused).not.toBeNull();
+  const name = await focused();
+  expect(name).not.toBe('⋯');
+  await expect(control(page, String(name))).toBeVisible();
+  await wide('500px');
+  await expect(control(page, String(name))).toBeHidden();
+  await expect.poll(focused).toBe('⋯');
+});
+
 test('done-when 17: the year view stays when the timeline narrows', async ({ page }) => {
   await open(page, 'locale=en&view=year&date=2026-12-14');
   await page.locator('os-timeline').evaluate((element) => {
