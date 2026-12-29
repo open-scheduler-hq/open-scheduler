@@ -15,7 +15,7 @@ from starlette.applications import Starlette
 
 from open_scheduler.plugins import PluginError
 from open_scheduler.server import DatabaseNotReady
-from open_scheduler.server.serve import GRACE_S
+from open_scheduler.server.serve import GRACE_S, KEEP_ALIVE_S
 from open_scheduler.stopping import stops_raise
 
 from . import __version__
@@ -103,6 +103,7 @@ def serve(settings: AppSettings) -> int:
             proxy_headers=True,
             forwarded_allow_ips=list(engine.forwarded_allow_ips),
             lifespan="on",
+            timeout_keep_alive=KEEP_ALIVE_S,
             timeout_graceful_shutdown=GRACE_S,
             server_header=False,
         )

@@ -22,11 +22,14 @@ from .settings import EngineSettings, masked_url
 if TYPE_CHECKING:
     from ..identity import JwtSettings, KeyRing
 
-__all__ = ["GRACE_S", "serve"]
+__all__ = ["GRACE_S", "KEEP_ALIVE_S", "serve"]
 
 _log = logging.getLogger("open_scheduler.server")
 
 GRACE_S: Final = 30  # for the requests still running at a stop, then for the worker's jobs
+# How long a quiet connection stays open: longer than a proxy in front keeps its own (Caddy's 2 minutes are the most of
+# the common ones). A proxy that sends a request just as the server hangs up answers it with 502.
+KEEP_ALIVE_S: Final = 130
 _FORMAT: Final = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _KEYS: Final = {
     "pem": "public keys",
@@ -111,6 +114,7 @@ def serve(
             forwarded_allow_ips=list(settings.forwarded_allow_ips),
             root_path="" if settings.public_url else settings.root_path,  # the public URL's middleware sets it
             lifespan="on",
+            timeout_keep_alive=KEEP_ALIVE_S,
             timeout_graceful_shutdown=GRACE_S,
             server_header=False,
         )

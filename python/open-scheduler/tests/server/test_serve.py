@@ -1,6 +1,7 @@
 """`open-scheduler serve` (M6 spec §3.1): the real command in a
 subprocess, on a free port, with the test key pair and SQLite in `tmp_path`."""
 
+import http.client
 import json
 import os
 import queue
@@ -214,6 +215,23 @@ def test_a_stop_ends_open_streams_with_restart_at_once(
     assert json.loads(lines[-1].removeprefix("data: ")) == {"reason": "closing"}
     assert running.process.wait(5) == 0
     assert "Traceback" not in running.text
+
+
+def test_a_connection_a_proxy_keeps_is_still_there_after_a_pause(
+    minimal: dict[str, str], engines: list[Engine]
+) -> None:
+    running = Engine(environment(minimal, free_port()))
+    engines.append(running)
+    running.ready()
+    kept = http.client.HTTPConnection("127.0.0.1", running.port, timeout=5)
+    kept.connect()
+    kept.auto_open = 0  # it would open another one quietly
+    for pause in (0, 5.5):  # uvicorn's own limit is 5 seconds
+        time.sleep(pause)
+        kept.request("GET", "/healthz")
+        assert kept.getresponse().read()
+    assert running.stop() == 0  # and it doesn't hold up a stop
+    kept.close()
 
 
 def test_the_access_log_is_off_and_never_holds_a_feeds_secret(

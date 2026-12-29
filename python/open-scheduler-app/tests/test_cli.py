@@ -2,6 +2,7 @@
 command line with the app's entry point installed: every command reads the environment `serve` reads; only `app
 serve` and `app migrate` create anything."""
 
+import http.client
 import io
 import os
 import re
@@ -553,7 +554,7 @@ def free_port() -> int:
         return int(probe.getsockname()[1])
 
 
-def test_serve_starts_logs_the_setup_code_and_stops_on_sigterm(tmp_path: Path) -> None:
+def test_serve_logs_the_setup_code_keeps_a_proxys_connection_and_stops_on_sigterm(tmp_path: Path) -> None:
     port = free_port()
     command = Path(sys.executable).parent / "open-scheduler"
     env = {name: value for name, value in os.environ.items() if not name.startswith("OPEN_SCHEDULER_")}
@@ -572,6 +573,13 @@ def test_serve_starts_logs_the_setup_code_and_stops_on_sigterm(tmp_path: Path) -
                 except (urllib.error.URLError, ConnectionError, TimeoutError):
                     time.sleep(0.2)
             assert ready, log.read_text()
+            kept = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            kept.connect()
+            kept.auto_open = 0  # it would open another one quietly
+            for pause in (0, 5.5):  # uvicorn's own limit is 5 seconds
+                time.sleep(pause)
+                kept.request("GET", "/readyz")
+                assert kept.getresponse().read()
             process.send_signal(signal.SIGTERM)
             assert process.wait(timeout=40) == 0, log.read_text()
         finally:
