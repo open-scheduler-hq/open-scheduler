@@ -110,11 +110,19 @@ export function missingOptions(checked: Checked, type: ResourceTypeOut): Map<str
   return missing;
 }
 
+/** The marks that begin a file saved as UTF-16, "Unicode" to some programs, by their first two bytes. */
+const UTF_16: ReadonlyMap<number, string> = new Map([
+  [0xfffe, 'utf-16le'],
+  [0xfeff, 'utf-16be'],
+]);
+
 /**
- * A file's text: UTF-8 when it is that, else Windows-1252, what Excel's plain "CSV" is in Western Europe (`legacy`),
- * so "Müller" isn't imported as "M�ller".
+ * A file's text: UTF-16 when it begins with its mark; UTF-8 when it is that; else Windows-1252, what Excel's plain
+ * "CSV" is in Western Europe (`legacy`), so "Müller" isn't imported as "M�ller".
  */
 export function decoded(bytes: ArrayBuffer): { text: string; legacy: boolean } {
+  const marked = bytes.byteLength < 2 ? undefined : UTF_16.get(new DataView(bytes).getUint16(0));
+  if (marked) return { text: new TextDecoder(marked).decode(bytes), legacy: false };
   try {
     return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), legacy: false };
   } catch {

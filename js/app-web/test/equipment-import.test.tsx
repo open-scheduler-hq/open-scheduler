@@ -345,6 +345,23 @@ describe('importing a category’s items', () => {
     expect(file?.header).toEqual(['external_id', 'name', 'capacity', 'field.weight', 'description']);
     expect(file?.rows[0]?.slice(1)).toEqual(['Cable; long', '2', '2,5', 'Say "hi"']);
     expect(await screen.findByText('New, at the top level')).toBeTruthy();
+    expect(screen.getByText(/^1 row has no ID and gets a new one\. Importing the same file again/)).toBeTruthy();
+  });
+
+  it.each([
+    ['little', [0xff, 0xfe]],
+    ['big', [0xfe, 0xff]],
+  ] as const)('reads a file saved as UTF-16 with its mark, %s end first', async (end, mark) => {
+    const api = world();
+    renderApp(IMPORT_PAGE, api);
+    const units = Array.from('Name;Description\nKühler;für 5 °C – kalt\n', (character) => character.charCodeAt(0));
+    const bytes = units.flatMap((unit) => (end === 'little' ? [unit & 255, unit >> 8] : [unit >> 8, unit & 255]));
+    await choose(new Uint8Array([...mark, ...bytes]));
+    await screen.findByRole('combobox', { name: 'Name' });
+    expect(screen.queryByText(/isn’t UTF-8/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(1));
+    expect(readCsv(sent(api)[0]?.csv ?? '')?.rows[0]?.slice(1)).toEqual(['Kühler', 'für 5 °C – kalt']);
   });
 
   it('never sends a column it can’t match, nor one left out', async () => {
