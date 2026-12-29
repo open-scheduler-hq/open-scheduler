@@ -1,0 +1,601 @@
+"""What visitors ask for through a booking link (M10 spec §6.5): asking, confirming the address, the visitor's own page,
+cancelling and forgetting; and who may read a visitor's name. The row of a visit is the only place their name, email and
+note are kept.
+
+**The session here is the plugin's own, so no permission stops it.** The booking's status is set in `_book` alone:
+`requested`, unless neither the link nor the category asks for approval and the address was confirmed; no rule is ever
+overridden. What the engine refuses comes back as the codes of `shown.plain_issue`."""
+
+import uuid
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Annotated, Final, Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic_core import PydanticCustomError
+from sqlalchemy import ColumnElement, func, select
+
+from open_scheduler.engine import ACTIVE_STATUSES
+from open_scheduler.errors import (
+    Conflict,
+    Forbidden,
+    InvalidState,
+    NotFound,
+    SchedulerError,
+    TooManyRequests,
+    ValidationFailed,
+)
+from open_scheduler.hooks import guest_user_id
+from open_scheduler.plugins import queue
+from open_scheduler.schemas import AllocationIn, Amount, BookingIn, BookingOut, FreeIssueOut
+from open_scheduler.secrets import SecretStore
+from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.storage.tenant import OSSession
+
+from ...models import BookingLinkRow, VisitRow
+from ..categories import EQUIPMENT
+from .codes import LinkGone, Opened, VisitGone, address, drop_codes, give_code, read_code
+from .links import lock_links, waiting_of
+from .shown import PLUGIN, TAKEN, Usable, check_times, places, plain_issue, problems, usable_link
+
+__all__ = [
+    "CONFIRM",
+    "AskIn",
+    "Asked",
+    "VisitShown",
+    "VisitorOut",
+    "ask",
+    "booking_of",
+    "cancel",
+    "confirm",
+    "forget",
+    "forget_by_admin",
+    "kept_until",
+    "show_visit",
+    "visitors_of",
+    "wipe",
+]
+
+CONFIRM: Final = "products.visit_confirm"  # the job that emails the address to confirm
+LINK_ASKS: Final = 30  # an hour, through one link
+LINK_WAITING: Final = 20  # requests of one link that wait for an approver
+CLIENT_ASKS: Final = 10  # an hour, from one client
+ADDRESS_EMAILS: Final = 3  # an hour, to one address
+ADDRESS_AHEAD: Final = 5  # bookings not over yet, for one address
+HOUR: Final = timedelta(hours=1)
+UNCONFIRMED: Final = timedelta(hours=24)
+KEPT: Final = timedelta(days=30)  # after the booking ends
+OUTAGE: Final = "products.equipment_outage"
+CATALOGUE: Final = "products.equipment_catalogue"
+
+
+# --- refusals ---------------------------------------------------------------------------------------------------------
+
+
+class NotFree(SchedulerError):
+    """Somebody was faster, or the time was never free: the one answer for whatever is in the way."""
+
+    status = 409
+    default_code = "products.visit_taken"
+
+    def __init__(self) -> None:
+        super().__init__("the item isn't free at that time")
+
+
+class NotBookable(SchedulerError):
+    """The rules refuse the time: `params.issues` has their codes, with their limits."""
+
+    status = 409
+    default_code = "products.visit_refused"
+
+    def __init__(self, issues: Sequence[FreeIssueOut]) -> None:
+        super().__init__(
+            "the item can't be booked at that time",
+            params={"issues": [issue.model_dump(mode="json") for issue in issues]},
+        )
+
+
+class TooManyAsks(TooManyRequests):
+    """`params.of`: `link`, asked through too often within the hour; `waiting`, too many of its requests wait for an
+    approver; or `client`, too many asks from there. An address's own limit is never told here."""
+
+    default_code = "products.visit_too_many"
+
+    def __init__(self, of: Literal["link", "waiting", "client"]) -> None:
+        super().__init__("too many requests: try again later", params={"of": of})
+
+
+class TooManyAhead(SchedulerError):
+    """Told to somebody who has the code sent to the address, never to who only typed it."""
+
+    status = 409
+    default_code = "products.visit_ahead"
+
+    def __init__(self) -> None:
+        super().__init__("this address has as many bookings ahead as it may", params={"max": ADDRESS_AHEAD})
+
+
+class StillOut(SchedulerError):
+    """A loan that was handed out: it isn't cancelled, and its person isn't forgotten, before it's back."""
+
+    status = 409
+    default_code = "products.visit_out"
+
+    def __init__(self) -> None:
+        super().__init__("the item was handed out and isn't back yet")
+
+
+class NothingAhead(SchedulerError):
+    status = 409
+    default_code = "products.visit_over"
+
+    def __init__(self) -> None:
+        super().__init__("the booking is over, or was cancelled or declined already")
+
+
+@contextmanager
+def _plainly() -> Generator[None]:
+    """The engine's refusals in a visitor's words: nothing of the bookings, people or fields they name."""
+    try:
+        yield
+    except Conflict:
+        raise NotFree from None
+    except ValidationFailed as refused:
+        raise _refusal([plain_issue(issue.code, dict(issue.params)) for issue in refused.issues]) from None
+    except (Forbidden, InvalidState):
+        raise NotBookable([]) from None
+
+
+def _refusal(issues: Sequence[FreeIssueOut]) -> SchedulerError:
+    taken = NotFree.default_code
+    others = [issue for issue in issues if issue.code != taken and issue.code not in TAKEN]
+    return NotBookable(others) if others or not issues else NotFree()
+
+
+# --- asking -----------------------------------------------------------------------------------------------------------
+
+
+def _one_line(value: str) -> str:
+    if not value.isprintable():
+        raise PydanticCustomError("value.invalid", "text on one line only", {"reason": "control_character"})
+    return value
+
+
+def _an_email(value: str) -> str:
+    """An address as people write them: what stands before the @ and a domain with a dot, none of them odd enough to add
+    a second recipient or a header."""
+    local, at, domain = value.rpartition("@")
+    odd = any(c.isspace() or not c.isprintable() or c in '<>()[]\\,;:"@' for c in local + domain)
+    dots = "." in domain and all(domain.split("."))
+    if not at or not local or len(local) > 64 or odd or not dots:
+        raise PydanticCustomError("value.invalid", "not an email address", {"reason": "not_an_email"})
+    return value
+
+
+class AskIn(BaseModel):
+    """`amount`: how many of the item's units; null: the category's default. `locale`: the page's language, which the
+    emails are in."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    link: Annotated[str, Field(min_length=1, max_length=64)]
+    item_id: uuid.UUID
+    start: AwareDatetime
+    end: AwareDatetime
+    amount: Annotated[Decimal | None, Field(gt=0, max_digits=12, decimal_places=4)] = None
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
+    note: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=1000)] = None
+    locale: Literal["en", "de"] = "en"
+
+    _name = field_validator("name")(_one_line)
+    _email = field_validator("email")(_an_email)
+
+    @field_validator("note")
+    @classmethod
+    def _no_nul(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise PydanticCustomError("value.invalid", "text can't contain NUL characters", {"reason": "nul_character"})
+        return value or None
+
+
+class Asked(BaseModel):
+    """`next`: `email`, a link went to the address, or `visit`, the booking was asked for and `visit` is its page's
+    address, below the host's: without email the only way back to it. The first says nothing of the address: not whether
+    it's known, has bookings or was sent too many emails."""
+
+    next: Literal["email", "visit"]
+    visit: str | None = None
+
+
+def _key(email: str) -> str:
+    return email.strip().casefold()
+
+
+def _store(session: SchedulerSession) -> SecretStore:
+    if session.secrets is None:  # no link can have been made without one
+        raise LinkGone
+    return session.secrets
+
+
+def _count(s: OSSession, *where: ColumnElement[bool]) -> int:
+    return s.scalar(select(func.count()).select_from(VisitRow).where(*where)) or 0
+
+
+def _refuse_too_many(s: OSSession, link_id: uuid.UUID, client: str, now: datetime) -> None:
+    recent = VisitRow.created_at > now - HOUR
+    if _count(s, VisitRow.link_id == link_id, recent) >= LINK_ASKS:
+        raise TooManyAsks("link")
+    if waiting_of(s, [link_id]).get(link_id, 0) >= LINK_WAITING:
+        raise TooManyAsks("waiting")
+    if _count(s, VisitRow.client == client, recent) >= CLIENT_ASKS:
+        raise TooManyAsks("client")
+
+
+def ask(scheduler: Scheduler, opened: Opened, data: AskIn, *, client: str, by_email: bool) -> Asked:
+    """Keep what the visitor asks for. With email (`by_email`) nothing is booked or held until they open the link sent
+    to the address and confirm; without, it's requested at once, and always needs an approver."""
+    with scheduler.plugin_session(opened.tenant_id, PLUGIN) as session:
+        now = session.now()
+        usable = usable_link(session, opened.row_id)
+        check_times(usable, data.start, data.end, now)  # 422 at its field, unlike what the engine refuses
+        with _plainly():
+            return _keep(session, opened.row_id, usable, data, client=client, by_email=by_email, now=now)
+
+
+def _keep(
+    session: SchedulerSession,
+    link_id: uuid.UUID,
+    usable: Usable,
+    data: AskIn,
+    *,
+    client: str,
+    by_email: bool,
+    now: datetime,
+) -> Asked:
+    with session.read() as s:  # most refusals need no turn
+        _refuse_too_many(s, link_id, client, now)
+    _refuse(session, usable, data.item_id, data.start, data.end, data.amount)
+    with session.write() as s:
+        lock_links(s)
+        _refuse_too_many(s, link_id, client, now)
+        key = _key(data.email)
+        sent = VisitRow.email_key == key, VisitRow.emailed.is_(True), VisitRow.created_at > now - HOUR
+        visit = VisitRow(
+            id=uuid.uuid4(),
+            link_id=link_id,
+            resource_id=data.item_id,
+            start_at=data.start,
+            end_at=data.end,
+            amount=data.amount,
+            locale=data.locale,
+            name=data.name,
+            email=data.email,
+            email_key=key,
+            note=data.note,
+            emailed=by_email and _count(s, *sent) < ADDRESS_EMAILS,
+            client=client,
+            created_at=now,
+        )
+        code = give_code(s, _store(session), session.tenant_id, visit)
+        s.add(visit)
+        s.flush()
+        if by_email:  # queued whether or not an email is due, so both take as long: the job looks at `emailed`
+            queue(s, CONFIRM, {"visit_id": str(visit.id)})
+            return Asked(next="email")
+        _book(session, s, usable_link(session, link_id), visit)
+        return Asked(next="visit", visit=address("visit", code))
+
+
+def _refuse(
+    session: SchedulerSession,
+    usable: Usable,
+    item_id: uuid.UUID,
+    start: datetime,
+    end: datetime,
+    amount: Decimal | None,
+) -> None:
+    issues = problems(session, usable, item_id, start, end, amount)[1]
+    if issues:
+        raise _refusal(issues)
+
+
+def _book(session: SchedulerSession, s: OSSession, usable: Usable, visit: VisitRow) -> None:
+    """Book what was asked for, for the visit's guest. An address nobody confirmed is a guest of its own each time:
+    whoever typed it, it isn't counted with, nor held against, the bookings of the one it belongs to."""
+    confirmed = visit.confirmed_at is not None
+    guest_id = (_guest_of(s, visit) if confirmed else None) or uuid.uuid4()
+    if confirmed and _ahead(session, s, guest_id) >= ADDRESS_AHEAD:
+        raise TooManyAhead
+    made = session.bookings.create(
+        BookingIn(
+            booking_type_id=usable.booking_type.id,
+            start=visit.start_at,
+            end=visit.end_at,
+            resources=[AllocationIn(resource_id=visit.resource_id, amount=visit.amount)],
+            booked_for=guest_user_id(guest_id),
+            status="requested" if usable.needs_approval or not confirmed else None,
+        )
+    )
+    visit.guest_id, visit.booking_id = guest_id, made.id
+    s.flush()
+
+
+def _guest_of(s: OSSession, visit: VisitRow) -> uuid.UUID | None:
+    """Whom the address's earlier bookings were for."""
+    same = VisitRow.email_key == visit.email_key, VisitRow.confirmed_at.is_not(None), VisitRow.guest_id.is_not(None)
+    newest = select(VisitRow.guest_id).where(*same, VisitRow.id != visit.id).order_by(VisitRow.created_at.desc())
+    return s.scalars(newest.limit(1)).first()
+
+
+def _ahead(session: SchedulerSession, s: OSSession, guest_id: uuid.UUID) -> int:
+    booked = s.scalars(
+        select(VisitRow.booking_id).where(VisitRow.guest_id == guest_id, VisitRow.booking_id.is_not(None))
+    )
+    found = session.bookings.get_many([id for id in booked if id is not None])
+    return sum(_active(booking) and booking.end > session.now() for booking in found.values())
+
+
+# --- the visitor's own page -------------------------------------------------------------------------------------------
+
+
+State = Literal["unconfirmed", "requested", "confirmed", "declined", "cancelled"]
+
+
+class VisitShown(BaseModel):
+    """The visitor's page, with all that is kept of them. `state` `cancelled` also stands for a booking that was
+    deleted or given to somebody else. `comment`: the approver's, or that of who cancelled it. `can_forget`: false while
+    the item is out; `forgetting_cancels`: the booking isn't over, so forgetting cancels it. `book`: the address to ask
+    again at, while the link is in use."""
+
+    organization: str
+    state: State
+    item: str
+    place: list[str]
+    start: datetime
+    end: datetime
+    amount: Amount | None
+    time_zone: str
+    comment: str | None
+    handed_out: bool
+    returned: bool
+    overdue: bool
+    can_cancel: bool
+    can_forget: bool
+    forgetting_cancels: bool
+    name: str
+    email: str
+    email_confirmed: bool
+    note: str | None
+    asked_at: datetime
+    kept_until: datetime
+    book: str | None
+    privacy_url: str | None
+
+
+def _active(booking: BookingOut) -> bool:
+    return booking.status in {status.value for status in ACTIVE_STATUSES}
+
+
+def _is_out(booking: BookingOut) -> bool:
+    return booking.checked_out_at is not None and booking.returned_at is None
+
+
+def booking_of(session: SchedulerSession, visit: VisitRow) -> BookingOut | None:
+    """The visit's booking while it is the visitor's: not one deleted, nor one a member made somebody else's since."""
+    if visit.booking_id is None or visit.guest_id is None:
+        return None
+    booking = session.bookings.get_many([visit.booking_id]).get(visit.booking_id)
+    return booking if booking is not None and booking.booked_for == guest_user_id(visit.guest_id) else None
+
+
+def kept_until(visit: VisitRow, booking: BookingOut | None) -> datetime:
+    """When the visitor's data goes: a day after asking unless they confirmed; else 30 days after the booking ends, or
+    after it was called off when that came first."""
+    if visit.booking_id is None:
+        return visit.created_at + UNCONFIRMED
+    if booking is None:
+        return visit.end_at + KEPT
+    return (booking.end if _active(booking) else min(booking.end, booking.updated_at)) + KEPT
+
+
+def _visit(session: SchedulerSession, s: OSSession, visit_id: uuid.UUID, *, lock: bool = False) -> VisitRow:
+    wanted = select(VisitRow).where(VisitRow.id == visit_id)
+    row = s.scalars(wanted.with_for_update().execution_options(populate_existing=True) if lock else wanted).first()
+    if row is None or row.name is None or row.email is None:
+        raise VisitGone
+    if row.booking_id is None and row.created_at + UNCONFIRMED <= session.now():
+        raise VisitGone
+    return row
+
+
+def _shown(session: SchedulerSession, s: OSSession, opened: Opened, visit: VisitRow) -> VisitShown:
+    booking = booking_of(session, visit)
+    now = session.now()
+    state: State = "unconfirmed"
+    comment = None
+    if visit.booking_id is not None:
+        state = booking.status if booking is not None else "cancelled"
+    if booking is not None:
+        decided = [h for h in session.bookings.history(booking.id).items if h.handover is None and h.status == state]
+        comment = decided[-1].comment if decided else None
+    items = [a.resource_id for a in booking.resources] if booking is not None else [visit.resource_id]
+    named = session.resources.get_many(items)
+    workspace_id = session.products.workspace_ids().get(EQUIPMENT)
+    if workspace_id is None:
+        raise VisitGone
+    link = s.scalars(select(BookingLinkRow).where(BookingLinkRow.id == visit.link_id)).first()
+    try:
+        usable_link(session, visit.link_id)
+        code = read_code(session.secrets, link) if link is not None else None
+    except LinkGone:
+        code = None
+    out = booking is not None and _is_out(booking)
+    ahead = booking is not None and _active(booking) and booking.end > now
+    assert visit.name is not None and visit.email is not None  # `_visit` read it
+    return VisitShown(
+        organization=opened.organization,
+        state=state,
+        item=", ".join(named[id].name for id in items if id in named),
+        place=places(session, workspace_id, items[0]) if items else [],
+        start=booking.start if booking is not None else visit.start_at,
+        end=booking.end if booking is not None else visit.end_at,
+        amount=booking.resources[0].amount if booking is not None and booking.resources else visit.amount,
+        time_zone=session.workspaces.get(workspace_id).time_zone,
+        comment=comment,
+        handed_out=booking is not None and booking.checked_out_at is not None,
+        returned=booking is not None and booking.returned_at is not None,
+        overdue=out and booking is not None and booking.end <= now,
+        can_cancel=ahead and not out,
+        can_forget=not out,
+        forgetting_cancels=ahead and not out,
+        name=visit.name,
+        email=visit.email,
+        email_confirmed=visit.confirmed_at is not None,
+        note=visit.note,
+        asked_at=visit.created_at,
+        kept_until=kept_until(visit, booking),
+        book=address("link", code) if code is not None else None,
+        privacy_url=link.privacy_url if link is not None else None,
+    )
+
+
+def show_visit(scheduler: Scheduler, opened: Opened) -> VisitShown:
+    with scheduler.plugin_session(opened.tenant_id, PLUGIN) as session, session.read() as s:
+        return _shown(session, s, opened, _visit(session, s, opened.row_id))
+
+
+def confirm(scheduler: Scheduler, opened: Opened) -> VisitShown:
+    """Book what was asked for: whoever has the code reads the address's mail. The checks of asking run again, and the
+    engine's, which hold the item: of two visitors after the last piece one gets it, the other `products.visit_taken`.
+    Confirming again shows the same booking."""
+    with scheduler.plugin_session(opened.tenant_id, PLUGIN) as session, _plainly():
+        with session.write() as s:
+            lock_links(s)
+            visit = _visit(session, s, opened.row_id, lock=True)
+            if visit.booking_id is None:
+                now = session.now()
+                usable = usable_link(session, visit.link_id)
+                check_times(usable, visit.start_at, visit.end_at, now)
+                if waiting_of(s, [visit.link_id]).get(visit.link_id, 0) >= LINK_WAITING:
+                    raise TooManyAsks("waiting")
+                _refuse(session, usable, visit.resource_id, visit.start_at, visit.end_at, visit.amount)
+                visit.confirmed_at = now
+                _book(session, s, usable, visit)
+        with session.read() as s:
+            return _shown(session, s, opened, _visit(session, s, opened.row_id))
+
+
+def cancel(scheduler: Scheduler, opened: Opened) -> VisitShown:
+    with scheduler.plugin_session(opened.tenant_id, PLUGIN) as session:
+        with session.write() as s:
+            visit = _visit(session, s, opened.row_id, lock=True)
+            booking = booking_of(session, visit)
+            if booking is not None and _is_out(booking):
+                raise StillOut
+            if booking is None or not _active(booking) or booking.end <= session.now():
+                raise NothingAhead
+            _call_off(session, booking.id)
+        with session.read() as s:
+            return _shown(session, s, opened, _visit(session, s, opened.row_id))
+
+
+def _call_off(session: SchedulerSession, booking_id: uuid.UUID) -> None:
+    try:
+        session.bookings.cancel(booking_id)
+    except InvalidState as refused:  # handed out, or called off by somebody, since it was read
+        raise (StillOut if refused.code == "booking.checked_out" else NothingAhead) from None
+
+
+def forget(scheduler: Scheduler, opened: Opened) -> None:
+    """Cancel the booking unless it's over, and delete the visitor's name, email and note, with this page."""
+    with scheduler.plugin_session(opened.tenant_id, PLUGIN) as session, session.write() as s:
+        _forget(session, s, _visit(session, s, opened.row_id, lock=True))
+
+
+def _forget(session: SchedulerSession, s: OSSession, visit: VisitRow) -> None:
+    booking = booking_of(session, visit)
+    if booking is not None and _is_out(booking):
+        raise StillOut
+    if booking is not None and _active(booking) and booking.end > session.now():
+        _call_off(session, booking.id)
+    wipe(session, s, visit)
+
+
+def wipe(session: SchedulerSession, s: OSSession, visit: VisitRow) -> None:
+    """The row stays for a day, with nothing of the visitor, so that forgetting and asking again passes no limit."""
+    visit.name = visit.email = visit.email_key = visit.note = visit.code_sealed = None
+    drop_codes(s, session.tenant_id, [visit.id])
+    s.flush()
+
+
+# --- for the organization's people ------------------------------------------------------------------------------------
+
+
+class VisitorOut(BaseModel):
+    """Who a visitor's booking is for. `can_forget`: the caller may delete the visitor's data (Equipment's admins)."""
+
+    booking_id: uuid.UUID
+    name: str
+    email: str
+    email_confirmed: bool
+    note: str | None
+    asked_at: datetime
+    kept_until: datetime
+    can_forget: bool
+
+
+def _may(session: SchedulerSession, action: str, target: object | None, workspace_id: uuid.UUID | None) -> bool:
+    try:
+        session.authorize(action, target, workspace_id=workspace_id)
+    except Forbidden:
+        return False
+    return True
+
+
+def visitors_of(session: SchedulerSession, booking_ids: Sequence[uuid.UUID]) -> list[VisitorOut]:
+    """The visitors of those of the bookings the caller may view, when they may approve the booking, work at the desk or
+    keep the catalogue. Everything else is left out, and none of it told apart."""
+    workspace_id = session.products.workspace_ids().get(EQUIPMENT)
+    if workspace_id is None:
+        return []
+    with session.read() as s:
+        keeps = _may(session, CATALOGUE, None, None)
+        reads = keeps or _may(session, OUTAGE, None, workspace_id)
+        seen = session.bookings.get_many(booking_ids)
+        rows = s.scalars(select(VisitRow).where(VisitRow.booking_id.in_(list(seen)), VisitRow.name.is_not(None)))
+        found: list[VisitorOut] = []
+        for row in rows:
+            booking = booking_of(session, row)
+            if booking is None or row.name is None or row.email is None:
+                continue
+            if not reads and not _may(session, "booking.approve", booking, booking.workspace_id):
+                continue
+            found.append(
+                VisitorOut(
+                    booking_id=booking.id,
+                    name=row.name,
+                    email=row.email,
+                    email_confirmed=row.confirmed_at is not None,
+                    note=row.note,
+                    asked_at=row.created_at,
+                    kept_until=kept_until(row, booking),
+                    can_forget=keeps,
+                )
+            )
+        return sorted(found, key=lambda v: str(v.booking_id))
+
+
+class NotAVisit(NotFound):
+    default_code = "products.not_a_visit"
+
+
+def forget_by_admin(session: SchedulerSession, booking_id: uuid.UUID) -> None:
+    """In the write that is running, as the plugin, once the caller may keep the catalogue."""
+    with session.write() as s:
+        row = s.scalars(select(VisitRow).where(VisitRow.booking_id == booking_id).with_for_update()).first()
+        if row is None or row.name is None:
+            raise NotAVisit("no visitor's data is kept for this booking")
+        _forget(session, s, row)

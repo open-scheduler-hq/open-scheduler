@@ -890,6 +890,119 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/plugins/products/equipment/links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Booking Links
+     * @description The organization's booking links, by the names of their items and categories (Equipment's admins).
+     */
+    get: operations['products_get_booking_links'];
+    put?: never;
+    /**
+     * Post Booking Link
+     * @description Make the booking link of an item or a category: whoever has its address may ask for a booking, without an
+     *     account. 409 `products.link_exists`, and `products.link_qualified` where a qualification is needed; 501
+     *     `products.visitors_unsupported` on a server that takes no visitors.
+     */
+    post: operations['products_post_booking_link'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/links/{link_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Booking Link
+     * @description Delete the link. The bookings made through it stay.
+     */
+    delete: operations['products_delete_booking_link'];
+    options?: never;
+    head?: never;
+    /**
+     * Patch Booking Link
+     * @description Change its limits, or switch it on and off.
+     */
+    patch: operations['products_patch_booking_link'];
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/links/{link_id}/new-address': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Booking Link Address
+     * @description A new address; the old one, on a poster too, stops working at once.
+     */
+    post: operations['products_post_booking_link_address'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/visitors': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Visitors
+     * @description Of the bookings asked about, those made through a booking link, with the visitor's name, email and note: for
+     *     those who may approve the booking, the desk and Equipment's admins. A booking the caller may not view, or not
+     *     read this of, is left out.
+     */
+    get: operations['products_get_visitors'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/equipment/visitors/{booking_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Visitor
+     * @description Delete the visitor's name, email and note, and cancel the booking unless it's over (Equipment's admins); 404
+     *     `products.not_a_visit`, 409 `products.visit_out` while the item is out.
+     */
+    delete: operations['products_delete_visitor'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/plugins/products/planning': {
     parameters: {
       query?: never;
@@ -1110,6 +1223,190 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/plugins/products/visitors/link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Shown Link
+     * @description What the link leads to, and what may be asked for through it.
+     */
+    post: operations['products_post_shown_link'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/visitors/items': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Free Items
+     * @description The link's items that are free then, or why its one item can't be booked.
+     */
+    post: operations['products_post_free_items'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/visitors/times': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Free Times
+     * @description The free times of one of the link's items on a day of Equipment's zone.
+     */
+    post: operations['products_post_free_times'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/visitors/picture': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Picture
+     * @description The picture of one of the link's items.
+     */
+    post: operations['products_post_picture'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/visitors/ask': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Ask
+     * @description Ask for a booking: 409 `products.visit_taken`, `products.visit_refused` (`params.issues`); 429
+     *     `products.visit_too_many`. The answer is the same whatever the address: nothing says that it's known, or had
+     *     too many emails.
+     */
+    post: operations['products_post_ask'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/visitors/visit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Visit
+     * @description The visitor's own page: their booking, and all that is kept of them.
+     */
+    post: operations['products_post_visit'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/visitors/visit/confirm': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Confirm
+     * @description Confirm the address, and book what was asked for: 409 `products.visit_taken`, `products.visit_refused`,
+     *     `products.visit_ahead`; 429 `products.visit_too_many`. Confirmed again, it shows the booking.
+     */
+    post: operations['products_post_confirm'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/visitors/visit/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Cancel
+     * @description Cancel the booking: 409 `products.visit_out` while the item is out, `products.visit_over` once it's over.
+     */
+    post: operations['products_post_cancel'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/visitors/visit/forget': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Forget
+     * @description Delete all that is kept of the visitor, and cancel the booking unless it's over; 409 `products.visit_out`
+     *     while the item is out.
+     */
+    post: operations['products_post_forget'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1175,11 +1472,184 @@ export interface components {
       approvers: components['schemas']['PermissionApprovers'] | components['schemas']['FieldApprovers'];
     };
     /**
+     * AskIn
+     * @description `amount`: how many of the item's units; null: the category's default. `locale`: the page's language, which the
+     *     emails are in.
+     */
+    AskIn: {
+      /** Link */
+      link: string;
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+      /** Amount */
+      amount?: number | string | null;
+      /** Name */
+      name: string;
+      /** Email */
+      email: string;
+      /** Note */
+      note?: string | null;
+      /**
+       * Locale
+       * @default en
+       * @enum {string}
+       */
+      locale?: 'en' | 'de';
+    };
+    /**
+     * Asked
+     * @description `next`: `email`, a link went to the address, or `visit`, the booking was asked for and `visit` is its page's
+     *     address, below the host's: without email the only way back to it. The first says nothing of the address: not whether
+     *     it's known, has bookings or was sent too many emails.
+     */
+    Asked: {
+      /**
+       * Next
+       * @enum {string}
+       */
+      next: 'email' | 'visit';
+      /** Visit */
+      visit?: string | null;
+    };
+    /**
      * Blocks
      * @description Where a booking type's bookings count (spec §3.2).
      * @enum {string}
      */
     Blocks: 'everywhere' | 'shared' | 'workspace';
+    /**
+     * BookingLinkIn
+     * @description `target_id`: the item's id, or the category's resource type's. `needs_approval`: a visitor asks and an approver
+     *     decides, also where the category's own bookings need none; where they need it, or the host sends no email, visitors'
+     *     do whatever this says. `max_minutes`: the longest booking; `max_days_ahead`: how far ahead one may start;
+     *     `last_day`: the link's last, in Equipment's zone; `privacy_url`: the organization's privacy notice, which the page
+     *     links to.
+     */
+    BookingLinkIn: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'item' | 'category';
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string;
+      /**
+       * Needs Approval
+       * @default true
+       */
+      needs_approval?: boolean;
+      /** Max Minutes */
+      max_minutes?: number | null;
+      /** Max Days Ahead */
+      max_days_ahead?: number | null;
+      /** Last Day */
+      last_day?: string | null;
+      /** Privacy Url */
+      privacy_url?: string | null;
+    };
+    /** BookingLinkOut */
+    BookingLinkOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'item' | 'category';
+      /**
+       * Target Id
+       * Format: uuid
+       */
+      target_id: string;
+      /** Name */
+      name: string;
+      /** Url */
+      url: string | null;
+      /** Active */
+      active: boolean;
+      /** Ended */
+      ended: boolean;
+      /** Needs Approval */
+      needs_approval: boolean;
+      /** Category Needs Approval */
+      category_needs_approval: boolean;
+      /** Qualification Required */
+      qualification_required: boolean;
+      /** Max Minutes */
+      max_minutes: number | null;
+      /** Max Days Ahead */
+      max_days_ahead: number | null;
+      /** Last Day */
+      last_day: string | null;
+      /** Privacy Url */
+      privacy_url: string | null;
+      /** Waiting */
+      waiting: number;
+      /** Created By */
+      created_by: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /**
+     * BookingLinkPatch
+     * @description Only what is sent changes; null takes a limit away. `active`: off, nobody can book through the link; the
+     *     bookings made through it stay.
+     */
+    BookingLinkPatch: {
+      /**
+       * Active
+       * @default true
+       */
+      active?: boolean;
+      /**
+       * Needs Approval
+       * @default true
+       */
+      needs_approval?: boolean;
+      /** Max Minutes */
+      max_minutes?: number | null;
+      /** Max Days Ahead */
+      max_days_ahead?: number | null;
+      /** Last Day */
+      last_day?: string | null;
+      /** Privacy Url */
+      privacy_url?: string | null;
+    };
+    /**
+     * BookingLinks
+     * @description `offered`: whether links can be made here at all: a host must take visitors (M10 spec §6.5). `email_ready`:
+     *     whether it sends email; without, a visitor's address isn't confirmed and every booking needs approval.
+     */
+    BookingLinks: {
+      /** Offered */
+      offered: boolean;
+      /** Email Ready */
+      email_ready: boolean;
+      /** Items */
+      items: components['schemas']['BookingLinkOut'][];
+    };
     /** BookingOut */
     BookingOut: {
       /**
@@ -1870,6 +2340,60 @@ export interface components {
         [key: string]: unknown;
       };
     };
+    /** FreeItem */
+    FreeItem: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string | null;
+      /** Place */
+      place: string[];
+      /** Picture */
+      picture: boolean;
+      /** Left */
+      left: number;
+      /** Capacity */
+      capacity: number;
+    };
+    /**
+     * FreeItems
+     * @description `items`: those a booking of that time could be of. `issues`: why the link's one item, or the time itself, isn't
+     *     bookable then: codes with their limits, never what is in the way.
+     */
+    FreeItems: {
+      /** Items */
+      items: components['schemas']['FreeItem'][];
+      /** Issues */
+      issues: components['schemas']['FreeIssueOut'][];
+      /** Next Cursor */
+      next_cursor: string | null;
+    };
+    /**
+     * FreeSpan
+     * @description A stretch of the day in which every booking that is long enough can be made.
+     */
+    FreeSpan: {
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+    };
+    /** FreeSpans */
+    FreeSpans: {
+      /** Spans */
+      spans: components['schemas']['FreeSpan'][];
+    };
     /**
      * HolidayRegionIn
      * @description Public holidays of a country (ISO 3166-1 alpha-2) or one of its subdivisions, from the `holidays` library.
@@ -2035,6 +2559,28 @@ export interface components {
        */
       dry_run?: boolean;
     };
+    /**
+     * ItemsIn
+     * @description `amount`: how many units; null: the category's default. `cursor`: the answer's before, for the next page.
+     */
+    ItemsIn: {
+      /** Link */
+      link: string;
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+      /** Amount */
+      amount?: number | string | null;
+      /** Cursor */
+      cursor?: string | null;
+    };
     /** LeaveDefaultIn */
     LeaveDefaultIn: {
       /** Amount */
@@ -2094,10 +2640,75 @@ export interface components {
       /** Part Time Days */
       part_time_days?: number | null;
     };
+    /** LinkCode */
+    LinkCode: {
+      /** Link */
+      link: string;
+    };
     /** LinkIn */
     LinkIn: {
       /** User Id */
       user_id: string;
+    };
+    /**
+     * LinkShown
+     * @description `kind`: `item`, whose id is `item_id`, or `category`, whose free items `POST /visitors/items` lists. `shortest`,
+     *     `longest`, `soonest` and `farthest`: the category's rules as ISO 8601 durations, `farthest` and `longest` narrowed
+     *     by the link's; an item of a category may have others of its own. `by_email`: the visitor confirms their address
+     *     before anything is booked. `needs_approval`: an approver decides. `tenant_id`: for the address of the item's own
+     *     page, which a printed QR code holds too, for whoever has an account.
+     */
+    LinkShown: {
+      /** Organization */
+      organization: string;
+      /** Tenant Id */
+      tenant_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'item' | 'category';
+      /** Name */
+      name: string;
+      /** Category */
+      category: string;
+      /** Item Id */
+      item_id: string | null;
+      /** Description */
+      description: string | null;
+      /** Place */
+      place: string[];
+      /** Picture */
+      picture: boolean;
+      /** Capacity */
+      capacity: number | null;
+      /** Time Zone */
+      time_zone: string;
+      /**
+       * Today
+       * Format: date
+       */
+      today: string;
+      /** Last Day */
+      last_day: string | null;
+      /** Shortest */
+      shortest: string | null;
+      /** Longest */
+      longest: string | null;
+      /** Soonest */
+      soonest: string | null;
+      /** Farthest */
+      farthest: string | null;
+      /** Minute Step */
+      minute_step: number;
+      /** Whole Days */
+      whole_days: boolean;
+      /** Needs Approval */
+      needs_approval: boolean;
+      /** By Email */
+      by_email: boolean;
+      /** Privacy Url */
+      privacy_url: string | null;
     };
     /** LocationIn */
     LocationIn: {
@@ -2538,6 +3149,16 @@ export interface components {
       amount: number | string;
       /** Valid From */
       valid_from?: string | null;
+    };
+    /** PictureIn */
+    PictureIn: {
+      /** Link */
+      link: string;
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
     };
     /**
      * PlanWorkspaceOut
@@ -3232,6 +3853,23 @@ export interface components {
       /** New Ids */
       new_ids: string[];
     };
+    /** TimesIn */
+    TimesIn: {
+      /** Link */
+      link: string;
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /** Amount */
+      amount?: number | string | null;
+    };
     /**
      * TypeAllowanceIn
      * @description `delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it.
@@ -3248,6 +3886,117 @@ export interface components {
       delete_unused?: boolean;
       /** Expect */
       expect?: string | null;
+    };
+    /** VisitCode */
+    VisitCode: {
+      /** Visit */
+      visit: string;
+    };
+    /**
+     * VisitShown
+     * @description The visitor's page, with all that is kept of them. `state` `cancelled` also stands for a booking that was
+     *     deleted or given to somebody else. `comment`: the approver's, or that of who cancelled it. `can_forget`: false while
+     *     the item is out; `forgetting_cancels`: the booking isn't over, so forgetting cancels it. `book`: the address to ask
+     *     again at, while the link is in use.
+     */
+    VisitShown: {
+      /** Organization */
+      organization: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'unconfirmed' | 'requested' | 'confirmed' | 'declined' | 'cancelled';
+      /** Item */
+      item: string;
+      /** Place */
+      place: string[];
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+      /** Amount */
+      amount: number | null;
+      /** Time Zone */
+      time_zone: string;
+      /** Comment */
+      comment: string | null;
+      /** Handed Out */
+      handed_out: boolean;
+      /** Returned */
+      returned: boolean;
+      /** Overdue */
+      overdue: boolean;
+      /** Can Cancel */
+      can_cancel: boolean;
+      /** Can Forget */
+      can_forget: boolean;
+      /** Forgetting Cancels */
+      forgetting_cancels: boolean;
+      /** Name */
+      name: string;
+      /** Email */
+      email: string;
+      /** Email Confirmed */
+      email_confirmed: boolean;
+      /** Note */
+      note: string | null;
+      /**
+       * Asked At
+       * Format: date-time
+       */
+      asked_at: string;
+      /**
+       * Kept Until
+       * Format: date-time
+       */
+      kept_until: string;
+      /** Book */
+      book: string | null;
+      /** Privacy Url */
+      privacy_url: string | null;
+    };
+    /** VisitorList */
+    VisitorList: {
+      /** Items */
+      items: components['schemas']['VisitorOut'][];
+    };
+    /**
+     * VisitorOut
+     * @description Who a visitor's booking is for. `can_forget`: the caller may delete the visitor's data (Equipment's admins).
+     */
+    VisitorOut: {
+      /**
+       * Booking Id
+       * Format: uuid
+       */
+      booking_id: string;
+      /** Name */
+      name: string;
+      /** Email */
+      email: string;
+      /** Email Confirmed */
+      email_confirmed: boolean;
+      /** Note */
+      note: string | null;
+      /**
+       * Asked At
+       * Format: date-time
+       */
+      asked_at: string;
+      /**
+       * Kept Until
+       * Format: date-time
+       */
+      kept_until: string;
+      /** Can Forget */
+      can_forget: boolean;
     };
     /**
      * WarningOut
@@ -7098,6 +7847,476 @@ export interface operations {
       };
     };
   };
+  products_get_booking_links: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BookingLinks'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_booking_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BookingLinkIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BookingLinkOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_booking_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        link_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_patch_booking_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        link_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BookingLinkPatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BookingLinkOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_booking_link_address: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        link_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BookingLinkOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_visitors: {
+    parameters: {
+      query: {
+        /** @description The bookings asked about, 1–50. */
+        booking_id: string[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VisitorList'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_visitor: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   products_get_planning: {
     parameters: {
       query?: never;
@@ -7886,6 +9105,546 @@ export interface operations {
         content: {
           'application/problem+json': components['schemas']['Problem'];
         };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_shown_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LinkCode'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LinkShown'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_free_items: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ItemsIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FreeItems'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_free_times: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TimesIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FreeSpans'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_picture: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PictureIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': unknown;
+          'image/jpeg': unknown;
+          'image/webp': unknown;
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_ask: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AskIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Asked'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_visit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VisitCode'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VisitShown'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_confirm: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VisitCode'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VisitShown'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_cancel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VisitCode'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VisitShown'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_forget: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VisitCode'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Forbidden */
       403: {

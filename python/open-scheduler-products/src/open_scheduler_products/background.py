@@ -18,6 +18,7 @@ from . import linking
 from .equipment.categories import delete_item_rows
 from .equipment.hours import delete_own_calendar
 from .equipment.limits import prune_item
+from .equipment.visitors.links import drop_links_of
 from .leave.allowances import (
     LEAVE,
     NEW_ALLOWANCE,
@@ -63,6 +64,7 @@ def _handle(handling: Handling) -> None:
     event, session = handling.event, handling.session
     if event.type == "resource.deleted":
         delete_item_rows(session, event.subject_id)  # an item of Equipment, or nothing to do
+        drop_links_of(session, event.subject_id)
         prune_item(session, event.subject_id)  # out of the rules limited to it
         with suppress(InUse):  # an admin gave its hours to another resource, which keeps them
             delete_own_calendar(session, event.subject_id)

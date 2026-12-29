@@ -17,6 +17,11 @@
 - `osp_products_equipment_item`: the items marked "qualification required" themselves; a category's mark is its row's.
 - `osp_products_qualification`: who is qualified for which item or category, and until when.
 - `osp_products_equipment_reminder`: the loans whose person was reminded, by due time (spec §6.4).
+- `osp_products_booking_link`: a link by which people without an account book an item, or one of a category's (spec
+  §6.5), its limits, and its code, sealed so the address can be shown again.
+- `osp_products_visit`: what a visitor asked for through a link: the only place their name, email and note are kept.
+- `osp_products_link_code`: the hashes of both's codes, a system table, outside the tenant filter: a public route finds
+  the tenant there.
 - `osp_products_planning_plan`: Planning's workspace, its "Open roles" group, where open roles go, and its hours a
   day (spec §7.1). Read `FOR UPDATE` before a client or project is made or renamed, so names stay unique.
 - `osp_products_planning_client`: Planning's clients, each a name and a color (spec §7.1).
@@ -30,13 +35,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, Date, Index, Integer, Numeric, String, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, Date, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from open_scheduler.storage import Base, Record
+from open_scheduler.storage import Base, Record, SystemTable
 from open_scheduler.storage.types import DecimalType, JSONType, UTCDateTime
 
 __all__ = [
+    "BookingLinkRow",
     "DirectoryRow",
     "EquipmentCategoryRow",
     "EquipmentItemRow",
@@ -45,6 +51,7 @@ __all__ = [
     "LeaveAllowanceRow",
     "LeaveDefaultRow",
     "LeaveReminderRow",
+    "LinkCodeRow",
     "LinkConflictRow",
     "LocationRow",
     "PeopleCheckRow",
@@ -54,6 +61,7 @@ __all__ = [
     "PlanningProjectRow",
     "QualificationRow",
     "TeamNodeRow",
+    "VisitRow",
 ]
 
 
@@ -184,6 +192,61 @@ class EquipmentReminderRow(Record, Base):
 
     booking_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     due_at: Mapped[datetime] = mapped_column(UTCDateTime(timezone=True))
+
+
+class BookingLinkRow(Record, Base):
+    __tablename__ = "osp_products_booking_link"
+    __table_args__ = (UniqueConstraint("tenant_id", "kind", "target_id", name="uq_osp_products_booking_link_target"),)
+
+    kind: Mapped[str] = mapped_column(String(16))  # "item" (a resource) or "category" (a resource type)
+    target_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    code_sealed: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    needs_approval: Mapped[bool] = mapped_column(Boolean, default=True)
+    max_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the longest booking
+    max_days_ahead: Mapped[int | None] = mapped_column(Integer, nullable=True)  # how far ahead one may start
+    last_day: Mapped[date | None] = mapped_column(Date, nullable=True)  # the link's, that day included
+    privacy_url: Mapped[str | None] = mapped_column(String(500), nullable=True)  # the organization's privacy notice
+    created_by: Mapped[str] = mapped_column(String(255))
+
+
+class VisitRow(Record, Base):
+    """`name`, `email` and `note` are null once forgotten; the row itself then stays for a day, for the limits."""
+
+    __tablename__ = "osp_products_visit"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "booking_id", name="uq_osp_products_visit_booking"),
+        Index("ix_osp_products_visit_link", "tenant_id", "link_id", "created_at"),
+        Index("ix_osp_products_visit_email", "tenant_id", "email_key"),
+        Index("ix_osp_products_visit_client", "tenant_id", "client"),
+    )
+
+    link_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    resource_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    start_at: Mapped[datetime] = mapped_column(UTCDateTime(timezone=True))  # as asked; the booking may be moved since
+    end_at: Mapped[datetime] = mapped_column(UTCDateTime(timezone=True))
+    amount: Mapped[Decimal | None] = mapped_column(DecimalType, nullable=True)
+    locale: Mapped[str] = mapped_column(String(8))
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    email_key: Mapped[str | None] = mapped_column(String(320), nullable=True)  # as addresses are compared
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    code_sealed: Mapped[str | None] = mapped_column(Text, nullable=True)
+    emailed: Mapped[bool] = mapped_column(Boolean, default=False)  # whether an email to confirm it was due
+    confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(timezone=True), nullable=True)
+    guest_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # whom the booking is for, once made
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    client: Mapped[str | None] = mapped_column(String(64), nullable=True)  # a keyed hash from the host, for a day
+
+
+class LinkCodeRow(SystemTable, Base):
+    __tablename__ = "osp_products_link_code"
+    __table_args__ = (Index("ix_osp_products_link_code_row", "tenant_id", "row_id"),)
+
+    hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(8))  # "link" or "visit"
+    row_id: Mapped[uuid.UUID] = mapped_column(Uuid)
 
 
 class PlanningPlanRow(Record, Base):

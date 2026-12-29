@@ -13,6 +13,7 @@ from open_scheduler.schemas import ResourceImportOut
 
 from .directory import directory
 from .equipment.routes import add_equipment_routes
+from .equipment.visitors.routes import add_link_routes
 from .importing import PeopleImportIn, import_people
 from .leave.routes import add_leave_routes
 from .linking import link_by_hand, unlink_by_hand
@@ -180,5 +181,6 @@ def routes() -> APIRouter:
 
     add_leave_routes(found)
     add_equipment_routes(found)
+    add_link_routes(found)
     planning_routes(found)
     return found

@@ -222,6 +222,51 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.equipment.notice.overdue.line.1": (
             "If you have it, please bring it back or ask the desk for more time."
         ),
+        # Booking links without a login (M10 spec §6.5)
+        "products.link_gone": "This booking link isn’t in use.",
+        "products.link_exists": "There’s a booking link for this already.",
+        "products.links_full": "The organization has {max, number} booking links, as many as it may have.",
+        "products.link_qualified": (
+            "Only qualified people can book this, and a visitor has no qualification: it can’t have a booking link."
+        ),
+        "products.not_a_link": "There’s no such booking link.",
+        "products.visitors_unsupported": "This server takes no bookings from visitors.",
+        "products.not_a_visit": "Nothing is kept of a visitor for this booking.",
+        "products.visit_gone": "There’s no booking at this address.",
+        "products.visit_taken": "It isn’t free at that time.",
+        "products.visit_refused": "It can’t be booked at that time.",
+        "products.visit_not_bookable": "It can’t be booked at that time.",
+        "products.link_last_day": "Bookings through this link end on {last_day}.",
+        "products.visit_too_many": "Too many requests at the moment. Try again later.",
+        "products.visit_ahead": "You have {max, number} bookings ahead, as many as you may have.",
+        "products.visit_out": "The item was handed out and isn’t back yet. Return it first.",
+        "products.visit_over": "The booking is over, or was cancelled or declined already.",
+        "products.visitor.open": "Open my booking",
+        "products.visitor.confirm.title": "Confirm your booking request: {item}",
+        "products.visitor.confirm.line.1": "{start} – {end}",
+        "products.visitor.confirm.line.2": (
+            "Someone asked {organization} for this booking and gave your email address. Nothing is booked until you "
+            "confirm it, within 24 hours."
+        ),
+        "products.visitor.confirm.line.3": "If it wasn’t you, do nothing: your address is deleted.",
+        "products.visitor.confirm.action": "Look at it and confirm",
+        "products.visitor.approved.title": "Booking approved: {item}",
+        "products.visitor.approved.line.1": "{start} – {end}",
+        "products.visitor.approved.line.2": "At: {organization}",
+        "products.visitor.approved.line.3": "Comment: {comment}",
+        "products.visitor.declined.title": "Booking declined: {item}",
+        "products.visitor.declined.line.1": "{start} – {end}",
+        "products.visitor.declined.line.2": "At: {organization}",
+        "products.visitor.declined.line.3": "Comment: {comment}",
+        "products.visitor.cancelled.title": "Booking cancelled: {item}",
+        "products.visitor.cancelled.line.1": "{start} – {end}",
+        "products.visitor.cancelled.line.2": "At: {organization}",
+        "products.visitor.cancelled.line.3": "Comment: {comment}",
+        "products.visitor.updated.title": "Booking changed: {item}",
+        "products.visitor.updated.line.1": "Now: {start} – {end}",
+        "products.visitor.updated.line.2": "At: {organization}",
+        "products.visitor.overdue.title": "Overdue: {item} was due back {end}",
+        "products.visitor.overdue.line.1": "Please bring it back to {organization}, or ask there for more time.",
         # Resource planning (M10 spec §7)
         "products.planning.name": "Resource planning",
         "products.planning.description": (
@@ -501,6 +546,56 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "products.equipment.notice.declined.line.2": "Kommentar: {comment}",
         "products.equipment.notice.overdue.line.1": (
             "Falls Sie es haben, bringen Sie es bitte zurück oder bitten Sie die Ausgabe um mehr Zeit."
+        ),
+        # Buchungslinks ohne Anmeldung (M10 spec §6.5)
+        "products.link_gone": "Dieser Buchungslink ist nicht in Gebrauch.",
+        "products.link_exists": "Dafür gibt es bereits einen Buchungslink.",
+        "products.links_full": "Die Organisation hat {max, number} Buchungslinks, mehr sind nicht möglich.",
+        "products.link_qualified": (
+            "Das dürfen nur eingewiesene Personen buchen, und Gäste haben keine Einweisung: Ein Buchungslink ist "
+            "dafür nicht möglich."
+        ),
+        "products.not_a_link": "Diesen Buchungslink gibt es nicht.",
+        "products.visitors_unsupported": "Dieser Server nimmt keine Buchungen von Gästen an.",
+        "products.not_a_visit": "Zu dieser Buchung ist nichts über einen Gast gespeichert.",
+        "products.visit_gone": "Unter dieser Adresse gibt es keine Buchung.",
+        "products.visit_taken": "Zu dieser Zeit ist es nicht frei.",
+        "products.visit_refused": "Zu dieser Zeit kann es nicht gebucht werden.",
+        "products.visit_not_bookable": "Zu dieser Zeit kann es nicht gebucht werden.",
+        "products.link_last_day": "Über diesen Link sind Buchungen bis {last_day} möglich.",
+        "products.visit_too_many": "Zurzeit gibt es zu viele Anfragen. Versuchen Sie es später noch einmal.",
+        "products.visit_ahead": "Sie haben {max, number} anstehende Buchungen, mehr sind nicht möglich.",
+        "products.visit_out": "Der Gegenstand wurde ausgegeben und ist noch nicht zurück. Geben Sie ihn zuerst zurück.",
+        "products.visit_over": "Die Buchung ist vorbei oder wurde bereits storniert oder abgelehnt.",
+        "products.visitor.open": "Meine Buchung öffnen",
+        "products.visitor.confirm.title": "Bestätigen Sie Ihre Buchungsanfrage: {item}",
+        "products.visitor.confirm.line.1": "{start} – {end}",
+        "products.visitor.confirm.line.2": (
+            "Jemand hat diese Buchung bei {organization} angefragt und Ihre E-Mail-Adresse angegeben. Gebucht wird "
+            "erst, wenn Sie sie innerhalb von 24 Stunden bestätigen."
+        ),
+        "products.visitor.confirm.line.3": (
+            "Wenn Sie das nicht waren, müssen Sie nichts tun: Ihre Adresse wird gelöscht."
+        ),
+        "products.visitor.confirm.action": "Ansehen und bestätigen",
+        "products.visitor.approved.title": "Buchung genehmigt: {item}",
+        "products.visitor.approved.line.1": "{start} – {end}",
+        "products.visitor.approved.line.2": "Bei: {organization}",
+        "products.visitor.approved.line.3": "Kommentar: {comment}",
+        "products.visitor.declined.title": "Buchung abgelehnt: {item}",
+        "products.visitor.declined.line.1": "{start} – {end}",
+        "products.visitor.declined.line.2": "Bei: {organization}",
+        "products.visitor.declined.line.3": "Kommentar: {comment}",
+        "products.visitor.cancelled.title": "Buchung storniert: {item}",
+        "products.visitor.cancelled.line.1": "{start} – {end}",
+        "products.visitor.cancelled.line.2": "Bei: {organization}",
+        "products.visitor.cancelled.line.3": "Kommentar: {comment}",
+        "products.visitor.updated.title": "Buchung geändert: {item}",
+        "products.visitor.updated.line.1": "Jetzt: {start} – {end}",
+        "products.visitor.updated.line.2": "Bei: {organization}",
+        "products.visitor.overdue.title": "Überfällig: {item}, Rückgabe war fällig {end}",
+        "products.visitor.overdue.line.1": (
+            "Bitte bringen Sie es zu {organization} zurück oder bitten Sie dort um mehr Zeit."
         ),
         # Ressourcenplanung (M10 spec §7)
         "products.planning.name": "Ressourcenplanung",

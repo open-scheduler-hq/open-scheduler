@@ -1,0 +1,641 @@
+"""Booking links (M10 spec §6.5): an Equipment admin makes them, and people without an account book through them."""
+
+import json
+from collections.abc import Iterator
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import func, select, update
+
+from open_scheduler.hooks import is_guest
+from open_scheduler.storage import Database
+from open_scheduler.storage.models import Booking, Event, Job
+from open_scheduler_products.models import BookingLinkRow, LinkCodeRow, VisitRow
+
+from .equipment_helpers import API, EQUIPMENT, activate_equipment, codes
+from .people_helpers import place_at
+from .visitor_helpers import ELEVEN, NOON, SITE, TEN, Front, code_of, front_at, png
+
+VERA = ("Vera Visitor", "vera@visitor.example")
+
+
+@pytest.fixture
+def front(db: Database) -> Iterator[Front]:
+    with front_at(db) as made:
+        yield made
+
+
+@pytest.fixture
+def room(front: Front) -> str:
+    return front.shop.item("Blue room", "room", description="Beamer and whiteboard")
+
+
+def rows(front: Front, model: Any) -> int:
+    with front.shop.place.scheduler.db.engine.connect() as connection:
+        return connection.scalar(select(func.count()).select_from(model)) or 0
+
+
+# --- the admin's links ------------------------------------------------------------------------------------------------
+
+
+def test_an_equipment_admin_makes_a_link_and_reads_its_address_again(front: Front, room: str) -> None:
+    made = front.link(room, max_minutes=120)
+    assert made["url"].startswith(f"{SITE}book#link=") and len(code_of(made["url"])) == 22
+    assert (made["name"], made["needs_approval"], made["category_needs_approval"]) == ("Blue room", True, False)
+    listed = front.shop.call("GET", f"{API}/links", status=200, user="ada")
+    assert (listed["offered"], listed["email_ready"], listed["items"]) == (True, True, [made])
+
+
+def test_only_equipment_admins_make_and_see_links(front: Front, room: str) -> None:
+    made = front.link(room)
+    for user in ("mia", "desk"):
+        front.link(room, status=403, user=user)
+        for method, path, body in (
+            ("GET", "/links", None),
+            ("PATCH", f"/links/{made['id']}", {"active": False}),
+            ("POST", f"/links/{made['id']}/new-address", None),
+            ("DELETE", f"/links/{made['id']}", None),
+        ):
+            front.shop.call(method, API + path, body, status=403, user=user)
+
+
+def test_an_item_has_one_link_and_none_where_a_qualification_is_needed(front: Front, room: str) -> None:
+    front.link(room)
+    assert front.link(room, status=409)["code"] == "products.link_exists"
+    front.link(front.shop.types["loan"], "category")
+    laser = front.shop.item("Laser", "instrument")
+    front.shop.call("PATCH", f"{API}/items/{laser}", {"qualification_required": True}, status=200, user="ada")
+    assert front.link(laser, status=409)["code"] == "products.link_qualified"
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [{"max_minutes": 0}, {"max_days_ahead": 0}, {"privacy_url": "javascript:alert(1)"}, {"privacy_url": "x y"}],
+)
+def test_a_limit_that_makes_no_sense_is_refused(front: Front, room: str, limits: dict[str, Any]) -> None:
+    assert codes(front.link(room, status=422, **limits)) == ["value.invalid"]
+
+
+def test_a_new_address_ends_the_old_one(front: Front, room: str) -> None:
+    made = front.link(room)
+    renewed = front.shop.call("POST", f"{API}/links/{made['id']}/new-address", status=200, user="ada")
+    assert front.send("/link", {"link": code_of(made["url"])}, status=404)["code"] == "products.link_gone"
+    assert front.send("/link", {"link": code_of(renewed["url"])}, status=200)["name"] == "Blue room"
+    assert rows(front, LinkCodeRow) == 1
+
+
+def test_a_host_that_takes_no_visitors_offers_no_links(db: Database) -> None:
+    """Embedded or in service mode without the hook: no link can be made, and the public routes answer as if there were
+    none."""
+    with place_at(db, secret_key=b"k" * 32) as place:
+        shop = activate_equipment(place)
+        room = shop.item("Blue room", "room")
+        assert shop.call("GET", f"{API}/links", status=200) == {"offered": False, "email_ready": False, "items": []}
+        body = {"kind": "item", "target_id": room}
+        assert shop.call("POST", f"{API}/links", body, status=501)["code"] == "products.visitors_unsupported"
+        answer = place.client.post("/v1/plugins/products/visitors/link", json={"link": "x" * 22})
+        assert (answer.status_code, answer.json()["code"]) == (404, "products.link_gone")
+
+
+# --- what a link shows ------------------------------------------------------------------------------------------------
+
+
+def test_a_link_shows_the_item_and_nothing_else_of_it(front: Front) -> None:
+    place = front.shop.place
+    site = place.call("POST", f"/workspaces/{front.shop.workspace}/nodes", {"label": "North"}, status=201)["id"]
+    fields = {"serial_number": "SN-1", "location": "Cupboard 3", "responsible": [{"kind": "user", "id": "mia"}]}
+    body = {"category_id": front.shop.types["loan"], "name": "Camera", "parent_id": site}
+    camera = place.call("POST", f"{API}/items", body, status=201)["id"]
+    place.call("PATCH", f"/resources/{camera}", {"fields": fields, "description": "With a bag"}, status=200)
+    note = {"start": "2027-03-16T08:00:00Z", "end": "2027-03-16T09:00:00Z", "note": "Lens broken by Max"}
+    place.call("POST", f"{API}/items/{camera}/out-of-service", note, status=201, user="desk")
+    link = front.code(camera, privacy_url="https://acme.example/privacy")
+    shown = front.send("/link", {"link": link}, status=200)
+    assert (shown["organization"], shown["name"], shown["description"]) == ("Acme", "Camera", "With a bag")
+    assert (shown["tenant_id"], shown["item_id"]) == ("acme", camera)
+    assert (shown["place"], shown["picture"], shown["time_zone"]) == (["North"], False, "Europe/Berlin")
+    assert (shown["longest"], shown["farthest"], shown["privacy_url"]) == (
+        "P14D",
+        "P180D",
+        "https://acme.example/privacy",
+    )
+    everything = json.dumps(
+        [
+            shown,
+            front.send("/items", {"link": link, "start": note["start"], "end": note["end"]}, status=200),
+            front.send("/times", {"link": link, "item_id": camera, "day": "2027-03-16"}, status=200),
+        ]
+    )
+    for secret in ("SN-1", "Cupboard", "mia", "Mia", "Max", "Lens", "out_of_service"):
+        assert secret not in everything, secret
+
+
+def test_the_free_times_of_a_day_are_joined_and_leave_out_what_is_booked(front: Front, room: str) -> None:
+    link = front.code(room)
+    front.shop.book("room", room, TEN, ELEVEN)
+    spans = front.send("/times", {"link": link, "item_id": room, "day": "2027-03-15"}, status=200)["spans"]
+    assert [(s["start"][11:16], s["end"][11:16]) for s in spans] == [("08:00", "10:00"), ("11:00", "18:00")]
+    today = front.send("/times", {"link": link, "item_id": room, "day": "2027-03-10"}, status=200)["spans"]
+    assert [(s["start"][11:16], s["end"][11:16]) for s in today] == [("09:00", "18:00")]  # it is nine
+    for day in ("2027-03-09", "2027-03-14"):  # yesterday, and a Sunday
+        assert front.send("/times", {"link": link, "item_id": room, "day": day}, status=200)["spans"] == []
+
+
+def test_a_categorys_link_lists_what_is_free_and_leaves_out_what_needs_a_qualification(front: Front) -> None:
+    shop = front.shop
+    blue, red, laser = (shop.item(name, "room") for name in ("Blue room", "Red room", "Laser room"))
+    link = front.code(shop.types["room"], "category")
+    shop.call("PATCH", f"{API}/items/{laser}", {"qualification_required": True}, status=200, user="ada")
+    shop.book("room", red, TEN, ELEVEN)
+    found = front.send("/items", {"link": link, "start": TEN, "end": ELEVEN}, status=200)
+    assert [item["item_id"] for item in found["items"]] == [blue]
+    for path in ("/times", "/picture"):
+        more = {"day": "2027-03-15"} if path == "/times" else {}
+        front.send(path, {"link": link, "item_id": laser, **more}, status=404)
+    front.ask(link, laser, status=404)
+
+
+def test_a_link_leads_to_its_own_item_alone(front: Front, room: str) -> None:
+    other = front.shop.item("Red room", "room")
+    link = front.code(room)
+    front.send("/times", {"link": link, "item_id": other, "day": "2027-03-15"}, status=404)
+    front.send("/picture", {"link": link, "item_id": other}, status=404)
+    assert front.ask(link, other, status=404)["code"] == "products.link_gone"
+    assert rows(front, VisitRow) == 0
+
+
+def test_a_picture_comes_through_the_link(front: Front, room: str) -> None:
+    answer = front.shop.place.client.post("/v1/files", content=png(), headers={"Content-Type": "image/png"})
+    assert answer.status_code == 201, answer.text
+    link = front.code(room)
+    front.send("/picture", {"link": link, "item_id": room}, status=404)
+    front.shop.call("PATCH", f"/resources/{room}", {"fields": {"image": answer.json()["id"]}}, status=200)
+    assert front.send("/link", {"link": link}, status=200)["picture"] is True
+    assert front.send("/picture", {"link": link, "item_id": room}, status=200) == png()
+
+
+# --- a link that isn't in use -----------------------------------------------------------------------------------------
+
+
+def test_every_link_that_isnt_in_use_answers_the_same(front: Front, room: str) -> None:
+    made = front.link(room)
+    code, path = code_of(made["url"]), f"{API}/links/{made['id']}"
+
+    def gone(link: str = code) -> Any:
+        """The answers of every public route of a link."""
+        answers = [
+            front.send("/link", {"link": link}, status=404),
+            front.send("/items", {"link": link, "start": TEN, "end": ELEVEN}, status=404),
+            front.send("/times", {"link": link, "item_id": room, "day": "2027-03-15"}, status=404),
+            front.send("/picture", {"link": link, "item_id": room}, status=404),
+            front.ask(link, room, status=404),
+        ]
+        assert all(answer == answers[0] for answer in answers)
+        return answers[0]
+
+    wrong = gone("x" * 22)
+    front.shop.call("PATCH", path, {"active": False}, status=200, user="ada")
+    assert gone() == wrong
+    front.shop.call("PATCH", path, {"active": True, "last_day": "2027-03-09"}, status=200, user="ada")
+    assert gone() == wrong
+    front.shop.call("PATCH", path, {"last_day": None}, status=200, user="ada")
+    front.send("/link", {"link": code}, status=200)
+    front.hooks.off.add("acme")  # Equipment is switched off
+    assert gone() == wrong
+    front.hooks.off.clear()
+    front.shop.call("PATCH", f"{API}/items/{room}", {"qualification_required": True}, status=200, user="ada")
+    assert gone() == wrong
+    front.shop.call("PATCH", f"{API}/items/{room}", {"qualification_required": False}, status=200, user="ada")
+    front.shop.call("DELETE", path, status=204, user="ada")
+    assert gone() == wrong
+
+
+def test_the_link_of_an_item_that_is_deleted_goes_with_it(front: Front, room: str) -> None:
+    link = front.code(room)
+    front.shop.call("DELETE", f"/resources/{room}", status=204)
+    front.send("/link", {"link": link}, status=404)
+    front.shop.place.run_jobs()
+    assert rows(front, BookingLinkRow) == rows(front, LinkCodeRow) == 0
+
+
+# --- asking and confirming --------------------------------------------------------------------------------------------
+
+
+def test_nothing_is_booked_before_the_address_is_confirmed(front: Front, room: str) -> None:
+    link = front.code(room)
+    assert front.ask(link, room, note="With 8 chairs") == {"next": "email", "visit": None}
+    assert front.bookings() == []
+    [email] = front.mail()
+    assert (email.to, email.locale) == (VERA[1], "en")
+    assert email.url.startswith(f"{SITE}visit#visit=")
+    assert "Blue room" in email.title and "Acme" in " ".join(email.lines)
+    assert "Vera" not in repr((email.title, email.lines)) and "chairs" not in repr((email.title, email.lines))
+    visit = code_of(email.url)
+    assert front.visit(visit)["state"] == "unconfirmed"  # opening the address, as a mail scanner does, books nothing
+    assert front.bookings() == []
+    shown = front.send("/visit/confirm", {"visit": visit}, status=200)
+    assert (shown["state"], shown["item"], shown["email_confirmed"]) == ("requested", "Blue room", True)
+    [booking] = front.bookings()
+    assert is_guest(booking["booked_for"])
+    assert (booking["created_by"], booking["status"]) == ("plugin:products", "requested")
+    again = front.send("/visit/confirm", {"visit": visit}, status=200)  # the button pressed twice
+    assert again == shown and len(front.bookings()) == 1
+
+
+def test_an_unconfirmed_request_ends_after_a_day(front: Front, room: str) -> None:
+    front.ask(front.code(room), room)
+    [email] = front.mail()
+    visit = code_of(email.url)
+    front.clock.on(hours=24)
+    front.send("/visit/confirm", {"visit": visit}, status=404)
+    front.visit(visit, status=404)
+    assert front.bookings() == []
+
+
+def test_a_link_without_approval_books_at_once_where_the_category_needs_none(front: Front, room: str) -> None:
+    visit = front.confirmed(front.code(room, needs_approval=False), room)
+    assert front.visit(visit)["state"] == "confirmed"
+
+
+def test_a_category_that_needs_approval_always_gets_it(front: Front) -> None:
+    laser = front.shop.item("Laser", "instrument")
+    link = front.code(laser, needs_approval=False)
+    assert front.send("/link", {"link": link}, status=200)["needs_approval"] is True
+    assert front.visit(front.confirmed(link, laser))["state"] == "requested"
+
+
+def test_a_visitor_cant_say_what_only_the_server_decides(front: Front, room: str) -> None:
+    link = front.code(room)
+    body = {"link": link, "item_id": room, "start": TEN, "end": ELEVEN, "name": "Vera", "email": "v@visitor.example"}
+    for more in ({"status": "confirmed"}, {"override_rules": True}, {"booked_for": "mia"}, {"tentative": True}):
+        front.send("/ask", {**body, **more}, status=422)
+    assert rows(front, VisitRow) == 0
+
+
+@pytest.mark.parametrize(
+    "email",
+    ["vera", "vera@", "@x.example", "vera@localhost", "a@b@x.example", "v <v@x.example>", "v@x.example,w@x.example"],
+)
+def test_what_isnt_an_address_is_refused_at_its_field(front: Front, room: str, email: str) -> None:
+    refused = front.ask(front.code(room), room, status=422, email=email)
+    assert refused["errors"][0]["path"] == ["email"]
+
+
+def test_a_name_with_a_line_break_is_refused(front: Front, room: str) -> None:
+    refused = front.ask(front.code(room), room, status=422, name="Vera\nBcc: all@x.example")
+    assert refused["errors"][0]["path"] == ["name"]
+
+
+def test_the_rules_and_the_links_limits_hold(front: Front) -> None:
+    laser = front.shop.item("Laser", "instrument")
+    link = front.code(laser, max_minutes=90, max_days_ahead=10, last_day="2027-03-17")
+
+    def why(start: str, end: str) -> list[str]:
+        refused = front.ask(link, laser, start, end, status=409)
+        assert refused["code"] == "products.visit_refused"
+        listed = front.send("/items", {"link": link, "start": start, "end": end}, status=200)
+        assert listed["items"] == [] and listed["issues"] == refused["params"]["issues"]
+        return [issue["code"] for issue in refused["params"]["issues"]]
+
+    assert why("2027-03-10T12:00:00Z", "2027-03-10T13:00:00Z") == ["booking.too_soon"]
+    assert why(TEN, "2027-03-15T09:30:00Z") == ["booking.too_short"]
+    assert why(TEN, "2027-03-15T11:30:00Z") == ["booking.too_long"]
+    assert why("2027-03-15T20:00:00Z", "2027-03-15T21:00:00Z") == ["booking.outside_working_time"]
+    assert why("2027-03-18T09:00:00Z", "2027-03-18T10:00:00Z") == ["products.link_last_day"]
+    assert why("2027-03-24T09:00:00Z", "2027-03-24T10:00:00Z") == ["booking.too_far_ahead", "products.link_last_day"]
+    assert codes(front.ask(link, laser, "2027-03-09T09:00:00Z", "2027-03-09T10:00:00Z", status=422)) == [
+        "value.invalid"
+    ]
+    assert front.shop.call("GET", f"{API}/links", status=200)["items"][0]["waiting"] == 0
+
+
+def test_what_is_in_the_way_reads_the_same_whatever_it_is(front: Front) -> None:
+    camera = front.shop.item("Camera", "loan")
+    link = front.code(camera)
+    front.shop.book("loan", camera, TEN, ELEVEN)
+    out = {"start": NOON, "end": "2027-03-15T12:00:00Z", "note": "Lens broken"}
+    front.shop.call("POST", f"{API}/items/{camera}/out-of-service", out, status=201, user="desk")
+    booked = front.ask(link, camera, TEN, ELEVEN, status=409)
+    assert booked["code"] == "products.visit_taken" and booked.get("conflicts") is None and booked["params"] == {}
+    assert front.ask(link, camera, NOON, "2027-03-15T12:00:00Z", status=409) == booked
+
+
+def test_a_time_taken_meanwhile_is_told_plainly_when_confirming(front: Front, room: str) -> None:
+    link = front.code(room)
+    front.ask(link, room)
+    [email] = front.mail()
+    front.shop.book("room", room, TEN, ELEVEN)
+    refused = front.send("/visit/confirm", {"visit": code_of(email.url)}, status=409)
+    assert refused["code"] == "products.visit_taken"
+    assert len(front.bookings()) == 1 and front.visit(code_of(email.url))["state"] == "unconfirmed"
+
+
+def test_a_limit_per_person_counts_a_visitor(front: Front, room: str) -> None:
+    quota = {
+        "workspace_id": front.shop.workspace,
+        "name": "Rooms per person",
+        "unit": "hours",
+        "per": "user",
+        "period": "week",
+        "allowance": 1,
+        "booking_type_ids": [front.shop.booking_types["room"]],
+    }
+    front.shop.call("POST", "/quotas", quota, status=201)
+    link = front.code(room)
+    front.confirmed(link, room)
+    front.ask(link, room, ELEVEN, NOON, email="VERA@visitor.example ")  # the same address: the same person
+    [email] = front.mail()
+    refused = front.send("/visit/confirm", {"visit": code_of(email.url)}, status=409)
+    assert [issue["code"] for issue in refused["params"]["issues"]] == ["quota.exceeded"]
+    assert "Rooms per person" not in json.dumps(refused)
+    front.confirmed(link, room, ELEVEN, NOON, email="max@visitor.example")
+
+
+# --- the visitor's page -----------------------------------------------------------------------------------------------
+
+
+def test_the_visitor_hears_what_was_decided_with_the_comment(front: Front, room: str) -> None:
+    link = front.code(room)
+    visit = front.confirmed(link, room)
+    [booking] = front.bookings()
+    front.shop.call(
+        "POST", f"/bookings/{booking['id']}/approve", {"comment": "Key at the desk"}, status=200, user="ada"
+    )
+    [email] = front.mail()
+    assert email.title == "Booking approved: Blue room"
+    assert "Comment: Key at the desk" in email.lines and code_of(email.url) == visit
+    shown = front.visit(visit)
+    assert (shown["state"], shown["comment"]) == ("confirmed", "Key at the desk")
+    moved = {"start": ELEVEN, "end": NOON}
+    front.shop.call("PATCH", f"/bookings/{booking['id']}", moved, status=200, user="ada")
+    [email] = front.mail()
+    assert email.title == "Booking changed: Blue room" and "12:00" in email.lines[0]
+    front.shop.call("POST", f"/bookings/{booking['id']}/cancel", {"comment": "Burst pipe"}, status=200, user="ada")
+    [email] = front.mail()
+    assert email.title == "Booking cancelled: Blue room"
+    assert front.visit(visit)["comment"] == "Burst pipe"
+
+
+def test_a_change_the_visitor_doesnt_see_sends_nothing(front: Front, room: str) -> None:
+    front.confirmed(front.code(room), room)
+    [booking] = front.bookings()
+    front.shop.call("PATCH", f"/bookings/{booking['id']}", {"description": "x"}, status=200, user="ada")
+    assert front.mail() == []
+
+
+def test_the_emails_are_in_the_pages_language(front: Front, room: str) -> None:
+    front.confirmed(front.code(room), room, locale="de")
+    [booking] = front.bookings()
+    front.shop.call("POST", f"/bookings/{booking['id']}/decline", status=200, user="ada")
+    [email] = front.mail()
+    assert (email.title, email.action, email.locale) == ("Buchung abgelehnt: Blue room", "Meine Buchung öffnen", "de")
+
+
+def test_a_deleted_booking_and_one_given_away_are_no_longer_the_visitors(front: Front, room: str) -> None:
+    link = front.code(room)
+    first = front.confirmed(link, room)
+    second = front.confirmed(link, room, ELEVEN, NOON)
+    one, two = front.bookings()
+    front.shop.call("DELETE", f"/bookings/{one['id']}", status=204)
+    front.shop.call("PATCH", f"/bookings/{two['id']}", {"booked_for": "mia"}, status=200)
+    assert [email.title for email in front.mail()] == ["Booking cancelled: Blue room"] * 2
+    for visit in (first, second):
+        assert front.visit(visit)["state"] == "cancelled"
+        assert front.send("/visit/cancel", {"visit": visit}, status=409)["code"] == "products.visit_over"
+    front.send("/visit/forget", {"visit": second}, status=204)
+    assert [b["status"] for b in front.bookings()] == ["requested"]  # Mia's: not touched
+
+
+def test_the_visitor_cancels_their_booking_once(front: Front, room: str) -> None:
+    visit = front.confirmed(front.code(room), room)
+    assert front.send("/visit/cancel", {"visit": visit}, status=200)["state"] == "cancelled"
+    assert front.send("/visit/cancel", {"visit": visit}, status=409)["code"] == "products.visit_over"
+    assert front.mail() == []  # they did it themselves
+
+
+def test_a_loan_that_is_out_isnt_cancelled_nor_its_person_forgotten(front: Front) -> None:
+    camera = front.shop.item("Camera", "loan")
+    visit = front.confirmed(front.code(camera, needs_approval=False), camera)
+    [booking] = front.bookings()
+    front.clock.at = front.clock.at.replace(day=15, hour=9)
+    front.shop.call("POST", f"/bookings/{booking['id']}/check-out", status=200, user="desk")
+    for path in ("/visit/cancel", "/visit/forget"):
+        assert front.send(path, {"visit": visit}, status=409)["code"] == "products.visit_out"
+    shown = front.visit(visit)
+    assert (shown["handed_out"], shown["can_cancel"], shown["can_forget"]) == (True, False, False)
+    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=409, user="ada")
+    front.clock.on(days=40)
+    front.shop.place.run_jobs()
+    [email] = [e for e in front.mail() if "Overdue" in e.title]
+    assert email.title.startswith("Overdue: Camera was due back")
+    assert front.visit(visit)["overdue"] is True  # kept while it's out
+    # Nor is its person forgotten once it's late.
+    assert front.send("/visit/forget", {"visit": visit}, status=409)["code"] == "products.visit_out"
+    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=409, user="ada")
+    front.shop.call("POST", f"/bookings/{booking['id']}/return", status=200, user="desk")
+    front.send("/visit/forget", {"visit": visit}, status=204)
+
+
+def test_forgetting_cancels_what_is_ahead_and_leaves_no_personal_data(front: Front, room: str) -> None:
+    visit = front.confirmed(front.code(room), room, note="Call me")
+    assert front.visit(visit)["forgetting_cancels"] is True
+    front.send("/visit/forget", {"visit": visit}, status=204)
+    front.visit(visit, status=404)
+    assert [b["status"] for b in front.bookings()] == ["cancelled"]
+    with front.shop.place.session() as session, session.read() as s:
+        [row] = s.scalars(select(VisitRow))
+        assert (row.name, row.email, row.email_key, row.note, row.code_sealed) == (None,) * 5
+
+
+# --- who reads the name -----------------------------------------------------------------------------------------------
+
+
+def test_approvers_the_desk_and_admins_read_who_it_is_and_nobody_else(front: Front, room: str) -> None:
+    front.shop.call(
+        "PATCH", f"/resources/{room}", {"fields": {"responsible": [{"kind": "user", "id": "max"}]}}, status=200
+    )
+    front.confirmed(front.code(room), room, note="With 8 chairs")
+    [booking] = front.bookings()
+    asked = f"{API}/visitors?booking_id={booking['id']}"
+    for user in ("ada", "desk"):
+        [found] = front.shop.call("GET", asked, status=200, user=user)["items"]
+        assert (found["name"], found["email"], found["note"]) == (*VERA, "With 8 chairs")
+        assert (found["email_confirmed"], found["can_forget"]) == (True, user == "ada")
+    assert front.shop.call("GET", asked, status=200, user="mia")["items"] == []
+    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=403, user="desk")
+    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=204, user="ada")
+    assert front.shop.call("GET", asked, status=200, user="ada")["items"] == []
+    front.shop.call("DELETE", f"{API}/visitors/{booking['id']}", status=404, user="ada")
+
+
+def test_the_visitors_data_is_in_no_booking_event_job_or_notice(front: Front, room: str) -> None:
+    link = front.code(room)
+    visit = front.confirmed(link, room, note="With 8 chairs")
+    [booking] = front.bookings()
+    front.shop.call("POST", f"/bookings/{booking['id']}/approve", status=200, user="ada")
+    front.mail()
+    with front.shop.place.session() as session, session.read() as s:
+        events = [json.dumps([e.data, e.changes, e.comment], default=str) for e in s.scalars(select(Event))]
+    with front.shop.place.scheduler.db.engine.connect() as connection:
+        jobs = [json.dumps(p) for p in connection.scalars(select(Job.payload))]
+    inbox = json.dumps(front.shop.call("GET", "/notices", status=200, user="ada"))
+    for text in (*events, *jobs, inbox, json.dumps(booking)):
+        for secret in ("Vera", "visitor.example", "chairs", link, visit):
+            assert secret not in text
+
+
+# --- without an email server ------------------------------------------------------------------------------------------
+
+
+def test_without_email_an_approver_always_decides_and_the_address_is_the_way_back(front: Front, room: str) -> None:
+    front.hooks.email = False
+    link = front.code(room, needs_approval=False)
+    shown = front.send("/link", {"link": link}, status=200)
+    assert (shown["by_email"], shown["needs_approval"]) == (False, True)
+    asked = front.ask(link, room)
+    assert asked["next"] == "visit" and asked["visit"].startswith("visit#visit=")
+    mine = front.visit(code_of(asked["visit"]))
+    assert (mine["state"], mine["email_confirmed"]) == ("requested", False)
+    [booking] = front.bookings()
+    asked_about = f"{API}/visitors?booking_id={booking['id']}"
+    assert front.shop.call("GET", asked_about, status=200, user="ada")["items"][0]["email_confirmed"] is False
+    front.hooks.email = True  # set up later: an address nobody confirmed still gets nothing
+    front.shop.call("POST", f"/bookings/{booking['id']}/approve", status=200, user="ada")
+    assert front.mail() == []
+
+
+def test_without_email_two_who_give_one_address_are_two_people(front: Front, room: str) -> None:
+    """Anyone may type somebody else's address: it mustn't use up theirs."""
+    front.hooks.email = False
+    link = front.code(room)
+    front.ask(link, room)
+    front.ask(link, room, ELEVEN, NOON)
+    assert len({booking["booked_for"] for booking in front.bookings()}) == 2
+
+
+# --- the limits -------------------------------------------------------------------------------------------------------
+
+
+def test_a_client_asks_ten_times_an_hour(front: Front, room: str) -> None:
+    link = front.code(room)
+    for n in range(10):
+        front.ask(link, room, email=f"v{n}@visitor.example")
+    refused = front.ask(link, room, status=429, email="v10@visitor.example")
+    assert (refused["code"], refused["params"]) == ("products.visit_too_many", {"of": "client"})
+    front.hooks.client = "laptop"
+    front.ask(link, room, email="v10@visitor.example")
+    front.hooks.client = "phone"
+    front.clock.on(hours=1)
+    front.ask(link, room, email="v11@visitor.example")
+
+
+def test_a_link_is_asked_through_thirty_times_an_hour(front: Front, room: str) -> None:
+    link = front.code(room)
+    for n in range(30):
+        front.hooks.client = f"client-{n}"
+        front.ask(link, room, email=f"v{n}@visitor.example")
+    front.hooks.client = "another"
+    assert front.ask(link, room, status=429)["params"] == {"of": "link"}
+
+
+def test_an_address_gets_three_emails_an_hour_and_the_answer_never_says_so(front: Front, room: str) -> None:
+    link = front.code(room)
+    answers = [front.ask(link, room) for _ in range(5)]
+    assert all(answer == {"next": "email", "visit": None} for answer in answers)
+    assert len(front.mail()) == 3
+    front.clock.on(hours=1)
+    front.ask(link, room)
+    assert len(front.mail()) == 1
+
+
+def test_an_address_holds_five_bookings_ahead_and_only_its_owner_hears_it(front: Front, room: str) -> None:
+    link = front.code(room, needs_approval=False)
+    for n in range(5):
+        front.confirmed(link, room, f"2027-03-15T{9 + n:02}:00:00Z", f"2027-03-15T{9 + n:02}:30:00Z")
+        front.clock.on(minutes=61)
+    front.hooks.client = "laptop"
+    asked = front.ask(link, room, "2027-03-16T09:00:00Z", "2027-03-16T10:00:00Z")
+    assert asked == {"next": "email", "visit": None}
+    [email] = front.mail()
+    refused = front.send("/visit/confirm", {"visit": code_of(email.url)}, status=409)
+    assert (refused["code"], refused["params"]) == ("products.visit_ahead", {"max": 5})
+    assert len(front.bookings()) == 5
+
+
+def test_a_link_has_twenty_requests_waiting(front: Front, room: str) -> None:
+    front.hooks.email = False
+    link = front.code(room)
+    for n in range(20):
+        front.hooks.client = f"client-{n}"
+        at = front.clock.at.replace(day=15, hour=7, minute=0) + timedelta(minutes=30 * n)
+        front.ask(link, room, at.isoformat(), (at + timedelta(minutes=30)).isoformat())
+        front.clock.on(minutes=5)
+    front.hooks.client = "another"
+    tuesday = ("2027-03-16T09:00:00Z", "2027-03-16T10:00:00Z")
+    assert front.ask(link, room, *tuesday, status=429)["params"] == {"of": "waiting"}
+    assert front.shop.call("GET", f"{API}/links", status=200)["items"][0]["waiting"] == 20
+    front.shop.call("POST", f"/bookings/{front.bookings()[0]['id']}/decline", status=200)
+    front.ask(link, room, *tuesday)
+
+
+def test_forgetting_and_asking_again_passes_no_limit(front: Front, room: str) -> None:
+    front.hooks.email = False
+    link = front.code(room)
+    for _ in range(10):
+        visit = code_of(front.ask(link, room)["visit"])
+        front.send("/visit/forget", {"visit": visit}, status=204)
+    assert front.ask(link, room, status=429)["params"] == {"of": "client"}
+
+
+# --- the clean-up -----------------------------------------------------------------------------------------------------
+
+
+def test_what_is_kept_of_a_visitor_goes_with_time(front: Front, room: str) -> None:
+    link = front.code(room)
+    front.ask(link, room, email="never@visitor.example")
+    front.mail()
+    visit = front.confirmed(link, room, ELEVEN, NOON)
+    until = front.visit(visit)["kept_until"]
+    assert until == "2027-04-14T11:00:00Z"
+    front.clock.on(hours=24)
+    front.shop.place.run_jobs()
+    with front.shop.place.session() as session, session.read() as s:
+        assert [(row.name, row.client) for row in s.scalars(select(VisitRow))] == [("Vera Visitor", None)]
+    front.clock.at = front.clock.at.replace(month=4, day=14, hour=10)
+    front.shop.place.run_jobs()
+    assert rows(front, VisitRow) == 1
+    front.clock.on(hours=2)
+    front.shop.place.run_jobs()
+    assert rows(front, VisitRow) == 0 and rows(front, LinkCodeRow) == 1  # the link's own
+    front.visit(visit, status=404)
+    assert len(front.bookings()) == 1  # the booking stays, without a name
+
+
+def test_a_booking_called_off_is_forgotten_thirty_days_after(front: Front, room: str) -> None:
+    visit = front.confirmed(front.code(room), room)
+    front.send("/visit/cancel", {"visit": visit}, status=200)
+    with front.shop.place.session() as session, session.write() as s:  # the library stamps a change by the real clock
+        s.execute(update(Booking).values(updated_at=front.clock.at))
+    front.clock.on(days=29)
+    front.shop.place.run_jobs()
+    assert rows(front, VisitRow) == 1
+    front.clock.on(days=2)
+    front.shop.place.run_jobs()
+    assert rows(front, VisitRow) == 0
+
+
+def test_removing_equipment_or_the_tenant_leaves_no_row(front: Front, room: str) -> None:
+    front.confirmed(front.code(room), room)
+    assert rows(front, BookingLinkRow) == rows(front, VisitRow) == 1 and rows(front, LinkCodeRow) == 2
+    front.shop.place.scheduler.delete_tenant("acme")
+    assert rows(front, BookingLinkRow) == rows(front, VisitRow) == rows(front, LinkCodeRow) == 0
+
+
+def test_removing_equipment_takes_the_links_and_visitors_with_it(front: Front, room: str) -> None:
+    link = front.code(room)
+    front.confirmed(link, room)
+    with front.shop.place.session() as session:
+        session.products.remove(EQUIPMENT)
+    assert rows(front, BookingLinkRow) == rows(front, VisitRow) == rows(front, LinkCodeRow) == 0
+    front.send("/link", {"link": link}, status=404)
