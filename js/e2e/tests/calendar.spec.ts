@@ -2,6 +2,7 @@
  * `<os-calendar>` on the demo's calendar page (M5 spec §11; done-when 11). Lab equipment opens with Microscope 1 picked,
  * in the week view the address asks for. The tests that make bookings make them after the other files' weeks: Lab
  * equipment in the week of 2027-04-19, Vacation in the week of 2027-04-26 (Berlin is two hours ahead of UTC then).
+ * What is marked as today has bookings of its own, in the weeks of 2027-11-15 and 2027-11-22.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
@@ -495,33 +496,72 @@ test('a drawn entry shows the name and colour of the type its form starts with, 
   }
 });
 
+/** The views that mark today, by their class in Bryntum's calendar. */
+const MARKING = {
+  day: '.b-day-view:not(.b-week-view)',
+  week: '.b-week-view',
+  month: '.b-month-view',
+  agenda: '.b-agenda-view',
+};
+type Marking = keyof typeof MARKING;
+
+/** The days `view` marks as today; only its own marks, as the view before it is still there for a moment. */
+function markedIn(page: Page, view: Marking): Promise<(string | undefined)[]> {
+  return page.locator(`os-calendar ${MARKING[view]} .b-today:visible`).evaluateAll((all) => {
+    const days = all.map((one) => one.closest<HTMLElement>('[data-date], [data-header-date]')?.dataset);
+    return [...new Set(days.map((day) => day?.date ?? day?.headerDate))];
+  });
+}
+
+/** A booking on each of two days, from nine to ten in Berlin: the agenda shows only days that have one. */
+async function bookedOn(page: Page, days: readonly string[]): Promise<void> {
+  for (const day of days) {
+    const at = { workspace: 'Lab equipment', type: 'Booking', resource: 'Microscope 1' };
+    await create(page, { ...at, start: `${day}T08:00:00Z`, end: `${day}T09:00:00Z`, description: `Today: ${day}` });
+  }
+}
+
 test('today and the line of now are the shown zone’s, not the browser’s, in every view', async ({ page }) => {
   // Half past midnight on Wednesday in Berlin, the workspace's zone; still Tuesday in the browser's, UTC.
-  await page.clock.setFixedTime(new Date('2027-04-20T22:30:00Z'));
-  await openPage(page, CALENDAR, 'locale=en&view=week&date=2027-04-21', 'Bob', 'os-calendar');
-  const today = () =>
-    page.locator('os-calendar .b-today:visible').evaluateAll((all) => {
-      const days = all.map((one) => one.closest<HTMLElement>('[data-date], [data-header-date]')?.dataset);
-      return [...new Set(days.map((day) => day?.date ?? day?.headerDate))];
-    });
+  await page.clock.setFixedTime(new Date('2027-11-16T23:30:00Z'));
+  await openPage(page, CALENDAR, 'locale=en&view=week&date=2027-11-17', 'Alice', 'os-calendar');
+  await bookedOn(page, ['2027-11-16', '2027-11-17']);
   const now = () =>
     page
       .locator('os-calendar .b-day-view:visible')
       .first()
       .evaluate((view) => Number(getComputedStyle(view).getPropertyValue('--bi-current-time-seconds')) / 3600);
-  await expect.poll(today).toEqual(['2027-04-21']);
+  await expect.poll(() => markedIn(page, 'week')).toEqual(['2027-11-17']);
   expect(await now()).toBe(0.5);
-  for (const view of ['day', 'month', 'agenda']) {
+  for (const view of ['day', 'month', 'agenda'] as const) {
     await control(page, 'view').selectOption(view);
-    await expect.poll(today, view).toEqual(['2027-04-21']);
+    await expect.poll(() => markedIn(page, view), view).toEqual(['2027-11-17']);
     if (view === 'day') expect(await now()).toBe(0.5);
   }
   // Another zone in the same page: the day before, at 18:30.
   await page.locator('#zone').selectOption('America/New_York');
-  await expect.poll(today, 'the agenda in New York').toEqual(['2027-04-20']);
+  await expect.poll(() => markedIn(page, 'agenda'), 'the agenda in New York').toEqual(['2027-11-16']);
   await control(page, 'view').selectOption('week');
-  await expect.poll(today, 'the week in New York').toEqual(['2027-04-20']);
+  await expect.poll(() => markedIn(page, 'week'), 'the week in New York').toEqual(['2027-11-16']);
   expect(await now()).toBe(18.5);
+});
+
+test('today moves on at the shown zone’s midnight in a page that stays open, in every view', async ({ page }) => {
+  // Two minutes to Wednesday in Berlin, the workspace's zone; the browser's, UTC, is an hour behind.
+  const eve = new Date('2027-11-23T22:58:00Z');
+  await page.clock.install({ time: eve });
+  await openPage(page, CALENDAR, 'locale=en&view=week&date=2027-11-23', 'Alice', 'os-calendar');
+  await bookedOn(page, ['2027-11-23', '2027-11-24']);
+  for (const view of ['week', 'day', 'month', 'agenda'] as const) {
+    await page.clock.setSystemTime(eve);
+    await page.goto(`${CALENDAR}?locale=en&view=${view}&date=2027-11-23`);
+    await expect(page.locator(`os-calendar ${MARKING[view]} .b-cal-event-wrap`).first()).toBeVisible();
+    await expect.poll(() => markedIn(page, view), `${view} before`).toEqual(['2027-11-23']);
+    // A jump of the clock also ends the live connection, and what is read then draws the calendar again.
+    await page.locator('os-calendar').evaluate((element) => element.setAttribute('live', 'off'));
+    await page.clock.fastForward(3 * 60_000);
+    await expect.poll(() => markedIn(page, view), `${view} after`).toEqual(['2027-11-24']);
+  }
 });
 
 test('the filled circle in a day’s head is today’s; the day the calendar is on a week later looks different', async ({

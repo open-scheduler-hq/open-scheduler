@@ -385,7 +385,8 @@ differently there too: see the end of Changed, and Fixed.
 - **Equipment & rooms: with another start in a form, the end keeps its time of day over a clock change.** In Berlin, a
   booking from 10:00 to 11:00 the next day ended at 12:00 once its start was set to March 27, 2027.
 - **The calendar's today is the shown zone's.** It marked the browser's day and drew the line of the time at the
-  browser's hour, so for a room in another time zone both were off by the difference, by up to a day.
+  browser's hour, so for a room in another time zone both were off by the difference, by up to a day. And in a page
+  left open, today's mark moves on at midnight; it stayed on the day before until something else was loaded.
 - **A dragged booking keeps its times of day over a clock change.** On the timeline and in the calendar, a bar from 10:00
   to 11:00 the next day ended at 12:00 once it was dragged to March 27, 2027, in a browser set to Berlin time.
 - **A booking type's approval stages know Leave's "Manager" field.** The stage read "As saved (manager)", and a new stage

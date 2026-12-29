@@ -103,6 +103,8 @@ import { calendarSheets } from './assets';
 import { dayRangesHtml, wholeDay } from './closed';
 
 const RANGE_DEBOUNCE_MS = 200;
+/** How often the clock is asked whether the day has changed. */
+const CLOCK_MS = 60_000;
 /** Live changes that ask for it load the calendar again, at most once a second (M3 spec §6.6). */
 const RELOAD_EVERY_MS = 1000;
 /** The id of our filter on the event store (spec §8.1, §11.1). */
@@ -199,6 +201,9 @@ export class OsCalendar extends HTMLElement {
   #refilterQueued = false;
   /** `os-view-change`: its debounce, and the view the page last heard of (none before the first load). */
   #viewTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Asks each minute whether the day has changed, which only a drawing shows. */
+  #clock: ReturnType<typeof setInterval> | undefined;
+  #drawnDay = '';
   #reportedView: string | undefined;
   #viewMoved = false;
   /**
@@ -382,6 +387,7 @@ export class OsCalendar extends HTMLElement {
     this.#session.stopLive();
     clearTimeout(this.#rangeTimer);
     clearTimeout(this.#viewTimer);
+    clearInterval(this.#clock);
     this.#reportedView = undefined;
     this.#viewMoved = false;
     this.#panel.close();
@@ -620,6 +626,9 @@ export class OsCalendar extends HTMLElement {
     } as unknown as ConstructorParameters<typeof CalendarWidget>[0]);
     // What it takes for now: the day and week views mark today and draw the line of the time by it.
     Object.defineProperty(calendar, 'dateTimeNow', { configurable: true, get: () => this.#now() });
+    this.#drawnDay = isoDate(this.#now());
+    clearInterval(this.#clock);
+    this.#clock = setInterval(this.#dayPassed, CLOCK_MS);
     // Attached here rather than in the config: the typings describe some payloads more loosely than Calendar sends them.
     calendar.on({
       beforeDragMove: this.#onDragStart,
@@ -829,8 +838,13 @@ export class OsCalendar extends HTMLElement {
   /** The entries again, e.g. with a plugin's lines; after an edit on its way, which a repaint would disturb. */
   #repaintEntries(): void {
     if (!this.#calendar || this.#repaintPending) return;
-    const repaint = () =>
-      (this.#calendar as unknown as { activeView?: { refresh?: () => void } } | undefined)?.activeView?.refresh?.();
+    // The days' heads over a week, with the entries of whole days, are a view of their own.
+    type Drawn = { refresh?: () => void; allDayEvents?: Drawn };
+    const repaint = () => {
+      const view = (this.#calendar as unknown as { activeView?: Drawn } | undefined)?.activeView;
+      view?.refresh?.();
+      view?.allDayEvents?.refresh?.();
+    };
     if (!this.#session.busy) {
       repaint();
       return;
@@ -977,6 +991,14 @@ export class OsCalendar extends HTMLElement {
     this.#renderControls();
     this.#viewSoon();
   }
+
+  /** Today's mark moves on at the display zone's midnight; not under an entry that is dragged, but a minute later. */
+  #dayPassed = (): void => {
+    const day = isoDate(this.#now());
+    if (day === this.#drawnDay || this.#dragHold) return;
+    this.#drawnDay = day;
+    this.#repaintEntries();
+  };
 
   /** Now, on the clock of the display zone: Bryntum's calendar only knows the browser's. */
   #now(): Date {
