@@ -1,11 +1,13 @@
 """`open-scheduler serve` (M6 spec §3.1): the engine under uvicorn until Ctrl+C or SIGTERM. Needs the `server` extra.
 
 At the start it builds the app (`checked_server`), migrates the database or checks it, and says what it serves. At a
-stop the hub closes first, so open streams end at once with `restart` (`closing`) and their clients reconnect to another
-engine; then uvicorn waits up to 30 seconds for the other requests, and the lifespan stops the worker, up to 30
-seconds for its jobs (decision 7). Both signals end with exit code 0, or with 1 when the work wasn't finished: the
-database not yet migrated, or jobs still running, which the log names."""
+stop the hub closes first, so open streams end at once with `restart` (`closing`) and their clients reconnect to
+another engine; then uvicorn waits up to 30 seconds for the other requests, a second Ctrl+C ends that wait, and the
+lifespan stops the worker, up to 30 seconds for its jobs (decision 7). What still runs then ends with the process.
+Both signals end with exit code 0, or with 1 when the work wasn't finished: the database not yet migrated, or jobs
+still running, which the log names."""
 
+import asyncio
 import contextlib
 import logging
 import signal
@@ -48,6 +50,17 @@ _KEYS: Final = {
     "custom": "the host's key ring",
     "discovery": "keys from the issuer's discovery document",
 }
+
+
+class _NotCutOff(logging.Filter):
+    """uvicorn logs each request that a stop cuts off as an error with its traceback, beside the line that counts
+    them."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (record.exc_info and isinstance(record.exc_info[1], asyncio.CancelledError))
+
+
+_NOT_CUT_OFF: Final = _NotCutOff()
 
 
 def _error(message: str) -> None:
@@ -146,6 +159,7 @@ def serve(
 def uvicorn_server(settings: EngineSettings, app: "Starlette", hub: "Hub", *, root_path: str = "") -> "uvicorn.Server":
     """uvicorn serving `app` as the settings say. Its `run` is for the main thread, inside `stops_raise`."""
     import uvicorn
+    from uvicorn.lifespan.on import LifespanOn
 
     class Server(uvicorn.Server):
         def run(self, sockets: list[socket.socket] | None = None) -> None:
@@ -166,10 +180,25 @@ def uvicorn_server(settings: EngineSettings, app: "Starlette", hub: "Hub", *, ro
             if stops:
                 signal.raise_signal(stops[0])  # as uvicorn does with those it took: it gives them to `stop` here
 
+        async def hang_up(self) -> None:
+            """At a second Ctrl+C uvicorn waits no longer, but asyncio does, from Python 3.12 on: until each connection
+            is closed."""
+            while not self.force_exit:
+                await asyncio.sleep(0.1)
+            for connection in list(self.server_state.connections):
+                connection.transport.abort()
+
         async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
             hub.close()  # the streams end now, before uvicorn waits for connections to close
+            hanging_up = asyncio.create_task(self.hang_up())
             await super().shutdown(sockets)
+            hanging_up.cancel()
+            if self.force_exit and (left := len(self.server_state.tasks)):
+                _log.warning("stopped without waiting: %d %s cut off", left, "request" if left == 1 else "requests")
+            if isinstance(self.lifespan, LifespanOn) and not self.lifespan.shutdown_event.is_set():
+                await self.lifespan.shutdown()  # uvicorn leaves it out then, and breaks off the app's own end
 
+    logging.getLogger("uvicorn.error").addFilter(_NOT_CUT_OFF)
     return Server(
         uvicorn.Config(
             app,

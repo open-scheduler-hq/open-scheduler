@@ -146,9 +146,9 @@ healthcheck:
 ## Stopping
 
 `SIGTERM` (what `docker stop` and Kubernetes send) ends live streams at once with `restart`, so their clients reconnect
-to another engine, then waits up to 30 seconds for the other requests and up to 30 more for the running jobs, and exits
-0, or 1 when jobs still ran: the log names them, and each runs again within 5 minutes. Give it that long: `docker stop`
-kills after 10 seconds unless told `-t 75`; in compose, `stop_grace_period: 75s`; in Kubernetes,
-`terminationGracePeriodSeconds: 75`. A stop as it starts ends it at once too (the image's process 1 is tini, which hands
-the signal on): with code 143 before it has read its settings, with 1 and a line that says how far it came from there
-until it serves. No migration is half applied then, and the next start goes on from there.
+to another engine, then waits up to 30 seconds for the other requests and up to 30 more for the running jobs, cuts off
+what takes longer, and exits 0, or 1 when jobs still ran: the log names them, and each runs again within 5 minutes. Give
+it that long: `docker stop` kills after 10 seconds unless told `-t 75`; in compose, `stop_grace_period: 75s`; in
+Kubernetes, `terminationGracePeriodSeconds: 75`. A stop as it starts ends it at once too (the image's process 1 is tini,
+which hands the signal on): with code 143 before it has read its settings, with 1 and a line that says how far it came
+from there until it serves. No migration is half applied then, and the next start goes on from there.

@@ -3972,11 +3972,11 @@ engines, workers and `db upgrade` alike (section 13).
 **Stopping.** `SIGTERM` and `SIGINT` end the live streams at once with `restart`, so their clients reconnect to another
 engine; then the engine waits up to 30 seconds for the other requests and up to 30 seconds for the running jobs, and
 exits 0. Give it that long: `stop_grace_period: 75s` in compose, `terminationGracePeriodSeconds: 75` in Kubernetes
-(`docker stop` waits 10 seconds unless told `-t 75`). A worker stops the same way; a second signal ends its wait. Where
-jobs still ran, the exit code is 1; the log names them, and each runs again within 5 minutes. A request that still waits
-for a database which no longer answers keeps the process after that: another signal ends it at once, with the same code.
-A stop before the engine serves, or during `db upgrade`, says so in one line and exits 1 too: no migration is half
-applied, and the next start or `db upgrade` goes on from there.
+(`docker stop` waits 10 seconds unless told `-t 75`). Requests that take longer are cut off, such as those that wait for
+a database which no longer answers; a second `SIGINT` (Ctrl+C) cuts them off at once. The log counts them. A worker
+stops the same way; a second signal ends its wait. Where jobs still ran, the exit code is 1; the log names them, and
+each runs again within 5 minutes. A stop before the engine serves, or during `db upgrade`, says so in one line and exits
+1 too: no migration is half applied, and the next start or `db upgrade` goes on from there.
 
 **The image,** `deploy/engine/Dockerfile` (its README covers running it): `ENTRYPOINT ["tini", "-s", "--",
 "open-scheduler"]` and `CMD ["serve"]`, so `worker`, `db upgrade` and `roles bootstrap` run from it too; uid 10001;

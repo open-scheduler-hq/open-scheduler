@@ -1,6 +1,7 @@
 """`open-scheduler serve` (M6 spec §3.1): the real command in a
 subprocess, on a free port, with the test key pair and SQLite in `tmp_path`."""
 
+import contextlib
 import http.client
 import json
 import os
@@ -58,10 +59,10 @@ def environment(minimal: dict[str, str], port: int, **given: str | None) -> dict
 class Engine:
     """A `serve` process, its output (stdout and stderr) read line by line in a thread."""
 
-    def __init__(self, environ: dict[str, str], *args: str) -> None:
+    def __init__(self, environ: dict[str, str], *args: str, script: str | None = None) -> None:
         self.port = int(args[args.index("--port") + 1]) if "--port" in args else int(environ[P + "PORT"])
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "open_scheduler.cli", "serve", *args],
+            [sys.executable, *(("-c", script) if script else ("-m", "open_scheduler.cli")), "serve", *args],
             env=environ,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -69,7 +70,8 @@ class Engine:
         )
         self.lines: queue.Queue[str] = queue.Queue()
         self.output: list[str] = []
-        threading.Thread(target=self._read, daemon=True).start()
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
 
     def _read(self) -> None:
         assert self.process.stdout is not None
@@ -97,9 +99,17 @@ class Engine:
             time.sleep(0.1)
         raise AssertionError(f"the engine wasn't ready:\n{self.text}")
 
+    def says(self, words: str, timeout: float = 30) -> None:
+        deadline = time.monotonic() + timeout
+        while words not in self.text:
+            assert time.monotonic() < deadline and self.process.poll() is None, self.text
+            time.sleep(0.05)
+
     def stop(self, stop: signal.Signals = signal.SIGTERM, timeout: float = 5) -> int:
         self.process.send_signal(stop)
-        return self.process.wait(timeout)
+        code = self.process.wait(timeout)
+        self._reader.join(5)  # all it said
+        return code
 
     def close(self) -> None:
         if self.process.poll() is None:
@@ -216,6 +226,58 @@ def test_a_stop_ends_open_streams_with_restart_at_once(
     assert json.loads(lines[-1].removeprefix("data: ")) == {"reason": "closing"}
     assert running.process.wait(5) == 0
     assert "Traceback" not in running.text
+
+
+FROZEN = """
+import sys, threading
+from open_scheduler import cli
+from open_scheduler.server import blocks, serve
+sys.modules["open_scheduler.server.serve"].GRACE_S = {grace}
+real, asked = blocks.readiness, []
+def readiness(*args):  # the database answers once, and then no more
+    asked.append(args)
+    if len(asked) > 1:
+        print("the request waits", flush=True)
+        threading.Event().wait()
+    return real(*args)
+blocks.readiness = readiness
+cli.run()
+"""
+
+
+def waiting(minimal: dict[str, str], engines: list[Engine], *, grace: int) -> Engine:
+    """An engine with a request whose thread waits for good, and that gives its requests `grace` seconds."""
+    running = Engine(environment(minimal, free_port()), script=FROZEN.format(grace=grace))
+    engines.append(running)
+    running.ready()
+
+    def ask() -> None:
+        with contextlib.suppress(httpx.HTTPError):
+            httpx.get(running.url("/readyz"), timeout=60)
+
+    threading.Thread(target=ask, daemon=True).start()
+    running.says("the request waits")
+    return running
+
+
+@pytest.mark.parametrize("stop", [signal.SIGTERM, signal.SIGINT])
+def test_a_stop_ends_a_server_whose_request_waits_for_good(
+    minimal: dict[str, str], engines: list[Engine], stop: signal.Signals
+) -> None:
+    """Python waits for its threads, and a request's may wait for a database that no longer answers: it was killed."""
+    running = waiting(minimal, engines, grace=1)
+    assert running.stop(stop, timeout=10) == 0
+    assert "Cancel 1 running task" in running.text and "Traceback" not in running.text
+
+
+def test_a_second_ctrl_c_ends_it_at_once(minimal: dict[str, str], engines: list[Engine]) -> None:
+    """It took a third, and each request that was cut off was a traceback, as was the app's own end."""
+    running = waiting(minimal, engines, grace=30)
+    running.process.send_signal(signal.SIGINT)
+    running.says("CTRL+C to force quit")
+    with quick(3):
+        assert running.stop(signal.SIGINT) == 0
+    assert "1 request cut off" in running.text and "Traceback" not in running.text
 
 
 def test_a_connection_a_proxy_keeps_is_still_there_after_a_pause(
@@ -460,10 +522,7 @@ def test_a_stop_while_waiting_for_the_migration_lock_exits_1(minimal: dict[str, 
         assert holder.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": MIGRATION_LOCK}).scalar_one()
         running = Engine(environment(minimal, free_port(), DATABASE_URL=url.render_as_string(hide_password=False)))
         try:
-            deadline = time.monotonic() + 30
-            while "waiting for another engine's migration" not in running.text:
-                assert time.monotonic() < deadline and running.process.poll() is None, running.text
-                time.sleep(0.1)
+            running.says("waiting for another engine's migration")
             with quick(2):
                 assert running.stop(timeout=5) == 1
             assert "stopped before the database was ready" in running.text
