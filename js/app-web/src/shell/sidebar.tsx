@@ -3,7 +3,8 @@
  * organization's pages the person may open (People, Locations, Products, Advanced, Organization admin) and the other
  * workspaces. Collapsed, it's a strip of their icons, which leaves the page its room; the browser remembers which. On a
  * phone, a bar at the bottom with the product's first four pages, or three and "More", which opens the rest and the
- * organization's pages. The current product is the address's, else the one used last, else the first.
+ * organization's pages; two and "More" in a large text. The current product is the address's, else the one used last,
+ * else the first.
  */
 import MoreHorizOutlined from '@mui/icons-material/MoreHorizOutlined';
 import BottomNavigation from '@mui/material/BottomNavigation';
@@ -20,6 +21,7 @@ import ListItemText from '@mui/material/ListItemText';
 import { styled } from '@mui/material/styles';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { type MouseEvent, type ReactNode, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import { useI18n } from '../i18n/provider';
@@ -388,6 +390,24 @@ export function Sidebar() {
 export const PHONE_PAGES = 4;
 
 /**
+ * In a larger text the bar has three entries at most, "More" with them, and in their wider parts the names grow a
+ * little: four can't without a break in a word. `em` is the size of the browser's text: a phone 390 px wide from about
+ * 125% on, one of 320 px at anything above the usual size.
+ */
+const LARGE_TEXT = '(max-width: 19.9em)';
+const LARGE_ENTRIES = 3;
+/**
+ * The names' size: up to 125% of the usual, where two lines of them are as high as the bar's room for them
+ * (`SECOND_LINE`), and on a narrower phone what the longest name's word has room for ("Genehmigungen").
+ */
+const NAME_SIZE = {
+  usual: 'min(0.6875rem, max(11px, 2.85vw))',
+  large: 'min(0.6875rem, clamp(11px, 3.8vw, 13.75px))',
+};
+/** The icons' size, whatever the text's: the bar takes no more of the phone's height. */
+const ICON_SIZE = 24;
+
+/**
  * At the window's bottom edge from its first paint, however short the page is: it's the last part of a column at least
  * as high as the window (frame.tsx), so it comes after the page's last line and never over it. A phone's own bar (the
  * line one swipes home with) stands in the room `safe-area-inset-bottom` leaves.
@@ -405,6 +425,7 @@ const Bar = styled('div')(({ theme }) => ({
 }));
 
 const BarAction = styled(BottomNavigationAction)({
+  '& .MuiSvgIcon-root': { fontSize: ICON_SIZE },
   minWidth: 0,
   maxWidth: 'none',
   // The icons in one line, also where one name takes two.
@@ -419,7 +440,7 @@ const BarAction = styled(BottomNavigationAction)({
     // A name that is too long for its part of the bar goes on, hyphenated, on a second line.
     hyphens: 'auto',
     overflowWrap: 'anywhere',
-    '&, &.Mui-selected': { fontSize: '0.6875rem' },
+    '&, &.Mui-selected': { fontSize: NAME_SIZE.usual, [`@media ${LARGE_TEXT}`]: { fontSize: NAME_SIZE.large } },
   },
 }) as typeof BottomNavigationAction;
 
@@ -429,17 +450,21 @@ export function PhoneBar() {
   const current = useCurrentProduct(shell);
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  const large = useMediaQuery(LARGE_TEXT, { noSsr: true });
   const close = () => setOpen(false);
   useOnNavigation(close);
   if (!shell) return null;
   // Empty until all of it is known: an entry coming late would push "More" away from under a finger.
   if (!shell.settled) return <Bar aria-hidden="true" />;
   const pages = current ? productEntries(shell.organization, current, t) : [];
-  const fits = pages.length <= PHONE_PAGES;
-  const inBar = fits ? pages : pages.slice(0, PHONE_PAGES - 1);
-  const rest = fits ? [] : pages.slice(PHONE_PAGES - 1);
   const others = shell.others.length > 0 ? [workspaceList(shell, t), ...workspaceEntries(shell)] : [];
-  const under = [...rest, ...organizationEntries(shell, t), ...others];
+  const beside = [...organizationEntries(shell, t), ...others];
+  const most = large ? LARGE_ENTRIES : PHONE_PAGES;
+  // In a large text "More" counts among the entries.
+  const fits = pages.length + (large && beside.length > 0 ? 1 : 0) <= most;
+  const inBar = fits ? pages : pages.slice(0, most - 1);
+  const rest = fits ? [] : pages.slice(most - 1);
+  const under = [...rest, ...beside];
   if (inBar.length === 0 && under.length === 0) return null;
   const here = inBar.find((entry) => currentOf(entry, pathname))?.key;
   const more = under.some((entry) => currentOf(entry, pathname)) ? 'more' : null;

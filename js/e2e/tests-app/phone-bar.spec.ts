@@ -1,11 +1,11 @@
 /**
  * The phone's bar (M10 spec §2.4, M11 spec §3), on a German phone in Chromium and WebKit: at the window's bottom edge
  * from its first paint, while nothing is known yet, on a page still loading, on a short one and on a long one, whose
- * last line it never covers; above a phone's own bar; its names whole at 320 px; and "More", a sheet that closes on a
- * choice.
+ * last line it never covers; above a phone's own bar; its names whole at 320 px, and in a text twice as large without a
+ * break in a word; and "More", a sheet that closes on a choice.
  */
 import type { Locator, Page } from '@playwright/test';
-import { PEOPLE } from './api';
+import { PEOPLE, signedIn } from './api';
 import { expect, test } from './fixtures';
 import { cutNames, leaveOrganization } from './products';
 import { signIn } from './session';
@@ -247,3 +247,77 @@ test('the bar’s entries stand above the phone’s own bar, and sideways nothin
   }).toPass({ timeout: 5000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(844);
 });
+
+for (const language of ['de', 'en'] as const) {
+  test.describe(`a text twice as large, ${language}`, () => {
+    test.use({ locale: language === 'de' ? 'de-DE' : 'en-US' });
+
+    test('breaks no word in the bar, which shows fewer pages and has the rest under “More”', async ({
+      page,
+      browserName,
+    }, info) => {
+      test.skip(browserName !== 'chromium', 'only Chromium lets a test set the text’s size');
+      const words = textsOf(language);
+      const tag = `${language}${info.project.name}${info.retry}-${info.repeatEachIndex}`;
+      const organization = await leaveOrganization(`Schrift ${tag}`, language);
+      const alice = await signedIn(PEOPLE.alice);
+      for (const product of ['equipment', 'planning']) {
+        await alice.app('POST', `/products/products.${product}`, { answers: {} }, organization);
+      }
+      await signIn(page, PEOPLE.alice, words);
+      const nav = page.getByRole('navigation', { name: words('app.nav.label') }).first();
+      const more = page.getByRole('button', { name: words('app.nav.more'), exact: true });
+      const devtools = await page.context().newCDPSession(page);
+      /** The names, each word of one that takes more than one line, the letters' size and the bar's height. */
+      const look = () =>
+        nav.evaluate((bar) => {
+          const labels = [...bar.querySelectorAll<HTMLElement>('.MuiBottomNavigationAction-label')];
+          const broken: string[] = [];
+          for (const label of labels) {
+            const text = label.firstChild as Text;
+            for (const word of text.data.matchAll(/\S+/g)) {
+              const range = document.createRange();
+              range.setStart(text, word.index);
+              range.setEnd(text, word.index + word[0].length);
+              if (new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size > 1)
+                broken.push(word[0]);
+            }
+          }
+          return {
+            names: labels.map((label) => label.textContent),
+            broken,
+            size: Number.parseFloat(getComputedStyle(labels[0] as HTMLElement).fontSize),
+            height: bar.getBoundingClientRect().height,
+          };
+        });
+      for (const path of ['leave', 'equipment/all', 'planning']) {
+        await devtools.send('Page.setFontSizes', { fontSizes: { standard: 16, fixed: 16 } });
+        await page.setViewportSize({ width: 390, height: 700 });
+        await page.goto(`/o/${organization}/${path}`);
+        await expect(more).toBeVisible();
+        const usual = await look();
+        expect(usual.names, path).toHaveLength(4);
+        expect(usual.size).toBe(11);
+        await devtools.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+        await page.reload();
+        await expect(more).toBeVisible();
+        for (const width of [390, 360, 320]) {
+          await page.setViewportSize({ width, height: 700 });
+          const about = `${path} at ${width}`;
+          await expect.poll(async () => (await look()).names, about).toHaveLength(3);
+          const larger = await look();
+          expect(larger.broken, about).toEqual([]);
+          expect(await cutNames(nav), about).toEqual([]);
+          expect(larger.size, about).toBeGreaterThan(usual.size);
+          expect(larger.height, about).toBeLessThanOrEqual(76); // two lines of names, as at the usual size
+          expect(larger.names, about).toEqual([...usual.names.slice(0, 2), usual.names[3]]);
+        }
+        await more.tap();
+        const sheet = page.getByRole('dialog', { name: words('app.nav.more') });
+        await expect(sheet.getByRole('link', { name: usual.names[2] ?? '', exact: true })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(sheet).toHaveCount(0);
+      }
+    });
+  });
+}

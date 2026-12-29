@@ -18,7 +18,7 @@ import { me } from './account';
 import { pluginOut } from './admin';
 import { mouse } from './controls';
 import { type Handler, json } from './fake-api';
-import { mediaOf } from './pointer';
+import { mediaOf, windowOf } from './pointer';
 import { renderApp, renderTree, sessionOut } from './render';
 import { DESKS, page, productOut, ROOMS, workspaceOut, world } from './shelf';
 
@@ -489,6 +489,42 @@ describe('the phone bar', () => {
     const bar = await screen.findByRole('navigation', { name: 'Navigation' });
     await waitFor(() => expect(within(bar).getAllByRole('link')).toHaveLength(4));
     expect(within(bar).queryByRole('button', { name: 'More' })).toBeNull();
+  });
+});
+
+describe('the phone bar in a text twice as large', () => {
+  const shelf = (...ids: string[]) =>
+    productOut('shelf.desks', 'Desks', { pages: ids.map((id) => page(id, `Page ${id}`)), home: ids[0] ?? 'one' });
+  const entries = async () => {
+    const bar = await screen.findByRole('navigation', { name: 'Navigation' });
+    await within(bar).findAllByRole('link');
+    return [...bar.querySelectorAll('.MuiBottomNavigationAction-label')].map((name) => name.textContent);
+  };
+
+  it.each([
+    [390, 16, ['Page one', 'Page two', 'Page three', 'More']],
+    [390, 32, ['Page one', 'Page two', 'More']],
+    [320, 16, ['Page one', 'Page two', 'Page three', 'More']], // the narrowest phone, at the usual size
+    [320, 20, ['Page one', 'Page two', 'More']],
+  ])('%i px wide with text of %i px, has %j', async (width, text, names) => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(mediaOf(windowOf(width, text)));
+    renderApp('/o/a/p/shelf.desks', world({ products: [shelf('one', 'two', 'three', 'four', 'five')] }));
+    expect(await entries()).toEqual(names);
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'More' }));
+    const under = ['one', 'two', 'three', 'four', 'five'].filter((id) => !names.includes(`Page ${id}`));
+    for (const id of under) expect(sheet.getByRole('link', { name: `Page ${id}` })).toBeTruthy();
+  });
+
+  it('counts More among its three entries, and leaves it out where three pages are all there is', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(mediaOf(windowOf(390, 32)));
+    const three = shelf('one', 'two', 'three');
+    const first = renderApp('/o/a/p/shelf.desks', world({ products: [three] }));
+    expect(await entries()).toEqual(['Page one', 'Page two', 'More']); // other workspaces are under it
+    first.unmount();
+    const alone = { products: [three], workspaces: [workspaceOut('w-shelf.desks', 'D', 'shelf.desks')] };
+    renderApp('/o/a/p/shelf.desks', world(alone));
+    expect(await entries()).toEqual(['Page one', 'Page two', 'Page three']);
   });
 });
 
