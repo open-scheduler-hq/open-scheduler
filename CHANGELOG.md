@@ -29,8 +29,9 @@ differently there too: see the end of Changed, and Fixed.
 - **Equipment & rooms has "All bookings"**: the desk sees every item on one timeline, by day, week or month, under the
   catalogue's sites and groups. A category and a search narrow it, and the address keeps both; drawing on a row books
   the item, for others too, and a click on a booking opens it. In the month, a time drawn over days runs from opening to
-  closing. Items that are no longer offered stay as long as they have bookings, and say so. The calendar feeds offer it
-  as well, at first with everyone's bookings.
+  closing. Items that are no longer offered stay as long as they have bookings, and say so, as rooms do on Rooms'
+  timeline: nothing new can be drawn or dropped on them, and what is booked can be moved away. The calendar feeds offer
+  All bookings as well, at first with everyone's bookings.
 - **"Export CSV" on All bookings and on Rooms** saves the bookings shown. In the API, `POST /v1/plugins/csv/bookings`
   takes up to 10,000 resources, whose ids are too long for an address.
 - **The calendar shows when a room or a person is closed.** With one picked, its day and week shade the hours it isn't
@@ -103,8 +104,10 @@ differently there too: see the end of Changed, and Fixed.
 - **`open-resources` and `os-open-resource`**: `<os-timeline>` can tell your page that a resource's name was pressed, so
   the page shows what it is. `<Timeline>` has `openResources` and `onOpenResource`.
 - **`confirm-moves` and `deletable` on `<os-timeline>` and `<os-calendar>`**: a question before a booking moves, and no
-  "Delete" in its menu. A plugin's `resourceNote` says a few words under a resource's name, and `preventDefault()` on
-  `os-booking-rejected` and `os-error` lets your page say a refusal itself.
+  "Delete" in its menu. `os-move-booking` (React `onMoveBooking`) comes before that question and before a dragged or
+  resized booking is saved: `preventDefault()` refuses it. A plugin's `resourceNote` says a few words under a resource's
+  name and in its tooltip, and `preventDefault()` on `os-booking-rejected` and `os-error` lets your page say a refusal
+  itself.
 
 - **For plugins: guests and `VisitorHost`** (experimental). A plugin books for people the host has no account for; a
   host that takes visitors answers the new hooks.
@@ -523,6 +526,9 @@ differently there too: see the end of Changed, and Fixed.
 - **A workspace's setup by AI** whose server stopped while the model wrote ends by itself a few minutes later than
   before, so that a finished answer isn't thrown away; "Stop writing" ends it at once.
 - A server that stops writes to its log which AI calls it couldn't count any more, with their tokens.
+- **"For" shows only to those at the desk who may book for others.** A role that only hands items over saw it, and was
+  then refused.
+- Leave's calendar, Planning's Schedule and a workspace's page say a refused change once, above the plan, not twice.
 - A quota's balances are up to date right after its settings are saved.
 - **Earlier years of an allowance keep their numbers** when a leave type stops or starts counting against it: a quota
   remembers from and until which day it counts each booking type, also when old leave is changed or usage is computed
