@@ -303,6 +303,23 @@ describe('Reports', () => {
     await waitFor(() => expect(screen.getAllByRole('link', { name: 'Cleo' })).toHaveLength(2));
   });
 
+  it('takes the day an allowance was made on as the company’s, not Greenwich’s', async () => {
+    const training = {
+      ...VACATION_DAYS,
+      id: 'q-training',
+      name: 'Training days',
+      external_id: null,
+      booking_type_ids: ['t-unpaid'],
+      created_at: '2026-12-31T23:30:00Z', // New Year’s Day in Berlin
+    };
+    const api = world([], {
+      quotas: [VACATION_DAYS, training],
+      more: { [BALANCES]: () => json({ items: [CLEO], next_cursor: null }) },
+    });
+    renderApp('/o/a/leave/reports?year=last', api);
+    expect(await screen.findAllByRole('link', { name: 'Cleo' })).toHaveLength(1);
+  });
+
   it('leads to adding people where nobody is in the plan, but only those who may add them', async () => {
     const first = renderApp('/o/a/leave/reports', world([], { people: [], can: ['products.people_write'] }));
     const add = await screen.findByRole('link', { name: 'Add a person' });

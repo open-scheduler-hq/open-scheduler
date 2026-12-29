@@ -21,7 +21,7 @@ import { unwrap } from '../../api/problems';
 import type { QuotaOut } from '../../api/types';
 import { useApi } from '../../api/use-api';
 import { useI18n } from '../../i18n/provider';
-import { useWorkspaceToday } from '../../pages/workspace-today';
+import { dateIn, useWorkspaceToday } from '../../pages/workspace-today';
 import { guardCell, writeCsv } from '../../people/csv';
 import { canWritePeople, useDirectory } from '../../people/directory';
 import { readAll } from '../../reads/pages';
@@ -156,11 +156,11 @@ export function ReportsPage(props: BuiltinPageProps) {
 
 /**
  * Whether the allowance had begun in the leave year that ended on `last`: the vacation's always, one made later only
- * when something was counted against it or given.
+ * when something was counted against it or given. It was made on a day in the company's `zone`, as `last` is one.
  */
-const begun = (quota: QuotaOut, last: string, balance: BalanceOut) =>
+const begun = (quota: QuotaOut, last: string, balance: BalanceOut, zone: string) =>
   quota.external_id === VACATION_DAYS ||
-  quota.created_at.slice(0, 10) <= last ||
+  dateIn(zone, new Date(quota.created_at)) <= last ||
   balance.used > 0 ||
   balance.granted > 0 ||
   balance.deducted > 0;
@@ -235,7 +235,7 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
         const balance = of.get(person.id);
         // Who left before the year began had no leave in it.
         if (!balance || (person.activeUntil !== null && person.activeUntil < year.first)) return [];
-        if (!begun(quota, year.last, balance)) return [];
+        if (!begun(quota, year.last, balance, props.data.zone)) return [];
         return [reportRow(person, quota, balance, people.data?.emails.get(person.id) ?? '')];
       }),
     );
