@@ -518,7 +518,8 @@ differently there too: see the end of Changed, and Fixed.
   items. Two imports into the same category or type take turns.
 - On PostgreSQL, adding, editing or importing people no longer fails when at that moment somebody asks for leave under a
   limit on how many may be away, or an admin deletes a team's group. Nor does adding an item by hand while an import
-  brings the same value of a field whose values must be unique.
+  brings the same value of a field whose values must be unique, or deleting a location while a person is deleted under
+  Advanced.
 - **A workspace's setup by AI** whose server stopped while the model wrote ends by itself a few minutes later than
   before, so that a finished answer isn't thrown away; "Stop writing" ends it at once.
 - A server that stops writes to its log which AI calls it couldn't count any more, with their tokens.
