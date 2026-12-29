@@ -87,35 +87,36 @@ def postgres_url() -> Iterator[str]:
     admin.dispose()
 
 
-_LEFT: set[threading.Thread] = set()  # by the tests that failed for it
+def _workers() -> set[threading.Thread]:
+    return {thread for thread in threading.enumerate() if thread.name == "open-scheduler-worker"}
 
 
-def _no_worker_left() -> None:
+def _no_worker_left(before: set[threading.Thread]) -> None:
     """A worker nobody stops goes on in the database that the later tests share, and fails any of them. An app of
-    `create_app` starts one at its first request: a test passes `run_jobs=False`, or stops it."""
-    workers = [thread for thread in threading.enumerate() if thread.name == "open-scheduler-worker"]
-    left = [thread for thread in workers if thread not in _LEFT]
+    `create_app` starts one at its first request: a test passes `run_jobs=False`, or stops it. `before`: those that
+    ran when the test began, as the guides' examples leave some, in a database of their own."""
+    left = _workers() - before
     for thread in left:
         thread.join(5)  # one that was told to stop
-    _LEFT.update(thread for thread in left if thread.is_alive())
     assert not any(thread.is_alive() for thread in left), "the test left a worker running"
 
 
 @pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
 def db(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Database]:
+    workers = _workers()
     if request.param == "sqlite":
         template: Path = request.getfixturevalue("sqlite_template")
         path = tmp_path / "os.db"
         shutil.copy(template, path)
         database = Database(f"sqlite:///{path}")
         yield database
-        _no_worker_left()
+        _no_worker_left(workers)
         database.engine.dispose()
         return
     url: str = request.getfixturevalue("postgres_url")
     database = Database(url)
     yield database
-    _no_worker_left()
+    _no_worker_left(workers)
     with database.engine.begin() as connection:  # every table there is, the plugins' too, but not the histories
         names = [name for name in inspect(connection).get_table_names() if not name.endswith("alembic_version")]
         quoted = ", ".join(f'"{name}"' for name in names)
