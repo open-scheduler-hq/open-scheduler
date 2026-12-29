@@ -2,6 +2,7 @@
 (`inbox`, `email.email` while SMTP is set, other plugins'), the defaults, a person's changes, the host hook the
 library asks, and whom the email channel writes to."""
 
+import dataclasses
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -272,6 +273,19 @@ def test_the_channel_emails_a_member_with_links_to_the_inbox_and_the_settings(
     # Alice chose no zone: the times are in the workspace's, not UTC.
     assert seen == [("en", None)]
     assert f"{LOCAL}/o/{acme.id}/inbox" in text and settings in text
+
+
+def test_a_notice_that_goes_twice_keeps_its_message_id(mail_world: World, smtp: SmtpServer) -> None:
+    """Its job runs again when the process ended before it could say that the email went. A notice's emails to two
+    people are two."""
+    acme = acme_in(mail_world)
+    bob = acme.member("bob@x.example")
+    given = delivery(acme, str(acme.alice.id))
+    for one in (given, given, dataclasses.replace(given, recipient=User(id=str(bob.id))), delivery(acme, str(bob.id))):
+        deliver(mail_world, one)
+    first, again, other, another = (message_from_bytes(found.data, policy=default) for found in smtp.received)
+    assert first["Message-ID"] == again["Message-ID"]
+    assert len({message["Message-ID"] for message in (first, other, another)}) == 3
 
 
 def test_the_channel_uses_the_recipients_language_and_zone(mail_world: World, smtp: SmtpServer) -> None:

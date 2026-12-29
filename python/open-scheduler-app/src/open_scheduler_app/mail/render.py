@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from email import policy
 from email.headerregistry import Address
 from email.message import EmailMessage
-from email.utils import format_datetime, make_msgid, parseaddr
+from email.utils import format_datetime, parseaddr
 from functools import cache
 from importlib import resources
 from typing import Final
@@ -163,11 +163,13 @@ def build(
     to_name: str | None,
     sender: str,
     local_hostname: str,
+    message_id: uuid.UUID | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> EmailMessage:
     """The message to send: `From` the setting, `To` the recipient, `Subject`, `Date`, a `Message-ID` at
-    `local_hostname`, `Auto-Submitted`, any `headers`, and text then HTML as `multipart/alternative` in UTF-8. A
-    non-ASCII local part makes it `SMTPUTF8`."""
+    `local_hostname` (made of `message_id`, so that an email sent again is known as the same one, or a new one),
+    `Auto-Submitted`, any `headers`, and text then HTML as `multipart/alternative` in UTF-8. A non-ASCII local part
+    makes it `SMTPUTF8`."""
     _, needs_utf8 = envelope_address(to)
     message = EmailMessage(policy=policy.SMTPUTF8 if needs_utf8 else policy.SMTP)
     sender_name, sender_address = parseaddr(sender)
@@ -177,7 +179,7 @@ def build(
     message["To"] = recipient if recipient.display_name else f"<{recipient.addr_spec}>"
     message["Subject"] = clean_header_text(rendered.subject)
     message["Date"] = format_datetime(datetime.now(UTC))
-    message["Message-ID"] = make_msgid(idstring=uuid.uuid4().hex[:12], domain=local_hostname)
+    message["Message-ID"] = f"<{(message_id or uuid.uuid4()).hex}@{local_hostname}>"
     message["Auto-Submitted"] = "auto-generated"
     for name, value in (headers or {}).items():
         message[name] = clean_header_text(value, limit=998)

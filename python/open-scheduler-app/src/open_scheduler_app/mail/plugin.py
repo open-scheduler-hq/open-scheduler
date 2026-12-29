@@ -110,15 +110,23 @@ def send_now(
     *,
     instance_name: str,
     fallback_locale: str | None,
+    message_id: uuid.UUID | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> None:
     """Make `message` (with any `headers`) and send it through `config` now, under `mail.smtp`'s timeout and deadline:
     `SendFailed` when the server didn't take it; ValueError or MessageError when it can't be made (a value missing, an
-    address that won't encode)."""
+    address that won't encode). `message_id`: the same whenever this email is sent again, as by a job that was cut off
+    right after it had sent it."""
     host = urlsplit(state.settings.public_url).hostname or "localhost"  # the EHLO name and Message-ID's: no lookup
     rendered = render(message, instance_name=instance_name, fallback_locale=fallback_locale)
     built = build(
-        rendered, to=message.to, to_name=message.to_name, sender=config.sender, local_hostname=host, headers=headers
+        rendered,
+        to=message.to,
+        to_name=message.to_name,
+        sender=config.sender,
+        local_hostname=host,
+        message_id=message_id,
+        headers=headers,
     )
     smtputf8 = envelope_address(message.to)[1]
     send(
@@ -214,6 +222,7 @@ class EmailPlugin:
                 message,
                 instance_name=instance_name,
                 fallback_locale=None,
+                message_id=uuid.uuid5(delivery.notice_id, delivery.recipient.id),  # one notice goes to several
                 headers={"List-Unsubscribe": f"<{settings_link}>"},
             )
         except SendFailed as failure:
@@ -247,7 +256,8 @@ class EmailPlugin:
                 raise GiveUp("SMTP is off")
             raise Retry("SMTP is off")
         try:
-            send_now(state, config, message, instance_name=instance_name, fallback_locale=_language(state, message))
+            language = _language(state, message)
+            send_now(state, config, message, instance_name=instance_name, fallback_locale=language, message_id=email_id)
         except SendFailed as failure:
             if failure.permanent or last:
                 _forget(state, email_id)

@@ -144,6 +144,27 @@ def test_an_email_goes_once_though_the_database_is_busy_afterwards(
     assert "Traceback" not in caplog.text
 
 
+def test_an_email_that_goes_twice_keeps_its_message_id(
+    mailer: AppState, smtp: SmtpServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process that ends right after it sent an email leaves its row, and the job runs again. Mail programs know by
+    the id that both are one."""
+
+    def forget(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr(mail_plugin, "_forget", forget)
+    mailer.outbox.send(email())
+    [row] = rows(mailer)
+    assert run(mailer) == JobsRun(done=1, retried=0, failed=0)
+    with mailer.scheduler.session("instance", User(id="test")) as session, session.write() as s:
+        queue(s, "email.send", {"email_id": str(row.id)})
+    mailer.outbox.send(email())
+    assert run(mailer) == JobsRun(done=2, retried=0, failed=0)
+    ids = [parsed(found.data)["Message-ID"] for found in smtp.received]
+    assert len(ids) == 3 and len(set(ids)) == 2
+
+
 def test_without_a_locale_the_email_is_in_its_organizations_language(
     mailer: AppState, smtp: SmtpServer, database: Database, clock: FakeClock
 ) -> None:
