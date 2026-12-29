@@ -472,7 +472,7 @@ describe('What a leave type counts against', () => {
     const said = [
       '“Vacation days” then counts 9.5 days more, for 2 people: what is booked or taken from Jan 1, 2027 on.',
       'More booked then than there is: Ben (1 day), Ben (2 days, leave year from Jan 1, 2028).',
-      'Earlier leave years stay as they are, unless such leave is changed later.',
+      'Earlier leave years stay as they are.',
       'No leave type then counts against “Training”, so it is deleted, also for earlier leave years. The leave itself ' +
         'stays. One person’s own allowance goes with it. 2 adjustments go with it. 3.5 days carried over go with it.',
       'To keep its numbers, archive the leave type instead.',
@@ -629,7 +629,10 @@ describe('What a leave type counts against', () => {
     const joins = { name: 'Urlaubstage', unit: 'days', since: '2027-01-01', amount: 1, people: 1 };
     const leaves = [{ name: 'Fortbildung', unit: 'days', since: null, amount: 3, people: 2 }];
     const over = [{ person_id: 'p-ben', name: 'Ben', since: '2027-01-01', until: '2027-12-31', amount: 1 }];
-    const deletes = [{ name: 'Kurse', unit: 'days', personal: 0, adjustments: 1, carried: 1 }];
+    const deletes = [
+      { name: 'Kurse', unit: 'days', personal: 0, adjustments: 1, carried: 1 },
+      { name: 'Messen', unit: 'days', personal: 0, adjustments: 0, carried: 2.5 },
+    ];
     renderApp(
       '/o/a/leave/settings',
       world({ language: 'de', more: { [COUNTS]: () => json({ joins, leaves, over, deletes }) } }),
@@ -647,9 +650,12 @@ describe('What a leave type counts against', () => {
         'genommen ist.',
       '„Fortbildung“ zählt dann 3 Tage weniger, bei 2 Personen: Das ist dort wieder übrig.',
       'Dann mehr eingetragen als vorhanden: Ben (1 Tag).',
-      'Frühere Urlaubsjahre bleiben, wie sie sind, außer eine solche Abwesenheit wird später noch geändert.',
+      'Frühere Urlaubsjahre bleiben, wie sie sind.',
       'Auf „Kurse“ zählt dann keine Abwesenheitsart mehr, daher wird der Anspruch gelöscht, auch für frühere ' +
-        'Urlaubsjahre. Die Abwesenheiten selbst bleiben. Eine Anpassung fällt damit weg. 1 Tag Übertrag fällt damit weg.',
+        'Urlaubsjahre. Die Abwesenheiten selbst bleiben. Eine Anpassung fällt damit weg. 1 übertragener Tag fällt ' +
+        'damit weg.',
+      'Auf „Messen“ zählt dann keine Abwesenheitsart mehr, daher wird der Anspruch gelöscht, auch für frühere ' +
+        'Urlaubsjahre. Die Abwesenheiten selbst bleiben. 2,5 übertragene Tage fallen damit weg.',
       'Sollen die Zahlen erhalten bleiben, archivieren Sie stattdessen die Abwesenheitsart.',
     ]) {
       expect(question.getByText(text)).toBeTruthy();

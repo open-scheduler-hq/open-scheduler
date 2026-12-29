@@ -249,10 +249,9 @@ of allowance" for each.
 
 A change applies at once and to the whole leave year: leave of that type booked or taken since the leave year's first
 day, and in the years to come, counts against the new allowance and no longer against the old one. Earlier leave years
-stay as they are, and so do the days carried over from them, unless such leave is changed later: leave across the turn
-of the year counts by the new choice, for all its days, once it's changed. Before it's saved, Settings says how many
-days of how many people that is, and who then has more booked than there is. Their leave stays; HR can add an
-adjustment.
+stay as they are, and so do the days carried over from them, also when such leave is changed later: of leave across
+the turn of the year, each day counts by what holds for its year. Before it's saved, Settings says how many days of how
+many people that is, and who then has more booked than there is. Their leave stays; HR can add an adjustment.
 
 **Make the change once the new leave year has begun, not in late December.** It reaches back to the first day of the
 current leave year, so in December it counts the whole year that is ending again.
@@ -264,8 +263,9 @@ current leave year, so in December it counts the whole year that is ending again
   type instead.
 - **When leave is booked while you read the question**, nothing is changed, and Settings asks again with the new
   numbers.
-- **Private leave** takes someone who may see it, such as HR: what the change does tells who was away. An allowance
-  that private leave once counted against keeps its numbers for the person and for them, also after it no longer does.
+- **Private leave** takes someone who may see it, such as HR: what the change does tells who was away. The leave years
+  in which private leave counted against an allowance keep their numbers for the person and for those who may see it. So
+  does a later year with days carried over from them. The other years show as any allowance's do.
 
 ## Notices and emails
 

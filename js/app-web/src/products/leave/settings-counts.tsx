@@ -154,7 +154,7 @@ export function whatItDoes(does: CountsAgainstOut, t: Translate, tag: string): s
       ? [t('app.leave.settings.overAll', { people: who.join(', '), more: over.length - who.length })]
       : []),
     ...(joins || does.leaves.length > 0 ? [t('app.leave.settings.yearsBefore')] : []),
-    ...does.deletes.map((item) => t('app.leave.settings.deletes', { ...item, days: amount(item.carried, item.unit) })),
+    ...does.deletes.map((item) => t('app.leave.settings.deletes', { ...item })),
     ...(does.deletes.length > 0 ? [t('app.leave.settings.deletesHint')] : []),
   ];
 }
