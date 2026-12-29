@@ -437,6 +437,19 @@ differently there too: see the end of Changed, and Fixed.
   person who had it went through as long as any group had the role, even one without members, or a disabled account did;
   so did changing the role itself. Now it's refused until somebody else has the role. The same goes for a host of your
   own whose hooks have a `UserDirectory`.
+- Leave of your own that you can't cancel or change yourself any more says to ask HR, on its page and in its details,
+  and both name it by its kind, not by your name.
+- When you request leave for a colleague whose private leave you may not see, the page says only that they have
+  something else on those days. It said "planned on projects", whatever it was.
+- The equipment report names its results by the days you picked, not only "Other dates".
+- "Book" on an item's page that was open for long finds the next free time again.
+- An organization's admins are told when a plugin's script couldn't be loaded, and can try it again.
+- Why a webhook's delivery failed is said in your language. The API adds `error_code` and `error_params` to each attempt.
+- Asking for more units than there are says how many there are, not "already booked".
+- The keyboard's focus stays in the timeline's toolbar when its width changes.
+- A worker that stops before its jobs are done names those that still run in the log.
+- A plugin can no longer be named `app`: it could replace the web app's own texts.
+- Long names without a space wrap beside a box and in a new workspace's preview.
 
 ## [0.1.1] - 2026-12-24
 
