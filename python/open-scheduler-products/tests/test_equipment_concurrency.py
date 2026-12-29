@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from open_scheduler.data_out.csv_import import import_resources
 from open_scheduler.hooks import User
 from open_scheduler.storage import Database
 from open_scheduler_products.equipment import catalogue_import
@@ -152,10 +153,9 @@ def test_whoever_adds_a_category_doesnt_wait_for_a_check(shop: Shop, monkeypatch
     """A check of thousands of rows takes a minute or two and keeps nothing: categories and bookings go on meanwhile."""
     laptop = shop.item("Laptop 1", "loan")
     checked, done = threading.Event(), threading.Event()
-    real = catalogue_import.import_resources
 
     def slowly(*args: Any, **options: Any) -> Any:
-        answer = real(*args, **options)
+        answer = import_resources(*args, **options)
         checked.set()
         done.wait(20)
         return answer
