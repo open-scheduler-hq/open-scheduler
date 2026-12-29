@@ -302,12 +302,13 @@ Settings are for equipment admins. Each section saves on its own.
     borrower, or none. Turning approval off leaves the requests already waiting: decide them as before.
   - **Qualifications:** whether every item needs one.
   - **Limit per person:** how many hours one person may book per week or month.
-  - **Limit per group:** how many hours each of the chosen groups may book together per week or month. A booking counts
-    in every chosen group its person is in, and is refused as soon as one of them is full; the message names the group.
-    Whoever is in none of them isn't limited by it. Both limits can be set at once, and then both hold. When a group's
-    members change, bookings made before keep counting where they did, until an admin presses "Compute again" on the
-    quota's page in Advanced. The limit goes by the groups last known: bookings of someone whose account was disabled
-    or removed stay in the count of the groups they were in.
+  - **Limit per group:** how many hours each of the chosen groups may book together per week or month. A booking
+    counts in every chosen group its person is in, and is refused as soon as one of them is full; the message names
+    the group. Whoever is in none of them isn't limited by it. "Add another limit" gives other groups other hours. All
+    limits hold at once: of two for the same group, the one that's full first refuses. When a group's members change,
+    bookings made before keep counting where they did, until an admin presses "Compute again" on the quota's page in
+    Advanced. The limit goes by the groups last known: bookings of someone whose account was disabled or removed stay
+    in the count of the groups they were in.
   - **Which opening hours:** the general ones, or its own. Public holidays and closed days apply either way.
   - **Items with their own limits or hours** are listed below.
 - **An item's settings** (from its category's list): its category's limits or its own, its category's opening hours or
@@ -371,8 +372,8 @@ microscope next Monday from 10 to 12" and presses "Go".
 - A booking can't start in the past, not even a room for a meeting already under way: book it from the next step on.
 - Booking limits are in minutes, hours, days, weeks or months. A limit stored in years (from Advanced or an imported
   setup) shows as "As saved" and is kept as it is.
-- Settings shows one limit per group for a category. Different hours for single groups are set in Advanced, under
-  Quotas: an allowance of the group's own, or a second quota.
+- Settings shows a category's limits in hours a week or a month. A group's own allowance within a limit, and limits
+  counted otherwise (in days, for several categories, only as a warning), are set in Advanced, under Quotas.
 - An item's own limits need at least a minimum or a maximum: an item can't drop a limit of its category altogether.
 - A few texts that come with the Rooms calendar and timeline themselves weren't reviewed for Equipment's words.
 - Outside an item's form, a message about a required field left empty names the field by its key, such as

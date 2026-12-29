@@ -755,6 +755,26 @@ describe('a category’s limit per person', () => {
     expect(sent(api.requests, 'PATCH', '/api/v1/quotas/q-warn')).toEqual([]);
   });
 
+  it('shows the hours a week and the hours a month, where Advanced has set both', async () => {
+    const week = quotaOut({
+      id: 'q-week',
+      name: 'Week',
+      booking_type_ids: ['bt-instrument'],
+      workspace_id: EQUIPMENT_WORKSPACE,
+      unit: 'hours',
+      per: 'user',
+      period: 'week',
+      allowance: 8,
+    });
+    const month = quotaOut({ ...week, id: 'q-month', name: 'Month', period: 'month', allowance: 20 });
+    await open('?category=rt-instrument', world({ quotas: [week, month] }));
+    const part = await section('Limit per person');
+    await waitFor(() => expect(part.getAllByLabelText('Hours one person may book')).toHaveLength(2));
+    const shown = part.getAllByLabelText('Hours one person may book') as HTMLInputElement[];
+    expect(shown.map((field) => field.value)).toEqual(['8', '20']);
+    expect(part.queryByRole('button', { name: 'Add another limit' })).toBeNull();
+  });
+
   it('wants a number of hours above 0', async () => {
     const { api } = await open('?category=rt-instrument');
     const part = await limit();
@@ -783,7 +803,14 @@ describe('a category’s limit per group', () => {
   const HOURS = 'Hours one group may book together';
 
   it('is made, changed and removed beside the one per person, which stays', async () => {
-    const person = quotaOut({ ...STORED, id: 'q-person', per: 'user', group_ids: [], allowance: 8 });
+    const person = quotaOut({
+      ...STORED,
+      id: 'q-person',
+      name: 'Instruments per person',
+      per: 'user',
+      group_ids: [],
+      allowance: 8,
+    });
     const { api } = await open('?category=rt-instrument', world({ quotas: [person], more: groups }));
     let form = await limit();
     expect((form.getByLabelText(HOURS) as HTMLInputElement).value).toBe('');
@@ -836,13 +863,81 @@ describe('a category’s limit per group', () => {
     expect(writes(api)).toEqual([]);
   });
 
-  it('says that there are more of them in Advanced, and that one without groups limits nobody', async () => {
-    const quotas = [quotaOut({ ...STORED, group_ids: [] }), quotaOut({ ...STORED, id: 'q-second', name: 'Physics' })];
-    await open('?category=rt-instrument', world({ quotas, more: groups }));
+  it('says that one without groups limits nobody', async () => {
+    await open('?category=rt-instrument', world({ quotas: [quotaOut({ ...STORED, group_ids: [] })], more: groups }));
     const form = await limit();
-    expect(await form.findByText('Another limit per group is set in Advanced, under Quotas.')).toBeTruthy();
-    expect(form.getByText('No groups: limits nobody')).toBeTruthy();
+    expect(await form.findByText('No groups: limits nobody')).toBeTruthy();
     expect(chips(part())).toEqual([]);
+  });
+
+  /** One of several limits, by its place in the section. */
+  const nth = async (number: number) => within(await screen.findByRole('form', { name: `Limit per group ${number}` }));
+  const SECOND = quotaOut({
+    ...STORED,
+    id: 'q-second',
+    name: 'Instruments per group 2',
+    group_ids: ['g-phys'],
+    allowance: 20,
+    created_at: '2026-02-01T00:00:00Z',
+  });
+
+  it('shows every one of them, each changed and removed by itself', async () => {
+    // As the server may give them: the later one first.
+    const { api } = await open('?category=rt-instrument', world({ quotas: [SECOND, STORED], more: groups }));
+    const hours = async (number: number) => (await nth(number)).getByLabelText(HOURS) as HTMLInputElement;
+    expect([(await hours(1)).value, (await hours(2)).value]).toEqual(['40', '20']);
+    await waitFor(() => expect(chips(part())).toEqual(['Chemistry', 'Physics']));
+    fireEvent.change(await hours(2), { target: { value: '25' } });
+    save(await nth(2));
+    await waitFor(() => expect(sent(api.requests, 'PATCH', '/api/v1/quotas/q-second')).toHaveLength(1));
+    expect(sent(api.requests, 'PATCH', '/api/v1/quotas/q-second')[0]?.body).toEqual({ allowance: 25 });
+    expect(await within(part()).findByText('Saved.')).toBeTruthy();
+    fireEvent.change(await hours(1), { target: { value: '' } });
+    save(await nth(1));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Remove the limit?' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove the limit' }));
+    expect(await within(part()).findByText('The limit is removed.')).toBeTruthy();
+    expect(writes(api)).toEqual([
+      ['PATCH', '/api/v1/quotas/q-second'],
+      ['DELETE', '/api/v1/quotas/q-group'],
+    ]);
+    // The other one was there before, and stays: alone, it needs no number.
+    const left = within(screen.getByRole('form', { name: 'Limit per group' }));
+    expect((left.getByLabelText(HOURS) as HTMLInputElement).value).toBe('25');
+    await waitFor(() => expect(chips(part())).toEqual(['Physics']));
+  });
+
+  it('gets another one in a dialog, for other groups', async () => {
+    const { api } = await open('?category=rt-instrument', world({ quotas: [STORED], more: groups }));
+    await limit();
+    fireEvent.click(await within(part()).findByRole('button', { name: 'Add another limit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Another limit per group' });
+    const send = () => fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    send();
+    expect(await within(dialog).findByText('Choose at least one group.')).toBeTruthy();
+    expect(within(dialog).getByText('Enter a number of hours greater than 0.')).toBeTruthy();
+    expect(writes(api)).toEqual([]);
+    await pickGroup(dialog, 'phy', 'Physics');
+    fireEvent.change(within(dialog).getByLabelText(HOURS), { target: { value: '20' } });
+    send();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(part()).findByText('Saved.')).toBeTruthy();
+    expect(sent(api.requests, 'POST', '/api/v1/quotas').map((request) => request.body)).toEqual([
+      expect.objectContaining({
+        name: 'Instruments per group 2',
+        group_ids: ['g-phys'],
+        allowance: 20,
+        period: 'week',
+      }),
+    ]);
+    expect(((await nth(2)).getByLabelText(HOURS) as HTMLInputElement).value).toBe('20');
+  });
+
+  it('offers another one only beside a first', async () => {
+    await open('?category=rt-instrument', world({ more: groups }));
+    const form = await limit();
+    expect(form.getByLabelText(HOURS)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add another limit' })).toBeNull();
   });
 });
 
