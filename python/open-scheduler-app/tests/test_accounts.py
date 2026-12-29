@@ -388,14 +388,12 @@ def test_accounts_are_listed_by_name_in_any_case_then_by_id(
 def test_a_name_much_longer_taken_apart_still_ends_a_page(letter: str, database: Database, clock: FakeClock) -> None:
     """A name's place takes its letters apart, and a cursor holds that place: one longer than the API takes would leave
     everyone after it out of reach."""
-    first = make_user(database, clock, "a@x.example", "a")
-    for number in range(3):
-        make_user(database, clock, f"user{number}@x.example", letter * 100)
+    made = [make_user(database, clock, f"user{number}@x.example", letter * 100) for number in range(4)]
     with reading(database) as s:
         page, cursor = users_page(s, q=None, cursor=None, limit=2)
-        assert page[0].id == first.id and cursor is not None and len(cursor) <= 1000
+        assert cursor is not None and len(cursor) <= 1000
         rest, end = users_page(s, q=None, cursor=cursor, limit=2)
-    assert len({user.id for user in [*page, *rest]}) == 4 and end is None
+    assert {user.id for user in [*page, *rest]} == {user.id for user in made} and end is None
 
 
 @pytest.mark.parametrize("lister", [_people, _members, _users], ids=["people", "members", "users"])
