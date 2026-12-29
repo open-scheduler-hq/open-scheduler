@@ -273,6 +273,48 @@ test('the resources attribute limits the rows, under the reader’s own filter, 
   expect(await departments()).toEqual(expect.arrayContaining(['engineering', 'design', '']));
 });
 
+test('a row the page wants only while something is booked in it comes and goes with its bookings', async ({ page }) => {
+  await open(page, 'locale=en&view=week&date=2027-07-05');
+  const lab = ['Erlangen', 'Lab A', 'Microscope 1', 'Microscope 2', 'Laptops'];
+  await expect(treeRows(page)).toHaveText(lab);
+  const [first, second] = [await rowId(page, 'Microscope 1'), await rowId(page, 'Microscope 2')];
+  const ifBooked = (ids: string[]) =>
+    page
+      .locator('os-timeline')
+      .evaluate((element, value) => element.setAttribute('resources-if-booked', value), ids.join(','));
+  await ifBooked([second]);
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1', 'Laptops']);
+  // It is no filter of the reader's; and a group goes with the last of its rows.
+  await expect(filterButton(page)).toHaveText('Filter');
+  await ifBooked([first, second]);
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Laptops']);
+  await ifBooked([second]);
+
+  // Booked elsewhere, its row is there, also beside the week, in the days read with it.
+  const scan = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 2',
+    start: '2027-07-13T08:00:00Z', // Tuesday of the week after
+    end: '2027-07-13T10:00:00Z',
+    description: 'Before it goes',
+  });
+  await expect(treeRows(page)).toHaveText(lab, { timeout: SOON });
+  // Two weeks before, nothing is booked in it.
+  const show = (date: string) =>
+    page.locator('os-timeline').evaluate((element, day) => element.setAttribute('date', day), date);
+  await show('2027-06-21');
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1', 'Laptops']);
+  await show('2027-07-12');
+  await expect(await bar(page, scan, 'Microscope 2')).toBeVisible();
+
+  const cancelled = await page.request.post(`/scheduler/v1/bookings/${scan.id}/cancel`, { data: {} });
+  expect(cancelled.status(), await cancelled.text()).toBe(200);
+  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1', 'Laptops'], { timeout: SOON });
+  await page.locator('os-timeline').evaluate((element) => element.removeAttribute('resources-if-booked'));
+  await expect(treeRows(page)).toHaveText(lab);
+});
+
 test('done-when 9: grouping by department, with "No Department", collapsing on either grouping', async ({ page }) => {
   await open(page, THIS_WEEK);
   await showWorkspace(page, 'Projects', PROJECTS_ROWS);

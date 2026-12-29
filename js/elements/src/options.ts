@@ -42,6 +42,8 @@ export interface TimelineOptions {
   viewGiven: boolean;
   /** The resources whose rows show, in the attribute's order without repeats; none: all of the workspace's. */
   resources: string[];
+  /** The resources whose rows show only while something is booked in them in the days read; none unless named. */
+  resourcesIfBooked: string[];
   /** Whether a resource's name is one to press, which tells the page (`os-open-resource`): off unless present. */
   openResources: boolean;
   /** Whether a dragged booking, or one whose edge was pulled, moves only after a question: off unless present. */
@@ -78,6 +80,7 @@ export const ATTRIBUTES = [
   'controls',
   'utilization',
   'resources',
+  'resources-if-booked',
   'open-resources',
   'confirm-moves',
   'deletable',
@@ -166,6 +169,7 @@ export function readOptions(read: (name: string) => string | null, now: Date = n
       utilizationToggle: text('utilization').toLowerCase() !== 'none',
       viewGiven: VIEWS.some((view) => view === text('view').toLowerCase()),
       resources: parseIds(read('resources')),
+      resourcesIfBooked: parseIds(read('resources-if-booked')),
       openResources: present(read('open-resources')),
       confirmMoves: present(read('confirm-moves')),
       deletable: !['false', 'off'].includes(text('deletable').toLowerCase()),

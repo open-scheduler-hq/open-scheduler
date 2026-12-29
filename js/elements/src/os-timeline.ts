@@ -883,7 +883,8 @@ export class OsTimeline extends HTMLElement {
       }
     }
     if (options.viewGiven) this.#picked.view = true;
-    if (before && before.resources.join(',') !== options.resources.join(',')) this.#applyFilter();
+    const limits = ({ resources, resourcesIfBooked }: TimelineOptions) => `${resources};${resourcesIfBooked}`;
+    if (before && limits(before) !== limits(options)) this.#applyFilter();
     if (before && before.openResources !== options.openResources) this.#repaintBars(); // the names with them
     this.#setParts();
     this.#toolbar.showControls(options.controls);
@@ -1974,7 +1975,8 @@ export class OsTimeline extends HTMLElement {
 
   /** A change to the bars applies the filter again, once the change is done. */
   #refilterSoon = ({ action }: { action?: string } = {}): void => {
-    if (action === 'filter' || action === 'sort' || action === 'group' || isEmptyFilter(this.#filter)) return;
+    if (action === 'filter' || action === 'sort' || action === 'group') return;
+    if (isEmptyFilter(this.#filter) && !this.#options?.resourcesIfBooked.length) return;
     if (this.#refilterQueued) return;
     this.#refilterQueued = true;
     queueMicrotask(() => {
@@ -1986,8 +1988,8 @@ export class OsTimeline extends HTMLElement {
   /**
    * The filter through the stores (M5 spec §8.1), not the paid EventFilter: bars by type and "Only mine", rows by their
    * names, fields and the bars they hold. Bryntum keeps a group row while a row inside it shows (docs/bryntum.md). A bar
-   * being drawn always shows; the form is open on it. The page's `resources` limits the rows the same way, beside the
-   * reader's filter: it isn't counted on the button, and Clear leaves it.
+   * being drawn always shows; the form is open on it. The page's `resources` and `resources-if-booked` limit the rows
+   * the same way, beside the reader's filter: they aren't counted on the button, and Clear leaves them.
    */
   #applyFilter(): void {
     const scheduler = this.#scheduler;
@@ -2012,7 +2014,8 @@ export class OsTimeline extends HTMLElement {
     }
     const rows = scheduler.resourceStore;
     const limit = new Set(this.#options?.resources);
-    if (filter.rowsActive || limit.size > 0) {
+    const ifBooked = new Set(this.#options?.resourcesIfBooked);
+    if (filter.rowsActive || limit.size > 0 || ifBooked.size > 0) {
       rows.filter({
         id: FILTER_ID,
         // A group row shows while a row inside it does; it never matches by itself.
@@ -2020,9 +2023,11 @@ export class OsTimeline extends HTMLElement {
           if (!isBookable(record)) return false;
           const resourceId = String(record.get('resourceId') ?? record.id);
           if (limit.size > 0 && !limit.has(resourceId)) return false;
+          const held = bookings.byResource.get(resourceId) ?? [];
+          if (ifBooked.has(resourceId) && held.length === 0) return false;
           return filter.rowShown(
             { name: String(record.get('name') ?? ''), fields: record.get('fields') ?? {}, bookable: true },
-            bookings.byResource.get(resourceId) ?? [],
+            held,
           );
         },
       });
