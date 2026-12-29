@@ -3,7 +3,6 @@
  * shows. Every change goes to the page at once; the name's once typing stops.
  */
 import CalendarMonthOutlined from '@mui/icons-material/CalendarMonthOutlined';
-import SearchRounded from '@mui/icons-material/SearchRounded';
 import TuneRounded from '@mui/icons-material/TuneRounded';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
@@ -12,25 +11,19 @@ import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import Drawer from '@mui/material/Drawer';
 import FormControlLabel from '@mui/material/FormControlLabel';
-import InputAdornment from '@mui/material/InputAdornment';
-import OutlinedInput from '@mui/material/OutlinedInput';
 import Switch from '@mui/material/Switch';
 import type { Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { dateFormat } from '@open-scheduler/core';
-import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
-import { SEARCH_DELAY } from '../../admin/finder';
+import { type ReactElement, useId, useState } from 'react';
 import { useI18n } from '../../i18n/provider';
 import { DayField, TimeField } from '../../ui/day-field';
 import { Field, SelectField } from '../../ui/field';
-import { FieldShell, useFieldParts } from '../../ui/field-shell';
 import { FLOATING } from '../../ui/floating';
 import type { EquipmentData } from './data';
+import { NameField } from './name-field';
 import { CategoryIcon } from './parts';
-
-/** The longest name the server searches for. */
-export const MAX_NAME = 200;
 
 export interface Choice {
   startDay: string;
@@ -162,50 +155,6 @@ function NarrowForm(props: FindFormProps) {
         </Button>
       </Drawer>
     </Box>
-  );
-}
-
-/** A part of an item's name or place: the list follows once typing stops. */
-function NameField(props: { value: string; onChange(name: string): void }) {
-  const { t } = useI18n();
-  const parts = useFieldParts('q', undefined);
-  const [text, setText] = useState(props.value);
-  // What was told to the page and hasn't come back from it: the address is drawn a moment later, and typing goes on
-  // meanwhile. The page's value counts when it's none of these (the filters taken back, the browser's Back).
-  const told = useRef<string[]>([]);
-  useEffect(() => {
-    const at = told.current.indexOf(props.value);
-    told.current.splice(0, at < 0 ? told.current.length : at + 1);
-    if (at < 0) setText(props.value);
-  }, [props.value]);
-  const latest = useRef(props.onChange);
-  latest.current = props.onChange;
-  useEffect(() => {
-    const wanted = text.trim();
-    if (wanted === props.value) return;
-    const timer = setTimeout(() => {
-      told.current.push(wanted);
-      latest.current(wanted);
-    }, SEARCH_DELAY);
-    return () => clearTimeout(timer);
-  }, [text, props.value]);
-  return (
-    <FieldShell name="q" label={t('app.equipment.find.name')} parts={parts}>
-      <OutlinedInput
-        id={parts.id}
-        name="q"
-        type="search"
-        value={text}
-        placeholder={t('app.equipment.find.namePlaceholder')}
-        onChange={(event) => setText(event.target.value)}
-        slotProps={{ input: { maxLength: MAX_NAME, enterKeyHint: 'search' } }}
-        startAdornment={
-          <InputAdornment position="start" sx={{ mr: 0 }}>
-            <SearchRounded aria-hidden="true" fontSize="small" />
-          </InputAdornment>
-        }
-      />
-    </FieldShell>
   );
 }
 

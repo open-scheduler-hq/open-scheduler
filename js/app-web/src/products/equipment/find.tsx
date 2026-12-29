@@ -62,8 +62,9 @@ import {
 } from './book';
 import { Booked } from './booked';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
-import { type Choice, FindForm, MAX_NAME, shortSpan } from './find-form';
+import { type Choice, FindForm, shortSpan } from './find-form';
 import { type FoundItem, FoundList, REFUSED, Waiting } from './found';
+import { MAX_NAME } from './name-field';
 
 type FoundPage = components['schemas']['FoundPage'];
 
