@@ -19,6 +19,7 @@ from open_scheduler.schemas import (
     QuotaGrantOut,
     QuotaGrantPatch,
     QuotaIn,
+    QuotaOut,
     QuotaPatch,
     QuotaRecomputeIn,
     ResourcePatch,
@@ -318,6 +319,29 @@ def test_changing_the_type_list_rewrites_usage(s: SchedulerSession, office: Offi
     assert used() == Decimal(1)
     s.quotas.update(quota.id, QuotaPatch(booking_type_ids=[office.training.id, office.vacation.id]))
     assert used() == Decimal(3)
+
+
+def test_a_changed_type_list_can_leave_the_past_as_it_was(s: SchedulerSession, office: Office) -> None:
+    """`counts_from`: only usage from that day on is dropped and counted, also within one booking."""
+    vacation = annual_leave(s, office)
+    days_off(s, office, office.alice, date(2025, 12, 29), date(2026, 1, 2), type_=office.training)  # 3 and 2 days
+    days_off(s, office, office.alice, date(2025, 6, 2), date(2025, 6, 3))
+    days_off(s, office, office.alice, date(2026, 6, 1), date(2026, 6, 3))
+    last_year, this_year, january = date(2025, 7, 1), date(2026, 7, 1), date(2026, 1, 1)
+
+    def used(quota: QuotaOut) -> tuple[Decimal, Decimal]:
+        found = [balance_of(s, quota, office.alice, day).used for day in (last_year, this_year)]
+        return found[0], found[1]
+
+    assert used(vacation) == (2, 3)
+    both = QuotaPatch(booking_type_ids=[office.vacation.id, office.training.id])
+    s.quotas.update(vacation.id, both, counts_from=january)
+    assert used(vacation) == (2, 5)
+    s.quotas.update(vacation.id, QuotaPatch(booking_type_ids=[office.training.id]), counts_from=january)
+    assert used(vacation) == (2, 2)
+    types = [office.training.id]
+    assert used(annual_leave(s, office, name="All", booking_type_ids=types)) == (3, 2)
+    assert used(annual_leave(s, office, name="New", booking_type_ids=types, counts_from=january)) == (0, 2)
 
 
 def test_usage_keeps_the_calendars_of_its_day_until_recomputed(s: SchedulerSession, office: Office) -> None:

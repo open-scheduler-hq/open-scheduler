@@ -321,8 +321,9 @@ class Quotas(_QuotaAccess):
         with self._ctx.read() as s:
             return quota_out(self._readable(s, id))
 
-    def create(self, data: QuotaIn) -> QuotaOut:
-        """A new quota counts the active bookings of its types that already exist."""
+    def create(self, data: QuotaIn, *, counts_from: date | None = None) -> QuotaOut:
+        """A new quota counts the active bookings of its types that already exist: with `counts_from`, only what they
+        use from that day on."""
         with self._ctx.write() as s:
             issues: list[Issue] = []
             workspace = lookup(s, Workspace, data.workspace_id, ("workspace_id",), issues)
@@ -371,15 +372,16 @@ class Quotas(_QuotaAccess):
             ids = select(Booking.id).where(
                 Booking.workspace_id == workspace.id, Booking.booking_type_id.in_(data.booking_type_ids)
             )
-            recount(s, quota, ids)
+            recount(s, quota, ids, since=counts_from)
             s.flush()
             out = quota_out(quota)
             events.created(s, "quota", out, workspace_id=quota.workspace_id)
             return out
 
-    def update(self, id: uuid.UUID, patch: QuotaPatch) -> QuotaOut:
+    def update(self, id: uuid.UUID, patch: QuotaPatch, *, counts_from: date | None = None) -> QuotaOut:
         """A change of `booking_type_ids` drops the usage of the types that left and counts the active bookings of the
-        types that joined, with today's calendars. Nothing is checked again (M2 spec §6.4)."""
+        types that joined, with today's calendars. Nothing is checked again (M2 spec §6.4). With `counts_from`, usage
+        before that day stays as it was, so an earlier period's balance and what it carried over don't change."""
         changes = patch.changes()
         with self._ctx.write() as s:
             counting = bool(changes.keys() & {"booking_type_ids", "prototype"})  # the prototype check reads the others
@@ -445,11 +447,10 @@ class Quotas(_QuotaAccess):
                 after = set(quota.booking_type_ids)
                 if left := before - after:
                     of_left = select(Booking.id).where(Booking.booking_type_id.in_([uuid.UUID(t) for t in left]))
-                    s.execute(
-                        delete(QuotaUsage)
-                        .where(QuotaUsage.quota_id == quota.id, QuotaUsage.booking_id.in_(of_left))
-                        .execution_options(**_NO_SYNC)
-                    )
+                    gone = delete(QuotaUsage).where(QuotaUsage.quota_id == quota.id, QuotaUsage.booking_id.in_(of_left))
+                    if counts_from is not None:
+                        gone = gone.where(QuotaUsage.date >= counts_from)
+                    s.execute(gone.execution_options(**_NO_SYNC))
                 if joined := after - before:
                     recount(
                         s,
@@ -458,6 +459,7 @@ class Quotas(_QuotaAccess):
                             Booking.workspace_id == quota.workspace_id,
                             Booking.booking_type_id.in_([uuid.UUID(t) for t in joined]),
                         ),
+                        since=counts_from,
                     )
                 s.flush()
             out = quota_out(quota)
