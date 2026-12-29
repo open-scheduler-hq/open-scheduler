@@ -151,6 +151,13 @@
   }
 }
 
+/* A tip on its way out is no longer under the pointer. Bryntum means it so (`Widget.hide`), but its rule for what floats
+   gives the tip the pointer all the same: a bar's tip stands over the row above for the 0.3 s it fades, and a bar
+   dragged up there meanwhile would count as dropped beside the timeline (docs/bryntum.md). */
+.b-float-root > .b-tooltip.b-hiding {
+  pointer-events: none;
+}
+
 /* The days of a bar being drawn or resized stand on one line, which breaks where the tip is narrower (`#sayDays`). */
 .b-tooltip :is(.b-sch-date-text, .b-sch-clock-text) {
   white-space: normal;

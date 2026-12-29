@@ -12,9 +12,12 @@ import {
   create,
   DAY,
   dayStart,
+  drag,
+  nextWrite,
   open,
   row,
   showWorkspace,
+  stillCenter,
   THIS_WEEK,
   VACATION_ROWS,
 } from './helpers';
@@ -117,4 +120,31 @@ test('a focused bar’s tip goes with the focus', async ({ page }) => {
   await page.locator('#locale').focus();
   await page.waitForTimeout(400); // longer than a tip takes to go
   await expect(shown).toBeVisible();
+});
+
+test('a bar whose tip still fades is dropped on the row under it', async ({ page }) => {
+  await open(page, 'locale=en&view=week&date=2027-06-28');
+  const made = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 2',
+    start: '2027-06-30T06:00:00Z',
+    end: '2027-06-30T14:00:00Z',
+    description: 'Up one row',
+  });
+  await page.reload();
+  const from = await stillCenter(page, await bar(page, made, 'Microscope 2'));
+  await page.mouse.move(from.x, from.y);
+  const shown = tip(page, '.b-sch-event-tooltip');
+  await expect(shown).toBeVisible();
+  await expect.poll(() => shown.evaluate((element) => element.getAnimations({ subtree: true }).length)).toBe(0);
+  // The tip stands over the row above, and takes 0.3 s to go once the drag starts: the drop comes sooner.
+  const above = await center(await row(page, 'Microscope 1'));
+  const around = await box(shown);
+  expect(above.y).toBeGreaterThan(around.y);
+  expect(above.y).toBeLessThan(around.y + around.height);
+  const moved = nextWrite(page, 'PATCH');
+  await drag(page, from, { x: from.x, y: above.y });
+  expect((await moved).status()).toBe(200);
+  await expect(await bar(page, made, 'Microscope 1')).toHaveCount(1);
 });

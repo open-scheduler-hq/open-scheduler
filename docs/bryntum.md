@@ -253,6 +253,13 @@ comes back, so an end-to-end test that hovers right after a drop retries the hov
 shows the tip, but no blur into a `pointerout`: the tip stays until the pointer crosses the schedule. We hide it on
 `focusout`, unless the pointer is on the bar (`#leftBar`, checked in `tips.spec.ts`).
 
+**A tip that fades still caught the pointer:** as a drag starts, Bryntum hides the bar's own tip, which fades for 0.3 s
+over the row above. `Widget.hide` means it to let the pointer through (`b-hiding`), but its rule for
+`.b-float-root > .b-floating` wins, and `EventDrag` takes a pointer over the tip for one outside the timeline: a bar
+dropped one row up in that time went back without a word. It happened where the tip was already there as the bar was
+pressed: after a moment on the bar, or right after a resize that asked first, whose bar gets the focus back, and with it
+a tip that follows the pointer at once. Our rule in `styles.css` lets the pointer through (checked in `tips.spec.ts`).
+
 **Days in the tips:** every tip writes a time with the preset's `displayDateFormat`, so a day reads "Dec 21, 2026
 12 AM", and a bar over whole days ends at the next midnight. A format without hours isn't enough: the tips of drag,
 resize and draw would each treat the end differently (`getFormattedEndDate` in `DragBase` alone takes a day off). Where
