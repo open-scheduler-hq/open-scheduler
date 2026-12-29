@@ -332,9 +332,12 @@ in. It's an address you send or put on a website, and a QR code for a poster at 
 
 **What a visitor does.** They choose a time, give their name, email address and, if they like, a note. An email brings
 them to a page of their own, where they press "Confirm": only then is the item asked for or booked. The same page shows
-how it stands, cancels the booking and deletes their data. Emails tell them of an approval, a decline, a change, a
-cancellation and an overdue loan. All that still works while you have Equipment & rooms switched off; only new requests
-stop.
+how it stands, cancels the booking and deletes their data. It can't change a booking: for another time they cancel it
+and ask again. Emails tell them of an approval, a decline, a change you made, a cancellation and an overdue loan. All
+that still works while you have Equipment & rooms switched off; only new requests stop.
+
+The address in that email is the key to the page, and works until the data is deleted: whoever it's forwarded to can
+confirm, cancel and delete as the visitor can.
 
 **What you see.** Such a booking is for "Visitor" to everyone. Those who may approve it, desk staff and equipment admins
 also read the name, the email address and the note: on Approvals, on Today at the desk and in the booking's details.
