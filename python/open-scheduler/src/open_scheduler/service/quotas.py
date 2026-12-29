@@ -510,7 +510,8 @@ class Quotas(_QuotaAccess):
                         .execution_options(**_NO_SYNC)
                     )
                 if joined := groups_after - groups_before:
-                    recount(self._ctx, s, quota, _bookings_of(quota, quota.booking_type_ids), subjects=joined)
+                    had = before.intersection(quota.booking_type_ids)  # a type that joined is counted above
+                    recount(self._ctx, s, quota, _bookings_of(quota, had), subjects=joined)
                 s.flush()
                 access.forget_held_private(s)
             out = quota_out(quota)

@@ -286,6 +286,19 @@ def test_a_new_quota_counts_the_bookings_there_are(s: SchedulerSession, bench: B
     assert sorted(host.asked) == ["ann", "cem"]  # each once
 
 
+def test_a_group_and_a_type_added_at_once_count_the_type_from_its_day_on(s: SchedulerSession, bench: Bench) -> None:
+    """`counts_from` holds for the type in every group's balance, the new group's too; the types the quota had count
+    in it from the beginning."""
+    quota = group_quota(s, bench, "lab-a")
+    use(s, bench, "ben", 1, day=-7)
+    use(s, bench, "ben", 2, day=-7, kind=bench.other)
+    use(s, bench, "ben", 4, kind=bench.other)
+    both = QuotaPatch(booking_type_ids=[bench.use.id, bench.other.id], group_ids=["lab-a", "lab-b"])
+    s.quotas.update(quota.id, both, counts_from=DAY)
+    assert used(s, quota) == {"lab-a": 4, "lab-b": 4}
+    assert used(s, quota, DAY - timedelta(days=7)) == {"lab-a": 1, "lab-b": 1}
+
+
 def test_a_group_added_is_counted_and_one_taken_out_drops_its_usage_and_keeps_its_grants(
     s: SchedulerSession, bench: Bench
 ) -> None:
