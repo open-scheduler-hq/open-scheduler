@@ -3,12 +3,12 @@ each answer checked as applying would check it, repaired with the errors at most
 
 import contextlib
 import copy
-import dataclasses
 import json
 import logging
 import re
 import sqlite3
 import threading
+import time
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -343,18 +343,93 @@ def test_running_a_turns_job_again_changes_nothing(db: Database) -> None:
         assert got(env, setup_id) == before and len(requests(env)) == 1
 
 
-def test_a_worker_that_died_mid_turn_fails_the_setup_on_the_next_claim(db: Database) -> None:
-    """The job's lease ran out with the row still `writing`: the next attempt ends the setup, and calls nothing."""
+@pytest.mark.parametrize("state", ["writing", "checking"])
+def test_a_worker_that_died_mid_turn_fails_the_setup_two_minutes_after_the_next_claim(db: Database, state: str) -> None:
+    """The job's lease ran out with the row still as the turn left it: nothing is asked again, and once a thread that
+    still held an answer would have kept it, the setup ends, and the organization can start another."""
     with client_for(db, fake=FakeProvider(replies=[answer()])) as env:
         ready(env)
         setup_id = start(env)
         [claimed] = jobs.claim(env.scheduler.db, env.clock(), limit=1, kinds=env.scheduler.kinds)
         with env.scheduler.db.session("acme") as s, s.begin():
-            s.execute(update(AiSetup).where(AiSetup.id == uuid.UUID(claimed.payload["setup"])).values(state="writing"))
+            s.execute(update(AiSetup).where(AiSetup.id == uuid.UUID(claimed.payload["setup"])).values(state=state))
         env.clock.move(minutes=6)
+        env.scheduler.run_due_jobs()
+        assert got(env, setup_id)["state"] == state
+        env.clock.move(minutes=2)
         env.scheduler.run_due_jobs()
         found = got(env, setup_id)
         assert (found["state"], [e["code"] for e in found["errors"]], requests(env)) == ("failed", ["ai.timeout"], [])
+        start(env)
+
+
+def test_a_turn_that_went_on_meanwhile_is_left_alone_again(db: Database) -> None:
+    """Its thread kept the answer after the lease ran out, and checks it now."""
+    with client_for(db, fake=FakeProvider(replies=[answer()])) as env:
+        ready(env)
+        setup_id = start(env)
+
+        def now(state: str) -> None:
+            with env.scheduler.db.session("acme") as s, s.begin():
+                s.execute(update(AiSetup).where(AiSetup.id == uuid.UUID(setup_id)).values(state=state))
+
+        jobs.claim(env.scheduler.db, env.clock(), limit=1, kinds=env.scheduler.kinds)
+        now("writing")
+        env.clock.move(minutes=6)
+        env.scheduler.run_due_jobs()
+        now("checking")
+        env.clock.move(minutes=2)
+        env.scheduler.run_due_jobs()
+        assert got(env, setup_id)["state"] == "checking"
+        env.clock.move(minutes=2)
+        env.scheduler.run_due_jobs()
+        assert got(env, setup_id)["state"] == "failed"
+
+
+def test_an_answer_is_kept_though_the_jobs_lease_ran_out_meanwhile(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model may take three of the lease's five minutes, and an import that began meanwhile the rest of them. The
+    job is claimed again as soon as the database is free, before the thread with the answer tries again."""
+    holders: list[threading.Thread] = []
+    free, tries = threading.Event(), threading.Event()
+
+    def meanwhile(request: Completion) -> dict[str, Any]:
+        holders.append(hold_for(db, 20, free))
+        return answer()
+
+    class Pause:
+        """Between two tries to write, the thread with the answer waits until it may go on."""
+
+        def total_seconds(self) -> float:
+            tries.wait(20)
+            return 0
+
+    with client_for(db, fake=FakeProvider(replies=[meanwhile])) as env:
+        ready(env)
+        setup_id = start(env)
+        hurry(db, monkeypatch)
+        [claimed] = jobs.claim(env.scheduler.db, env.clock(), limit=1, kinds=env.scheduler.kinds)
+        outcomes: list[str] = []
+        first = threading.Thread(target=lambda: outcomes.append(jobs.run(env.scheduler, claimed)))
+        monkeypatch.setattr(jobs, "RECORD_AGAIN", Pause())
+        first.start()
+        while not holders:
+            time.sleep(0.01)
+        env.clock.move(minutes=5, seconds=1)
+        time.sleep(0.3)  # its first try is refused
+        free.set()
+        holders[0].join()
+        env.scheduler.run_due_jobs()
+        assert (got(env, setup_id)["state"], len(requests(env))) == ("writing", 1)
+        tries.set()
+        first.join(20)
+        assert outcomes == ["lost"]  # its job was done by the later claim
+        found = got(env, setup_id)
+        assert (found["state"], found["summary"], len(requests(env))) == ("done", "A lab.", 1)
+        env.clock.move(minutes=10)
+        env.scheduler.run_due_jobs()
+        assert got(env, setup_id) == found
 
 
 def test_two_turns_at_most_run_at_once_whatever_the_organizations(db: Database) -> None:
@@ -502,21 +577,9 @@ def test_an_answer_the_database_stays_too_busy_for_ends_the_setup_and_isnt_asked
             env.scheduler.run_due_jobs()
         free.set()
         holders[0].join()
-        env.clock.move(minutes=6)
-        env.scheduler.run_due_jobs()
+        for minutes in (6, 2):
+            env.clock.move(minutes=minutes)
+            env.scheduler.run_due_jobs()
         found = got(env, setup_id)
         assert (found["state"], [e["code"] for e in found["errors"]]) == ("failed", ["ai.timeout"])
         assert len(requests(env)) == 1
-
-
-def test_a_put_off_job_ends_a_turn_it_had_begun(db: Database) -> None:
-    """A put-off job gets its attempt back, so the attempt alone doesn't say that the turn began before."""
-    with client_for(db, fake=FakeProvider(replies=[answer()])) as env:
-        ready(env)
-        setup_id = start(env)
-        [claimed] = jobs.claim(env.scheduler.db, env.clock(), limit=1, kinds=env.scheduler.kinds)
-        with env.scheduler.db.session("acme") as s, s.begin():
-            s.execute(update(AiSetup).where(AiSetup.id == uuid.UUID(setup_id)).values(state="checking"))
-        assert jobs.run(env.scheduler, dataclasses.replace(claimed, busy=1)) == "done"
-        found = got(env, setup_id)
-        assert (found["state"], [e["code"] for e in found["errors"]], requests(env)) == ("failed", ["ai.timeout"], [])

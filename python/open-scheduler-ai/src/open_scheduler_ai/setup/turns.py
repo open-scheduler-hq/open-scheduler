@@ -3,15 +3,14 @@ tenant's lane `ai:setup`, so an organization's setups run one at a time, and at 
 the whole instance.
 
 A turn claims its row with one conditional update (`queued`/`repairing` → `writing` for its turn) and runs only when
-that changed the row; a job that finds the row still `writing` or `checking` on a later attempt belongs to a worker
-that died mid-turn, and ends the setup with `ai.timeout`. Every later write is conditional the same way, so a
-cancelled (deleted) or finished setup is never written. No transaction is open during the provider's call or the dry
-run. A turn doesn't raise: what it doesn't expect ends the setup with `ai.setup_failed`, and the log gets the
-exception's type only.
+that changed the row; a job that finds the row `writing` or `checking` never asks the model again (`_leave_alone`).
+Every later write is conditional the same way, so a cancelled (deleted) or finished setup is never written. No
+transaction is open during the provider's call or the dry run. A turn doesn't raise: what it doesn't expect ends the
+setup with `ai.setup_failed`, and the log gets the exception's type only.
 
 A database that another write keeps busy is the exception. A turn that can't begin for it is put off by a minute, as
-any job is. Once the model was asked, its answer is paid for: the turn tries to check and keep it for as long as a
-job's lease (`record`). If that isn't enough, the job is put off too, and finds a turn that had begun: `ai.timeout`."""
+any job is. Once the model was asked, its answer is paid for: the turn tries to check and keep it for five minutes
+(`record`), also after its job's lease ran out. If that isn't enough, the setup ends as after a crash."""
 
 import logging
 import uuid
@@ -51,6 +50,9 @@ TURNS: Final = 3
 MAX_RUNNING: Final = 2
 """How many turns run at once in the whole instance: a turn waits on the provider for up to minutes, and the rest of a
 worker's threads (4) stay with email and webhooks, however many organizations set up at once."""
+LEFT_ALONE: Final = timedelta(minutes=2)
+"""How long a turn that another job had begun may stay as it is before the setup ends. A thread that still holds an
+answer needs only a free database, which it tries every second, or the end of its checks."""
 RUNNING: Final = frozenset({"queued", "writing", "checking", "repairing"})
 _WAITING: Final = ("queued", "repairing")
 _BUSY: Final = ("writing", "checking")
@@ -99,11 +101,25 @@ class _Turn:
             values["history"] = history
         self.move((*_WAITING, *_BUSY), **values, **_tokens(usage))
 
+    def _leave_alone(self) -> None:
+        """Another job has begun this turn, unless the setup is over or gone. Its worker died, or its thread still holds
+        the model's answer and waits for the database: the job's lease ran out meanwhile, or the job was put off. Both
+        look the same from here, so the turn gets `LEFT_ALONE` to go on, and another job then looks again. If it's
+        still where it was, nobody is at it any more: the setup ends with `ai.timeout`."""
+        with self.running.session.write() as s:
+            found = select(AiSetup.state).where(AiSetup.id == self.id, AiSetup.turn == self.turn)
+            state = s.scalar(found.where(AiSetup.state.in_(_BUSY)))
+            if state is None:
+                return
+            if self.running.job.payload.get("seen") != state:
+                again = {"setup": str(self.id), "turn": self.turn, "seen": state}
+                queue(s, KIND, again, run_at=self._now() + LEFT_ALONE)
+            else:
+                self._move((state,), state="failed", errors=[error("ai.timeout")], finished_at=self._now())
+
     def run(self) -> None:
         if not self._move(_WAITING, state="writing"):
-            job = self.running.job  # a worker died mid-turn and the lease lapsed, or it was put off: never call twice
-            if job.attempt > 1 or job.busy:
-                self.move(_BUSY, state="failed", errors=[error("ai.timeout")], finished_at=self._now())
+            self._leave_alone()
             return
         with self.running.session.read() as s:
             row = s.scalar(select(AiSetup).where(AiSetup.id == self.id))

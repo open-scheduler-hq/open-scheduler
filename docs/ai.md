@@ -82,7 +82,8 @@ template file, and a short summary.
   smaller: raise `num_ctx`). When a turn fails at the provider, the provider's own message (such as its output limit)
   goes to the server's log, never to the screen.
 - **A busy database:** while a large import holds a SQLite database, a finished answer waits until it's free, so
-  nobody pays for it twice. If that takes longer than about five minutes, the setup ends with `ai.timeout`.
+  nobody pays for it twice. If that takes longer than about five minutes, the setup ends with `ai.timeout` a few
+  minutes later. So does one whose server stopped while the model wrote; **Stop writing** ends either at once.
 - **Kept:** a setup, its description and each turn's answer, is its admin's own: nobody else, not even another admin,
   can read it. It's deleted an hour after it ends, or a day after it began; **Stop writing** deletes it at once, and
   removing a person removes their setups.
