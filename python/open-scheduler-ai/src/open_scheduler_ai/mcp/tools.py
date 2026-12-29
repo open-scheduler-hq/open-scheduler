@@ -3,8 +3,8 @@ whose token it holds, through the library's service like any request of theirs. 
 which the person opens, saves or discards in the app.
 
 Privacy (spec §2.8): a booking of a private type always comes in the private shape (`shapes.py`), whoever asks;
-other workspaces' bookings come as load only; a quota that counts a private type is left out; a check naming a
-private type's booking keeps only its code. A value of a field marked private, a resource's or a booking's, is never
+other workspaces' bookings come as load only; a quota's numbers that tell of a private type are left out; a check naming
+a private type's booking keeps only its code. A value of a field marked private, a resource's or a booking's, is never
 given, to anyone, the organization's admins included: a resource's fields come through `_open_fields`, a booking's
 aren't shown at all."""
 
@@ -12,7 +12,7 @@ import re
 import uuid
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from importlib.metadata import version
 from typing import Annotated, Any, Final, Literal, cast
 from zoneinfo import ZoneInfo
@@ -554,14 +554,13 @@ def _workspace_ref(names: _Names, id: uuid.UUID) -> dict[str, str]:
 def my_balances(session: SchedulerSession, scheduler: Scheduler, args: WorkspaceArgs) -> dict[str, Any]:
     now = scheduler.clock()
     read = session.timeline(args.workspace_id, start=now, end=now + timedelta(minutes=1))
-    private = {t.id for t in read.booking_types if t.privacy == "private"}
     me = session.user.id
     placed = {n.resource_id for n in read.nodes if n.resource_id is not None}
     own = next((r.id for r in read.resources if r.user_id == me and r.id in placed), None)
     balances: list[dict[str, Any]] = []
     for quota in session.quotas.list(args.workspace_id, limit=MAX_ITEMS).items:
-        if private & set(quota.booking_type_ids):
-            continue  # its numbers are health data too (spec §2.8)
+        if session.quotas.tells_private(quota.id):
+            continue  # its numbers of today are health data too (spec §2.8)
         match quota.per:
             case "resource":
                 subjects = [] if own is None else [str(own)]
@@ -657,7 +656,7 @@ def propose_booking(session: SchedulerSession, scheduler: Scheduler, args: Propo
     if isinstance(made, Unclear):  # in the tool's terms, not part C's sentence about the AI
         raise ToolError("ai.proposal_unclear", {"reason": made.reason})
     assert not isinstance(made, ModelQuestion)  # no question was asked
-    check = _without_private(session, check_draft(session, made), args.workspace_id)
+    check = _without_private(session, check_draft(session, made))
     stored = store_booking(session, scheduler, made, context, check=check)
     return {
         "proposal_id": str(stored.id),
@@ -684,10 +683,10 @@ def _summary(draft: Draft, context: Any, zone: ZoneInfo) -> str:
     return f"{kind.name if kind else ''}: {on}, {when}{repeat}"
 
 
-def _without_private(session: SchedulerSession, check: CheckOut, workspace_id: uuid.UUID) -> CheckOut:
+def _without_private(session: SchedulerSession, check: CheckOut) -> CheckOut:
     """The check without private details (decision 11): an item naming a booking of a private type keeps only its
-    code; so does a finding about a quota that counts a private type, whose usage row is left out (its numbers are
-    health data too)."""
+    code; so does a finding about a quota's period that tells of a private type, whose usage row is left out (its
+    numbers are health data too)."""
     seen: dict[str, bool] = {}
 
     def private(booking_id: str) -> bool:
@@ -699,39 +698,34 @@ def _without_private(session: SchedulerSession, check: CheckOut, workspace_id: u
                 seen[booking_id] = True
         return seen[booking_id]
 
-    hidden = _private_quotas(session, workspace_id)
+    told: dict[tuple[str, str | None], bool] = {}
+
+    def quota_tells(quota_id: str, period_start: str | None) -> bool:
+        key = (quota_id, period_start)
+        if key not in told:
+            try:
+                day = None if period_start is None else date.fromisoformat(period_start)
+                told[key] = session.quotas.tells_private(uuid.UUID(quota_id), day=day)
+            except (NotFound, Forbidden, ValueError):
+                told[key] = True
+        return told[key]
 
     def names_private(code: str, params: Mapping[str, Any]) -> bool:
-        if code.startswith("quota.") and (hidden is None or str(params.get("quota_id")) in hidden):
-            return True
+        if code.startswith("quota."):
+            first = params.get("period_start")
+            if quota_tells(str(params.get("quota_id")), None if first is None else str(first)):
+                return True
         ids = params.get("booking_ids")
         return isinstance(ids, list) and any(private(str(id)) for id in cast(list[object], ids))
 
     errors = [e.model_copy(update={"params": {}}) if names_private(e.code, e.params) else e for e in check.errors]
     warnings = [w.model_copy(update={"params": {}}) if names_private(w.code, w.params) else w for w in check.warnings]
-    usage = [u for u in check.usage if hidden is not None and str(u.quota_id) not in hidden]
+    usage = [u for u in check.usage if not quota_tells(str(u.quota_id), _day(u.period_start))]
     return check.model_copy(update={"errors": errors, "warnings": warnings, "usage": usage})
 
 
-def _private_quotas(session: SchedulerSession, workspace_id: uuid.UUID) -> set[str] | None:
-    """The ids of the workspace's quotas that count a private type; None when they can't be read (then every quota's
-    numbers are left out)."""
-    try:
-        private: set[uuid.UUID] = set()
-        cursor: str | None = None
-        while True:
-            types = session.booking_types.list(workspace_id, limit=100, cursor=cursor)
-            private |= {t.id for t in types.items if t.privacy == "private"}
-            if (cursor := types.next_cursor) is None:
-                break
-        found: set[str] = set()
-        while True:
-            quotas = session.quotas.list(workspace_id, limit=100, cursor=cursor)
-            found |= {str(q.id) for q in quotas.items if private & set(q.booking_type_ids)}
-            if (cursor := quotas.next_cursor) is None:
-                return found
-    except (Forbidden, NotFound):
-        return None
+def _day(day: date | None) -> str | None:
+    return None if day is None else day.isoformat()
 
 
 class CancelArgs(_Args):

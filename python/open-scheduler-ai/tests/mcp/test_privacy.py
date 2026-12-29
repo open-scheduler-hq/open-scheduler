@@ -3,8 +3,12 @@ private booking, still gets a private type's bookings in the private shape from 
 them as load only; a quota counting the type is left out; nothing names the type, its description or its fields."""
 
 import json
+import uuid
+from datetime import UTC, date, datetime
 from typing import Any
 
+from open_scheduler.hooks import User
+from open_scheduler.schemas import QuotaPatch
 from open_scheduler.storage import Database
 from open_scheduler_ai.mcp.tools import TOOLS
 
@@ -154,6 +158,50 @@ def test_a_quota_that_counts_a_private_type_stays_out_of_a_proposals_check(db: D
         }
         check = ok(w, "propose_booking", args, user=ADMIN)["check"]
         assert made not in json.dumps(check) and "Absence days" not in json.dumps(check), check
+
+
+def test_a_quota_shows_the_periods_that_tell_nothing_of_a_private_type(db: Database) -> None:
+    """Sick leave counted until the end of 2026: that year stays out, the next one is as any other."""
+    with mcp_world(db) as w:
+        vacation = w.workspaces["vacation"]["id"]
+        sick, leave = w.types["vacation"]["Sick leave"], w.types["vacation"]["Vacation"]
+        quota = {
+            "workspace_id": vacation,
+            "name": "Absence days",
+            "booking_type_ids": [leave, sick],
+            "unit": "days",
+            "per": "resource",
+            "period": "year",
+            "allowance": 1,
+            "on_exceed": "warn",
+        }
+        made = api(w, "POST", "/v1/quotas", quota, status=201)["id"]
+        with w.env.scheduler.session("acme", User(id=ADMIN)) as s:
+            alone = QuotaPatch(booking_type_ids=[uuid.UUID(leave)])
+            s.quotas.update(uuid.UUID(made), alone, counts_from=date(2027, 1, 1))
+
+        def proposed(first: str, last: str) -> tuple[list[str], list[Any]]:
+            args = {
+                "workspace_id": vacation,
+                "booking_type": leave,
+                "resources": [{"id": w.resources["vacation"]["Anna Schmidt"]}],
+                "start": first,
+                "end": last,
+            }
+            check = ok(w, "propose_booking", args, user=ADMIN)["check"]
+            exceeded = [item["params"].get("period_start") for item in check["warnings"] if "quota" in item["code"]]
+            return [line["period_start"] for line in check["usage"] if line["quota_id"] == made], exceeded
+
+        assert proposed("2026-12-21", "2026-12-22") == ([], [None])
+        assert proposed("2027-01-11", "2027-01-12") == (["2027-01-01"], ["2027-01-01"])
+
+        def balances() -> list[str]:
+            return [b["quota"] for b in ok(w, "my_balances", {"workspace_id": vacation}, user=ADMIN)["balances"]]
+
+        api(w, "PATCH", f"/v1/resources/{w.resources['vacation']['Anna Schmidt']}", {"user_id": ADMIN})
+        assert "Absence days" not in balances()
+        w.env.clock.at = datetime(2027, 1, 11, 9, tzinfo=UTC)
+        assert "Absence days" in balances()
 
 
 def test_private_fields_stay_out_of_every_tool_even_for_the_admin(db: Database) -> None:

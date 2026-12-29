@@ -176,11 +176,11 @@ proposals are at `GET /v1/plugins/ai/proposals`.
 
 **What the assistant sees** is what the person may see, minus private types' details: a booking of a private type
 (sick leave) comes as its label ("Away") with when and on what, whoever asks, the organization's admins included;
-other workspaces' bookings come only as the load they put on a row; a quota counting a private type is left out; and
-a private type can't be proposed. **Private fields** stay out too, for everyone, the organization's admins included: a
-resource comes without the values of its fields marked private, `find_resources` finds nothing by one, and a booking
-comes without its fields. **Who receives it:** the person's assistant and the assistant's provider. Turning
-the switch on is the organization admin's decision to allow that.
+other workspaces' bookings come only as the load they put on a row; a quota's numbers that tell of a private type are
+left out; and a private type can't be proposed. **Private fields** stay out too, for everyone, the organization's admins
+included: a resource comes without the values of its fields marked private, `find_resources` finds nothing by one, and a
+booking comes without its fields. **Who receives it:** the person's assistant and the assistant's provider. Turning the
+switch on is the organization admin's decision to allow that.
 
 **Limits:** 60 tool calls a minute per person, then a tool error `ai.throttled`; a request body of at most 1 MiB.
 While a large import holds a SQLite database, the tools that read go on, and a proposal that waited half a minute is
