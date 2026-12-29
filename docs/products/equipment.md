@@ -306,7 +306,8 @@ Settings are for equipment admins. Each section saves on its own.
     in every chosen group its person is in, and is refused as soon as one of them is full; the message names the group.
     Whoever is in none of them isn't limited by it. Both limits can be set at once, and then both hold. When a group's
     members change, bookings made before keep counting where they did, until an admin presses "Compute again" on the
-    quota's page in Advanced.
+    quota's page in Advanced. The limit goes by the groups last known: bookings of someone whose account was disabled
+    or removed stay in the count of the groups they were in.
   - **Which opening hours:** the general ones, or its own. Public holidays and closed days apply either way.
   - **Items with their own limits or hours** are listed below.
 - **An item's settings** (from its category's list): its category's limits or its own, its category's opening hours or

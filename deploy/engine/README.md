@@ -97,7 +97,7 @@ on a name it doesn't know among the `JWT_` ones, and on a near-miss of any.
 | `JWT_USER_CLAIM`, `JWT_NAME_CLAIMS`, `JWT_GROUPS_CLAIM` | `sub`; `name, preferred_username`; `groups` | claim paths |
 | `TENANT` or `JWT_TENANT_CLAIM` | `default` | one tenant, or the tenant from a claim |
 | `ROLE_MAP` | none | JSON: groups to presets, e.g. `{"scheduler-admins": "owner", "*": "member"}` |
-| `KNOWN_USERS`, `KNOWN_USER_MAX_AGE` | `true`, `90d` | remember names and groups from tokens, for lists and calendar feeds |
+| `KNOWN_USERS`, `KNOWN_USER_MAX_AGE` | `true`, `90d` | remember names and groups from tokens, for lists, calendar feeds and quotas per group |
 | `PUBLIC_URL` | none | the URL clients reach the engine at, e.g. `https://example.com/scheduler`; sets links and feed URLs |
 | `ROOT_PATH` | none | the path a proxy strips, when there is no public URL |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | proxies whose `X-Forwarded-Proto` and `-For` count |

@@ -709,13 +709,23 @@ from your `get_user` hook (section 14), asked once per person and write, and onl
 booking's type:
 
 - **It must answer with the groups the person is in now**, as `User(id=…, groups=(…))`. An answer without them counts
-  the booking in no group, so it gets past the limit. `None` means nobody you know, who is in no group.
+  the booking in no group, so it gets past the limit.
 - **It should raise when it can't tell**, rather than answer without groups: the booking is then refused with 503
   `quota.groups_unavailable`, to be tried again. Other bookings don't ask, and are saved as always.
+- **`None` means someone you know nothing of**, or not any more. A new booking for them is in no group. One they
+  already have keeps the groups it counts in when it's changed or counted again.
+- **If your `get_user` gives groups only while they're fresh**, because groups give rights, add
+  `last_known_groups(tenant_id, user_id) -> Collection[str] | None`: the groups you last knew, however old they are. Only
+  this counting asks it, and then doesn't ask `get_user`. A limit takes something away, so old groups are nearer to
+  the truth than none.
+- **It's asked before the write begins**, with no transaction of the library open, so it may take its time and may
+  read the same database. Two cases ask inside the write: a call inside your own `session.write()`, and someone whose
+  booking came in between.
 - **Hooks without `get_user`** can't have such quotas: making one is 501 `quota.groups_unsupported`.
 - **When someone joins or leaves a group**, nothing is counted again by itself. New and changed bookings use the groups
   of that moment, and a recompute counts the bookings again with today's members.
 - **`get_groups`** (section 5) names the groups in refusals and balances (`subject_name`); without it they show ids.
+  It's asked before a booking's write too.
 
 `balances: "own"` shows a group's balance to its members and the admins. When the quota counts a private type, only
 those who may see private details see it, not even the members, and a refusal names the full group to its members only.
@@ -3712,9 +3722,10 @@ binds the map to its plugins, and a name in it that doesn't exist stops it from 
 their newest token, so reads name people and calendar feeds (section 14) read as their owner. Their groups count for 24
 hours after they were last seen, as long as a token of the day could still be in use, and the user for 90 days
 (`groups_max_age`, `max_age`). Without `users`, the hooks have no `get_user`: reads show ids, the `ics` plugin leaves
-itself out, and there are no quotas per group (section 6). With them, a booking made for someone else counts in that
-person's groups only while the engine knows them: for 24 hours after their last token. Bookings people make for
-themselves always count, since their groups come with the request.
+itself out, and there are no quotas per group (section 6). With them, a limit counts by the groups of the person's
+newest token, however old it is, as long as the engine remembers them: the 24 hours are there so that old groups give
+nobody a right, and a limit only takes something away. A new booking for someone the engine has never seen, or has
+forgotten, counts in no group.
 
 **Substitutes** (section 6) stand in through a permission stage only with `get_user`, which asks whether the user they
 stand in for holds the permission. Without it, they act on field stages only, and a row's substitute isn't checked for
@@ -3740,6 +3751,7 @@ These optional hook methods are found by their names, so any host may add them:
 | `challenge(request) -> str \| None` | the `WWW-Authenticate` of a 401 | no header |
 | `credentials_expire_at(request) -> datetime \| None` | when a live stream ends | streams end at their maximum age |
 | `get_users(tenant_id, user_ids) -> Mapping[str, User]` | naming many people in one call | one `get_user` per person |
+| `last_known_groups(tenant_id, user_id) -> Collection[str] \| None` | counting quotas per group (section 6) | the groups of `get_user` |
 | `forget_user(tenant_id, user_id) -> bool` | `DELETE /v1/users` | it answers 404 `user.not_found` |
 | `bind_scheduler(scheduler) -> None` | binding a `RoleMap`, or anything that needs the plugins | nothing |
 | `request_claims(request) -> Mapping[str, object]` | what `authorize` reads as `check.claims` (experimental) | `check.claims` is empty |

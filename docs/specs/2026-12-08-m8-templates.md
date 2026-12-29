@@ -1222,12 +1222,24 @@ of these:
    - **Members don't see their group's balance on a private type**, only holders of `booking.view_private` do: in a
      small group the total, less one's own, tells a colleague's. So one can be refused without seeing why.
    - **Membership is the host's, and is read when a booking is written.** A change of members recounts nothing by
-     itself; "Compute usage again" counts with today's members. In service mode the engine knows a user's groups for 24
-     hours after their last token, so a booking made *for* someone it hasn't seen since counts in no group; groups that
-     come with a sign-in (OIDC) change with the next one.
+     itself; "Compute usage again" counts with today's members. Groups that come with a sign-in (OIDC) change with the
+     next one.
+   - **A limit counts by the last groups known, however old they are.** In service mode the engine takes a user's
+     groups for a right only within 24 hours of their last token (`groups_max_age`), so that old groups give nobody
+     one. A limit only takes something away, so yesterday's groups are nearer to the truth than none. The counting asks
+     for them through an optional host hook of its own, `last_known_groups`; everything else (rights, approval stages,
+     qualified people) asks `get_user` as before, and so does the counting for a host without that hook.
+   - **Whom the host knows nothing of any more keeps the groups their booking counts in**, in any quota per group, when
+     it's edited or counted again; so do the new dates of a series that's moved. A new booking of theirs, or one given
+     to them, is in none.
 
    Only a booking that such a quota counts asks the host for its person's groups. When the host can't answer, that
    booking is refused, to be tried again (503 `quota.groups_unavailable`), rather than let past the limit.
+
+   The host is asked before the write begins, and before a quota's change locks its workspace's counting: a slow host
+   holds up nobody else's booking, and one whose tables are in the same SQLite file opens no second connection inside
+   the write. A short read says first whom the write will count. Whoever joined them between that read and the locks is
+   asked about alone, under the locks; so is everyone in a call that joins a plugin's write, before it locks anything.
 10. **Pro-rating's default is BUrlG §5**: full months, and fractions of half a day or more rounded up. Months from the
     15th and days are the alternatives, for other rules.
 11. **The setup offers the samples**, rather than an environment variable, so `docker compose up` stays the one
