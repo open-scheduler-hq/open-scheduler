@@ -116,16 +116,29 @@ def test_a_borrower_cant_take_an_item_out(shop: Shop) -> None:
 
 
 def test_the_desks_rights_are_said_one_by_one(shop: Shop) -> None:
-    """A role of the organization's own can hold one without the other."""
+    """A role of the organization's own can hold one without the others. `workspace.book_others` is the core's: whoever
+    hands items over may not book for others by that alone, as the server's answer to such a booking shows."""
     outage, handover = "products.equipment_outage", "products.equipment_handover"
+    others = "workspace.book_others"
+    room = shop.item("Room 1", "room")
 
     def desk_rights(user: str) -> set[str]:
-        return {outage, handover} & set(shop.call("GET", API, status=200, user=user)["can"])
+        return {outage, handover, others} & set(shop.call("GET", API, status=200, user=user)["can"])
 
-    assert [desk_rights(user) for user in ("desk", "ada", "mia")] == [{outage, handover}, {outage, handover}, set()]
+    def books_for_ada(user: str, hour: int, status: int) -> None:
+        start, end = f"2027-03-16T{hour:02}:00:00Z", f"2027-03-16T{hour + 1:02}:00:00Z"
+        shop.book("room", room, start, end, user=user, booked_for="ada", status=status)
+
+    every = {outage, handover, others}
+    assert [desk_rights(user) for user in ("desk", "ada", "mia")] == [every, every, set()]
+    books_for_ada("desk", 8, 201)
     shop.place.grant("mia", "booking.handover", workspace_id=shop.workspace)
     shop.place.grant("max", "products.equipment_out_of_service", workspace_id=shop.workspace)
     assert (desk_rights("mia"), desk_rights("max")) == ({handover}, {outage})
+    books_for_ada("mia", 9, 403)
+    shop.place.grant("mia", "booking.book_any", workspace_id=shop.workspace)
+    assert desk_rights("mia") == {handover, others}
+    books_for_ada("mia", 9, 201)
 
 
 def test_one_of_five_laptops_out_leaves_four(shop: Shop) -> None:

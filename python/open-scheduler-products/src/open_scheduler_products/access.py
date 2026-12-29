@@ -77,8 +77,8 @@ def _desk(check: AuthCheck) -> bool:
 
 
 def _handover(check: AuthCheck) -> bool:
-    """Handing Equipment's items over, any of them, and booking them for others (M10 spec §6.1): desk staff and its
-    admins. The core's own `booking.handover` answers about one booking."""
+    """Handing Equipment's items over, any of them (M10 spec §6.1): desk staff and its admins. The core's own
+    `booking.handover` answers about one booking."""
     held = {"tenant.admin", "workspace.admin", "booking.handover"}
     return check.workspace_id is not None and bool(held & check.permissions)
 

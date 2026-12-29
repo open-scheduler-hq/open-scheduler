@@ -63,15 +63,17 @@ export interface EquipmentData {
   /** The items marked "qualification required" themselves, beside their categories' mark. */
   requiredItems: string[];
   /**
-   * A hint for what a page offers; the server decides. `desk`: hands items over, and books for others; `outage`: takes
-   * them out of service; `admin`: the catalogue.
+   * A hint for what a page offers; the server decides. `desk`: hands items over; `forOthers`: and books for others at
+   * the desk, which a role may leave out; `outage`: takes them out of service; `admin`: the catalogue.
    */
-  can: { desk: boolean; outage: boolean; admin: boolean };
+  can: { desk: boolean; forOthers: boolean; outage: boolean; admin: boolean };
 }
 
 const HANDOVER = 'products.equipment_handover';
 const OUTAGE = 'products.equipment_outage';
 const CATALOGUE = 'products.equipment_catalogue';
+/** The core's own. */
+const BOOK_OTHERS = 'workspace.book_others';
 
 export async function readEquipment(
   library: ApiClient,
@@ -141,6 +143,7 @@ export async function readEquipment(
     requiredItems: equipment.required_items,
     can: {
       desk: equipment.can.includes(HANDOVER),
+      forOthers: equipment.can.includes(HANDOVER) && equipment.can.includes(BOOK_OTHERS),
       outage: equipment.can.includes(OUTAGE),
       admin: equipment.can.includes(CATALOGUE),
     },

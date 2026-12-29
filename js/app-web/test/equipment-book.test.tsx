@@ -13,12 +13,14 @@ import { EquipmentWords } from '../src/products/equipment/words';
 import { pluginOut } from './admin';
 import { choose, dayOf, mouse } from './controls';
 import {
+  ADMIN,
   BORROWER,
   DESK,
   ENGINE_WORDS,
   EQUIPMENT_WORKSPACE,
   equipmentBooking,
   equipmentWorld,
+  HANDS_OVER,
   isDryRun,
   PEOPLE_FOUND,
 } from './equipment';
@@ -277,12 +279,26 @@ describe('for whom', () => {
     expect(sent()[0]?.body).toMatchObject({ booked_for: 'u-bob' });
   });
 
-  it('asks whoever hands items over, whether or not they take any out of service', async () => {
-    const { unmount } = await open({ held: [...BORROWER, 'booking.book_any', 'booking.handover'] });
-    expect(forWhom().placeholder).toBe('For you');
-    unmount();
-    await open({ held: [...BORROWER, 'products.equipment_out_of_service'] });
-    expect(screen.queryByRole('combobox', { name: 'For' })).toBeNull();
+  it.each([
+    ['the desk', true, DESK],
+    ['an admin', true, ADMIN],
+    ['a desk that takes nothing out of service', true, [...HANDS_OVER, 'booking.book_any']],
+    ['someone who hands items over but may not book for others', false, HANDS_OVER],
+    ['someone who only takes items out of service', false, [...BORROWER, 'products.equipment_out_of_service']],
+    ['someone who books for others elsewhere', false, [...BORROWER, 'booking.book_any']],
+    ['a borrower', false, BORROWER],
+  ])('asks %s for whom it is: %s', async (_, asks, held) => {
+    await open({ held });
+    expect(screen.queryByRole('combobox', { name: 'For' }) !== null).toBe(asks);
+  });
+
+  it('asks nobody for a qualified person whom they couldn’t book for', async () => {
+    const { form, sent } = await open({ held: HANDS_OVER, answer: () => notQualified() });
+    expect(await form.findByText(/needs a qualification that the person doesn’t have/)).toBeTruthy();
+    expect(form.queryByText(/find the person who will use it/)).toBeNull();
+    fireEvent.click(form.getByRole('button', { name: 'Book' }));
+    await waitFor(() => expect(sent()).toHaveLength(1)); // theirs to try, as a borrower's: the server refuses it
+    expect(form.queryByText('Choose for whom you book it.')).toBeNull();
   });
 
   it('needs a person when the desk isn’t qualified itself, and books for a qualified one', async () => {

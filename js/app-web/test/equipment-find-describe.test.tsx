@@ -15,6 +15,7 @@ import {
   equipmentWorld,
   foundItem,
   foundPage,
+  HANDS_OVER,
   ITEMS,
   isDryRun,
 } from './equipment';
@@ -242,6 +243,16 @@ describe('a draft for an item that can be booked then', () => {
     expect(
       await dialog.findByText('You aren’t qualified for it yourself: find the person who will use it.'),
     ).toBeTruthy();
+  });
+
+  it('opens nothing for someone who hands items over but may not book for others: nobody could use it', async () => {
+    const answer = () =>
+      refused(422, 'validation_failed', {
+        errors: [{ code: 'products.not_qualified', path: ['body', 'resources', 0], params: {} }],
+      });
+    await describeIt(world({ held: HANDS_OVER, draft: { resources: [{ resource_id: 'r-microscope' }] }, answer }));
+    expect(await screen.findByText('Microscope can’t be booked then:')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

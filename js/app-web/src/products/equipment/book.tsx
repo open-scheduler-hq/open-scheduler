@@ -340,7 +340,7 @@ export async function checkFirst(
     problem = found.problem;
   }
   const codes = problem.errors?.length ? problem.errors.map((one) => one.code) : [problem.code];
-  if (data.can.desk && codes.every((code) => QUALIFICATION.has(code))) return null;
+  if (data.can.forOthers && codes.every((code) => QUALIFICATION.has(code))) return null;
   const need = item.capacity > 1 ? amount : item.capacity;
   return outOfServiceSaid(clients.products, item, problem, { start, end }, need);
 }
@@ -543,8 +543,8 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
   // How many can be booked although others can't: the button's offer.
   const others =
     !series.checking && series.answer && series.answer.skipped.length > 0 ? series.answer.bookings.length : 0;
-  // Desk staff refused for their own missing qualification book for someone who has it.
-  const forNeeded = data.can.desk && person === null && refusals.some((code) => QUALIFICATION.has(code));
+  // Desk staff refused for their own missing qualification book for someone who has it, where they may.
+  const forNeeded = data.can.forOthers && person === null && refusals.some((code) => QUALIFICATION.has(code));
 
   async function submitSeries() {
     if (untilWrong) throw formProblem([{ path: ['until'], code: untilWrong }]);
@@ -663,7 +663,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
               onChange={setAmountText}
             />
           )}
-          {data.can.desk && (
+          {data.can.forOthers && (
             <PersonSearch
               name="booked_for"
               label={t('app.equipment.book.for')}

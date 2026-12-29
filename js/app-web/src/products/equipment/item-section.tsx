@@ -282,7 +282,7 @@ function ItemNow(props: Parameters<typeof ItemPage>[0] & { read: ItemRead }) {
   const lastDay = resource.active_until ?? null;
   const retired = lastDay !== null && today !== null && lastDay < today;
   // A hint: the server decides. Desk staff book for someone who has the qualification.
-  const mayBook = props.canBook && (!item.qualification_required || item.qualified || data.can.desk);
+  const mayBook = props.canBook && (!item.qualification_required || item.qualified || data.can.forOthers);
   return (
     <>
       <OutOfServiceLines entries={item.out_of_service} capacity={capacity} />

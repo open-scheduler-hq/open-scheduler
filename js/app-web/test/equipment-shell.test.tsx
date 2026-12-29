@@ -24,6 +24,7 @@ import {
   ENGINE_WORDS,
   EQUIPMENT_WORKSPACE,
   equipmentWorld,
+  HANDS_OVER,
   INSTRUMENTS,
   LOANS,
   MAINTENANCE,
@@ -280,7 +281,7 @@ describe('useEquipment', () => {
       maintenanceType: 'bt-maintenance',
       places: { 'r-microscope': ['Main', 'Lab'], 'r-laptop': ['Main'], 'r-ada': [] },
       requiredItems: ['r-laptop'],
-      can: { desk: true, outage: true, admin: false },
+      can: { desk: true, forOthers: true, outage: true, admin: false },
     });
   });
 
@@ -307,10 +308,19 @@ describe('useEquipment', () => {
 
   it('lets a borrower do nothing of it, and an admin all', async () => {
     const borrower = renderTree('/o/a/equipment', equipmentWorld({ held: BORROWER }), <Probe />);
-    expect((await read()).can).toEqual({ desk: false, outage: false, admin: false });
+    expect((await read()).can).toEqual({ desk: false, forOthers: false, outage: false, admin: false });
     borrower.unmount();
     renderTree('/o/a/equipment', equipmentWorld({ held: ADMIN }), <Probe />);
-    expect((await read()).can).toEqual({ desk: true, outage: true, admin: true });
+    expect((await read()).can).toEqual({ desk: true, forOthers: true, outage: true, admin: true });
+  });
+
+  it.each([
+    ['only hands items over', HANDS_OVER, { desk: true, forOthers: false }],
+    ['only books for others', [...BORROWER, 'booking.book_any'], { desk: false, forOthers: false }],
+    ['does both', [...HANDS_OVER, 'booking.book_any'], { desk: true, forOthers: true }],
+  ])('lets someone who %s offer that much', async (_, held, can) => {
+    renderTree('/o/a/equipment', equipmentWorld({ held }), <Probe />);
+    expect((await read()).can).toEqual({ ...can, outage: false, admin: false });
   });
 });
 

@@ -18,6 +18,7 @@ import {
   equipmentWorld,
   foundItem,
   foundPage,
+  HANDS_OVER,
   isDryRun,
   NODES,
   RESOURCE_TYPES,
@@ -564,13 +565,26 @@ describe('the list', () => {
     expect(desk?.textContent).toContain('You aren’t qualified for it yourself: find the person who will use it.');
     expect(within(desk as HTMLElement).getByRole('button', { name: 'Book' })).toBeTruthy();
     app.unmount();
-    await open(
-      `${NEXT_WEEK}&all=1`,
-      world(() => foundPage([refusedToMe]), { held: BORROWER }),
+    // A borrower has nobody to book it for, nor has who hands items over without booking for others.
+    for (const held of [BORROWER, HANDS_OVER]) {
+      const view = await open(
+        `${NEXT_WEEK}&all=1`,
+        world(() => foundPage([refusedToMe]), { held }),
+      );
+      const [borrower] = await items();
+      expect(within(borrower as HTMLElement).queryByRole('button', { name: 'Book' })).toBeNull();
+      expect(within(borrower as HTMLElement).getByText('Qualification needed')).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  it('asks the server for what is free, where the person books for nobody else', async () => {
+    const { finds } = await open(
+      NEXT_WEEK,
+      world(() => foundPage([ADA]), { held: HANDS_OVER }),
     );
-    const [borrower] = await items();
-    expect(within(borrower as HTMLElement).queryByRole('button', { name: 'Book' })).toBeNull();
-    expect(within(borrower as HTMLElement).getByText('Qualification needed')).toBeTruthy();
+    await waitFor(async () => expect(await items()).toHaveLength(1));
+    expect(finds().map((request) => request.query.get('free'))).toEqual(['true']);
   });
 
   it('says of an item closed then, or booked too soon, that it can’t be booked then, not that it’s taken', async () => {

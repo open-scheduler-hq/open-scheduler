@@ -83,6 +83,8 @@ CATALOGUE: Final = "products.equipment_catalogue"
 HANDOVER: Final = "products.equipment_handover"
 OUTAGE: Final = "products.equipment_outage"
 QUALIFICATIONS: Final = "products.equipment_qualifications"
+BOOK_OTHERS: Final = "workspace.book_others"
+"""The core's: booking for someone else, which handing items over doesn't include."""
 
 
 class _In(BaseModel):
@@ -115,8 +117,8 @@ class RequiredOut(BaseModel):
 
 
 class EquipmentOut(BaseModel):
-    """Equipment's workspace and categories, the items marked "qualification required" themselves, and which of the
-    plugin's actions the caller may take, a hint for what a UI shows."""
+    """Equipment's workspace and categories, the items marked "qualification required" themselves, and what the caller
+    may do there, a hint for what a UI shows: which of the plugin's actions, and the core's `workspace.book_others`."""
 
     workspace_id: uuid.UUID
     maintenance_type_id: uuid.UUID | None
@@ -183,6 +185,7 @@ def add_equipment_routes(found: APIRouter) -> None:
                     *([HANDOVER] if _allowed(session, HANDOVER, workspace.id) else []),
                     *([OUTAGE] if _allowed(session, OUTAGE, workspace.id) else []),
                     *([QUALIFICATIONS] if _allowed(session, QUALIFICATIONS, workspace.id) else []),
+                    *([BOOK_OTHERS] if _allowed(session, BOOK_OTHERS, workspace.id) else []),
                 ],
             )
 

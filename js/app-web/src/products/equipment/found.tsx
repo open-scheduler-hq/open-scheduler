@@ -243,7 +243,7 @@ function ItemCard(props: {
             <State item={item} hold={hold} />
           </Box>
         </Box>
-        <Reasons item={item} desk={data.can.desk} approval={category?.approval === true} />
+        <Reasons item={item} forOthers={data.can.forOthers} approval={category?.approval === true} />
         {props.onBook && (
           <Box sx={{ mt: 'auto', pt: 1 }}>
             <Button
@@ -292,7 +292,7 @@ function State(props: { item: FoundItem; hold: Hold }) {
  * of an item that needs a qualification is the qualification's (§6.2), as `bookable` reads it too: it says what is
  * needed, to desk staff that they book it for someone who has it.
  */
-function Reasons(props: { item: FoundItem; desk: boolean; approval: boolean }) {
+function Reasons(props: { item: FoundItem; forOthers: boolean; approval: boolean }) {
   const { t } = useI18n();
   const { item } = props;
   if (item.issues.length === 0) {
@@ -304,7 +304,7 @@ function Reasons(props: { item: FoundItem; desk: boolean; approval: boolean }) {
     // biome-ignore lint/suspicious/noArrayIndexKey: the list is the server's, read anew as a whole.
     <Typography key={`${index}-${issue.code}`} variant="body2" sx={{ color: 'text.secondary' }}>
       {isQualification(item, issue)
-        ? t(props.desk ? 'app.equipment.book.forNeeded' : 'app.equipment.item.needsQualification')
+        ? t(props.forOthers ? 'app.equipment.book.forNeeded' : 'app.equipment.item.needsQualification')
         : t(issue.code, issue.params)}
     </Typography>
   ));

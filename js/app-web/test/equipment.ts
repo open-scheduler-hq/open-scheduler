@@ -19,8 +19,12 @@ export const CATALOGUE = 'products.equipment_catalogue';
 export const OUTAGE = 'products.equipment_outage';
 export const QUALIFICATIONS = 'products.equipment_qualifications';
 export const HANDOVER = 'products.equipment_handover';
+/** The core's own action, which `can` has too. */
+export const BOOK_OTHERS = 'workspace.book_others';
 
 export const BORROWER = ['workspace.view', 'booking.book_own'];
+/** A role of the organization's own: hands items over, without booking for others. */
+export const HANDS_OVER = [...BORROWER, 'booking.handover'];
 export const DESK = [...BORROWER, 'booking.book_any', 'booking.handover', 'products.equipment_out_of_service'];
 export const ADMIN = [
   ...DESK,
@@ -179,6 +183,7 @@ function canOf(held: readonly string[]): string[] {
     ...(held.includes('workspace.admin') ? [CATALOGUE, QUALIFICATIONS] : []),
     ...(held.includes('products.equipment_out_of_service') ? [OUTAGE] : []),
     ...(held.includes('booking.handover') ? [HANDOVER] : []),
+    ...(held.includes('booking.book_any') ? [BOOK_OTHERS] : []),
   ];
 }
 

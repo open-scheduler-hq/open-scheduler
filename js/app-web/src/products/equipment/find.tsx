@@ -517,7 +517,7 @@ function Finder(props: {
 
   const bookable = (item: FoundItem) =>
     item.issues.length === 0 ||
-    (data.can.desk && item.qualification_required && item.issues.every((issue) => issue.code === REFUSED));
+    (data.can.forOthers && item.qualification_required && item.issues.every((issue) => issue.code === REFUSED));
 
   const found = usePaged<FoundItem>(
     async (cursor, signal) => {
@@ -545,7 +545,7 @@ function Finder(props: {
       // The server's `free` leaves out what is refused to the caller, also an item desk staff book for someone
       // qualified: they ask for everything and keep what they may book, reading on until a page is full, as it would.
       const read = async (free: boolean, from: string | null): Promise<FoundPage> => {
-        if (!free || !data.can.desk) return ask(free, from);
+        if (!free || !data.can.forOthers) return ask(free, from);
         const kept: FoundItem[] = [];
         let next = from;
         for (let pages = 0; pages < MAX_PAGES; pages += 1) {

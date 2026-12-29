@@ -844,6 +844,22 @@ describe("Equipment's section on an item's page", () => {
   });
 });
 
+describe('“Book” in the details of an item that needs a qualification the person hasn’t', () => {
+  it.each([
+    ['desk staff, who book for someone who has it', DESK, true],
+    ['someone who hands items over but may not book for others', [...BORROWER, 'booking.handover'], false],
+    ['a borrower', BORROWER, false],
+  ])('for %s: %s', async (_, held, offered) => {
+    const item = ITEMS.find(({ id }) => id === 'r-microscope') as Schemas['ResourceOut'];
+    renderApp('/o/a/r/r-microscope', world({ held, item, page: { qualification_required: true, qualified: false } }));
+    await screen.findByText(/^You need a qualification to book it/);
+    // It would come with the item's next open time, which is another read.
+    if (offered) await screen.findByRole('button', { name: 'Book' });
+    else await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.queryByRole('button', { name: 'Book' }) !== null).toBe(offered);
+  });
+});
+
 describe('the item’s booking link', () => {
   it('is made here by an equipment admin, and by nobody else', async () => {
     const name = 'Booking link';

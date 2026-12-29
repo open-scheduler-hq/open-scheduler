@@ -2200,8 +2200,8 @@ export interface components {
     };
     /**
      * EquipmentOut
-     * @description Equipment's workspace and categories, the items marked "qualification required" themselves, and which of the
-     *     plugin's actions the caller may take, a hint for what a UI shows.
+     * @description Equipment's workspace and categories, the items marked "qualification required" themselves, and what the caller
+     *     may do there, a hint for what a UI shows: which of the plugin's actions, and the core's `workspace.book_others`.
      */
     EquipmentOut: {
       /**
