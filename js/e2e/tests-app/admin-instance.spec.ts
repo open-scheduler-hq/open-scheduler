@@ -86,7 +86,7 @@ test('Alice disables Ken, whose sign-in is then refused, then deletes him', asyn
   await expect(async () => {
     const remove = await rowMenuEntry(row, t('app.users.delete'));
     await expect(remove).toBeVisible({ timeout: 1000 });
-  }).toPass();
+  }).toPass({ timeout: 20_000 });
   await (await rowMenuEntry(row, t('app.users.delete'))).click();
   await (await rowMenuEntry(row, t('app.users.deleteConfirm', { name: ken.name }))).click();
   await expect(page.getByText(t('app.users.deleted', { name: ken.name }))).toBeVisible();

@@ -15,7 +15,7 @@ import { Tag } from '../src/ui/tag';
 const SRC = resolve(import.meta.dirname, '../src');
 
 /** What brings MUI's `Chip` into a file, under whatever name. */
-const IMPORT = /from '@mui\/material\/Chip'|import \{[^}]*\bChip\b[^}]*\} from '@mui\/material'/;
+const IMPORT = /from '@mui\/material\/Chip'|import (\{[^}]*\bChip\b[^}]*\}|\* as \w+) from '@mui\/material'/;
 
 /** The files that draw a `Chip` of their own, and why it's no `Tag`. */
 const CHIPS: Record<string, string> = {
@@ -29,6 +29,19 @@ const CHIPS: Record<string, string> = {
 afterEach(cleanup);
 
 describe('the small labels', () => {
+  it.each([
+    "import Chip from '@mui/material/Chip';",
+    "import Label from '@mui/material/Chip';",
+    "import { Box, Chip as Label } from '@mui/material';",
+    "import * as M from '@mui/material';",
+  ])('are found however MUI’s Chip comes in: %s', (line) => {
+    expect(line).toMatch(IMPORT);
+  });
+
+  it('aren’t taken for one where another part comes in', () => {
+    expect("import { Box } from '@mui/material';\nimport { Chip } from './own';").not.toMatch(IMPORT);
+  });
+
   it('are Tags, except for what can be pressed or taken away, holds a picture, or counts', () => {
     const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx'));
     const drawing = files.filter((file) => IMPORT.test(readFileSync(join(SRC, file), 'utf8')));

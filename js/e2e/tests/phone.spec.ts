@@ -47,7 +47,7 @@ async function firstBar(page: Page) {
     });
     await page.waitForTimeout(150);
     await expect(bar).toBeVisible({ timeout: 100 });
-  }).toPass();
+  }).toPass({ timeout: 15_000 });
   return bar;
 }
 

@@ -39,7 +39,7 @@ async function cancelled(page: Page): Promise<void> {
   await expect(async () => {
     if (await discard.isVisible()) await discard.click({ timeout: 1000 });
     await expect(dialog).toHaveCount(0, { timeout: 1000 });
-  }).toPass();
+  }).toPass({ timeout: 20_000 });
 }
 
 /** Nothing on the page is wider than the screen (a form or dialog open); the message names what sticks out. */
@@ -137,6 +137,8 @@ for (const viewport of [
       await expect(page.getByRole('group', { name: t('app.invitations.roleRow', { number: 2 }) })).toBeVisible();
       await stillFits(page, 'the invitation form', width);
       await cancelled(page);
+      // Searched for: the list shows one page of members, and other tests invite more.
+      await page.getByRole('searchbox', { name: t('app.members.search') }).fill(PEOPLE.bob.email);
       const bob = page
         .getByRole('table', { name: t('app.admin.members') })
         .getByRole('row')

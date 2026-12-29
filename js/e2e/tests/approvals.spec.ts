@@ -163,7 +163,7 @@ test('a confirmed vacation dragged to other days waits for approval again, and i
     await target.hover();
     const tooltip = page.locator('os-timeline .b-sch-event-tooltip');
     await expect(tooltip).toContainText('Waiting for approval', { timeout: 1000 });
-  }).toPass();
+  }).toPass({ timeout: 15_000 });
   await target.click({ button: 'right' });
   await expect(menuItem(page, 'Approve')).toBeVisible(); // the bar's record has the new status, not only its class
   await page.keyboard.press('Escape');

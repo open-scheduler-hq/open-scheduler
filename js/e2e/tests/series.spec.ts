@@ -58,7 +58,7 @@ test('an occurrence shows a repeat marker, and its tooltip says it repeats', asy
     await page.mouse.move(0, 0);
     await target.hover();
     await expect(tooltip).toContainText('Teil einer Serie', { timeout: 1000 });
-  }).toPass();
+  }).toPass({ timeout: 15_000 });
 });
 
 test('an occurrence dragged on its own moves alone, and stays in the series', async ({ page }) => {
