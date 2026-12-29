@@ -662,6 +662,47 @@ describe("Equipment's section on an item's page", () => {
       await waitFor(() => expect(times()[1]).toBe('14:00'));
     });
 
+    it('is asked for again before the ones it knows are over, on a page left open for long', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+        now: NOW,
+        shouldAdvanceTime: true,
+      });
+      const known = ['2027-03-15T09:30:00Z', '2027-03-15T13:00:00Z', '2027-03-16T14:00:00Z', '2027-03-18T10:00:00Z'];
+      // Two at a time, those still to come.
+      const free = () => slots(...known.filter((at) => Date.parse(at) > Date.now()).slice(0, 2));
+      const api = world({ more: { [FREE]: free } });
+      renderApp('/o/a/r/r-tripods', api);
+      await screen.findByRole('button', { name: 'Book' });
+      expect(times().slice(0, 2)).toEqual(['2027-03-15', '10:30']);
+      expect(asked(api)).toHaveLength(1);
+      await act(() => vi.advanceTimersByTimeAsync(24 * 60_000)); // 10:31 in Berlin
+      await waitFor(() => expect(times().slice(0, 2)).toEqual(['2027-03-15', '14:00']));
+      await waitFor(() => expect(asked(api)).toHaveLength(2));
+      await act(() => vi.advanceTimersByTimeAsync(210 * 60_000)); // 14:01
+      await waitFor(() => expect(times().slice(0, 2)).toEqual(['2027-03-16', '15:00']));
+      await act(() => vi.advanceTimersByTimeAsync(25 * 60 * 60_000)); // the day after, 15:01
+      await waitFor(() => expect(times().slice(0, 2)).toEqual(['2027-03-18', '11:00']));
+      expect(screen.queryByText('This time is over. Pick a later one.')).toBeNull();
+    });
+
+    it('looks further than the day the address names once that day is over', async () => {
+      vi.useFakeTimers({
+        toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+        now: NOW,
+        shouldAdvanceTime: true,
+      });
+      const free = (request: FakeRequest) =>
+        request.query.get('to') === '2027-03-16T23:00:00.000Z'
+          ? slots('2027-03-16T13:00:00Z')
+          : slots('2027-03-17T10:00:00Z');
+      renderApp('/o/a/r/r-tripods?date=2027-03-16', world({ more: { [FREE]: free } }));
+      await screen.findByRole('button', { name: 'Book' });
+      expect(times().slice(0, 2)).toEqual(['2027-03-16', '14:00']);
+      await act(() => vi.advanceTimersByTimeAsync(28 * 60 * 60_000)); // 14:07 on that day
+      await waitFor(() => expect(times().slice(0, 2)).toEqual(['2027-03-17', '11:00']));
+    });
+
     it('is asked for again once the item was booked', async () => {
       let first = '2027-03-15T13:00:00Z';
       const made = () => json(equipmentBooking({ id: 'b-made' }), 201);

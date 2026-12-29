@@ -318,7 +318,10 @@ function OutOfServiceLines(props: { entries: readonly OutOfService[]; capacity: 
 
 /** `BookIt` once the item's opening hours and its free ones are read: the time it starts at keeps to them. */
 function BookWhenOpen(
-  props: Omit<Parameters<typeof BookIt>[0], 'hours' | 'free' | 'day'> & { workspace: string; calendar: string | null },
+  props: Omit<Parameters<typeof BookIt>[0], 'hours' | 'free' | 'day' | 'onLastFree'> & {
+    workspace: string;
+    calendar: string | null;
+  },
 ) {
   const { workspace, calendar, onBooked, ...rest } = props;
   const { library } = useClients();
@@ -332,10 +335,13 @@ function BookWhenOpen(
   });
   const read = useApi(
     async (signal) => {
-      const hours = await openHoursOf(library, calendar, zone, day, signal);
-      const first = openingTimes(zone, step, day, Date.now(), hours);
+      // Read again on that day or after it: from then on.
+      const ahead = day !== null && day > localOf(new Date().toISOString(), zone).day ? day : null;
+      const hours = await openHoursOf(library, calendar, zone, ahead, signal);
+      const first = openingTimes(zone, step, ahead, Date.now(), hours);
       const item = { workspace, id, bookingType, step };
-      return { hours, free: await freeHoursOf(library, item, first, zone, day !== null, signal) };
+      const free = await freeHoursOf(library, item, first, zone, ahead !== null, signal);
+      return { day: ahead, hours, free };
     },
     [library, workspace, id, bookingType, step, calendar, zone, day],
   );
@@ -344,7 +350,7 @@ function BookWhenOpen(
     onBooked();
     read.reload();
   };
-  return <BookIt {...rest} day={day} {...read.data} onBooked={booked} />;
+  return <BookIt {...rest} {...read.data} onBooked={booked} onLastFree={read.reload} />;
 }
 
 /**
@@ -364,6 +370,8 @@ function BookIt(props: {
   /** When an hour of it is free, from then on (`freeHoursOf`). */
   free: readonly string[];
   onBooked(): void;
+  /** Of `free`, one at most is left: the page has been open for long. */
+  onLastFree(): void;
 }) {
   const { t, tag } = useI18n();
   const phone = usePhone();
@@ -390,7 +398,10 @@ function BookIt(props: {
   const endError = errors.end && t(errors.end);
   const wrong = startError ?? endError;
   const ready = start !== null && end !== null && !wrong;
-  useWhenPassed(start, () => setPassed((count) => count + 1));
+  useWhenPassed(start, () => {
+    setPassed((count) => count + 1);
+    if (free.filter((at) => Date.parse(at) > Date.now()).length <= 1) props.onLastFree();
+  });
 
   return (
     <Card variant="outlined" sx={{ display: 'grid', gap: { xs: 1.5, sm: 2 }, maxWidth: '46rem', p: 2 }}>
