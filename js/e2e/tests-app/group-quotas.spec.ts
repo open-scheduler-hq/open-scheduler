@@ -1,7 +1,7 @@
 /**
  * A limit per group (M8 spec §14.9), in English on a desktop and in German on a phone. Alice gives the loan items of
- * Equipment a limit of two hours a week for a group in the category's Settings, found by its name. One member of the
- * group has booked those two hours, so the other's booking of another item is refused, in words that name the group,
+ * Equipment a limit of two hours a week for a group in the category's Settings, found by its name, and another group
+ * one of its own in a dialog; both show. One member of the first group has booked those two hours, so the other's booking of another item is refused, in words that name the group,
  * while someone in no group books it. The quota's own page in Advanced says which groups it covers, how much of each
  * one's hours is used, and that computing again uses today's members.
  */
@@ -29,8 +29,8 @@ function dayZone(): string {
 }
 
 const WORDS = {
-  en: { group: 'Optics lab', booked: 'Camera', wanted: 'Tripod' },
-  de: { group: 'Optiklabor', booked: 'Kamera', wanted: 'Stativ' },
+  en: { group: 'Optics lab', other: 'Chemistry', booked: 'Camera', wanted: 'Tripod' },
+  de: { group: 'Optiklabor', other: 'Chemie', booked: 'Kamera', wanted: 'Stativ' },
 } as const;
 
 /** The engine's words, which Equipment's pages never say (M10 spec §9). */
@@ -92,6 +92,7 @@ for (const run of RUNS) {
         { name: words.group },
         organization,
       );
+      await alice.app('POST', '/organization/groups', { name: words.other }, organization);
       await alice.app('PUT', `/organization/groups/${group.id}/members`, { user_ids: [benId, danaId] }, organization);
 
       // Alice sets the limit in the category's Settings.
@@ -107,6 +108,26 @@ for (const run of RUNS) {
       await page.reload();
       await expect(limit.locator('[data-chip]')).toHaveText([words.group]);
       await expect(limit.getByLabel(t('app.equipment.settings.perGroupHours'), { exact: true })).toHaveValue('2');
+
+      // Another group gets hours of its own, beside them.
+      const hours = t('app.equipment.settings.perGroupHours');
+      await limit.getByRole('button', { name: t('app.equipment.settings.addGroupLimit'), exact: true }).click();
+      const another = page.getByRole('dialog', { name: t('app.equipment.settings.anotherGroupLimit'), exact: true });
+      await another.getByRole('combobox', { name: t('app.quotas.groups'), exact: true }).fill(words.other.slice(0, 4));
+      await page.getByRole('option', { name: words.other, exact: true }).click();
+      await another.getByLabel(hours, { exact: true }).fill('5');
+      await another.getByRole('button', { name: t('app.save'), exact: true }).click();
+      await expect(another).toHaveCount(0);
+      await expect(said(limit, t('app.admin.saved'))).toBeVisible();
+      for (const [at, of, value] of [
+        [1, words.group, '2'],
+        [2, words.other, '5'],
+      ] as const) {
+        const name = `${t('app.equipment.settings.perGroup')} ${at}`;
+        const form = limit.getByRole('form', { name, exact: true });
+        await expect(form.locator('[data-chip]')).toHaveText([of]);
+        await expect(form.getByLabel(hours, { exact: true })).toHaveValue(value);
+      }
 
       // Ben's two hours fill the group's week.
       const start = Math.ceil(Date.now() / HOUR) * HOUR;
@@ -141,11 +162,11 @@ for (const run of RUNS) {
       await free.page().context().close();
 
       // The quota's page in Advanced.
-      const quotas = await library<{ items: { id: string; per: string; name: string }[] }>(
+      const quotas = await library<{ items: { id: string; name: string; group_ids: string[] }[] }>(
         'GET',
         `/quotas?workspace_id=${equipment.workspace_id}`,
       );
-      const quota = quotas.items.find((found) => found.per === 'group');
+      const quota = quotas.items.find((found) => found.group_ids.includes(group.id));
       if (!quota) throw new Error('no quota per group');
       await page.goto(`/o/${organization}/admin/advanced/workspaces/${equipment.workspace_id}/quotas/${quota.id}`);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(quota.name);
@@ -157,7 +178,12 @@ for (const run of RUNS) {
         .getByRole('row')
         .filter({ hasText: words.group });
       await expect(balance).toHaveCount(1);
-      await expect(balance.getByRole('cell').filter({ hasText: /^\D*2$/ })).not.toHaveCount(0);
+      const cell = (key: 'allowance' | 'used' | 'requested' | 'remaining') =>
+        balance.locator(`[data-label="${t(`app.quotas.balance.${key}`)}"]`);
+      await expect(cell('allowance')).toHaveText('2');
+      await expect(cell('used')).toHaveText('2');
+      await expect(cell('requested')).toHaveText('0');
+      await expect(cell('remaining')).toHaveText('0');
       const again = page.getByRole('form', { name: t('app.recompute.title'), exact: true });
       await expect(again).toContainText(t('app.recompute.hintGroups'));
       await choose(again.getByLabel(t('app.quotas.subject'), { exact: true }), t('app.recompute.one.group'));
