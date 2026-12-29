@@ -43,6 +43,7 @@ def new_external_id() -> str:
 def add_item(session: SchedulerSession, workspace_id: uuid.UUID, body: ItemIn) -> uuid.UUID:
     """Make the item in the write that is running: the resource and its node as the caller, the mark as the plugin
     (it may put the category's `products.qualified` rule back, as the mark's own route does)."""
+    session.nodes.hold([workspace_id])  # before the resource, whose unique values an import takes after the tree
     with session.read() as s:
         category = category_row(s, body.category_id)
     if body.parent_id is not None:

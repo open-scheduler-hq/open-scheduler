@@ -13,6 +13,7 @@ from open_scheduler.data_out.csv_import import import_resources
 from open_scheduler.errors import ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.schemas import BookingIn
+from open_scheduler.service.nodes import Nodes
 from open_scheduler.service.quotas import Quotas
 from open_scheduler.storage import Database
 from open_scheduler_products.equipment import catalogue_import
@@ -477,3 +478,55 @@ def test_an_import_holds_the_items_of_all_its_categories_from_its_start(
     outcomes = _beside(paused, _post(shop, IMPORT, {"parts": parts}), _post(shop, "/bookings", booking))
     assert [status for status, _ in outcomes] == [200, 201], outcomes
     assert outcomes[0][1]["applied"]
+
+
+def test_an_item_added_by_hand_and_an_import_at_once_both_go_through(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both place a new item with a value no other item may have. An import holds the tree before such values, so the
+    form does too: the other way round each would wait for what the other holds."""
+    loan = shop.types["loan"]
+    path = f"/resource-types/{loan}"
+    defs = shop.call("GET", path, status=200)["field_defs"]
+    tag = {"key": "asset_tag", "label": "Asset tag", "type": "text", "unique": True}
+    shop.call("PATCH", path, {"field_defs": [*defs, tag]}, status=200)
+    made, done = threading.Event(), threading.Event()
+    waited: list[bool] = []
+    place = Nodes.create
+
+    def gated(self: Nodes, workspace_id: uuid.UUID, data: Any) -> Any:
+        """The form's item is made and not placed yet: it stays there until the import waits for it."""
+        if not made.is_set():
+            with self._ctx.write() as s:  # pyright: ignore[reportPrivateUsage]
+                waited.append(holds_up(shop.place.scheduler.db, s, made, done))
+        return place(self, workspace_id, data)
+
+    monkeypatch.setattr(Nodes, "create", gated)
+    by_hand = {"category_id": loan, "name": "Laptop 1", "fields": {"asset_tag": "by-hand"}}
+    adding = _post(shop, f"{API}/items", by_hand)
+    importing = _post(
+        shop, ITEMS, {"category_id": loan, "csv": "external_id,name,path,field.asset_tag\nA-2,L 2,Berlin,a-2\n"}
+    )
+    outcomes: dict[str, Any] = {}
+
+    def run(name: str, work: Callable[[], tuple[int, Any]]) -> None:
+        try:
+            outcomes[name] = work()
+        except Exception as error:  # the test's client passes a server's error on
+            outcomes[name] = error
+
+    def form() -> None:
+        run("form", adding)
+
+    def file() -> None:
+        made.wait(10)
+        run("import", importing)
+        done.set()
+
+    threads = [threading.Thread(target=form), threading.Thread(target=file)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert waited == [True] and not any(isinstance(o, Exception) for o in outcomes.values()), outcomes
+    assert outcomes["form"][0] == 201 and outcomes["import"][1]["applied"], outcomes

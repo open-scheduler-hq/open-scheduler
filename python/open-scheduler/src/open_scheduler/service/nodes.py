@@ -6,6 +6,7 @@ positions stay dense and a resource is added once, on PostgreSQL too.
 """
 
 import uuid
+from collections.abc import Collection
 from typing import Any, Final
 
 from sqlalchemy import ColumnElement, Integer, delete, func, literal_column, select
@@ -96,6 +97,13 @@ def _close_gap(siblings: list[WorkspaceNode], removed_position: int, count: int 
 class Nodes:
     def __init__(self, ctx: Context) -> None:
         self._ctx = ctx
+
+    def hold(self, workspace_ids: Collection[uuid.UUID]) -> None:
+        """Inside a write that changes these workspaces' trees later on, after it locked something else (a quota, a
+        resource, a type's unique values): hold the trees from here to its end. Every write takes a workspace before
+        those, so without this it could wait for a tree while the tree's holder waits for it."""
+        with self._ctx.write() as s:
+            self._ctx.db.lock_workspaces(s, list(workspace_ids))  # one deleted meanwhile is the change's own error
 
     def _lock_tree(self, s: OSSession, workspace_id: uuid.UUID) -> None:
         if workspace_id not in self._ctx.db.lock_workspaces(s, [workspace_id]):
