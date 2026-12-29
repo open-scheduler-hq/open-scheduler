@@ -161,7 +161,7 @@ async function timelineTour(page: Page, language: Language): Promise<Tour> {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('os-timeline .os-toolbar-more').click();
-  await expect(page.locator('os-timeline [name="today"]')).toBeVisible();
+  await expect(page.locator('os-timeline [name="view"]')).toBeVisible();
   await tour.look('⋯ menu at 390 px');
   return tour;
 }

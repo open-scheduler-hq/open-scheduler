@@ -48,6 +48,16 @@ describe('Controls (M5 spec §8.2, §9, §10)', () => {
     document.body.replaceChildren();
   });
 
+  it('marks Today, Back and Forward and the title as what stays in a narrow toolbar', () => {
+    const marked = [...parent.querySelectorAll<HTMLElement>('[data-keep]')];
+    expect(marked.map((one) => one.getAttribute('name') ?? one.className)).toEqual([
+      'today',
+      'back',
+      'forward',
+      'os-period',
+    ]);
+  });
+
   it('lets Expand all and Collapse all go into the toolbar’s menu before Utilization, and nothing else', () => {
     const folding = [...parent.querySelectorAll<HTMLElement>('[data-fold]')];
     expect(folding.map((element) => [element.getAttribute('name'), element.dataset.fold])).toEqual([

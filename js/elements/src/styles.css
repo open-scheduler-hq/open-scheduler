@@ -1101,6 +1101,7 @@
 
 .os-toolbar-narrow .os-toolbar-more {
   flex: none;
+  align-self: center; /* as high as the other buttons, however many lines the period takes */
   margin-inline-start: auto;
 }
 

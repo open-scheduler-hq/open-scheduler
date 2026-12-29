@@ -157,6 +157,13 @@ test.describe('a phone-sized page', () => {
       const last = boxes.at(-1);
       expect((last?.x ?? 0) + (last?.width ?? 0), `${width}`).toBeLessThanOrEqual(toolbar.x + toolbar.width);
     }
+    // A day's date takes more lines there; the buttons stay as high as each other.
+    await more(page).click();
+    await control(page, 'view').selectOption('day');
+    await expect.poll(async () => (await box(period)).height).toBeGreaterThan(30);
+    expect((await box(more(page))).height).toBe((await box(control(page, 'today'))).height);
+    await more(page).click();
+    await control(page, 'view').selectOption('week');
     await page.setViewportSize(PHONE);
     // They work without the menu.
     const shown = (await period.textContent()) ?? '';
