@@ -36,21 +36,25 @@ test('a row’s name tells the page which resource to open; a group’s doesn’
   await expect(named(page, 'Microscope 1')).toHaveCSS('text-decoration-line', 'underline');
   await expect(named(page, 'Microscope 1')).toHaveCSS('cursor', 'pointer');
 
-  // A long name ends in "…" at the column's edge: drawn without it, the cell looks another way. The styles alone don't
-  // tell, a flex box has them too and draws none.
+  // A name longer than its two lines ends in "…" there: cut at the same place without it, the cell looks another way.
   const cell = treeRows(page).filter({ hasText: 'Laptops' });
   const name = cell.locator('.os-open-resource');
-  const draws = (textOverflow: string) =>
-    name.evaluate((element, value) => {
-      element.textContent = 'Laptops for the whole of the laboratory and its guests';
-      (element.closest('.b-tree-cell-value') as HTMLElement).style.textOverflow = value;
-    }, textOverflow);
-  await draws('');
+  const draws = (plainly: boolean) =>
+    name.evaluate((element, plain) => {
+      element.textContent = 'Laptops for the whole of the laboratory, its guests and everybody who asks at the desk';
+      const own = element.closest('.b-tree-cell-value') as HTMLElement;
+      own.style.cssText = '';
+      const { height } = own.getBoundingClientRect();
+      const lines = Math.round(height / Number.parseFloat(getComputedStyle(own).lineHeight));
+      if (plain) own.style.cssText = `display: block; height: ${height}px`;
+      return lines;
+    }, plainly);
+  expect(await draws(false)).toBe(2);
   const drawn = await cell.screenshot();
   expect(drawn.equals(await cell.screenshot())).toBe(true);
-  await draws('clip');
+  await draws(true);
   expect(drawn.equals(await cell.screenshot())).toBe(false);
-  await draws('');
+  await draws(false);
   await name.evaluate((element) => {
     element.textContent = 'Laptops';
   });

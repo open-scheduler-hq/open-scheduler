@@ -769,7 +769,12 @@ tree row would change the tree that drops and filters work on). It uses only wha
   height can't come this way: Scheduler's `rowHeight` (60) is a config that is written inline as
   `--b-grid-row-height`, and bars are laid out from it in pixels. So `row-height.ts` measures a hidden element as high
   as `--os-row-height` and sets `rowHeight`, on creation and whenever it changes. Grid's 45 px come from its CSS. The
-  name column's `width` is measured the same way, so both grow with a reader's larger text.
+  name column's `width` is measured the same way, so both grow with a reader's larger text; so does the text itself,
+  which the utilization strip's height and `resourceMargin` follow.
+- **A name on two lines.** The tree column's text is one line in a flex box (`b-text-value`); ours is a
+  `-webkit-box` of two lines while the row holds them. What a plugin says under a name is watched with a
+  `ResizeObserver`, as its own lines decide whether the name has a second. Observing an element again does nothing in
+  Chromium, so a row drawn again first stops watching it.
 - **Narrow elements.** Grid's `TreeColumn` sets `minWidth: 150`, so a `width` under it is ignored: the timeline's
   name column sets `minWidth` to its narrow width (120 px). A `ResizeObserver` on the shadow root's frame switches
   the column width, the toolbar and the list's columns; CSS container queries would do the CSS part, but

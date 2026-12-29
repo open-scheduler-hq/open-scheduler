@@ -6,6 +6,8 @@
 
 /** A shorter word fits the narrowest name column, or is cut nowhere anybody would notice. */
 const LONG = 9;
+/** And in the column of a wide element, a shorter word than this fits a line of its own. */
+export const LONG_ON_WIDE = 24;
 /** Letters that stay together at either end. */
 const LEFT = 3;
 const RIGHT = 3;
@@ -37,9 +39,9 @@ function nextSyllable(consonants: string): number {
   return consonants.length - (together ? pair : last).length;
 }
 
-function parts(word: string): string[] {
+function parts(word: string, long: number): string[] {
   const letters = plain(word);
-  if (word.length < LONG || letters.length !== word.length) return [word];
+  if (word.length < long || letters.length !== word.length) return [word];
   const places = new Set<number>();
   for (const found of letters.matchAll(/(?<=[aeiouy])(?:qu|[^aeiouy])+(?=[aeiouy])/g)) {
     places.add(found.index + nextSyllable(found[0]));
@@ -64,14 +66,14 @@ function parts(word: string): string[] {
   return [...found, word.slice(from)];
 }
 
-/** `name` in the pieces it may be broken between; one piece, the name, when it has no long word. */
-export function syllables(name: string): string[] {
+/** `name` in the pieces it may be broken between; one piece, the name, when no word has `long` letters. */
+export function syllables(name: string, long = LONG): string[] {
   const pieces: string[] = [''];
   let from = 0;
   const add = (text: string) => pieces.push((pieces.pop() ?? '') + text);
   for (const word of name.matchAll(WORD)) {
     add(name.slice(from, word.index));
-    const [first = '', ...rest] = parts(word[0]);
+    const [first = '', ...rest] = parts(word[0], long);
     add(first);
     pieces.push(...rest);
     from = word.index + word[0].length;

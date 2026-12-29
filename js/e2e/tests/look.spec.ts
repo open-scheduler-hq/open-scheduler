@@ -10,6 +10,8 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { booked, box, center, dressedFrom, open, openForm, openPage, sheet, THIS_WEEK } from './helpers';
 
+/** The elements as the demo page has them, for what a page registers. */
+const BUNDLE = '/elements/os-elements.js';
 const CALENDAR_WEEK = 'view=week&date=2026-12-14&resources=';
 const BALANCES_DAY = 'date=2026-02-01';
 
@@ -742,37 +744,150 @@ test('the arrow of a list of choices stands in its own room, right to left too',
   expect(rtl.from).toBe('9px 50%, 13px 50%');
 });
 
+/** Gives the first rows' resources these names, in the server's answers. */
+async function named(page: Page, names: readonly string[]): Promise<void> {
+  await page.route(/\/timeline\?/, async (route) => {
+    const response = await route.fetch();
+    const answer = (await response.json()) as { resources: { name: string }[] };
+    for (const [index, name] of names.entries()) {
+      const resource = answer.resources[index];
+      if (resource) resource.name = name;
+    }
+    await route.fulfill({ response, json: answer });
+  });
+}
+
+/** Where a name stands: each of its lines, and how much of it is out of sight; and its row's height. */
+const nameOf = (page: Page, name: string) =>
+  timeline(page, '.b-grid-row')
+    .filter({ hasText: name })
+    .first()
+    .evaluate((row, text) => {
+      const cell = row.querySelector('.b-tree-cell-value') as HTMLElement;
+      const own = cell.querySelector<HTMLElement>('.os-noted-name') ?? cell;
+      const lines: string[] = [];
+      const range = document.createRange();
+      let top = Number.NaN;
+      const walk = document.createTreeWalker(own, NodeFilter.SHOW_TEXT);
+      const [outer, seen] = [row.getBoundingClientRect(), own.getBoundingClientRect()];
+      for (let part = walk.nextNode() as Text | null; part; part = walk.nextNode() as Text | null) {
+        for (let at = 0; at < part.length; at += 1) {
+          range.setStart(part, at);
+          range.setEnd(part, at + 1);
+          const letter = range.getBoundingClientRect();
+          if (letter.width === 0 || letter.top > seen.bottom - 2) continue;
+          if (!(Math.abs(letter.top - top) < 4)) lines.push('');
+          top = letter.top;
+          lines.push((lines.pop() ?? '') + part.data[at]);
+        }
+      }
+      range.selectNodeContents(own);
+      const first = range.getClientRects()[0] as DOMRect;
+      const note = cell.querySelector('.os-resource-note')?.getBoundingClientRect();
+      return {
+        lines: lines.map((line) => line.trim()),
+        whole: own.scrollHeight <= own.clientHeight + 1 && own.scrollWidth <= own.clientWidth && text !== '',
+        at: [first.left - outer.left, first.top - outer.top, first.width].map((value) => Math.round(value * 100) / 100),
+        inRow: seen.top >= outer.top - 0.5 && (note ?? seen).bottom <= outer.bottom + 0.5,
+        under: note ? note.top >= seen.bottom - 0.5 : undefined,
+        row: outer.height,
+      };
+    }, name);
+
+const LONG_NAMES = ['Conference room on the third floor', 'Rasterelektronenmikroskopvorbereitung', 'Ada'];
+
+test('a long name takes two lines at the usual text size too, and one that fits stays where it was', async ({
+  page,
+}) => {
+  const [room = '', word = '', short = ''] = LONG_NAMES;
+  await named(page, LONG_NAMES);
+  await open(page, THIS_WEEK);
+  const [long, single] = [await nameOf(page, room), await nameOf(page, word)];
+  expect(long).toMatchObject({ whole: true, inRow: true, row: 60 });
+  expect(long.lines).toHaveLength(2);
+  expect(long.lines.join(' ')).toBe(room); // between two words
+  // A word longer than the column goes on at the end of a syllable.
+  expect(single).toMatchObject({ whole: true, inRow: true, row: 60 });
+  expect(single.lines).toHaveLength(2);
+  expect(single.lines[0]).toMatch(/[a-z]{10}$/);
+  expect(single.lines[1]).toMatch(/^[a-z]{4}/);
+  // The same place as on the one line there was before.
+  const fits = await nameOf(page, short);
+  await page.locator('os-timeline').evaluate((element) => {
+    for (const part of element.shadowRoot?.querySelectorAll<HTMLElement>('.b-tree-cell-value') ?? [])
+      part.style.cssText = 'display: block; white-space: nowrap; line-height: inherit';
+  });
+  expect(await nameOf(page, short)).toEqual(fits);
+  expect((await nameOf(page, room)).lines).toHaveLength(1); // so it was drawn the old way
+});
+
+test('a row too low for two lines keeps a long name on one', async ({ page }) => {
+  const [room = ''] = LONG_NAMES;
+  await named(page, LONG_NAMES);
+  await dressedFrom(page, { '--os-row-height': '36px' });
+  await open(page, THIS_WEEK);
+  expect(await nameOf(page, room)).toMatchObject({ whole: false, inRow: true, row: 36 });
+  // The page gives its rows more height, and then less again.
+  await dress(page, 'os-timeline', { '--os-row-height': '60px' });
+  await expect.poll(async () => (await nameOf(page, room)).whole).toBe(true);
+  await dress(page, 'os-timeline', { '--os-row-height': '36px' });
+  await expect.poll(async () => (await nameOf(page, room)).whole).toBe(false);
+  expect((await nameOf(page, room)).inRow).toBe(true);
+});
+
+test('with a plugin’s words under it a name keeps one line, unless the row holds both', async ({ page }) => {
+  const [room = '', , short = ''] = LONG_NAMES;
+  await named(page, LONG_NAMES);
+  await open(page, THIS_WEEK);
+  await page.evaluate(async (bundle) => {
+    const { defaultRegistry: registry } = await import(bundle);
+    registry.add('resourceNote', { id: 'ended', plugin: 'test', render: () => 'No longer offered' });
+  }, BUNDLE);
+  await expect(timeline(page, '.os-resource-note').first()).toBeVisible();
+  const one = { whole: false, inRow: true, under: true, row: 60 };
+  const two = { whole: true, inRow: true, under: true };
+  // Lines as far apart as many pages set them: two of them and the words are more than 60 px.
+  await dress(page, 'os-timeline', { 'line-height': '1.6' });
+  await expect.poll(() => nameOf(page, room)).toMatchObject(one);
+  expect(await nameOf(page, short)).toMatchObject(two);
+  await dress(page, 'os-timeline', { '--os-row-height': '80px' });
+  await expect.poll(() => nameOf(page, room)).toMatchObject({ ...two, row: 80 });
+  await dress(page, 'os-timeline', { '--os-row-height': '60px' });
+  await expect.poll(() => nameOf(page, room)).toMatchObject(one);
+  // On a phone the words take two lines themselves.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => (await box(timeline(page, '.b-grid-sub-grid-locked'))).width).toBe(120);
+  await expect.poll(() => nameOf(page, room)).toMatchObject(one);
+});
+
 test('a text twice as large gets rows and a name column that hold it; at its usual size nothing moves', async ({
   page,
 }) => {
   const long = 'Alexander von Hohenberg-Lichtenfels';
-  await page.route(/\/timeline\?/, async (route) => {
-    const response = await route.fetch();
-    const answer = (await response.json()) as { resources: { name: string }[] };
-    if (answer.resources[0]) answer.resources[0].name = long;
-    await route.fulfill({ response, json: answer });
-  });
+  await named(page, [long]);
   await open(page, THIS_WEEK);
   const column = async () => (await box(timeline(page, '.b-grid-sub-grid-locked'))).width;
   const lines = () =>
     timeline(page, '.b-tree-cell-value')
       .filter({ hasText: long })
       .first()
-      .evaluate((name) => Math.round(name.clientHeight / (Number.parseFloat(getComputedStyle(name).fontSize) * 1.2)));
+      .evaluate((name) => Math.round(name.clientHeight / Number.parseFloat(getComputedStyle(name).lineHeight)));
   const sizes = async () => [await rowHeight(page), Math.round(await column())];
   expect(await sizes()).toEqual([60, 260]);
   await dress(page, 'os-timeline', { 'font-size': '16px' });
   await page.waitForTimeout(300);
   expect(await sizes()).toEqual([60, 260]);
-  expect(await lines()).toBe(1);
+  expect(await lines()).toBe(2);
   await dress(page, 'os-timeline', { 'font-size': '28px' });
   await expect.poll(sizes).toEqual([105, 455]);
-  // No name but the long one is cut, on one line as ever.
+  // No name but the long one is cut, at the end of its second line.
   const cut = await timeline(page, '.b-tree-cell-value').evaluateAll((all) =>
-    all.filter((name) => name.scrollWidth > name.clientWidth + 1).map((name) => name.textContent),
+    all
+      .filter((name) => name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1)
+      .map((name) => name.textContent),
   );
   expect(cut).toEqual([long]);
-  expect(await lines()).toBe(1);
+  expect(await lines()).toBe(2);
   // In a smaller element the column leaves the plan its room, a phone's too, and a name takes two lines there.
   await page.setViewportSize({ width: 800, height: 800 });
   const share = async () => (await column()) / (await box(page.locator('os-timeline'))).width;

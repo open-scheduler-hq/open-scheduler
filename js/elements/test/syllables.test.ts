@@ -1,9 +1,9 @@
 /**
- * Where a long name may break on a narrow timeline: at its syllables, never one or two letters before its end. Browsers
+ * Where a long name may break in a timeline's rows: at its syllables, never one or two letters before its end. Browsers
  * hyphenate only some languages, and some of them no word with a capital letter, so the element offers the places.
  */
 import { describe, expect, it } from 'vitest';
-import { syllables } from '../src/syllables';
+import { LONG_ON_WIDE, syllables } from '../src/syllables';
 
 const joined = (name: string) => syllables(name).join('-');
 
@@ -36,6 +36,13 @@ describe('the places where a name may break', () => {
     expect(joined('Bob Bauer')).toBe('Bob Bauer');
     expect(joined('Christopher Montgomery')).toBe('Chris-to-pher Mont-go-mery');
     expect(joined('Müller-Lüdenscheidt (2)')).toBe('Müller-Lüden-scheidt (2)');
+  });
+
+  it('are in a wide column only in a word longer than its line', () => {
+    const wide = (name: string) => syllables(name, LONG_ON_WIDE);
+    expect(wide('Öffentlichkeitsarbeit im Erdgeschoss')).toEqual(['Öffentlichkeitsarbeit im Erdgeschoss']);
+    expect(wide('Labor Rasterelektronenmikroskopie').length).toBeGreaterThan(3);
+    expect(wide('Labor Rasterelektronenmikroskopie')[0]).toBe('Labor Ras');
   });
 
   it('leave three letters or more on either side, and lose none', () => {

@@ -3534,7 +3534,7 @@ leaves its parts as they are.
 | `--os-accent-text` | `#fff` | The text on the primary buttons, which `--os-form-accent` paints |
 | `--os-label-size` | the form's own size | The size of the names over the booking form's fields |
 | `--os-label-weight` | 600 | Their weight |
-| `--os-row-height` | 60 px on the timeline, 45 px in the list | The height of a row, and of the bars with it. A length with its unit. Without it, a timeline whose text is larger than 16 px has higher rows (3.75 times the text). Names on a narrow screen take two lines, which need 40 px; so does a bar with a project under its name, which needs 52 px, or 60 px with the utilization strip |
+| `--os-row-height` | 60 px on the timeline, 45 px in the list | The height of a row, and of the bars with it. A length with its unit. Without it, a timeline whose text is larger than 16 px has higher rows (3.75 times the text). A long name takes two lines where the row has room for them: 40 px on a narrow screen, else twice the page's line height; in a lower row it has one. A bar with a project under its name has two as well, which needs 52 px, or 60 px with the utilization strip |
 | `--os-bar-radius` | 0.5em on the timeline, 5 px in the calendar | The corners of a booking's bar |
 | `--os-bar-tint` | 14 % (dark: 20 %) on the timeline; the calendar's own shades | How much of its type's color a bar carries, as a percentage with its sign (`16%`); under the pointer it carries 16 points more. Up to 38 %, names read at 4.5:1 or more, in both themes: from 22 % on, set the next one too. Selected bars keep their own, and so do those of other workspaces (`--os-other-tint`, section 10) |
 | `--os-bar-tint-hover` | 16 points more than `--os-bar-tint` | How much of its type's color a bar carries under the pointer; with `--os-bar-tint` |
@@ -3576,6 +3576,11 @@ is no longer written before its field, though screen readers read it, a long cho
 may take more than one line. Below about 700 px, they may still take more than one row; a calendar's and a list's take one
 or two on a phone, and on a small one a third while something is picked or filtered. In an element narrower than 330 px,
 the buttons of such rows and their text are smaller.
+
+In any width, a name longer than the timeline's name column goes on in a second line before it is cut; its tooltip has
+all of it. Where a plugin says something under a name (`resourceNote`), the name has the second line only in a row that
+holds both. A text larger than 16 px makes the rows higher, the name column wider, up to 40% of the element, and the
+utilization strip and its percentages larger.
 
 What a narrow element does:
 

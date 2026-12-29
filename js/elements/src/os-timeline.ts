@@ -162,7 +162,7 @@ import { skipScrollMeasure } from './scroll-measure';
 import { allowedOf, dialogTexts, ITEM_RIGHTS, isHandover } from './status';
 import { SteadyScheduler } from './steady-scheduler';
 import { storeEvent } from './store';
-import { syllables } from './syllables';
+import { LONG_ON_WIDE, syllables } from './syllables';
 import { parseTheme, showTheme } from './theme';
 import { Toolbar } from './toolbar';
 import { isTap, watchTaps } from './touch';
@@ -263,6 +263,8 @@ interface Opened {
  */
 const PLAIN_MARGIN = { start: 10, end: 10 };
 const STRIP_MARGIN = { start: 10, end: 18 };
+/** What a row needs besides the lines of a name: its own line, at its end. */
+const ROW_LINE = 1;
 /**
  * The strip reads the window the bars were loaded for, for at most 399 days: the API takes 400, and a clock
  * change can make 400 days of the display zone an hour more.
@@ -371,6 +373,8 @@ export class OsTimeline extends HTMLElement {
   #nameGiven: number | undefined;
   /** Whether a name takes two lines before it is cut. */
   #shortNames = false;
+  /** The words a plugin says under names, watched for the lines they take. */
+  #notes: ResizeObserver | undefined;
   /** The page's properties read here rather than in the stylesheet, while the rows are drawn (`#pageValue`). */
   readonly #pageValues = new Map<string, string>();
   /** For each row drawn just now, what ground is beside its bars (`#groundOf`). */
@@ -696,7 +700,10 @@ export class OsTimeline extends HTMLElement {
     );
     this.#pageRow ??= new RowHeight(this.#frame, (pixels) => {
       if (this.#scheduler) this.#scheduler.rowHeight = pixels ?? TIMELINE_ROW;
+      this.#wrapNames();
+      this.#repaintBars(); // the names with words under them ask again whether both fit
     });
+    this.#notes ??= new ResizeObserver((entries) => this.#wrapNoted(entries));
     this.#nameRoom ??= new NameWidth(this.#frame, () => {
       if (this.#nameColumn?.width !== this.#nameGiven) return; // the user dragged it
       const short = this.#shortNames;
@@ -721,6 +728,8 @@ export class OsTimeline extends HTMLElement {
     this.#pageRow = undefined;
     this.#nameRoom?.disconnect();
     this.#nameRoom = undefined;
+    this.#notes?.disconnect();
+    this.#notes = undefined;
     this.#plugins.disconnect();
     // A dialog off the page would never answer: it closes, answering null, and what waited for it goes on.
     for (const dialog of this.#root.querySelectorAll('dialog')) dialog.close();
@@ -1776,21 +1785,56 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * A name in its cell, with what a plugin says under it. On two lines, a long word may break at its syllables, at marks
+   * A name in its cell, with what a plugin says under it. A word longer than a line may break at its syllables, at marks
    * without a text of their own: what is read, searched and copied is the name. Bryntum takes a string as text, and a
    * list as what stands in the cell.
    */
   #nameCell(name: string, record: Model): string | NamePart[] {
-    const pieces = this.#shortNames ? syllables(name) : [name];
+    const pieces = this.#shortNames ? syllables(name) : syllables(name, LONG_ON_WIDE);
     const parts = pieces.flatMap((piece, index): NamePart[] =>
       index === 0 ? [piece] : [{ tag: 'span', class: 'os-break' }, piece],
     );
     const id = record.get('resourceId') as string | null | undefined;
     if (!id) return pieces.length === 1 ? name : parts;
-    const said = this.#plugins.resourceNote(() => this.#controller?.resource(id));
-    const note: NamePart[] = said === '' ? [] : [{ tag: 'span', class: 'os-resource-note', children: [said] }];
-    if (this.#options?.openResources) return [{ tag: 'span', class: 'os-open-resource', children: parts }, ...note];
-    return pieces.length === 1 && note.length === 0 ? name : [...parts, ...note];
+    const own: NamePart[] = this.#options?.openResources
+      ? [{ tag: 'span', class: 'os-open-resource', children: parts }]
+      : parts;
+    const note = this.#plugins.resourceNote(() => this.#controller?.resource(id));
+    if (note !== '') {
+      return [
+        { tag: 'span', class: 'os-noted-name', children: own },
+        { tag: 'span', class: 'os-resource-note', children: [note] },
+      ];
+    }
+    return own === parts && pieces.length === 1 ? name : own;
+  }
+
+  /** The timeline's text, in px. */
+  #textPixels(): number {
+    return Number.parseFloat(getComputedStyle(this.#frame).fontSize) || USUAL_TEXT;
+  }
+
+  /** Whether a row holds a name's two lines, as the stylesheet has them; if not, each name keeps one. */
+  #wrapNames(): void {
+    const { lineHeight } = getComputedStyle(this.#frame);
+    const text = this.#textPixels();
+    const apart = Math.min(Number.parseFloat(lineHeight) || 1.25 * text, Math.max(28, 1.75 * text));
+    const row = this.#pageRow?.read() ?? TIMELINE_ROW;
+    this.#frame.classList.toggle('os-wrap-names', 2 * (this.#shortNames ? 1.2 * text : apart) + ROW_LINE <= row);
+  }
+
+  /** Whether a name's second line fits over the words under it: as many lines of those as the column makes. */
+  #wrapNoted(notes: readonly ResizeObserverEntry[]): void {
+    const found = notes.flatMap(({ target, contentRect }) => {
+      const [name, row] = [target.previousElementSibling, target.closest('.b-grid-row')];
+      if (!name || !row) {
+        this.#notes?.unobserve(target); // its row is gone
+        return [];
+      }
+      const lines = 2 * Number.parseFloat(getComputedStyle(name).lineHeight);
+      return [{ name, wraps: lines + contentRect.height + ROW_LINE <= row.clientHeight }];
+    });
+    for (const { name, wraps } of found) name.classList.toggle('os-wraps', wraps);
   }
 
   /** A resource's name was pressed, or Enter on its cell: the page is told, the element itself does nothing. */
@@ -1810,19 +1854,21 @@ export class OsTimeline extends HTMLElement {
 
   /**
    * As wide as the page's text needs it (`NameWidth`); while the element is hidden, as for a text of the usual size. With
-   * less room than a wide element's column has in such a text, a name takes two lines (`os-short-names`).
+   * less room than a wide element's column has in such a text, most names need two lines (`os-short-names`).
    */
   #nameWidth(): number {
     const narrow = this.#narrow?.narrow ?? false;
     this.#nameGiven = this.#nameRoom?.read() ?? (narrow ? NARROW_NAME_COLUMN_WIDTH : NAME_COLUMN_WIDTH);
-    const text = Number.parseFloat(getComputedStyle(this.#frame).fontSize) || USUAL_TEXT;
+    const text = this.#textPixels();
     this.#shortNames = narrow || this.#nameGiven < Math.floor((NAME_COLUMN_WIDTH / USUAL_TEXT) * text);
     this.#frame.classList.toggle('os-short-names', this.#shortNames);
+    this.#wrapNames();
     return this.#nameGiven;
   }
 
-  get #nameColumn(): { width: number } | undefined {
-    return (this.#scheduler?.columns as ColumnStore | undefined)?.first as unknown as { width: number } | undefined;
+  get #nameColumn(): { id: string | number; width: number } | undefined {
+    const columns = this.#scheduler?.columns as ColumnStore | undefined;
+    return columns?.first as unknown as { id: string | number; width: number } | undefined;
   }
 
   #fitNames(): void {
@@ -2444,6 +2490,11 @@ export class OsTimeline extends HTMLElement {
   #paintRow(row: Row, rowId: string): void {
     const scheduler = this.#scheduler;
     if (!scheduler) return;
+    const note = row.getCell(String(this.#nameColumn?.id))?.querySelector('.os-resource-note');
+    if (note) {
+      this.#notes?.unobserve(note); // one it knows is told again: another name, or a higher row
+      this.#notes?.observe(note);
+    }
     const cell = row.getCell(scheduler.timeAxisColumn.id);
     if (!cell) return;
     let layer = cell.firstElementChild as HTMLElement | null;
