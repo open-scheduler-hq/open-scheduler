@@ -43,7 +43,8 @@ interface Choice {
 }
 
 /**
- * Asks for the feed's name (by default the workspace's), "Only my bookings" (on) and "Show details" (off: busy/free),
+ * Asks for the feed's name (by default the workspace's), "Only my bookings" (on, unless the page that runs it says
+ * otherwise: `ctx.feed`) and "Show details" (off: busy/free),
  * makes the feed of this workspace in the view's language, and shows its address. "Only my bookings" are the person's
  * own; who may book for others can add those they entered for others (off), while it is on. A refusal or a failed
  * request is told in a toast; Cancel makes nothing.
@@ -52,11 +53,13 @@ async function subscribe(ctx: ViewContext): Promise<void> {
   const fallback = ctx.workspace?.name || ctx.t('ui.ics.default_name');
   const name = textField(fallback);
   name.maxLength = MAX_NAME;
-  const mine = checkbox(true);
+  const mine = checkbox(ctx.feed?.mine ?? true);
   const entered = checkbox(false);
-  mine.addEventListener('change', () => {
+  const follow = () => {
     entered.disabled = !mine.checked; // everyone's bookings have them anyway
-  });
+  };
+  follow();
+  mine.addEventListener('change', follow);
   const under = labelled(ctx.t('ui.ics.entered'), entered);
   under.className = 'os-dialog-under';
   const details = checkbox(false);

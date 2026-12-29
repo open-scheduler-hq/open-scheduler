@@ -187,6 +187,11 @@ export interface ViewContext {
   dialog(options: DialogOptions): Promise<string | null>;
   /** Loads the bookings again. */
   reload(): Promise<void>;
+  /**
+   * What the dialog of "Subscribe" starts with, from a page that runs the action itself; no view sets it. `mine`: only
+   * the person's own bookings (the default), or, `false`, everyone's.
+   */
+  readonly feed?: { readonly mine?: boolean };
 }
 
 /**

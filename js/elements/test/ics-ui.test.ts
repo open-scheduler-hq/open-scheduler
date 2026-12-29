@@ -135,6 +135,21 @@ describe('icsUi', () => {
     expect(await chosen(view)).toEqual({ mine: true, for_me: true });
   });
 
+  it('starts with everyone’s bookings where the page that runs it says so', async () => {
+    const view = fakeView({ serve: () => created(), workspace: LAB, actions: ['book', 'book_others'] });
+    const done = Promise.resolve(subscribeAction().run({ ...view.ctx, feed: { mine: false } }));
+    await vi.waitFor(() => openedDialog(view.root));
+    expect(field(view.root, 'Only my bookings').checked).toBe(false);
+    const entered = field(view.root, 'Also bookings I entered for others');
+    expect(entered.disabled).toBe(true); // everyone's has them
+    field(view.root, 'Only my bookings').click();
+    expect(entered.disabled).toBe(false);
+    field(view.root, 'Only my bookings').click();
+    expect(await chosen(view)).toEqual({ mine: false, for_me: false });
+    button(view.root, 'Close').click();
+    await done;
+  });
+
   describe('for whoever may book for others', () => {
     const DESK = ['book', 'book_others'] as const;
     const ENTERED = 'Also bookings I entered for others';

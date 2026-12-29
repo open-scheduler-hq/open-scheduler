@@ -64,7 +64,10 @@ export async function subscribedIn(registry: Registry) {
   await waitFor(() => expect(dialogs).toHaveLength(2));
   expect(dialogs.map(({ title }) => title)).toEqual(['Subscribe in a calendar app', 'Your calendar address']);
   expect(sent).toHaveLength(1);
-  return { said: [dialogs[0]?.body].flat()[0], sent: sent[0] };
+  const [, name, mine] = [dialogs[0]?.body].flat() as [string, HTMLElement, HTMLElement];
+  expect(name.textContent).toContain('Name');
+  const onlyMine = mine.querySelector('input')?.checked;
+  return { said: [dialogs[0]?.body].flat()[0], onlyMine, sent: sent[0] };
 }
 
 /** Presses the page's “Export CSV”, called `name`: what the server is asked for, the resources of the body included. */

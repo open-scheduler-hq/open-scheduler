@@ -2689,7 +2689,8 @@ allow_private=False)`: a feed shows the bookings from 30 days back to 365 ahead 
 
 **In the UI.** `@open-scheduler/elements` brings a UI plugin for each. "Export CSV" (`csv.export`) saves the bookings of
 the period shown, all of it, in the view's language and time zone. "Subscribe" (`ics.subscribe`) makes a feed of the workspace
-and shows its address once, with a copy button and a link that opens a calendar app. Each shows only where
+and shows its address once, with a copy button and a link that opens a calendar app. A page that runs it itself can have
+its dialog start with everyone's bookings instead of one's own: `feed: { mine: false }` in the context. Each shows only where
 `GET /v1/plugins` lists its server plugin. A toolbar action of yours with the same id takes the built-in's place:
 
 ```ts

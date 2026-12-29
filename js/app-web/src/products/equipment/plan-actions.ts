@@ -22,7 +22,14 @@ export interface PlanFeed {
   readonly intro: string;
   /** The items' ids; null for all that Equipment books. */
   readonly items: readonly string[] | null;
+  /** It starts with everyone's bookings, not with the person's own. */
+  readonly everyones?: boolean;
+  /** Why there can be no such feed: its dialog says this instead. */
+  readonly impossible?: string;
 }
+
+/** The most items a feed can name (the server's limit). */
+export const MOST_ITEMS = 1000;
 
 /** One of the page's own buttons (plan-buttons.tsx). */
 export interface PlanButton {
@@ -47,24 +54,43 @@ export function roomsFeed(t: ViewContext['t'], name: string, rooms: readonly { i
 
 /** The feed of all that Equipment books, called `name`, as All bookings is. */
 export function itemsFeed(t: ViewContext['t'], name: string): PlanFeed {
-  return { name, intro: t('app.equipment.all.feed'), items: null };
+  return { name, intro: t('app.equipment.all.feed'), items: null, everyones: true };
 }
 
-/** `ctx` with the feed's name in place of the workspace's, its intro, and a client that sends its items along. */
+/** `ctx` with the feed's name for the workspace's, its intro and first choice, and a client that sends its items along. */
 export function forFeed(ctx: ViewContext, feed: PlanFeed): ViewContext {
   const { items } = feed;
   return {
     ...ctx,
     workspace: ctx.workspace && { ...ctx.workspace, name: feed.name },
+    ...(feed.everyones ? { feed: { mine: false } } : {}),
     client: items ? feedsThrough(ctx.client, (body, send) => send({ ...body, resource_ids: items })) : ctx.client,
     t: (code, params) => (code === 'ui.ics.intro' ? feed.intro : ctx.t(code, params)),
   };
 }
 
-/** The buttons the page has of its own, in their order, and what each runs with. */
-const OWN: ReadonlyMap<string, (ctx: ViewContext, shown: PlanShown) => ViewContext> = new Map([
-  [EXPORT, (ctx, { items, range }) => ({ ...ctx, range, client: exportOnly(ctx.client, items) })],
-  [SUBSCRIBE, (ctx, { feed }) => forFeed(ctx, feed)],
+type Action = ActionContribution<ViewContext>;
+
+/** "Subscribe", for a feed there can't be: why, in the dialog that would make it. */
+const sayImpossible = (action: Action, why: string): Action => ({
+  ...action,
+  run: async (ctx) => {
+    const close = { id: 'close', text: ctx.t('ui.close'), primary: true };
+    await ctx.dialog({ title: ctx.t('ui.ics.title'), body: [why], actions: [close] });
+  },
+});
+
+/** The buttons the page has of its own, in their order, and how each runs. */
+const OWN: ReadonlyMap<string, (action: Action, ctx: ViewContext, shown: PlanShown) => Promise<void>> = new Map([
+  [
+    EXPORT,
+    (action, ctx, { items, range }) => runAction(action, { ...ctx, range, client: exportOnly(ctx.client, items) }),
+  ],
+  [
+    SUBSCRIBE,
+    (action, ctx, { feed }) =>
+      feed.impossible ? runAction(sayImpossible(action, feed.impossible), ctx) : runAction(action, forFeed(ctx, feed)),
+  ],
 ]);
 
 /** One of them, once the view can run it. */
@@ -87,7 +113,7 @@ function besideTitle(
     ...action,
     visible: (ctx) => {
       const shows = action.visible === undefined || action.visible(ctx);
-      const run = () => void runAction(action, OWN.get(id)?.(ctx, shown()) ?? ctx);
+      const run = () => void (OWN.get(id)?.(action, ctx, shown()) ?? runAction(action, ctx));
       offered(id, shows ? { text: ctx.t(action.label), run } : null);
       return false;
     },

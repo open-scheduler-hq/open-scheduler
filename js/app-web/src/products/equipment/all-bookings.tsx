@@ -43,7 +43,7 @@ import { Booked } from './booked';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 import { MAX_NAME, NameField } from './name-field';
 import { daysOf, hourOf } from './open-times';
-import { itemsFeed, type PlanFeed, usePlanActions } from './plan-actions';
+import { itemsFeed, MOST_ITEMS, type PlanFeed, usePlanActions } from './plan-actions';
 import { PlanBar, Said } from './plan-bar';
 import { PlanButtons } from './plan-buttons';
 import { itemNames } from './plan-names';
@@ -204,7 +204,15 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
   }, [t, items, data, today]);
   const narrowed = [category?.name, name].filter(Boolean).join(' · ');
   const feed: PlanFeed = narrowed
-    ? { name: narrowed, intro: t('app.equipment.all.feedShown'), items: ids }
+    ? {
+        name: narrowed,
+        intro: t('app.equipment.all.feedShown'),
+        items: ids,
+        everyones: true,
+        ...(ids.length > MOST_ITEMS
+          ? { impossible: t('app.equipment.all.feedTooMany', { count: ids.length, max: MOST_ITEMS }) }
+          : {}),
+      }
     : itemsFeed(t, props.title);
   const actions = usePlanActions(registry, names, 'timeline', {
     feed,

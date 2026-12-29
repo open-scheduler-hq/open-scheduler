@@ -335,7 +335,8 @@ describe('making a feed there', () => {
     expect((asked.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe('All bookings');
     fireEvent.click(asked.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(server.sent).toHaveLength(1));
-    expect(server.sent[0]).toMatchObject({ name: 'All bookings', workspace_ids: [EQUIPMENT_WORKSPACE] });
+    // The desk's page is of everyone's bookings, and so is its feed.
+    expect(server.sent[0]).toMatchObject({ name: 'All bookings', workspace_ids: [EQUIPMENT_WORKSPACE], mine: false });
     expect(server.sent[0]).not.toHaveProperty('resource_ids');
   });
 

@@ -4,12 +4,12 @@
  * kept in the address; a drawn time opens Equipment's booking dialog, a booking its details; its file and its feed have
  * what is shown.
  */
-import type { BookingContext, Registry, ResourceContext, Schemas } from '@open-scheduler/core';
+import type { BookingContext, DialogOptions, Registry, ResourceContext, Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { bookingChanged } from '../src/reads/booking-changed';
-import { page as onePage } from './admin';
+import { page as onePage, resourceOut } from './admin';
 import {
   BOOKING_TYPES,
   BORROWER,
@@ -685,13 +685,52 @@ describe('the file and the feed', () => {
     );
     expect(all.sent).toMatchObject({ name: 'All bookings', workspace_ids: [EQUIPMENT_WORKSPACE] });
     expect(all.sent).not.toHaveProperty('resource_ids');
+    expect([all.onlyMine, all.sent]).toMatchObject([false, { mine: false }]); // the desk's page is of everyone's
     fireEvent.change(category(), { target: { value: 'rt-instrument' } });
     await waitFor(() => expect(seen.props.resources).toEqual(['r-microscope', 'r-old']));
     const some = await subscribedIn(registryShown());
     expect(some.said).toMatch(
       /^Calendar apps can show the bookings of the items shown now through a private address\./,
     );
-    expect(some.sent).toMatchObject({ name: 'Instruments', resource_ids: ['r-microscope', 'r-old'] });
+    expect(some.sent).toMatchObject({ name: 'Instruments', resource_ids: ['r-microscope', 'r-old'], mine: false });
+  });
+
+  it('says that a feed of more than 1,000 items can’t be: narrow further, or none of it', async () => {
+    const many = (count: number) => {
+      const items = Array.from({ length: count }, (_, index) =>
+        resourceOut({ id: `r-${index}`, name: `Tripod ${index}`, resource_type_id: 'rt-loan' }),
+      );
+      const place = { workspace_id: EQUIPMENT_WORKSPACE, parent_id: null, label: null };
+      const nodes = items.map(({ id }, position) => ({ id: `n-${id}`, ...place, resource_id: id, position }));
+      return {
+        'GET /api/v1/resources': resourcesAnswer(items),
+        'GET /api/v1/workspaces/{workspace_id}/nodes': () => json(nodes),
+      };
+    };
+    /** What the page's "Subscribe" opens, by its title, text and buttons. */
+    const opens = async (address: string, count: number) => {
+      const view = renderApp(`${PAGE}${address}`, world({ more: many(count) }));
+      await timeline();
+      const dialogs: DialogOptions[] = [];
+      const dialog = async (options: DialogOptions) => {
+        dialogs.push(options);
+        return null;
+      };
+      toolbarOf(registryShown(), viewContext({ dialog }));
+      fireEvent.click(screen.getByRole('button', { name: 'Subscribe' }));
+      await waitFor(() => expect(dialogs).toHaveLength(1));
+      view.unmount();
+      const [shown] = dialogs;
+      return [shown?.title, [shown?.body].flat()[0], shown?.actions.map(({ text }) => text).join(', ')];
+    };
+    expect(await opens('?q=tripod', 1001)).toEqual([
+      'Subscribe in a calendar app',
+      'A feed can have at most 1,000 items, and 1,001 are shown. Narrow them further, or clear the filters for a feed ' +
+        'of every item.',
+      'Close',
+    ]);
+    expect((await opens('?q=tripod', 1000))[2]).toBe('Cancel, Create');
+    expect((await opens('', 1001))[2]).toBe('Cancel, Create'); // of every item: it names none
   });
 
   it('calls the feed by what the page is narrowed to', async () => {

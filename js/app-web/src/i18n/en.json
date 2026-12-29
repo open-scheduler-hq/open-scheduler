@@ -2465,6 +2465,7 @@
   "app.equipment.all.retiredDrawn": "{name} takes no bookings after {date}: it is no longer offered then.",
   "app.equipment.all.archivedDrawn": "{name} takes no new bookings: its category “{category}” is archived.",
   "app.equipment.all.feed": "Calendar apps can show the bookings of every item through a private address, those of items added later too. Without details, each booking shows as “Busy”.",
+  "app.equipment.all.feedTooMany": "A feed can have at most {max, number} items, and {count, number} are shown. Narrow them further, or clear the filters for a feed of every item.",
   "app.equipment.all.feedShown": "Calendar apps can show the bookings of the items shown now through a private address. Without details, each booking shows as “Busy”.",
   "app.equipment.plan.period": "Period",
   "app.equipment.plan.today": "Today",
