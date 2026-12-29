@@ -201,6 +201,7 @@
   "ui.move_after": "After: {hasPlace, select, yes {{place}, } other {}}{when}",
   "ui.told": "{count, plural, one {{people} will be told.} other {{people} will be told.}}",
   "ui.told_many": "{count, number} people will be told.",
+  "ui.told_visitor": "The visitor will be told by email, if they gave an address.",
   "ui.bookings_count": "{count, plural, one {# booking} other {# bookings}}",
   "ui.toolbar": "Actions",
   "ui.toolbar.more": "More",

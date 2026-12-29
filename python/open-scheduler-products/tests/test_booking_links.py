@@ -1,5 +1,7 @@
 """Booking links (M10 spec §6.5): an Equipment admin makes them, and people without an account book through them."""
 
+import csv
+import io
 import json
 from collections.abc import Iterator
 from datetime import timedelta
@@ -47,6 +49,23 @@ def test_an_equipment_admin_makes_a_link_and_reads_its_address_again(front: Fron
     assert (made["name"], made["needs_approval"], made["category_needs_approval"]) == ("Blue room", True, False)
     listed = front.shop.call("GET", f"{API}/links", status=200, user="ada")
     assert (listed["offered"], listed["email_ready"], listed["items"]) == (True, True, [made])
+
+
+@pytest.mark.parametrize(("locale", "called"), [("en", "Visitor"), ("de", "Gast")])
+def test_the_bookings_file_says_visitor_for_someone_without_an_account(
+    front: Front, room: str, locale: str, called: str
+) -> None:
+    """As the timeline does: neither an id where a name belongs, nor the name they typed, which is the desk's to see."""
+    front.confirmed(front.code(room), room)
+    [booking] = front.bookings()
+    period = {"from": "2027-03-14T00:00:00Z", "to": "2027-03-28T00:00:00Z"}
+    params = {"workspace_id": booking["workspace_id"], "locale": locale, "headers": "keys", **period}
+    client = front.shop.place.client
+    answer = client.get("/v1/plugins/csv/bookings", params=params, headers={"X-User": "ada", "X-Tenant": "acme"})
+    assert answer.status_code == 200, answer.text
+    [row] = csv.DictReader(io.StringIO(answer.text.lstrip("\ufeff")))
+    assert (row["booked_for"], row["booked_for_id"]) == (called, booking["booked_for"])
+    assert "Vera" not in answer.text
 
 
 def test_the_links_are_listed_by_name_an_accent_beside_its_letter(front: Front) -> None:

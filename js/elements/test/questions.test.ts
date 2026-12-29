@@ -200,6 +200,21 @@ describe('the question before a booking is moved or deleted', () => {
     expect(await told(eve, { users: [] })).toBe(after);
   });
 
+  it.each([
+    ['en', 'The visitor will be told by email, if they gave an address.', 'Eve Holt will be told.'],
+    ['de', 'Der Gast bekommt eine E-Mail, falls eine Adresse angegeben ist.', 'Eve Holt bekommt Bescheid.'],
+  ])('says in %s that a visitor hears of it too, who has no account to be told in', async (locale, line, eve) => {
+    const visitor = 'open-scheduler:guest:018f3e5a-0000-7000-8000-000000000001';
+    const more = { booked_for: visitor, resources: [{ resource_id: 'eve', amount: 1 }] };
+    void askMove(await view(booking(more), { locale }), 'b1', { end: new Date(2026, 11, 14, 13) });
+    expect(said().lines.slice(-2)).toEqual([eve, line]);
+    dialog().close();
+    // Whatever the server tells its own people, and of a deletion too.
+    const alone = booking({ booked_for: visitor, created_by: visitor });
+    void askDelete(await view(alone, { locale, notices: false }), 'b1');
+    expect(said().lines.at(-1)).toBe(line);
+  });
+
   it('counts many people', async () => {
     const crew = CREW.map((id) => ({ resource_id: id, amount: 1 }));
     const host = await view(booking({ resources: crew }));

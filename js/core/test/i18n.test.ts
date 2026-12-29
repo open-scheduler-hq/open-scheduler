@@ -248,6 +248,7 @@ const UI = [
   'ui.move_after',
   'ui.told',
   'ui.told_many',
+  'ui.told_visitor',
   'ui.bookings_count',
   'ui.toolbar',
   'ui.toolbar.more',

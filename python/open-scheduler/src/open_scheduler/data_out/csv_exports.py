@@ -15,6 +15,7 @@ from typing import Any, TypeVar, cast
 from zoneinfo import ZoneInfo
 
 from ..errors import Issue, NotFound, ValidationFailed
+from ..hooks import is_guest
 from ..plugins import Session, tree_order
 from ..schemas import (
     BalanceOut,
@@ -165,10 +166,11 @@ def _pages(read: Callable[[str | None], Page[T]]) -> Iterator[T]:
 
 class Records:
     """The records an export names, each read once through the session, as the user may see them. A resource that
-    has gone since reads as None."""
+    has gone since reads as None. `visitor`: what a person without an account is called."""
 
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, *, visitor: str) -> None:
         self._session = session
+        self._visitor = visitor
         self._resources: dict[uuid.UUID, ResourceOut | None] = {}
         self._types: dict[uuid.UUID, ResourceTypeOut] = {}
         self._calendars: dict[uuid.UUID, str | None] = {}
@@ -184,7 +186,7 @@ class Records:
     def read_people(self, user_ids: Iterable[str], *, by_host: bool = False) -> None:
         """The same for `person`. `by_host`: the host names those without a person row, all of them asked together.
         Only for people whose names the user's reads give too, as a booking's (`include=users`)."""
-        missing = {id for id in user_ids if id not in self._people}
+        missing = {id for id in user_ids if id not in self._people and not is_guest(id)}
         names = {id: row.name for id, row in self._session.resources.of_users(missing).items()}
         if by_host:
             names |= {u.id: u.display_name for u in self._session.names.users(missing - names.keys()) if u.display_name}
@@ -213,7 +215,9 @@ class Records:
 
     def person(self, user_id: str) -> str:
         """The name of the user's person row (M3 spec §2.1), else the host's if it was asked (`read_people`), else the
-        user id."""
+        user id. A guest has no name here: who they are is the plugin's to say that booked for them."""
+        if is_guest(user_id):
+            return self._visitor
         if user_id not in self._people:
             page = self._session.resources.list(user_id=user_id, limit=1)
             self._people[user_id] = page.items[0].name if page.items else user_id
@@ -326,7 +330,7 @@ def bookings_export(
 ) -> Export:
     """One row per booking and resource, so that a pivot table can sum amounts per person; the bookings a list read
     gives the user, in order of start (a booking's rows in the order of its resources)."""
-    records = Records(session)
+    records = Records(session, visitor=options.text("person.visitor"))
     workspace = records.workspace(workspace_id)
     types = list(_pages(lambda cursor: session.booking_types.list(workspace_id, limit=PAGE, cursor=cursor)))
     by_id = {t.id: t for t in types}
@@ -415,7 +419,7 @@ def resources_export(
 ) -> Export:
     """A workspace's tree in tree order, each resource with its path; without a workspace, every resource of the
     tenant by name, without paths."""
-    records = Records(session)
+    records = Records(session, visitor=options.text("person.visitor"))
     entries: list[tuple[ResourceOut, str]] = []
     if workspace_id is None:
         listed = _counted(_pages(lambda cursor: session.resources.list(limit=PAGE, cursor=cursor)), max_rows)
@@ -485,7 +489,7 @@ def balances_export(
 ) -> Export:
     """One row per subject whose numbers the user may see (M3 spec §4.5), as the quota's balances give them, by
     name."""
-    records = Records(session)
+    records = Records(session, visitor=options.text("person.visitor"))
     quota = session.quotas.get(quota_id)
 
     def subject_name(balance: BalanceOut) -> str:

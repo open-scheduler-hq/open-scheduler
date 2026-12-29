@@ -4,9 +4,10 @@
  *
  * The server tells the booking's people (M7 spec §2.3): who made it, whom it is for and the users its resources are,
  * but not whoever did it. So it is said only of others, only while the server's `notices` plugin is on, and only of
- * people the read named: one the host doesn't know gets no notice either.
+ * people the read named: one the host doesn't know gets no notice either. A visitor (`isGuest`) gets no notice: the
+ * plugin that booked for them writes to the address they gave, if any (M10 spec §6.5).
  */
-import type { Booking, MoveChange, TimelineController } from '@open-scheduler/core';
+import { type Booking, isGuest, type MoveChange, type TimelineController } from '@open-scheduler/core';
 import { openDialog } from '../dialog';
 import type { ViewPlugins } from './view-plugins';
 
@@ -34,8 +35,14 @@ function aboutLines({ plugins }: QuestionsHost, booking: Booking, on: readonly s
   return [name, [whose, on.join(', ')].filter(Boolean).join(' · ')].filter(Boolean);
 }
 
-/** "Alice Liddell will be told."; none when nobody but the user hears of it. */
-function toldLines({ controller, plugins }: QuestionsHost, booking: Booking): string[] {
+/** "Alice Liddell will be told."; none when nobody but the user hears of it. A visitor has no account to be told in. */
+function toldLines(host: QuestionsHost, booking: Booking): string[] {
+  return isGuest(booking.booked_for)
+    ? [...toldByNotice(host, booking), host.plugins.t('ui.told_visitor')]
+    : toldByNotice(host, booking);
+}
+
+function toldByNotice({ controller, plugins }: QuestionsHost, booking: Booking): string[] {
   const read = controller?.timeline;
   if (!read || !plugins.serves('notices')) return [];
   const names = new Map(read.users.map((user) => [user.id, user.display_name]));
