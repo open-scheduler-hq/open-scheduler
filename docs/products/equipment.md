@@ -16,6 +16,7 @@ their own read [Writing a product plugin](../developers/products.md).
 - [Everyday use](#everyday-use)
 - [Pages](#pages)
 - [The catalogue](#the-catalogue)
+- [Moving over from Snipe-IT](#moving-over-from-snipe-it)
 - [Qualifications](#qualifications)
 - [Out of service](#out-of-service)
 - [Settings](#settings)
@@ -188,11 +189,61 @@ you add or edit opens in a dialog over it, and the tree stays as you left it.
   and the category's text, number and choice fields). "Import CSV" there reads such a file back: rows are matched by ID,
   a row without one is a new item, and the check shows every row before anything is changed. All rows are imported, or
   none. Pictures and Responsible aren't in the files.
+- **A file with several categories.** "Import a CSV file" over the tree reads one with a column for the category. Each
+  of its categories goes into one that is there, by its name, or into a new one of the kind you choose, or is left out.
+  An item that is in the catalogue already stays in its category. A file has at most 5,000 rows, 5 MB and 100
+  categories; split a larger one and import the parts one after the other.
 - **QR codes.** "Print QR codes" prints a code for every item, or for a site's or group's. Scanning one opens the
   item's page, after signing in. Set the server's public address before printing
   ([Pictures and QR codes](../self-hosting.md#pictures-and-qr-codes)), or the codes won't open on a phone.
 
 ![The Catalogue: sites, groups and items in a tree, and the categories](../images/products/equipment-catalogue.png)
+
+## Moving over from Snipe-IT
+
+Snipe-IT's own CSV export goes into the catalogue as it is. Nothing in the file needs editing.
+
+1. **Export from Snipe-IT.** "Reports" → "Custom Asset Report" is the better way: it holds every asset. The export
+   button over the list of assets works too, but it saves only the columns and the page of the list you see: show all
+   rows first. The columns are recognized when Snipe-IT is set to English or German while you export; you can change
+   its language in your profile there. In a file in another language, choose the columns yourself in step 3, the status
+   among them, so that archived assets stay out.
+2. **Choose the file.** In the Catalogue, press "Import a CSV file" and choose it.
+3. **Its columns.** Each shows what it becomes, and you can change it:
+
+   | In Snipe-IT | Here |
+   |---|---|
+   | Asset Tag | ID, by which the item is found again |
+   | Asset Name | Name; an asset without one is called by its tag |
+   | Serial | the field Serial number |
+   | Model, Manufacturer | lines of the description, or your category's field of that name |
+   | Notes | the description |
+   | Category | the item's category |
+   | Location | its place in the tree |
+   | Status, Deleted | only choose which assets come in |
+   | anything else | left out; a custom field that is named like a field of yours goes into it |
+
+4. **Categories and places.** Retired, archived and deleted assets are left out unless you tick them. All others become
+   items that can be booked, also broken or missing ones, so untick those too if you like. Each of Snipe-IT's categories
+   goes into yours of the same name; one you don't have is made, for loan items unless you choose another kind, or left
+   out. A location is looked for in the tree by its name; the ones that are missing become sites, or groups inside a
+   site you choose, or aren't added.
+5. **Check and import.** You see every item with its line in the file before anything is changed. All of them are
+   imported, or none. With thousands of rows, the check and the import each take up to a minute.
+
+- **Who has an asset isn't imported.** Names, user names, email addresses and everything else the file says about people
+  are neither offered nor sent; the page lists those columns. The report has two columns "Notes", one about the person
+  who has the asset and one about the asset: only the asset's is taken. Everyone who can see an item can read its
+  description, so check that your own notes say nothing about people.
+- **Loans that are out now** don't come over: enter them at the desk, or import once they're back.
+- **Importing again.** The same or a newer export changes the items it made instead of adding them twice, as long as
+  their asset tags stay the same. An item keeps its category, and an item whose asset is gone from the file stays: retire
+  or delete it yourself.
+- **Pictures, purchase details, warranties, audits, licenses, accessories and consumables** aren't imported.
+- **Large files.** At most 5,000 rows, 5 MB and 100 categories in one file, and 500 new places. Split a larger one, for
+  example by company or category in Snipe-IT's report, and import the parts one after the other.
+
+A new category has the usual rules of its kind. Look at them in Settings before people book.
 
 ## Qualifications
 
@@ -256,6 +307,7 @@ is wanted: Notification settings, in the menu behind their initials at the top r
 
 - **"Export CSV"** on Reports saves the use per item and category over the period.
 - **"Download CSV"**, in a category's "Actions" menu in the Catalogue, saves its items; "Import CSV" reads them back.
+  An export of Snipe-IT's can be imported too ([Moving over from Snipe-IT](#moving-over-from-snipe-it)).
 - **"Subscribe"**, on Rooms, makes a private calendar address for Google Calendar, Outlook or another calendar app: on
   the calendar for the room it shows, on the timeline for all its rooms. Choose "Only my bookings" or everyone's, and
   whether to "Show details": without them, each booking shows as "Busy". Copy the address at once: it's shown only
