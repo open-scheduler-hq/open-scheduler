@@ -8,7 +8,8 @@ session's services, so the user sees in it what they may read and nothing more.
 - Refs are made from names (`ref_for`): the workspace's own items' first, then the tenant's records', so applying an
   export and exporting again gives the same document (without resources: the same but for its types and calendars,
   which nothing in the new workspace uses).
-- Never bookings, assignments, quotas' allowances and grants (people's data), or a resource's user.
+- Never bookings, assignments, quotas' allowances and grants (people's data), or a resource's user; nor a quota per
+  group (M8 spec §14.9): its groups are this organization's own, and without them it says nothing.
 - Without resources, the tree keeps its groups: a group under a resource's node takes that node's place, and a blocked
   period that names a resource's node is left out (it would otherwise cover the whole tree).
 - Deleting a booking type or a node leaves its id where rules, quotas and blocked periods named it. Those ids are left
@@ -193,7 +194,7 @@ class Exporter:
         shown = order if self._resources else [n for n in order if n.resource_id is None]
         type_ids = {t.id for t in booking_types}
         node_ids = {n.id for n in shown}
-        kept_quotas = [q for q in quotas if _kept(q.booking_type_ids, type_ids) is not None]
+        kept_quotas = [q for q in quotas if q.per != "group" and _kept(q.booking_type_ids, type_ids) is not None]
         kept_periods = [
             p
             for p in periods

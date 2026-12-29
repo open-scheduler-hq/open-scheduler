@@ -2,15 +2,17 @@
 each resource's path, or every resource of the tenant; a quota's balances, one row per subject the user may see."""
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
 import httpx2 as httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from open_scheduler.api import create_app
 from open_scheduler.data_out.csv_plugin import CsvPlugin
-from open_scheduler.hooks import AuthCheck
+from open_scheduler.hooks import AuthCheck, FoundPrincipal
 from open_scheduler.schemas import QuotaSubject
 from open_scheduler.storage import Database
 
@@ -518,3 +520,27 @@ def test_principals_and_multiple_selects_are_joined(db: Database) -> None:
         assert keyed["field.skills"] == "python; go"
         hooks.deny = {"tenant.admin", "workspace.admin"}  # names come with what the exporter may see, admin or not
         assert records(resources(client))[0]["Qualified"] == "Alice; Imaging; x"
+
+
+def test_a_groups_row_has_its_name(client: TestClient, hooks: HeaderHooks, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A quota per group (M8 spec §14.9): one row per group it covers, by the name the host gives, or its id."""
+    names = {"lab-b": "Alpha lab", "lab-a": "Beta lab"}
+
+    def get_groups(tenant_id: str, ids: Collection[str]) -> dict[str, str]:
+        return {id: names[id] for id in ids if id in names}
+
+    def search_principals(tenant_id: str, query: str, kinds: object, limit: int) -> list[FoundPrincipal]:
+        return []
+
+    monkeypatch.setattr(hooks, "get_groups", get_groups, raising=False)
+    monkeypatch.setattr(hooks, "search_principals", search_principals, raising=False)
+    workspace = create(client, "/workspaces", {"name": "Lab"})["id"]
+    use = create(client, "/booking-types", {"workspace_id": workspace, "name": "Use"})["id"]
+    body = {"workspace_id": workspace, "name": "Hours", "booking_type_ids": [use], "unit": "hours", "period": "week"}
+    quota = create(client, "/quotas", {**body, "per": "group", "group_ids": ["lab-a", "lab-b", "x"], "allowance": 4})
+    rows = records(balances(client, quota["id"], date="2027-02-01"))
+    assert [(row["Name"], row["Subject ID"], row["Remaining"]) for row in rows] == [
+        ("Alpha lab", "lab-b", "4"),
+        ("Beta lab", "lab-a", "4"),
+        ("x", "x", "4"),
+    ]

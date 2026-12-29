@@ -1,7 +1,7 @@
 """The MCP tools (M9 spec §5.3), through the route as tokens, on the three template packs
 (part C's world): Anna reads her workspaces, finds free time and proposes; nothing is booked."""
 
-from collections.abc import Generator
+from collections.abc import Collection, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -9,9 +9,9 @@ from typing import Any
 from sqlalchemy import select
 
 from open_scheduler.hooks import User
-from open_scheduler.schemas import BookingTypeIn
+from open_scheduler.schemas import BookingTypeIn, QuotaIn
 from open_scheduler.storage import Database
-from open_scheduler_ai.mcp.tools import READ_TOOLS
+from open_scheduler_ai.mcp.tools import READ_TOOLS, WorkspaceArgs, my_balances
 from open_scheduler_ai.models import AiProposal
 
 from ..booking.world import ANNA, BEN, World, world
@@ -166,6 +166,47 @@ def test_the_schedule_bookings_balances_and_approvals(db: Database) -> None:
         waiting = ok(w, "approvals_waiting", user=ADMIN)
         assert made.json()["id"] in {b["id"] for b in waiting["bookings"]}
         assert ok(w, "approvals_waiting")["bookings"] == []  # Anna approves nothing
+
+
+def test_balances_of_the_persons_groups(db: Database) -> None:
+    """A quota per group (M8 spec §14.9): one balance for each of their groups it covers, by name."""
+    with mcp_world(db) as w:
+        hooks: Any = w.env.scheduler.hooks
+        people = {ANNA: ("lab-a", "lab-c", "staff"), BEN: ()}
+
+        def get_user(tenant: str, id: str) -> User:
+            return User(id=id, groups=people.get(id, ()))
+
+        def search_principals(*args: object) -> list[object]:
+            return []
+
+        def get_groups(tenant: str, ids: Collection[str]) -> dict[str, str]:
+            return {id: "Lab A" for id in ids if id == "lab-a"}
+
+        hooks.get_user, hooks.search_principals, hooks.get_groups = get_user, search_principals, get_groups
+        workspace = w.workspaces["equipment"]["id"]
+        with w.env.scheduler.session("acme", User(id=ADMIN)) as s:
+            body = {
+                "workspace_id": workspace,
+                "name": "Instrument hours",
+                "booking_type_ids": [w.types["equipment"]["Booking"]],
+                "unit": "hours",
+                "per": "group",
+                "group_ids": ["lab-a", "lab-b", "lab-c"],
+                "period": "week",
+                "allowance": 40,
+            }
+            s.quotas.create(QuotaIn.model_validate(body))
+
+        def mine(user: str) -> list[tuple[object, object]]:
+            who = User(id=user, groups=people[user])
+            with w.env.scheduler.session("acme", who) as s:
+                args = WorkspaceArgs.model_validate({"workspace_id": workspace})
+                found = my_balances(s, w.env.scheduler, args)["balances"]
+            return [(b.get("group"), b["remaining"]) for b in found if b["quota"] == "Instrument hours"]
+
+        assert mine(ANNA) == [("Lab A", 40), ("lab-c", 40)]
+        assert mine(BEN) == []
 
 
 def test_done_when_15_a_read_only_token_reads_and_never_proposes(db: Database) -> None:

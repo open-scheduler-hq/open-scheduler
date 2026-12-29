@@ -206,7 +206,10 @@ _SECTION_NOTES: Final[Mapping[str, str]] = {
         "resource appears at most once."
     ),
     "booking_types": "What can be booked, its color, its rules and its approval.",
-    "quotas": "Allowances, such as 25 vacation days a year; `allowances` set a resource's own amount.",
+    "quotas": (
+        "Allowances, such as 25 vacation days a year; `allowances` set a resource's own amount. Never `per: group`: "
+        "its `group_ids` are the organization's own, which an admin picks later."
+    ),
     "blocked_periods": "Times nothing (or none of `booking_types`) may be booked, on the whole tree or on `nodes`.",
     "assignments": "Who may do what in the new workspace: a preset role for a principal.",
     "bookings": (

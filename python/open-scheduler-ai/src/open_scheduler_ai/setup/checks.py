@@ -4,8 +4,8 @@ first that fails:
 1. one JSON object with `template`, an object, and `summary`, a non-empty string (cut to `MAX_SUMMARY`); other keys
    are ignored, and without samples asked for, `bookings` is removed;
 2. no `id` or `external_id` on an item that would match a record of the organization, and no people named on a
-   resource (`user_id`, a principals field, also through a parameter's default), whom the model can only make up and
-   the preview doesn't show;
+   resource (`user_id`, a principals field, also through a parameter's default) or groups in a quota (`group_ids`),
+   whom the model can only make up and the preview doesn't show;
 3. `describe` in the locale, which checks the document first (`check_document`);
 4. a dry run of applying it, as the person, with the parameters' defaults and the samples as asked.
 
@@ -102,6 +102,8 @@ def _record_ids(template: Mapping[str, Any]) -> list[dict[str, Any]]:
                 ]
                 if section == "resources":
                     found += _people(cast(Mapping[str, object], item), ("template", section, index), defaults)
+                if section == "quotas" and cast(Mapping[str, object], item).get("group_ids"):
+                    found.append(error("value.invalid", ("template", section, index, "group_ids"), reason="ai_ids"))
     return found
 
 
