@@ -14,7 +14,7 @@ Every command reads the environment `app serve` reads (one source of truth), so 
 Only `app serve` and `app migrate` create anything; the others refuse, naming the absolute path, when the database or
 the secret key isn't there, so a command run in the wrong directory can't start a second installation. The admin
 commands act on the database directly, for an operator with shell access who is locked out. This module is imported
-at every invocation of `open-scheduler`, so it imports the app only when one of its commands runs."""
+at every invocation of `open-scheduler`, so it imports the app only when one of its commands runs (`load`)."""
 
 import argparse
 import os
@@ -45,6 +45,7 @@ def extend(commands: "CliCommands") -> None:
         database=False,
         plugins=False,
         arguments=_check_option,
+        load=_load_all,
     )
     commands.add(
         "app migrate",
@@ -52,6 +53,7 @@ def extend(commands: "CliCommands") -> None:
         run=_migrate,
         database=False,
         plugins=False,
+        load=_load_start,
     )
     commands.add(
         "app worker",
@@ -59,6 +61,7 @@ def extend(commands: "CliCommands") -> None:
         run=_worker,
         database=False,
         plugins=False,
+        load=_load_all,
     )
     commands.sealed(_app_rotators)  # the library's `rotate-secrets` re-seals the app's values too
     commands.add(
@@ -67,6 +70,7 @@ def extend(commands: "CliCommands") -> None:
         run=_rotate,
         database=False,
         plugins=False,
+        load=_load_start,
     )
     commands.add(
         "admin create",
@@ -75,6 +79,7 @@ def extend(commands: "CliCommands") -> None:
         database=False,
         plugins=False,
         arguments=_email_and_name,
+        load=_load_start,
     )
     commands.add(
         "admin reset-password",
@@ -83,6 +88,7 @@ def extend(commands: "CliCommands") -> None:
         database=False,
         plugins=False,
         arguments=_email_option,
+        load=_load_start,
     )
     commands.add(
         "admin disable-2fa",
@@ -91,8 +97,25 @@ def extend(commands: "CliCommands") -> None:
         database=False,
         plugins=False,
         arguments=_email_option,
+        load=_load_start,
     )
-    commands.add("admin list", help="list the instance admins", run=_list, database=False, plugins=False)
+    commands.add(
+        "admin list", help="list the instance admins", run=_list, database=False, plugins=False, load=_load_start
+    )
+
+
+def _load_start() -> object:
+    """What opens or migrates an installation, with the installed plugins that the app brings along."""
+    from . import ai, start
+
+    return ai, start
+
+
+def _load_all() -> object:
+    """The whole app, for the commands that make it."""
+    from . import serve
+
+    return serve
 
 
 def _check_option(parser: argparse.ArgumentParser) -> None:

@@ -8,7 +8,7 @@ import hmac
 import logging
 import secrets
 import uuid
-from typing import Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
@@ -20,7 +20,6 @@ from open_scheduler.service import Scheduler
 from open_scheduler.storage import Database
 
 from .accounts import check_email, check_name, check_new_password, create_user, new_password
-from .api.schemas import SetupIn
 from .basics import check_country, check_region, check_zone
 from .clock import Clock
 from .errors import AppError, field_error
@@ -31,6 +30,9 @@ from .people import try_set_up_people
 from .settings import AppSettings, normalize_setup_code
 from .storage import SettingRow, reading, writing
 from .throttle import Throttle, code_keys
+
+if TYPE_CHECKING:
+    from .api.schemas import SetupIn  # the API imports this module
 
 __all__ = [
     "ALPHABET",
@@ -134,7 +136,7 @@ def _mark_done(database: Database) -> None:
 def run_setup(
     database: Database,
     scheduler: Scheduler,
-    body: SetupIn,
+    body: "SetupIn",
     *,
     address: str | None,
     settings: AppSettings,
