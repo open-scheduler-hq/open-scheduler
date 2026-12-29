@@ -2,10 +2,11 @@
 
 import uuid
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from ..engine.counted_days import Spans
 from ..engine.fields import FieldDef, visible_values
 from ..schemas import (
     AllocationOut,
@@ -15,6 +16,7 @@ from ..schemas import (
     CalendarExceptionIn,
     CalendarOut,
     CarryOverIn,
+    CountedDaysOut,
     HolidayRegionIn,
     NodeOut,
     PrincipalOut,
@@ -64,6 +66,8 @@ __all__ = [
     "calendar_out",
     "carry_over_in",
     "carry_over_stored",
+    "counted_days_in",
+    "counted_days_stored",
     "node_out",
     "quota_allowance_out",
     "quota_grant_out",
@@ -317,12 +321,37 @@ def carry_over_in(stored: Mapping[str, Any] | None) -> CarryOverIn | None:
     return CarryOverIn(max=None if cap is None else Decimal(str(cap)), expires_after=stored.get("expires_after"))
 
 
+def counted_days_in(stored: Mapping[str, Sequence[Sequence[str | None]]]) -> dict[str, Spans]:
+    """A quota's `counted_days` for the engine, by the type's id."""
+
+    def day(text: str | None) -> date | None:
+        return None if text is None else date.fromisoformat(text)
+
+    return {id: tuple((day(first), day(last)) for first, last in spans) for id, spans in stored.items()}
+
+
+def counted_days_stored(days: Mapping[str, Spans]) -> dict[str, list[list[str | None]]]:
+    """The days as a quota stores them."""
+    return {id: [[None if day is None else day.isoformat() for day in span] for span in days[id]] for id in days}
+
+
+def _counted_days_out(q: Quota) -> list[CountedDaysOut]:
+    days = counted_days_in(q.counted_days)
+    ids = [id for id in q.counted_type_ids if id in days]  # in the order of its types, those that left last
+    return [
+        CountedDaysOut(booking_type_id=uuid.UUID(id), counts_from=first, counts_until=last)
+        for id in ids
+        for first, last in days[id]
+    ]
+
+
 def quota_out(q: Quota) -> QuotaOut:
     return QuotaOut(
         id=q.id,
         workspace_id=q.workspace_id,
         name=q.name,
         booking_type_ids=q.booking_type_ids,  # pyright: ignore[reportArgumentType]
+        counted_days=_counted_days_out(q),
         unit=q.unit,  # pyright: ignore[reportArgumentType]
         per=q.per,  # pyright: ignore[reportArgumentType]
         group_ids=q.group_ids,

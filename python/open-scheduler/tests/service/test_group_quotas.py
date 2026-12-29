@@ -299,6 +299,40 @@ def test_a_group_and_a_type_added_at_once_count_the_type_from_its_day_on(s: Sche
     assert used(s, quota, DAY - timedelta(days=7)) == {"lab-a": 1, "lab-b": 1}
 
 
+def test_a_group_added_later_counts_each_type_on_its_days(s: SchedulerSession, bench: Bench) -> None:
+    """A type that joined or left as of a day does so for every group, also for one that comes after it."""
+    before = DAY - timedelta(days=7)
+    quota = group_quota(s, bench, "lab-a", booking_type_ids=[bench.use.id])
+    use(s, bench, "ben", 1, day=-7)
+    use(s, bench, "ben", 2, day=-7, kind=bench.other)
+    use(s, bench, "ben", 3)
+    use(s, bench, "ben", 4, kind=bench.other)
+    s.quotas.update(quota.id, QuotaPatch(booking_type_ids=[bench.other.id]), counts_from=DAY)
+    s.quotas.update(quota.id, QuotaPatch(group_ids=["lab-a", "lab-b"]))
+    assert (used(s, quota, before), used(s, quota)) == ({"lab-a": 1, "lab-b": 1}, {"lab-a": 4, "lab-b": 4})
+    back = QuotaPatch(booking_type_ids=[bench.use.id, bench.other.id], group_ids=["lab-b", "staff", "lab-a"])
+    use(s, bench, "cem", 5, day=-7)
+    use(s, bench, "cem", 1)
+    s.quotas.update(quota.id, back, counts_from=DAY + timedelta(days=1))
+    assert used(s, quota, before) == {"lab-a": 1, "lab-b": 6, "staff": 5}
+    assert used(s, quota) == {"lab-a": 4, "lab-b": 4, "staff": 0}
+
+
+def test_nobody_is_asked_about_a_booking_beside_the_days_its_type_counts(
+    s: SchedulerSession, bench: Bench, host: GroupHost
+) -> None:
+    """The host being down doesn't refuse a booking that no quota counts."""
+    quota = group_quota(s, bench, "lab-a", booking_type_ids=[bench.use.id, bench.other.id])
+    s.quotas.update(quota.id, QuotaPatch(booking_type_ids=[bench.use.id]), counts_from=DAY)
+    host.down = True
+    use(s, bench, "ben", 2, day=3, kind=bench.other)
+    with pytest.raises(ServiceUnavailable):
+        use(s, bench, "ben", 2, day=-3, kind=bench.other)
+    host.down = False
+    use(s, bench, "ben", 2, day=-3, kind=bench.other)
+    assert used(s, quota, DAY - timedelta(days=3)) == {"lab-a": 2}
+
+
 def test_a_group_added_is_counted_and_one_taken_out_drops_its_usage_and_keeps_its_grants(
     s: SchedulerSession, bench: Bench
 ) -> None:

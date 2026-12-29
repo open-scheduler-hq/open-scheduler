@@ -22,6 +22,7 @@ from sqlalchemy import select
 
 from ..engine import BookingSpec
 from ..engine.quotas import QuotaPer, QuotaSpec
+from ..engine.usage import may_use
 from ..errors import ServiceUnavailable, Unsupported
 from ..hooks import LastKnownGroups, User, UserLookup, reserved_user_id
 from ..storage.models import Booking, Quota, QuotaUsage
@@ -233,14 +234,10 @@ def counted_groups(
     quota: QuotaSpec, bookings: Collection[BookingSpec], people: PersonGroups
 ) -> dict[str, tuple[str, ...]]:
     """The groups `booking_usage` needs to count these bookings in `quota`, by the booking's id. One it needs none for
-    is left out, and nobody is asked: for another kind of quota, one without groups, a booking it doesn't count, or
-    one for nobody."""
+    is left out, and nobody is asked: for another kind of quota, one without groups, a booking it doesn't count
+    (`may_use`), or one for nobody."""
     if quota.per is not QuotaPer.GROUP or not quota.group_ids:
         return {}
     return people.counted(
-        [
-            booking
-            for booking in bookings
-            if booking.active and booking.booked_for is not None and booking.booking_type_id in quota.booking_type_ids
-        ]
+        [booking for booking in bookings if booking.booked_for is not None and may_use(quota, booking)]
     )

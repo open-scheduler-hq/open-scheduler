@@ -1503,11 +1503,27 @@ class QuotaCopyIn(_In):
     external_id: ExternalId | None = None
 
 
+class CountedDaysOut(_Out):
+    """Days on which a quota counts a booking type: from `counts_from` to `counts_until`, both included (null: no
+    bound). A type that left and came back has more than one."""
+
+    booking_type_id: uuid.UUID
+    counts_from: date | None
+    counts_until: date | None
+
+
+_COUNTED_DAYS_DOC = (
+    "The days a booking type counts on, where that isn't always: it joined or left the quota as of a day. Also those "
+    "of a type that is no longer in `booking_type_ids`, for the days it counted on. Read-only."
+)
+
+
 class QuotaOut(_Out):
     id: uuid.UUID
     workspace_id: uuid.UUID
     name: str
     booking_type_ids: list[uuid.UUID]
+    counted_days: list[CountedDaysOut] = Field(default_factory=list[CountedDaysOut], description=_COUNTED_DAYS_DOC)
     unit: QuotaUnitName
     per: QuotaPerName
     group_ids: list[str] = Field(default_factory=list[str], description=_GROUP_IDS_DOC)

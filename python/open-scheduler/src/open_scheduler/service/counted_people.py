@@ -28,16 +28,16 @@ _SERIES_MOVES = frozenset({"rule", "start", "end", "time_zone", "resources", "bo
 
 
 def _counting_groups(s: OSSession, type_ids: Iterable[uuid.UUID]) -> set[str]:
-    """The groups of the quotas per group that count bookings of one of these types."""
+    """The groups of the quotas per group that count bookings of one of these types, on some days at least."""
     ids = set(type_ids)
     of = select(BookingType.workspace_id).where(BookingType.id.in_(ids))
     rows = s.execute(
-        select(Quota.booking_type_ids, Quota.group_ids).where(
+        select(Quota.booking_type_ids, Quota.counted_days, Quota.group_ids).where(
             Quota.per == QuotaPer.GROUP.value, Quota.prototype.is_(False), Quota.workspace_id.in_(of)
         )
     )
     wanted = {str(id) for id in ids}
-    return {group for types, groups in rows if wanted.intersection(types) for group in groups}
+    return {group for types, days, groups in rows if wanted.intersection([*types, *days]) for group in groups}
 
 
 def of_new_booking(s: OSSession, data: BookingIn | SeriesIn, creator: str) -> Counted:

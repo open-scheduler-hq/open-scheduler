@@ -155,6 +155,23 @@ def test_a_quota_copy_counts_one_type_of_the_kind(setup: SchedulerSession, studi
         assert [params.get("reason") for _, _, params in problems(refused.value)] == [reason]
 
 
+def test_a_quota_copy_counts_its_type_always(setup: SchedulerSession, studio: Studio) -> None:
+    """The days another type counts on in the original say nothing of the copy's."""
+    data = QuotaIn(
+        workspace_id=studio.ws.id,
+        name="From 2027 on",
+        booking_type_ids=[booking_type(setup, studio.ws, "Tour pattern", kind="tour", prototype=True).id],
+        unit="days",
+        per="user",
+        period="year",
+        prototype=True,
+    )
+    prototype = setup.quotas.create(data, counts_from=date(2027, 1, 1))
+    assert [days.counts_from for days in prototype.counted_days] == [date(2027, 1, 1)]
+    tour = setup.booking_types.copy(prototype.booking_type_ids[0], BookingTypeCopyIn(name="Tour"))
+    assert setup.quotas.copy(prototype.id, QuotaCopyIn(booking_type_id=tour.id)).counted_days == []
+
+
 def test_a_kind_manager_copies_and_tunes_their_kind(
     setup: SchedulerSession, studio: Studio, mia: SchedulerSession
 ) -> None:

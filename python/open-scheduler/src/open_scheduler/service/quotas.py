@@ -7,16 +7,17 @@ characters), a group the quota covers (one of its `group_ids`), or "" for `per: 
 
 import copy as deep
 import uuid
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from functools import partial
 from typing import Any
 
 import sqlalchemy as sa
 from pydantic import BaseModel
-from sqlalchemy import Select, delete, select
+from sqlalchemy import delete, select
 
 from ..engine.carry import check_expiry
+from ..engine.counted_days import ALWAYS, cut_from, with_days_from
 from ..engine.fields import Issue
 from ..engine.localtime import at, local_date, zone
 from ..engine.quotas import QuotaPeriod, period_of
@@ -76,6 +77,8 @@ from .convert import (
     booking_type_out,
     carry_over_in,
     carry_over_stored,
+    counted_days_in,
+    counted_days_stored,
     quota_allowance_out,
     quota_grant_out,
     quota_out,
@@ -83,7 +86,7 @@ from .convert import (
 )
 from .names import name_groups
 from .person_groups import AskedGroups, Counted, require_group_lookup
-from .quota_usage import recount, subject_balances
+from .quota_usage import counted_bookings, recount, subject_balances
 from .visibility import Visibility, subject_users
 from .write_targets import changed_keys
 
@@ -203,10 +206,17 @@ def _filter_subject(quota: Quota, subject: str) -> str:
     return subject
 
 
-def _bookings_of(quota: Quota, type_ids: Iterable[str]) -> Select[uuid.UUID]:
-    """The ids of the bookings of these types in the quota's workspace."""
-    types = [uuid.UUID(id) for id in type_ids]
-    return select(Booking.id).where(Booking.workspace_id == quota.workspace_id, Booking.booking_type_id.in_(types))
+def _days_after(
+    stored: Mapping[str, list[list[str | None]]], left: Iterable[str], joined: Iterable[str], since: date | None
+) -> dict[str, list[list[str | None]]]:
+    """A quota's `counted_days` once these types left and joined it as of `since` (None: for all time). One that counts
+    always needs none, and neither does one that counts on no day any more."""
+    days = counted_days_in(stored)
+    for id in left:
+        days[id] = cut_from(days.get(id, ALWAYS), since)
+    for id in joined:
+        days[id] = with_days_from(days.get(id, ()), since)
+    return counted_days_stored({id: spans for id, spans in days.items() if spans and spans != ALWAYS})
 
 
 def _first_shown(visibility: Visibility, quota: QuotaOut, ordered: Sequence[str], limit: int) -> tuple[list[str], bool]:
@@ -338,8 +348,8 @@ class Quotas(_QuotaAccess):
             return quota_out(self._readable(s, id))
 
     def create(self, data: QuotaIn, *, counts_from: date | None = None) -> QuotaOut:
-        """A new quota counts the active bookings of its types that already exist: with `counts_from`, only what they
-        use from that day on."""
+        """A new quota counts the active bookings of its types that already exist. With `counts_from`, it counts its
+        types from that day on only, also whenever it counts again (`QuotaOut.counted_days`)."""
 
         def target(s: OSSession) -> Write:  # M10 spec §3.1
             return Write(
@@ -378,10 +388,12 @@ class Quotas(_QuotaAccess):
             if data.per == "group":
                 require_group_lookup(self._ctx)
             ensure_external_id_free(s, Quota, data.external_id)
+            types = [str(id) for id in data.booking_type_ids]
             quota = Quota(
                 workspace_id=workspace.id,
                 name=data.name,
-                booking_type_ids=[str(id) for id in data.booking_type_ids],
+                booking_type_ids=types,
+                counted_days=_days_after({}, (), types, counts_from),
                 unit=data.unit,
                 per=data.per,
                 group_ids=list(dict.fromkeys(data.group_ids)),
@@ -400,10 +412,7 @@ class Quotas(_QuotaAccess):
             )
             s.add(quota)
             s.flush()
-            ids = select(Booking.id).where(
-                Booking.workspace_id == workspace.id, Booking.booking_type_id.in_(data.booking_type_ids)
-            )
-            recount(self._ctx, s, quota, ids, since=counts_from)
+            recount(self._ctx, s, quota, counted_bookings(quota, zone(workspace.time_zone)))
             s.flush()
             out = quota_out(quota)
             events.created(s, "quota", out, workspace_id=quota.workspace_id)
@@ -413,14 +422,16 @@ class Quotas(_QuotaAccess):
         """A change of `booking_type_ids` drops the usage of the types that left and counts the active bookings of the
         types that joined, with today's calendars; a change of `group_ids` does the same with the groups, by today's
         members, and keeps the grants and allowances of a group that left, for when it's back (M8 spec §14.9). Nothing
-        is checked again (M2 spec §6.4). With `counts_from`, the types' usage before that day stays as it was, so an
-        earlier period's balance and what it carried over don't change."""
+        is checked again (M2 spec §6.4). With `counts_from`, the types join or leave as of that day: their usage before
+        it stays as it was, so an earlier period's balance and what it carried over don't change, and the quota keeps
+        the days (`QuotaOut.counted_days`), so whatever is counted later counts by them too."""
         changes = patch.changes()
 
         def whom(s: OSSession, quota: Quota) -> Counted:
             types, groups = set(quota.booking_type_ids), set(quota.group_ids)
-            types_after = {str(t) for t in changes.get("booking_type_ids", types)}
-            anew = types_after if set(changes.get("group_ids", groups)) - groups else types_after - types
+            anew = {str(t) for t in changes.get("booking_type_ids", types)} - types
+            if set(changes.get("group_ids", groups)) - groups:
+                anew.update(quota.counted_type_ids)
             return counted_people.of_bookings(s, quota.workspace_id, map(uuid.UUID, anew)) if anew else Counted()
 
         asked = self._asked(id, whom, op="update", body=patch)
@@ -489,30 +500,32 @@ class Quotas(_QuotaAccess):
                 elif name == "pro_rate":
                     value = None if value is None else value.model_dump(mode="json")
                 setattr(quota, _COLUMNS.get(name, name), value)
+            left, joined = before - set(quota.booking_type_ids), set(quota.booking_type_ids) - before
+            if left or joined:
+                quota.counted_days = _days_after(quota.counted_days, left, joined, counts_from)
             s.flush()
-            if "booking_type_ids" in changes:
-                after = set(quota.booking_type_ids)
-                if left := before - after:
+            tz = zone(get_or_404(s, Workspace, quota.workspace_id).time_zone)
+            if left or joined:
+                if left:
                     of_left = select(Booking.id).where(Booking.booking_type_id.in_([uuid.UUID(t) for t in left]))
                     gone = delete(QuotaUsage).where(QuotaUsage.quota_id == quota.id, QuotaUsage.booking_id.in_(of_left))
                     if counts_from is not None:
                         gone = gone.where(QuotaUsage.date >= counts_from)
                     s.execute(gone.execution_options(**_NO_SYNC))
-                if joined := after - before:
-                    recount(self._ctx, s, quota, _bookings_of(quota, joined), since=counts_from)
+                if joined:
+                    recount(self._ctx, s, quota, counted_bookings(quota, tz, joined), since=counts_from)
                 s.flush()
                 access.forget_held_private(s)
             if "group_ids" in changes:
                 groups_after = set(quota.group_ids)
-                if left := groups_before - groups_after:
+                if gone_groups := groups_before - groups_after:
                     s.execute(
                         delete(QuotaUsage)
-                        .where(QuotaUsage.quota_id == quota.id, QuotaUsage.subject.in_(left))
+                        .where(QuotaUsage.quota_id == quota.id, QuotaUsage.subject.in_(gone_groups))
                         .execution_options(**_NO_SYNC)
                     )
-                if joined := groups_after - groups_before:
-                    had = before.intersection(quota.booking_type_ids)  # a type that joined is counted above
-                    recount(self._ctx, s, quota, _bookings_of(quota, had), subjects=joined)
+                if new_groups := groups_after - groups_before:
+                    recount(self._ctx, s, quota, counted_bookings(quota, tz), subjects=new_groups)
                 s.flush()
                 access.forget_held_private(s)
             out = quota_out(quota)
@@ -556,10 +569,8 @@ class Quotas(_QuotaAccess):
                 made.allowance = data.allowance
             s.add(made)
             s.flush()
-            ids = select(Booking.id).where(
-                Booking.workspace_id == made.workspace_id, Booking.booking_type_id == found.id
-            )
-            recount(self._ctx, s, made, ids)
+            tz = zone(get_or_404(s, Workspace, made.workspace_id).time_zone)
+            recount(self._ctx, s, made, counted_bookings(made, tz))
             s.flush()
             out = quota_out(made)
             events.created(s, "quota", out, workspace_id=made.workspace_id)
@@ -591,12 +602,12 @@ class Quotas(_QuotaAccess):
 
     def recompute(self, id: uuid.UUID, data: QuotaRecomputeIn) -> QuotaRecomputeOut:
         """Count the quota's active bookings again with today's calendars (M2 spec §6.2) and, per group, today's
-        members (M8 spec §14.9): those of `subject` (all if None) that end after `from`, replacing their rows dated
-        `from` or later (all if None). The answer counts the subject's bookings, or for a group those it may be in, so
-        naming one the user may not see is 403 (M3 spec §4.5)."""
+        members (M8 spec §14.9), on the days their type counts: those of `subject` (all if None) that end after `from`,
+        replacing their rows dated `from` or later (all if None). The answer counts the subject's bookings, or for a
+        group those it may be in, so naming one the user may not see is 403 (M3 spec §4.5)."""
 
         def whom(s: OSSession, quota: Quota) -> Counted:
-            ids = map(uuid.UUID, quota.booking_type_ids)
+            ids = map(uuid.UUID, quota.counted_type_ids)
             return counted_people.of_bookings(
                 s, quota.workspace_id, ids, ending_after=self._first_moment(s, quota, data)
             )
@@ -610,7 +621,7 @@ class Quotas(_QuotaAccess):
                 subject, issues = _subject(s, quota, data.subject, ("subject",))
                 raise_issues(issues)
                 self._require_subject(s, quota, subject)
-            ids = _bookings_of(quota, quota.booking_type_ids)
+            ids = counted_bookings(quota, zone(get_or_404(s, Workspace, quota.workspace_id).time_zone))
             if (first := self._first_moment(s, quota, data)) is not None:
                 ids = ids.where(Booking.end_at > first)
             if subject is not None and quota.per == "resource":
@@ -1012,5 +1023,5 @@ def subject_facts(s: OSSession, quota: Quota, subject: str) -> dict[str, Any]:
     }
 
 
-_NOT_COPIED = frozenset({"id", "tenant_id", "external_id", "prototype", "created_at", "updated_at"})
-"""A quota copy's own columns (M10 spec §3.6); it takes every other from the prototype."""
+_NOT_COPIED = frozenset({"id", "tenant_id", "external_id", "prototype", "counted_days", "created_at", "updated_at"})
+"""A quota copy's own columns (M10 spec §3.6); it takes every other from the prototype. It counts its type always."""

@@ -2,6 +2,7 @@
 function is compared with the same thing done to a set of days."""
 
 from datetime import date, timedelta
+from itertools import pairwise
 
 import pytest
 from hypothesis import given
@@ -37,7 +38,7 @@ def test_spans_are_in_order_and_apart(changes: list[tuple[bool, date]]) -> None:
     spans, _ = after(changes)
     for first, last in spans:
         assert first is None or last is None or first <= last
-    for (_, last), (first, _) in zip(spans, spans[1:], strict=False):
+    for (_, last), (first, _) in pairwise(spans):
         assert last is not None and first is not None
         assert first > last + timedelta(days=1)
 

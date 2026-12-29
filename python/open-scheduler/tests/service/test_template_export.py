@@ -121,7 +121,8 @@ def build_office(s: SchedulerSession) -> Office:
             period="month",
             allowance=Decimal(10),
             external_id="hours",
-        )
+        ),
+        counts_from=date(2026, 6, 1),  # a day of this workspace's past: no template takes it along
     )
     s.quota_allowances.create(
         quota.id, QuotaAllowanceIn(subject=str(room_a.id), amount=Decimal(20), valid_from=date(2027, 1, 1))

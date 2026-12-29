@@ -3327,6 +3327,47 @@
         "title": "ConcurrentRuleIn",
         "description": "At most `max` resources of a scope busy at once with bookings of the counted types (M8 spec §2.4): `workspace`,\n`group` (the resource's group in the tree: its parent's subtree; at the top level, the top-level resources), or a\nfield (`{\"field\": key}`). `booking_type_ids`: the types counted (empty: this type); checked on this type's\nbookings, for the time a change adds. A rejecting one serializes the workspace's booking writes."
       },
+      "CountedDaysOut": {
+        "properties": {
+          "booking_type_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Booking Type Id"
+          },
+          "counts_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counts From"
+          },
+          "counts_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counts Until"
+          }
+        },
+        "type": "object",
+        "required": [
+          "booking_type_id",
+          "counts_from",
+          "counts_until"
+        ],
+        "title": "CountedDaysOut",
+        "description": "Days on which a quota counts a booking type: from `counts_from` to `counts_until`, both included (null: no\nbound). A type that left and came back has more than one."
+      },
       "CurrentUserOut": {
         "properties": {
           "id": {
@@ -7485,6 +7526,14 @@
             },
             "type": "array",
             "title": "Booking Type Ids"
+          },
+          "counted_days": {
+            "items": {
+              "$ref": "#/components/schemas/CountedDaysOut"
+            },
+            "type": "array",
+            "title": "Counted Days",
+            "description": "The days a booking type counts on, where that isn't always: it joined or left the quota as of a day. Also those of a type that is no longer in `booking_type_ids`, for the days it counted on. Read-only."
           },
           "unit": {
             "type": "string",

@@ -11,20 +11,27 @@ from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from .calendars import Calendar, HolidayLookup, valued_working_time
-from .counted_days import ALWAYS, holds
+from .counted_days import ALWAYS, holds, overlap
 from .holidays import holiday_names
 from .intervals import Interval, intersect, normalize, subtract
 from .localtime import MINUTES_PER_DAY, at, local_date
 from .quotas import QUANTUM, QuotaPer, QuotaSpec, QuotaUnit
 from .types import BookingSpec
 
-__all__ = ["WorkingTimeUse", "booking_usage", "working_time_used"]
+__all__ = ["WorkingTimeUse", "booking_usage", "may_use", "working_time_used"]
 
 _DAY = timedelta(days=1)
 _INSTANT = timedelta(microseconds=1)
 _HOUR = Decimal(3_600_000_000)  # microseconds
 _NOON = MINUTES_PER_DAY // 2
 ValuedPiece = tuple[datetime, datetime, Decimal]
+
+
+def may_use(quota: QuotaSpec, booking: BookingSpec) -> bool:
+    """Whether the booking may use anything of the quota, told without its people's groups, calendars or zone: it's
+    active and lies on a day its type counts, give or take the day a zone can make."""
+    days = quota.days_of(booking.booking_type_id)
+    return booking.active and overlap(days, (booking.start.date() - _DAY, booking.end.date() + _DAY))
 
 
 def booking_usage(
@@ -52,9 +59,9 @@ def booking_usage(
     whole), and the user's, a group's or the workspace's usage adds up each resource's share instead of counting the
     time once.
     """
-    counts_on = quota.days_of(booking.booking_type_id)
-    if not booking.active or not counts_on:
+    if not may_use(quota, booking):
         return {}
+    counts_on = quota.days_of(booking.booking_type_id)
     resources = list(dict.fromkeys(allocation.resource_id for allocation in booking.allocations))
     counted: dict[str, list[Calendar | None]]
     match quota.per:

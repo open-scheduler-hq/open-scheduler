@@ -3262,6 +3262,22 @@ export interface components {
             resource_ids?: string[];
         };
         /**
+         * CountedDaysOut
+         * @description Days on which a quota counts a booking type: from `counts_from` to `counts_until`, both included (null: no
+         *     bound). A type that left and came back has more than one.
+         */
+        CountedDaysOut: {
+            /**
+             * Booking Type Id
+             * Format: uuid
+             */
+            booking_type_id: string;
+            /** Counts From */
+            counts_from: string | null;
+            /** Counts Until */
+            counts_until: string | null;
+        };
+        /**
          * CurrentUserOut
          * @description The calling user, as the host's `get_current_user` gives them.
          */
@@ -4990,6 +5006,11 @@ export interface components {
             name: string;
             /** Booking Type Ids */
             booking_type_ids: string[];
+            /**
+             * Counted Days
+             * @description The days a booking type counts on, where that isn't always: it joined or left the quota as of a day. Also those of a type that is no longer in `booking_type_ids`, for the days it counted on. Read-only.
+             */
+            counted_days?: components["schemas"]["CountedDaysOut"][];
             /**
              * Unit
              * @enum {string}

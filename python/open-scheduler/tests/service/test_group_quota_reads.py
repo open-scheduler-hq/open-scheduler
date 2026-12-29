@@ -20,6 +20,7 @@ from open_scheduler.schemas import (
     QuotaAllowanceIn,
     QuotaGrantIn,
     QuotaOut,
+    QuotaPatch,
 )
 from open_scheduler.service import SchedulerSession, quota_usage
 from open_scheduler.storage import Database
@@ -59,17 +60,27 @@ def reads(db: Database) -> Generator[list[str]]:
         event.remove(db.engine, "before_cursor_execute", record)
 
 
-def booking(bench: Bench, who: str, day: int, hours: int) -> BookingIn:
-    resources = [alloc(bench.scope, 1)]
+def booking(bench: Bench, who: str, day: int, hours: int, *, other: bool = False) -> BookingIn:
     return BookingIn(
-        booking_type_id=bench.use.id, start=at(8, day), end=at(8 + hours, day), resources=resources, booked_for=who
+        booking_type_id=(bench.other if other else bench.use).id,
+        start=at(8, day),
+        end=at(8 + hours, day),
+        resources=[alloc(bench.scope, 1)],
+        booked_for=who,
     )
 
 
 def busy_years(s: SchedulerSession, bench: Bench, quota: QuotaOut, dice: random.Random) -> None:
-    """Bookings over more than two years, and what changes a balance besides them."""
-    for _ in range(45):
-        s.bookings.create(booking(bench, dice.choice(WHO), dice.randrange(-400, 400), dice.randrange(1, 9)))
+    """Bookings of two types over more than two years, one of which left the quota as of a day and came back on another,
+    and what changes a balance besides them."""
+    for number in range(45):
+        day, hours = dice.randrange(-400, 400), dice.randrange(1, 9)
+        s.bookings.create(booking(bench, dice.choice(WHO), day, hours, other=number % 3 == 0))
+    first, use = DAY + timedelta(days=dice.randrange(-300, 0)), [bench.use.id]
+    s.quotas.update(quota.id, QuotaPatch(booking_type_ids=[*use, bench.other.id]))
+    s.quotas.update(quota.id, QuotaPatch(booking_type_ids=use), counts_from=first)
+    back = first + timedelta(days=dice.randrange(1, 300))
+    s.quotas.update(quota.id, QuotaPatch(booking_type_ids=[*use, bench.other.id]), counts_from=back)
     for group in quota.group_ids:
         for _ in range(3):
             first = DAY + timedelta(days=dice.randrange(-400, 400))
@@ -104,7 +115,10 @@ def test_what_it_reads_answers_like_everything(
         for first in over[period]:
             s.quotas.carry_over(quota.id, CarryOverRunIn(period=first, force=True))
     days = [DAY + timedelta(days=dice.randrange(-420, 420)) for _ in range(12)]
-    tries = [booking(bench, dice.choice(WHO), dice.randrange(-400, 400), dice.randrange(1, 9)) for _ in range(12)]
+    tries = [
+        booking(bench, dice.choice(WHO), dice.randrange(-400, 400), dice.randrange(1, 9), other=number % 2 == 0)
+        for number in range(12)
+    ]
     stored = s.bookings.create(booking(bench, "ben", 3, 5))
     moves = [BookingPatch(start=at(8, day), end=at(12, day)) for day in (4, 40, -300)]
     rule = f"FREQ=WEEKLY;INTERVAL={dice.randrange(1, 20)};COUNT=8"  # up to 2.5 years on: the ledger reads again

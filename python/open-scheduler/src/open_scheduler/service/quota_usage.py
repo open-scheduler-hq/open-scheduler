@@ -3,7 +3,8 @@
 `Usage` maps quota id → subject → local date → amount. A booking's rows are written when it's created and rewritten
 when its times, resources, type or status change, with the calendars of that moment, and for a quota per group with
 its person's groups of that moment (M8 spec §14.9); declining, cancelling or deleting it drops them. A quota's rows are
-rewritten when its types or groups change, and on `recompute`.
+rewritten when its types or groups change, and on `recompute`. A type that joined or left the quota as of a day has rows
+only on the days it counts (`Quota.counted_days`): `booking_usage` sees to it, for all of these.
 
 Locks: a booking write locks the quotas it touches after the booking's row and before the resources'
 (`lock_booking_quotas`); quota, grant and allowance writes lock their quota's row. So everything that reads or writes
@@ -22,12 +23,13 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import ColumnElement, Select, case, delete, func, select
+from sqlalchemy import ColumnElement, Select, and_, case, delete, false, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from ..engine import ACTIVE_STATUSES, Allocation, Blocks, BookingSpec, BookingStatus, OnConflict
 from ..engine.calendars import Calendar
-from ..engine.localtime import zone
+from ..engine.counted_days import Span
+from ..engine.localtime import at, zone
 from ..engine.prorate import Employment, ProRate
 from ..engine.quotas import (
     AllowanceSpec,
@@ -53,7 +55,7 @@ from ..storage.models import Booking, BookingType, Quota, QuotaAllowance, QuotaG
 from ..storage.tenant import OSSession
 from .calendars import resolved_calendars, resource_calendar_id
 from .context import Context
-from .convert import carry_over_in
+from .convert import carry_over_in, counted_days_in
 from .person_groups import PersonGroups, counted_groups
 
 __all__ = [
@@ -61,6 +63,7 @@ __all__ = [
     "Usage",
     "add_usage",
     "allowance_specs",
+    "counted_bookings",
     "drop_usage",
     "employments",
     "grant_specs",
@@ -80,15 +83,17 @@ __all__ = [
 Usage = dict[str, dict[str, dict[date, Decimal]]]
 
 _BATCH = 500  # ids per IN list
+_DAY = timedelta(days=1)
 _NO_SYNC = {"synchronize_session": False}
 
 
 def quotas_of(s: OSSession, workspace_id: uuid.UUID, type_ids: Iterable[uuid.UUID]) -> list[Quota]:
-    """The workspace's quotas that count any of `type_ids`, in id order; never a prototype quota."""
+    """The workspace's quotas that count any of `type_ids`, on some days at least, in id order; never a prototype
+    quota."""
     wanted = {str(id) for id in type_ids}
     rows = s.scalars(select(Quota).where(Quota.workspace_id == workspace_id).order_by(Quota.id))
     # A prototype quota counts nothing (M10 spec §3.6).
-    return [quota for quota in rows if not quota.prototype and wanted.intersection(quota.booking_type_ids)]
+    return [quota for quota in rows if not quota.prototype and wanted.intersection(quota.counted_type_ids)]
 
 
 def lock_booking_quotas(
@@ -133,7 +138,26 @@ def quota_spec(quota: Quota) -> QuotaSpec:
         carry_over=None if carry is None else CarryOver(carry.max, carry.expires_after),
         balances="own" if quota.balances == "own" else "everyone",
         group_ids=frozenset(quota.group_ids),
+        counted_days=counted_days_in(quota.counted_days),
     )
+
+
+def counted_bookings(quota: Quota, tz: ZoneInfo, type_ids: Iterable[str] | None = None) -> Select[uuid.UUID]:
+    """The ids of the bookings of `type_ids` (None: of every type the quota counts on some day) in its workspace that
+    lie on a day their type counts."""
+    spec = quota_spec(quota)
+    counted: list[ColumnElement[bool]] = [
+        and_(Booking.booking_type_id == uuid.UUID(id), *_within(span, tz))
+        for id in (quota.counted_type_ids if type_ids is None else sorted(type_ids))
+        for span in spec.days_of(id)
+    ]
+    return select(Booking.id).where(Booking.workspace_id == quota.workspace_id, or_(false(), *counted))
+
+
+def _within(days: Span, tz: ZoneInfo) -> list[ColumnElement[bool]]:
+    first, last = days
+    after = [] if first is None else [Booking.end_at > at(first, 0, tz)]
+    return [*after, *([] if last is None else [Booking.start_at < at(last + _DAY, 0, tz)])]
 
 
 def usage_of(
