@@ -78,6 +78,11 @@ export class ViewPlugins {
     return this.#registry;
   }
 
+  /** Whether the server has the plugin `name`, as it said last. */
+  serves(name: string): boolean {
+    return this.#server.names.has(name);
+  }
+
   /** Another registry: on a page, its contributions show at once. */
   setRegistry(registry: Registry, connected: boolean): void {
     if (registry === this.#registry) return;

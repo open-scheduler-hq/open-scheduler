@@ -2,10 +2,11 @@
 /** @open-scheduler/react/calendar: `<Calendar>`, on Bryntum Calendar Community (an optional peer dependency). */
 import type { CalendarView, OsCalendarEventMap } from '@open-scheduler/elements/calendar';
 import { component } from './component.js';
-import type { CommonProps, EventProps, ViewAttributes, ViewProperties } from './types.js';
+import type { CommonProps, EventProps, MoveAttributes, ViewAttributes, ViewProperties } from './types.js';
 
 export type CalendarProps = CommonProps &
   ViewAttributes &
+  MoveAttributes &
   ViewProperties &
   EventProps<OsCalendarEventMap> & {
     view?: CalendarView;

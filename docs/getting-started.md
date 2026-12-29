@@ -1292,6 +1292,11 @@ Calendar. The standalone bundle holds all four, with one copy of Bryntum.
 | `utilization` | a strip at the bottom of each row with the share of its capacity that's booked (section 16); present turns it on, unless it's `false` or `off`; `left` writes the units left ("3 of 5"); `none` keeps it off and leaves the toolbar's "Utilization" out, for a page where capacity means nothing, such as a leave calendar | the workspace's `views.utilization`, else off |
 | `resources` | the ids of the resources whose rows show, comma-separated, under the groups that hold them; the reader's own filter works among them. An empty value names none and shows them all: a page with no resource to show leaves the element out | all of the workspace's |
 | `open-resources` | a resource's name in the first column can be pressed, which tells the page (`os-open-resource`); present turns it on, unless it's `false` or `off` | off |
+| `confirm-moves` | a dragged booking, or one whose edge was pulled, moves only after a question over the element: whose it is, of what, its times before and after, and who will be told; Enter is a yes, Escape puts the bar back. Present turns it on, unless it's `false` or `off` | off |
+| `deletable` | the booking menu's Delete, for those who may; it asks first and names the booking. `false` or `off` leaves it out, e.g. where bookings are to be cancelled, which keeps them in the history; the booking form has a Delete of its own | on |
+
+"Who will be told" are the people the built-in `notices` plugin tells of such a change, but the reader: the element
+names them only while the server has that plugin on.
 
 The element calls the API with the browser's cookies, so your hooks see the user's own session. It never puts tokens
 in URLs or in `localStorage`. It's 600 px high unless your CSS says otherwise, e.g. `os-timeline { height: 80vh; }`.
@@ -3354,6 +3359,8 @@ they want to book:
 | `time-zone` | as on `<os-timeline>` | the workspace's |
 | `controls` | the toolbar's navigation, resource picker and filter; `false` or `off` hides them | on |
 | `live` | follow the workspace's changes as they happen; `false` or `off` turns it off | on |
+| `confirm-moves` | as on `<os-timeline>`: a dragged or resized entry moves only after a question | off |
+| `deletable` | as on `<os-timeline>`, and the Delete key with it | on |
 
 - **What shows:** each booking once, however many of the picked resources it has, in its type's colour, and a
   private block with its label. With exactly one resource picked, its busy blocks and other workspaces' bookings on it

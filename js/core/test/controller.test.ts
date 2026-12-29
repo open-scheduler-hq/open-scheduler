@@ -482,6 +482,31 @@ describe('TimelineController in a display zone', () => {
   });
 });
 
+describe('TimelineController’s moved times', () => {
+  it('are those a move sends, the untouched end as it is; none for a booking it doesn’t hold', async () => {
+    const data = timeline();
+    data.workspace.time_zone = 'Europe/Berlin';
+    data.booking_types = data.booking_types.map((type) => ({
+      ...type,
+      granularity: 'minute' as const,
+      minute_step: 30,
+    }));
+    data.bookings = [booking({ start: '2026-12-14T08:00:00Z', end: '2026-12-14T10:00:00Z' })];
+    const server = fakeFetch(async () => jsonResponse(data));
+    const client = createApiClient({ baseUrl: 'https://example.test/scheduler/', fetch: server.fetch });
+    const controller = new TimelineController({ client, workspaceId: WS, timeZone: 'Europe/Berlin' });
+    await controller.load(new Date(2026, 11, 14), new Date(2026, 11, 15));
+    const iso = (times?: { start: Date; end: Date }) => times && [times.start.toISOString(), times.end.toISOString()];
+    const both = { start: new Date(2026, 11, 14, 9, 40), end: new Date(2026, 11, 14, 11, 40) };
+    expect(iso(controller.movedTimes(B1, both))).toEqual(['2026-12-14T08:30:00.000Z', '2026-12-14T10:30:00.000Z']);
+    expect(iso(controller.movedTimes(B1, { end: new Date(2026, 11, 14, 12) }))).toEqual([
+      '2026-12-14T08:00:00.000Z',
+      '2026-12-14T11:00:00.000Z',
+    ]);
+    expect(controller.movedTimes('b-elsewhere', both)).toBeUndefined();
+  });
+});
+
 describe('TimelineController’s end of a dragged booking', () => {
   async function dragged(start: string, end: string, timeZone = 'Europe/Berlin') {
     const data = timeline();

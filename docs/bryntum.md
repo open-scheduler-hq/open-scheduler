@@ -587,8 +587,8 @@ What we use of Calendar Community, and what building the two elements found beyo
   booking menu (the timeline's), or returns `false` for no menu. `scheduleMenu` is off.
 - **Keys:** Calendar's own `keyMap` has Enter, Escape, `p`, `n`, `t`, `g` and the mode keys, but its views also have
   the Scheduler's `EventNavigation`: **Delete and Backspace on an entry remove it from the store** (`enableDeleteKey`
-  is on). They fire `beforeEventDelete` with `context.finalize`, as on the timeline, so the session asks the server
-  and the entry goes only when it agrees. Enter on an entry opens our form, through `eventKeyDown`.
+  is on). They fire `beforeEventDelete` with `context.finalize`, as on the timeline, so the user is asked, then the
+  server, and the entry goes only when both agree. Enter on an entry opens our form, through `eventKeyDown`.
 - **Edits:** `features.drag.creatable` follows whether the user may book. `beforeDragMoveEnd` and
   `beforeDragResizeEnd` return the server's answer as a promise; `beforeDragCreateEnd` returns one that the form
   settles; `beforeAutoCreate` is vetoed for a double click, which opens our form instead.

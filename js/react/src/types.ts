@@ -55,6 +55,14 @@ export interface ViewAttributes {
   controls?: Flag;
 }
 
+/** The attributes of the views a booking is dragged on: the timeline and the calendar. */
+export interface MoveAttributes {
+  /** Whether a dragged booking, or one whose edge was pulled, moves only once the reader said yes; default: no. */
+  confirmMoves?: Flag;
+  /** Whether a booking can be deleted from the view, by its menu or a key; default: yes. */
+  deletable?: Flag;
+}
+
 /** The properties every view has. */
 export interface ViewProperties {
   registry?: Registry | null;
@@ -64,6 +72,7 @@ export interface ViewProperties {
 
 export type TimelineProps = CommonProps &
   ViewAttributes &
+  MoveAttributes &
   ViewProperties &
   EventProps<OsTimelineEventMap> & {
     view?: View;

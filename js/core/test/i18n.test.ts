@@ -240,6 +240,13 @@ const UI = [
   'ui.approve_title',
   'ui.decline_title',
   'ui.cancel_title',
+  'ui.delete_when',
+  'ui.move_booking',
+  'ui.move_title',
+  'ui.move_before',
+  'ui.move_after',
+  'ui.told',
+  'ui.told_many',
   'ui.bookings_count',
   'ui.toolbar',
   'ui.toolbar.more',
@@ -501,6 +508,9 @@ const SAMPLE_PARAMS = {
   take: 1,
   off: 4,
   holidays: 'Ascension Day',
+  people: ['Alice'],
+  place: ['Room 1'],
+  hasPlace: 'yes',
 };
 
 describe('labels', () => {

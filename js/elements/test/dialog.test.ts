@@ -55,6 +55,18 @@ describe('openDialog', () => {
     expect(dialog().querySelector('.os-dialog-body ul')).toBe(list);
   });
 
+  it('starts on the button that asks for it, which Enter then presses; else on the first', () => {
+    void openDialog(root, {
+      title: 'T',
+      actions: [
+        { id: 'cancel', text: 'Cancel' },
+        { id: 'move', text: 'Move', primary: true, focused: true },
+      ],
+    });
+    const marked = [...dialog().querySelectorAll('button')].map((button) => button.autofocus);
+    expect(marked).toEqual([false, true]);
+  });
+
   it('answers the id of the action clicked, and goes', async () => {
     const answer = openDialog(root, {
       title: 'T',

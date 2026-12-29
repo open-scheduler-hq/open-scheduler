@@ -22,6 +22,7 @@ import type {
   OtherWorkspace,
   PrivateBooking,
   Problem,
+  Resource,
   Series,
   SeriesAction,
   SeriesInput,
@@ -250,7 +251,7 @@ export class TimelineController {
   /** The names of people the reads gave (M5 spec §12.5), by id: the last load's, and the lists' since. */
   #users = new Map<string, User>();
   /** The resources of the workspace's tree, from the last load. */
-  #tree = new Set<string>();
+  #tree = new Map<string, Resource>();
   /** The UTC window of the last load, in milliseconds; after `takeList`, all of time. */
   #loaded: readonly [number, number] | undefined;
   /** The loaded timeline's `last_seq`, then the seq of each change applied. */
@@ -384,7 +385,7 @@ export class TimelineController {
         { booking, type: types.get(booking.booking_type_id), workspace: workspaces.get(booking.workspace_id) },
       ]),
     );
-    this.#tree = new Set(timeline.resources.map((resource) => resource.id));
+    this.#tree = new Map(timeline.resources.map((resource) => [resource.id, resource]));
     this.#users = new Map((timeline.users ?? []).map((user) => [user.id, user]));
     this.#loaded = [start.getTime(), end.getTime()];
     this.#lastSeq = timeline.last_seq;
@@ -628,6 +629,11 @@ export class TimelineController {
     return [...this.#bookings.values()];
   }
 
+  /** A resource of the workspace's tree, as the last load gave it. */
+  resource(id: string): Resource | undefined {
+    return this.#tree.get(id);
+  }
+
   /** The last version of a booking this controller has seen. */
   known(id: string): Booking | undefined {
     return this.#bookings.get(id);
@@ -719,6 +725,13 @@ export class TimelineController {
     const to = this.#utc(start, known.start).getTime();
     const moved = movedByClock(end, from, to, zone);
     return this.toDisplay(new Date(moved > to ? moved : to + end - from));
+  }
+
+  /** The booking's times (UTC) once `move` has sent `change`; undefined for a booking that isn't loaded. */
+  movedTimes(id: string, change: MoveChange): { start: Date; end: Date } | undefined {
+    const known = this.#bookings.get(id);
+    if (!known) return undefined;
+    return { start: new Date(known.start), end: new Date(known.end), ...this.#movedTimes(known, change) };
   }
 
   #movedTimes(known: Booking | undefined, change: MoveChange): { start?: Date; end?: Date } {

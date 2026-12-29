@@ -1,5 +1,5 @@
 /** The attributes of `<os-calendar>` (M5 spec §11), read into typed options with the documented defaults. */
-import { parseIds, parseLocale, readDay } from './options';
+import { parseIds, parseLocale, present, readDay } from './options';
 import { parseTheme, type Theme } from './theme';
 
 /** Bryntum Calendar Community's modes the calendar offers (spec §11.1). */
@@ -29,6 +29,10 @@ export interface CalendarOptions {
   controls: boolean;
   /** The resources whose bookings show (Decision 4), in the attribute's order without repeats; none: all of them. */
   resources: string[];
+  /** Whether a dragged booking, or one whose edge was pulled, moves only after a question: off unless present. */
+  confirmMoves: boolean;
+  /** Whether a booking can be deleted here, by its menu or the Delete key: on unless `false` or `off`. */
+  deletable: boolean;
 }
 
 export const CALENDAR_ATTRIBUTES = [
@@ -43,6 +47,8 @@ export const CALENDAR_ATTRIBUTES = [
   'live',
   'controls',
   'resources',
+  'confirm-moves',
+  'deletable',
 ] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
@@ -73,6 +79,8 @@ export function readCalendarOptions(
       live: !off('live'),
       controls: !off('controls'),
       resources: parseIds(read('resources')),
+      confirmMoves: present(read('confirm-moves')),
+      deletable: !off('deletable'),
     },
   };
 }

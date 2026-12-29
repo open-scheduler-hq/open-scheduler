@@ -139,8 +139,10 @@ export interface DialogAction {
   readonly id: string;
   /** The button's text, already in the user's language (e.g. from `ctx.t`). */
   readonly text: string;
-  /** The form's submit button, which Enter presses. */
+  /** The form's submit button, which Enter in a field presses. */
   readonly primary?: boolean;
+  /** Has the focus when the dialog opens, so that Enter presses it; without one, the first field or button has. */
+  readonly focused?: boolean;
 }
 
 export interface DialogOptions {

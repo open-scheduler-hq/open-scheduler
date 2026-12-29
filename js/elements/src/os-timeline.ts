@@ -77,6 +77,7 @@ import {
   type LoadKind,
   leftApplies,
   localProblem,
+  type MoveChange,
   networkProblem,
   type OverdueTail,
   openTypes,
@@ -170,6 +171,7 @@ import { bookingTooltip, dayBased, recordWaiting, tipRecord } from './views/book
 import { putRows, type RowStores, removeRows } from './views/bryntum-rows';
 import { type Drawn, FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
+import { askDelete, askMove, type QuestionsHost } from './views/questions';
 import { principalNames, resourcePicture, resourceTooltipHtml } from './views/resource-tooltip';
 import { type PluginsHost, ViewPlugins } from './views/view-plugins';
 import { followViews } from './views-follow';
@@ -1211,6 +1213,8 @@ export class OsTimeline extends HTMLElement {
       const item = items[id];
       if (typeof item === 'object' && item !== null && !allowed.includes(action)) item.hidden = true;
     }
+    const { deleteEvent } = items;
+    if (typeof deleteEvent === 'object' && deleteEvent !== null && !this.#options?.deletable) deleteEvent.hidden = true;
     return true;
   };
 
@@ -2073,17 +2077,25 @@ export class OsTimeline extends HTMLElement {
     const from = context.resourceRecord?.id;
     const to = context.newResource?.id;
     const swap = from !== undefined && to !== undefined && from !== to;
-    void this.#session.edit(
-      (controller) =>
-        controller.move(String(record.id), {
-          start: context.startDate,
-          end: controller.draggedEnd(String(record.id), context.startDate) ?? context.endDate,
-          ...(swap ? { fromResourceId: String(from), toResourceId: String(to) } : {}),
-        }),
-      (ok) => context.finalize(ok),
-      { held: String(record.id) },
-    );
+    this.#sendMove(context, String(record.id), {
+      start: context.startDate,
+      end: this.#controller?.draggedEnd(String(record.id), context.startDate) ?? context.endDate,
+      ...(swap ? { fromResourceId: String(from), toResourceId: String(to) } : {}),
+    });
   };
+
+  /** Sends a drag or a resize; with `confirm-moves` once the user says yes, else the bar goes back. */
+  #sendMove(context: FinalizeContext, id: string, change: MoveChange): void {
+    void this.#session.edit(
+      (controller) => controller.move(id, change),
+      (ok) => context.finalize(ok),
+      { held: id, ...(this.#options?.confirmMoves ? { ask: () => askMove(this.#questions(), id, change) } : {}) },
+    );
+  }
+
+  #questions(): QuestionsHost {
+    return { root: this.#root, controller: this.#controller, plugins: this.#plugins };
+  }
 
   /**
    * Bryntum refuses a drop on a resource the booking already has by itself (it never assigns one event twice to a
@@ -2109,12 +2121,7 @@ export class OsTimeline extends HTMLElement {
 
   #onResize = ({ context }: { context: FinalizeContext }): void => {
     context.async = true;
-    const id = String(context.eventRecord.id);
-    void this.#session.edit(
-      (controller) => controller.move(id, { start: context.startDate, end: context.endDate }),
-      (ok) => context.finalize(ok),
-      { held: id },
-    );
+    this.#sendMove(context, String(context.eventRecord.id), { start: context.startDate, end: context.endDate });
   };
 
   /** Drawing a booking only opens the form (M5 spec §6); saving it there creates the booking. */
@@ -2223,12 +2230,15 @@ export class OsTimeline extends HTMLElement {
     return controller?.workspaceZone !== undefined && controller.zone === controller.workspaceZone;
   }
 
+  /** The menu's Delete: Bryntum's own, which takes the bar off only when the user and the server say yes. */
   #onDelete = ({ eventRecords, context }: { eventRecords: EventModel[]; context: DeleteContext }): boolean => {
     const [record] = eventRecords;
     if (eventRecords.length !== 1 || !record || isInertRecord(record)) return false;
     if (record.isCreating) return true; // still being drawn: not on the server yet
     if (!this.#controller) return false;
-    void this.#session.remove(String(record.id), (ok) => context.finalize(ok));
+    const id = String(record.id);
+    const ask = () => askDelete(this.#questions(), id);
+    void this.#session.remove(id, (ok) => context.finalize(ok), ask);
     return false;
   };
 

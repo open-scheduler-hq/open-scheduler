@@ -89,6 +89,7 @@ import { isTap, watchTaps } from './touch';
 import { bookingMenuEntries, keepMenuPoint, putMenuEntries } from './views/booking-menu';
 import { FormSheet, type SheetHost } from './views/form-sheet';
 import { ViewMessages } from './views/messages';
+import { askDelete, type QuestionsHost } from './views/questions';
 import { type PluginsHost, ViewPlugins } from './views/view-plugins';
 
 /** Live changes that ask for it read the list again, at most once a second (M3 spec §6.6). */
@@ -1013,7 +1014,7 @@ export class OsList extends HTMLElement {
       {
         edit: () => this.#openRecord(record),
         status: (action) => void this.#changeStatus(action, id),
-        remove: () => void this.#session.remove(id),
+        remove: () => void this.#session.remove(id, undefined, () => askDelete(this.#questions(), id)),
         plugins: this.#plugins.menuItems(() => this.#bookingContext(record)),
       },
     );
@@ -1021,6 +1022,10 @@ export class OsList extends HTMLElement {
     putMenuEntries(items, entries);
     return true;
   };
+
+  #questions(): QuestionsHost {
+    return { root: this.#root, controller: this.#controller, plugins: this.#plugins };
+  }
 
   /** A row whose menu is open keeps what the user sees until the menu closes (spec §12.3). */
   #holdForMenu(record: Model, menu: Menu): void {

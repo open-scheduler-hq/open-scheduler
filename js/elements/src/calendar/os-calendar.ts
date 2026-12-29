@@ -96,6 +96,7 @@ import { bookingTooltip, dayBased, recordWaiting, tipRecord } from '../views/boo
 import { putRows, type RowStores, removeRows } from '../views/bryntum-rows';
 import { FormSheet, type SheetHost } from '../views/form-sheet';
 import { ViewMessages } from '../views/messages';
+import { askDelete, askMove, type QuestionsHost } from '../views/questions';
 import { type PluginsHost, ViewPlugins } from '../views/view-plugins';
 import { agendaTime } from './agenda';
 import { isAllDay } from './all-day';
@@ -827,7 +828,7 @@ export class OsCalendar extends HTMLElement {
       {
         edit: () => this.#openBooking(eventRecord),
         status: (action) => void this.#changeStatus(action, id),
-        remove: () => void this.#session.remove(id),
+        ...(this.#options?.deletable ? { remove: () => void this.#remove(id) } : {}),
         plugins: this.#plugins.menuItems(() => this.#bookingContext(eventRecord)),
       },
     );
@@ -1293,7 +1294,8 @@ export class OsCalendar extends HTMLElement {
 
   /**
    * A drop or a resize: the entry stays where the user left it until the server answers (Calendar awaits the promise);
-   * it keeps the change when the server agrees, and the server's version (its times on the type's grid) then shows.
+   * it keeps the change when the server agrees, and the server's version (its times on the type's grid) then shows. With
+   * `confirm-moves` the user is asked before the server is.
    */
   #onDragEnd = ({ eventRecord, newStartDate, newEndDate }: DragInfo): Promise<boolean> => {
     const id = String(eventRecord.id);
@@ -1301,11 +1303,12 @@ export class OsCalendar extends HTMLElement {
       this.#releaseDrag();
       return Promise.resolve(false);
     }
+    const change = { start: newStartDate, end: newEndDate };
     const answer = new Promise<boolean>((resolve) => {
       void this.#session.edit(
-        (controller) => controller.move(id, { start: newStartDate, end: newEndDate }),
+        (controller) => controller.move(id, change),
         (ok) => resolve(ok),
-        { held: id },
+        { held: id, ...(this.#options?.confirmMoves ? { ask: () => askMove(this.#questions(), id, change) } : {}) },
       );
     });
     this.#releaseDrag(); // the edit holds the booking now
@@ -1406,16 +1409,25 @@ export class OsCalendar extends HTMLElement {
   };
 
   /**
-   * Delete or Backspace on an entry: Bryntum would take it out of the store at once. The session asks the server, and
-   * the entry goes only when it agrees; other entries can't be deleted.
+   * Delete or Backspace on an entry: Bryntum would take it out of the store at once. The user is asked, then the server,
+   * and the entry goes only when both agree; other entries can't be deleted, nor any with `deletable="off"`.
    */
   #onDelete = ({ eventRecords, context }: { eventRecords: EventModel[]; context: DeleteContext }): boolean => {
     const [record] = eventRecords;
-    if (eventRecords.length !== 1 || !record || isInertRecord(record)) return false;
+    if (eventRecords.length !== 1 || !record || isInertRecord(record) || !this.#options?.deletable) return false;
     if (!this.#controller?.known(String(record.id))) return false;
-    void this.#session.remove(String(record.id), (ok) => context.finalize(ok));
+    void this.#remove(String(record.id), (ok) => context.finalize(ok));
     return false;
   };
+
+  /** Deletes a booking once the user says yes. */
+  #remove(id: string, finalize?: (ok: boolean) => void): Promise<void> {
+    return this.#session.remove(id, finalize, () => askDelete(this.#questions(), id));
+  }
+
+  #questions(): QuestionsHost {
+    return { root: this.#root, controller: this.#controller, plugins: this.#plugins };
+  }
 
   /** One click of a mouse on a booking: the page is told, the element itself does nothing. */
   #clicked(record: EventModel): void {

@@ -24,6 +24,8 @@ describe('readCalendarOptions (M5 spec §11)', () => {
         live: true,
         controls: true,
         resources: [],
+        confirmMoves: false,
+        deletable: true,
       },
     });
   });
@@ -48,6 +50,8 @@ describe('readCalendarOptions (M5 spec §11)', () => {
       live: 'off',
       controls: 'false',
       resources: ' r1, r2 ,,r1 ',
+      'confirm-moves': '',
+      deletable: 'off',
     };
     expect(readCalendarOptions(reader(attributes), TODAY)).toEqual({
       options: {
@@ -63,6 +67,8 @@ describe('readCalendarOptions (M5 spec §11)', () => {
         live: false,
         controls: false,
         resources: ['r1', 'r2'],
+        confirmMoves: true,
+        deletable: false,
       },
     });
   });
@@ -95,9 +101,11 @@ describe('readCalendarOptions (M5 spec §11)', () => {
   it('observes every attribute it reads', () => {
     expect([...CALENDAR_ATTRIBUTES].sort()).toEqual([
       'api-base',
+      'confirm-moves',
       'controls',
       'credentials',
       'date',
+      'deletable',
       'live',
       'locale',
       'resources',

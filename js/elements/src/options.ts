@@ -44,6 +44,10 @@ export interface TimelineOptions {
   resources: string[];
   /** Whether a resource's name is one to press, which tells the page (`os-open-resource`): off unless present. */
   openResources: boolean;
+  /** Whether a dragged booking, or one whose edge was pulled, moves only after a question: off unless present. */
+  confirmMoves: boolean;
+  /** Whether a booking's menu offers Delete, to who may: on unless `false` or `off`. */
+  deletable: boolean;
 }
 
 /** The `utilization` attribute's value as a mode (`none`: off); null when it's absent. */
@@ -75,6 +79,8 @@ export const ATTRIBUTES = [
   'utilization',
   'resources',
   'open-resources',
+  'confirm-moves',
+  'deletable',
 ] as const;
 
 const REQUIRED = ['api-base', 'workspace'] as const;
@@ -134,6 +140,11 @@ export function dayAsked(
   return before.dateGiven !== after.dateGiven || before.date.getTime() !== after.date.getTime();
 }
 
+/** Whether an attribute that is off unless present is on: with any value but `false` and `off`. */
+export function present(value: string | null): boolean {
+  return value !== null && !['false', 'off'].includes(value.trim().toLowerCase());
+}
+
 /** `known`: the workspace's zone, once a read has told it. */
 export function readOptions(read: (name: string) => string | null, now: Date = new Date(), known?: string): ReadResult {
   const text = (name: string) => read(name)?.trim() ?? '';
@@ -155,8 +166,9 @@ export function readOptions(read: (name: string) => string | null, now: Date = n
       utilizationToggle: text('utilization').toLowerCase() !== 'none',
       viewGiven: VIEWS.some((view) => view === text('view').toLowerCase()),
       resources: parseIds(read('resources')),
-      openResources:
-        read('open-resources') !== null && !['false', 'off'].includes(text('open-resources').toLowerCase()),
+      openResources: present(read('open-resources')),
+      confirmMoves: present(read('confirm-moves')),
+      deletable: !['false', 'off'].includes(text('deletable').toLowerCase()),
     },
   };
 }

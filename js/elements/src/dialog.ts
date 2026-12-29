@@ -50,6 +50,7 @@ export function openDialog(
     button.type = action.primary ? 'submit' : 'button';
     button.className = action.primary ? 'os-dialog-primary' : 'os-dialog-action';
     button.textContent = action.text;
+    button.autofocus = action.focused === true;
     button.addEventListener('click', (event) => {
       event.preventDefault();
       answer = action.id;

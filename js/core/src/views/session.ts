@@ -164,12 +164,13 @@ export class ViewSession {
 
   /**
    * Sends a drag, a resize or another edit, then lets the view keep or revert it (`finalize`), then brings the view in
-   * line with the answer. `held`: the booking whose live changes wait for the answer.
+   * line with the answer. `held`: the booking whose live changes wait for the answer. `ask`: the user is asked first;
+   * after a no nothing is sent, and the view reverts it.
    */
   async edit(
     send: (controller: TimelineController) => Promise<EditResult>,
     finalize: (ok: boolean) => void,
-    options: { held?: string } = {},
+    options: { held?: string; ask?: () => Promise<boolean> } = {},
   ): Promise<void> {
     const controller = this.#host.controller;
     if (!controller) {
@@ -185,6 +186,10 @@ export class ViewSession {
     const type = options.held === undefined ? undefined : controller.known(options.held)?.booking_type_id;
     const release = options.held === undefined ? undefined : this.hold(options.held);
     try {
+      if (options.ask && !(await options.ask())) {
+        finalize(false);
+        return;
+      }
       const result = await send(controller);
       if (!result.ok) {
         finalize(false);
@@ -259,9 +264,10 @@ export class ViewSession {
 
   /**
    * Deletes a booking. `finalize`: the view's own removal (Bryntum's), kept or reverted by the answer; without it the
-   * session removes the row once the server agrees. The booking's live changes wait for the answer.
+   * session removes the row once the server agrees. `ask`: the user is asked first; after a no nothing is sent. The
+   * booking's live changes wait for both answers.
    */
-  async remove(id: string, finalize?: (ok: boolean) => void): Promise<void> {
+  async remove(id: string, finalize?: (ok: boolean) => void, ask?: () => Promise<boolean>): Promise<void> {
     const controller = this.#host.controller;
     if (!controller) {
       finalize?.(false);
@@ -276,6 +282,10 @@ export class ViewSession {
     this.#pendingEdits++;
     const release = this.hold(id);
     try {
+      if (ask && !(await ask())) {
+        finalize?.(false);
+        return;
+      }
       const result: RemoveResult = await controller.remove(id);
       finalize?.(result.ok);
       if (!result.ok) {

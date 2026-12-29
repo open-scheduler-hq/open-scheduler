@@ -27,6 +27,8 @@ describe('readOptions', () => {
         viewGiven: false,
         resources: [],
         openResources: false,
+        confirmMoves: false,
+        deletable: true,
       },
     });
   });
@@ -79,6 +81,33 @@ describe('readOptions', () => {
     expect('options' in read && read.options.openResources).toBe(on);
   });
 
+  it.each([
+    [undefined, false],
+    ['', true],
+    ['on', true],
+    ['true', true],
+    ['false', false],
+    ['Off', false],
+  ])('reads confirm-moves %s as %s', (value, on) => {
+    expect(ATTRIBUTES).toContain('confirm-moves');
+    const base = { 'api-base': '/s', workspace: 'w1' };
+    const read = readOptions(reader(value === undefined ? base : { ...base, 'confirm-moves': value }), TODAY);
+    expect('options' in read && read.options.confirmMoves).toBe(on);
+  });
+
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['on', true],
+    ['false', false],
+    ['Off', false],
+  ])('reads deletable %s as %s', (value, on) => {
+    expect(ATTRIBUTES).toContain('deletable');
+    const base = { 'api-base': '/s', workspace: 'w1' };
+    const read = readOptions(reader(value === undefined ? base : { ...base, deletable: value }), TODAY);
+    expect('options' in read && read.options.deletable).toBe(on);
+  });
+
   it('names the required attributes that are missing or blank', () => {
     expect(readOptions(reader({}), TODAY)).toEqual({ missing: ['api-base', 'workspace'] });
     expect(readOptions(reader({ 'api-base': ' ', workspace: 'w1' }), TODAY)).toEqual({ missing: ['api-base'] });
@@ -99,6 +128,8 @@ describe('readOptions', () => {
       utilization: '',
       resources: ' r1, r2 ,,r1 ',
       'open-resources': 'on',
+      'confirm-moves': '',
+      deletable: 'off',
     };
     expect(readOptions(reader(attributes), TODAY)).toEqual({
       options: {
@@ -118,6 +149,8 @@ describe('readOptions', () => {
         viewGiven: true,
         resources: ['r1', 'r2'],
         openResources: true,
+        confirmMoves: true,
+        deletable: false,
       },
     });
   });

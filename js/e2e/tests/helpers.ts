@@ -24,6 +24,7 @@ export const VACATION_ROWS = ['Engineering', 'Alice', 'Bob', 'Design', 'Chris'];
 
 export interface Booking {
   id: string;
+  workspace_id: string;
   description: string | null;
   start: string;
   end: string;

@@ -222,7 +222,7 @@ export function otherRows(
   booking: Booking,
   type: OtherBookingType | undefined,
   workspace: OtherWorkspace | undefined,
-  rows: ReadonlySet<string>,
+  rows: { has(resourceId: string): boolean },
   zone: string,
 ): BookingRows {
   return {

@@ -185,6 +185,34 @@ describe('ViewSession: edits', () => {
     expect(session.editing).toBe(false);
   });
 
+  it('asks before it sends an edit, if the view does: the booking waits, and a no lets it go back unsaid', async () => {
+    const { host, session, stream } = await setUp();
+    session.startLive(true, true);
+    host.calls.length = 0;
+    const answer = deferred<boolean>();
+    const finalize = vi.fn();
+    const send = vi.fn(
+      async (): Promise<EditResult> => ({ ok: true, booking: written(booking({ version: 4 })), warnings: [] }),
+    );
+    const refused = session.edit(send, finalize, { held: B1, ask: () => answer.promise });
+    stream.runs[0]?.handlers.ops(8, [shown(booking({ version: 6 }))]);
+    expect([host.told, finalize.mock.calls, session.busy]).toEqual([[], [], true]);
+    answer.resolve(false);
+    await refused;
+    expect(send).not.toHaveBeenCalled();
+    expect(finalize.mock.calls).toEqual([[false]]);
+    expect(host.told).toEqual([['put', B1, 6]]);
+    expect(session.busy).toBe(false);
+    await session.edit(send, finalize, { held: B1, ask: async () => true });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(finalize).toHaveBeenLastCalledWith(true);
+    // A question that breaks sends nothing: the edit goes back, and the user is told that something went wrong.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await session.edit(send, finalize, { held: B1, ask: () => Promise.reject(new Error('no dialog')) });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(finalize).toHaveBeenLastCalledWith(false);
+  });
+
   it('counts an edit that throws as refused, with a reload', async () => {
     const { host, session } = await setUp();
     const refused = vi.spyOn(host, 'refused');
@@ -536,5 +564,27 @@ describe('ViewSession: status changes and deletes', () => {
     await refused.session.remove(B1, kept);
     expect(kept).toHaveBeenCalledWith(false);
     expect(refused.host.told).toEqual([['refused', 'forbidden']]);
+  });
+
+  it('asks before it deletes, if the view does: a no sends nothing, and the booking stays', async () => {
+    const { host, session, requests } = await setUp((request) =>
+      request.method === 'DELETE' ? new Response(null, { status: 204 }) : jsonResponse({}),
+    );
+    const before = requests.length;
+    const finalize = vi.fn();
+    await session.remove(B1, finalize, async () => false);
+    expect(requests.length).toBe(before);
+    expect(finalize.mock.calls).toEqual([[false]]);
+    expect(host.told).toEqual([]);
+    expect(session.busy).toBe(false);
+    const answer = deferred<boolean>();
+    const deleting = session.remove(B1, undefined, () => answer.promise);
+    expect([session.busy, requests.length]).toEqual([true, before]);
+    answer.resolve(true);
+    await deleting;
+    expect(host.told).toEqual([
+      ['remove', B1],
+      ['deleted', B1],
+    ]);
   });
 });

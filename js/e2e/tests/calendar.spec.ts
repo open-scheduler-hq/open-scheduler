@@ -379,7 +379,9 @@ test('a drag of a booking that changed meanwhile is refused, and the server’s 
   await expect(mine).toHaveAttribute('aria-label', /3 PM to 4 PM/, { timeout: SOON });
 });
 
-test('Delete on a booking asks the server, and the entry goes only when it agrees', async ({ page }) => {
+test('Delete on a booking asks the user, then the server, and the entry goes only when both agree', async ({
+  page,
+}) => {
   await openPage(page, CALENDAR, LAB_WEEK, 'Bob', 'os-calendar');
   const doomed = await create(page, {
     workspace: 'Lab equipment',
@@ -398,6 +400,13 @@ test('Delete on a booking asks the server, and the entry goes only when it agree
     { timeout: 5_000 },
   );
   await page.keyboard.press('Delete');
+  const asked = page.locator('os-calendar dialog.os-dialog');
+  await expect(asked.getByRole('heading')).toHaveText('Delete this booking?');
+  await asked.getByRole('button', { name: 'Back' }).click();
+  await expect(mine).toHaveCount(1);
+  await mine.click();
+  await page.keyboard.press('Delete');
+  await asked.getByRole('button', { name: 'Delete' }).click();
   expect((await removed).status()).toBe(204);
   await expect(mine).toHaveCount(0);
   expect((await page.request.get(`/scheduler/v1/bookings/${doomed.id}`)).status()).toBe(404);

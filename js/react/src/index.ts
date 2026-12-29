@@ -35,6 +35,7 @@ export type {
   CommonProps,
   EventProps,
   Flag,
+  MoveAttributes,
   Theme,
   TimelineProps,
   ViewAttributes,

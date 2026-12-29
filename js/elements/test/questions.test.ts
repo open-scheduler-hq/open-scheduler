@@ -1,0 +1,254 @@
+// @vitest-environment happy-dom
+/** What a view asks before a booking is moved or deleted (M10 spec §6.3): whose, of what, when, and who hears of it. */
+import {
+  type Booking,
+  createApiClient,
+  createRegistry,
+  type Timeline,
+  TimelineController,
+  type User,
+} from '@open-scheduler/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { askDelete, askMove, type QuestionsHost } from '../src/views/questions';
+import { type PluginsHost, ViewPlugins } from '../src/views/view-plugins';
+
+const CREW = ['p0', 'p1', 'p2', 'p3'];
+const RESOURCES = [
+  { id: 'ada', name: 'Ada', user_id: null },
+  { id: 'turing', name: 'Turing', user_id: null },
+  { id: 'eve', name: 'Eve Holt', user_id: 'u-eve' },
+  ...CREW.map((id) => ({ id, name: id, user_id: `u-${id}` })),
+];
+const PEOPLE: User[] = [
+  { id: 'u-desk', display_name: 'Dana Desk' },
+  { id: 'u-alice', display_name: 'Alice Liddell' },
+  { id: 'u-bob', display_name: 'Bob Stone' },
+];
+
+function booking(more: Partial<Booking> = {}): Booking {
+  return {
+    id: 'b1',
+    workspace_id: 'w1',
+    booking_type_id: 'meeting',
+    start: '2026-12-14T09:00:00Z',
+    end: '2026-12-14T11:00:00Z',
+    resources: [{ resource_id: 'ada', amount: 1 }],
+    fields: {},
+    description: null,
+    metadata: {},
+    status: 'confirmed',
+    created_by: 'u-desk',
+    booked_for: 'u-alice',
+    version: 1,
+    series_id: null,
+    ...more,
+  } as Booking;
+}
+
+describe('the question before a booking is moved or deleted', () => {
+  let root: ShadowRoot;
+
+  beforeEach(() => {
+    const element = document.createElement('div');
+    document.body.append(element);
+    root = element.attachShadow({ mode: 'open' });
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  /** A view of the workspace in Berlin, looked at by the desk; `notices`: whether the server tells people. */
+  async function view(
+    shown: Booking,
+    options: { locale?: string; users?: User[]; notices?: boolean; day?: boolean } = {},
+  ) {
+    const { locale = 'en', users = PEOPLE, notices = true, day = false } = options;
+    const read = {
+      workspace: { id: 'w1', name: 'Rooms', time_zone: 'Europe/Berlin' },
+      user: PEOPLE[0],
+      nodes: RESOURCES.map(({ id }, position) => ({ id: `n-${id}`, parent_id: null, position, resource_id: id })),
+      resources: RESOURCES.map((resource) => ({ ...resource, resource_type_id: 'room', capacity: 1, fields: {} })),
+      resource_types: [],
+      booking_types: [
+        { id: 'meeting', name: 'Meeting', granularity: day ? 'day' : 'minute', minute_step: 15, field_defs: [] },
+      ],
+      bookings: [shown],
+      allowed: { b1: ['update', 'delete'] },
+      private_bookings: [],
+      others: [],
+      other_booking_types: [],
+      other_workspaces: [],
+      busy: [],
+      non_working: [],
+      blocked_periods: [],
+      actions: ['book'],
+      series_allowed: {},
+      users,
+      last_seq: 1,
+    } as unknown as Timeline;
+    const answer = (request: RequestInfo | URL) => {
+      const { url } = request as Request;
+      const names = [{ name: 'csv' }, ...(notices ? [{ name: 'notices' }] : [])];
+      return Response.json(url.includes('/plugins') ? names : read);
+    };
+    const client = createApiClient({
+      baseUrl: 'https://scheduler.example/',
+      fetch: async (request) => answer(request),
+    });
+    const controller = new TimelineController({ client, workspaceId: 'w1' });
+    await controller.load(new Date(2026, 11, 14), new Date(2026, 11, 21));
+    const host: PluginsHost = {
+      controller,
+      options: { apiBase: 'https://scheduler.example/', locale },
+      visible: null,
+      toast: () => undefined,
+      dialog: async () => null,
+      reload: async () => undefined,
+      actionFailed: () => undefined,
+      textsChanged: () => undefined,
+    };
+    const plugins = new ViewPlugins(host);
+    plugins.setRegistry(createRegistry(), false);
+    plugins.syncTranslator(locale);
+    await plugins.load(locale);
+    return { root, controller, plugins } satisfies QuestionsHost;
+  }
+
+  const dialog = () => root.querySelector('dialog') as HTMLDialogElement;
+  /** The question as it reads: its title, its lines, its buttons. */
+  const said = () => ({
+    title: dialog().querySelector('h2')?.textContent,
+    lines: [...dialog().querySelectorAll('.os-dialog-body p')].map((line) => line.textContent?.replace(/\s/g, ' ')),
+    buttons: [...dialog().querySelectorAll('button')].map((button) => button.textContent),
+  });
+  const press = (text: string) =>
+    [...dialog().querySelectorAll('button')].find((button) => button.textContent === text)?.click();
+
+  it('says whose booking moves, of what, from when to when, and who will be told', async () => {
+    const asked = askMove(await view(booking()), 'b1', {
+      start: new Date(2026, 11, 14, 11),
+      end: new Date(2026, 11, 14, 13),
+    });
+    expect(said()).toEqual({
+      title: 'Move this booking?',
+      lines: [
+        'Meeting',
+        'Alice Liddell · Ada',
+        'Before: Dec 14, 2026, 10:00 AM – 12:00 PM',
+        'After: Dec 14, 2026, 11:00 AM – 1:00 PM',
+        'Alice Liddell will be told.',
+      ],
+      buttons: ['Cancel', 'Move'],
+    });
+    expect([...dialog().querySelectorAll('button')].map((button) => button.autofocus)).toEqual([false, true]);
+    press('Move');
+    expect(await asked).toBe(true);
+    expect(root.querySelector('dialog')).toBeNull();
+  });
+
+  it('says both rows of a booking dragged to another, and its times as they are saved', async () => {
+    const asked = askMove(await view(booking()), 'b1', {
+      start: new Date(2026, 11, 14, 10, 4),
+      end: new Date(2026, 11, 14, 12, 4),
+      fromResourceId: 'ada',
+      toResourceId: 'turing',
+    });
+    expect(said().lines).toEqual([
+      'Meeting',
+      'Alice Liddell',
+      'Before: Ada, Dec 14, 2026, 10:00 AM – 12:00 PM',
+      'After: Turing, Dec 14, 2026, 10:00 AM – 12:00 PM',
+      'Alice Liddell will be told.',
+    ]);
+    press('Cancel');
+    expect(await asked).toBe(false);
+  });
+
+  it('says it in German, and the days of a booking of days', async () => {
+    const days = booking({ start: '2026-12-13T23:00:00Z', end: '2026-12-15T23:00:00Z', created_by: 'u-bob' });
+    void askMove(await view(days, { locale: 'de', day: true }), 'b1', { end: new Date(2026, 11, 17) });
+    expect(said()).toEqual({
+      title: 'Diese Buchung verschieben?',
+      lines: [
+        'Meeting',
+        'Alice Liddell · Ada',
+        'Bisher: 14.–15.12.2026',
+        'Neu: 14.–16.12.2026',
+        'Alice Liddell und Bob Stone bekommen Bescheid.',
+      ],
+      buttons: ['Abbrechen', 'Verschieben'],
+    });
+  });
+
+  it('tells nobody of one’s own, nor promises what the server doesn’t do, nor names someone by an id', async () => {
+    const move = { end: new Date(2026, 11, 14, 13) };
+    const told = async (...given: Parameters<typeof view>) => {
+      void askMove(await view(...given), 'b1', move);
+      const last = said().lines.at(-1);
+      dialog().close();
+      return last;
+    };
+    const after = 'After: Dec 14, 2026, 10:00 AM – 1:00 PM';
+    expect(await told(booking({ booked_for: null }))).toBe(after);
+    expect(await told(booking({ booked_for: 'u-desk' }))).toBe(after);
+    expect(await told(booking(), { notices: false })).toBe(after);
+    expect(await told(booking({ booked_for: 'u-gone' }))).toBe(after);
+    // Whom the row is, is told too: also where the booking goes to another's row.
+    const eve = booking({ booked_for: null, resources: [{ resource_id: 'eve', amount: 1 }] });
+    expect(await told(eve)).toBe('Eve Holt will be told.');
+    expect(await told(eve, { users: [] })).toBe(after);
+  });
+
+  it('counts many people', async () => {
+    const crew = CREW.map((id) => ({ resource_id: id, amount: 1 }));
+    const host = await view(booking({ resources: crew }));
+    void askMove(host, 'b1', { end: new Date(2026, 11, 14, 13) });
+    expect(said().lines).toEqual([
+      'Meeting',
+      'Alice Liddell · p0, p1, p2, p3',
+      'Before: Dec 14, 2026, 10:00 AM – 12:00 PM',
+      'After: Dec 14, 2026, 10:00 AM – 1:00 PM',
+      '5 people will be told.',
+    ]);
+  });
+
+  it('asks nothing of a booking that stays as it is: nothing is sent', async () => {
+    const host = await view(booking());
+    const same = { start: new Date(2026, 11, 14, 10, 4), end: new Date(2026, 11, 14, 12, 4) };
+    expect(await askMove(host, 'b1', same)).toBe(false);
+    expect(root.querySelector('dialog')).toBeNull();
+  });
+
+  it('says the name a plugin gives the booking, and the person only where that doesn’t', async () => {
+    const host = await view(booking({ description: 'Demo' }));
+    host.plugins.registry.add('barName', {
+      id: 'who',
+      plugin: 't',
+      render: (ctx) => `${ctx.personName(ctx.booking.booked_for)} · ${ctx.booking.description}`,
+    });
+    void askMove(host, 'b1', { end: new Date(2026, 11, 14, 13) });
+    expect(said().lines.slice(0, 2)).toEqual(['Alice Liddell · Demo', 'Ada']);
+  });
+
+  it('names a booking before it deletes it, and starts on Back', async () => {
+    const asked = askDelete(await view(booking()), 'b1');
+    expect(said()).toEqual({
+      title: 'Delete this booking?',
+      lines: ['Meeting', 'Alice Liddell · Ada', 'Dec 14, 2026, 10:00 AM – 12:00 PM', 'Alice Liddell will be told.'],
+      buttons: ['Back', 'Delete'],
+    });
+    expect([...dialog().querySelectorAll('button')].some((button) => button.autofocus)).toBe(false);
+    press('Back');
+    expect(await asked).toBe(false);
+    const again = askDelete(await view(booking()), 'b1');
+    press('Delete');
+    expect(await again).toBe(true);
+  });
+
+  it('leaves a booking the view no longer holds to the session, which says so', async () => {
+    const host = await view(booking());
+    expect(await askDelete(host, 'b-gone')).toBe(true);
+    expect(root.querySelector('dialog')).toBeNull();
+  });
+});
