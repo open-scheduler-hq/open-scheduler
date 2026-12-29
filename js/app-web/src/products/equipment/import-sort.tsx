@@ -1,8 +1,8 @@
 /**
  * The import's step "Categories and places" (M10 spec §6.3), for a file whose rows go to several categories or come
- * from Snipe-IT: which statuses come in (the retired and archived ones start out unticked), where each of the file's
- * categories goes, and where the places the tree lacks are made. The tree and its items are read when the step opens,
- * so it knows which items are there already. Nothing is written here: the next step checks it all.
+ * from Snipe-IT: which statuses come in (those of what is gone or can't be lent start out unticked), where each of the
+ * file's categories goes, and where the places the tree lacks are made. The tree and its items are read when the step
+ * opens, so it knows which items are there already. Nothing is written here: the next step checks it all.
  */
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';

@@ -2676,7 +2676,7 @@
   "app.equipment.import.andMore": "{names} und {count, number} weitere",
   "app.equipment.import.tooManyValues": "Das sind mehr als {max, number} verschiedene Kategorien oder Status. Prüfen Sie, ob die richtige Spalte gewählt ist, oder teilen Sie die Datei.",
   "app.equipment.import.statuses": "Welche Zeilen importiert werden",
-  "app.equipment.import.statusesHint": "Ausgemusterte und archivierte sind anfangs nicht angehakt. Alle anderen werden Gegenstände, die man buchen kann, auch defekte oder vermisste.",
+  "app.equipment.import.statusesHint": "Was weg ist oder nicht verliehen werden kann, ist anfangs nicht angehakt: Archiviertes, Ausgemustertes, Verlorenes, Gestohlenes, Verkauftes, Verschrottetes und alles mit „undeployable“. Haken Sie einen Status an, um seine Zeilen auch zu importieren. Was Sie importieren, kann man buchen: Sehen Sie nach, ob im Rest Defektes oder Vermisstes ist.",
   "app.equipment.import.noStatus": "Ohne Status",
   "app.equipment.import.deletedToo": "Auch die gelöschten ({count, number})",
   "app.equipment.import.categories": "Kategorien",

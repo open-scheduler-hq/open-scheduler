@@ -2676,7 +2676,7 @@
   "app.equipment.import.andMore": "{names} and {count, number} more",
   "app.equipment.import.tooManyValues": "That is more than {max, number} different categories or statuses. Check that the right column is chosen, or split the file.",
   "app.equipment.import.statuses": "Which rows to import",
-  "app.equipment.import.statusesHint": "Retired and archived ones start out unticked. The others become items that can be booked, also broken or missing ones.",
+  "app.equipment.import.statusesHint": "What is gone or can’t be lent starts out unticked: archived, retired, undeployable, lost, stolen, sold and scrapped ones. Tick a status to import its rows too. What you import can be booked, so look for broken or missing ones among the rest.",
   "app.equipment.import.noStatus": "Without a status",
   "app.equipment.import.deletedToo": "Also the deleted ones ({count, number})",
   "app.equipment.import.categories": "Categories",

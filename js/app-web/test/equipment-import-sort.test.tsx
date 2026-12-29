@@ -211,7 +211,10 @@ describe('Snipe-IT’s asset report, as it was exported', () => {
     renderApp(`${PAGE}?import=all`, api);
     await chooseFile(report());
     await press('Continue');
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Broken (archived) (1)' }));
+    expect(
+      await screen.findByText(/^What is gone or can’t be lent starts out unticked: .* Tick a status/),
+    ).toBeTruthy();
+    fireEvent.click(box('Broken (archived) (1)'));
     fireEvent.click(box('Also the deleted ones (1)'));
     await pick(list('Laptops (2)'), 'Leave out');
     await pick(list('Instruments (3)'), 'New category: Meeting rooms');
@@ -258,10 +261,10 @@ describe('Snipe-IT’s asset report, as it was exported', () => {
   it('also opens in a category, where rows without one go', async () => {
     const api = world();
     renderApp(`${PAGE}?import=rt-loan`, api);
-    await chooseFile('Asset Tag,Model,Category,Status\nT-1,Tripod,,Ready\nT-2,Zoom,Instruments,Retired\n');
+    await chooseFile('Asset Tag,Model,Category,Status\nT-1,Tripod,,Ready\nT-2,Zoom,Instruments,Lost/Stolen\n');
     await press('Continue');
     expect(chosen(await screen.findByRole('combobox', { name: 'Without a category (1)' }))).toBe('Loan items');
-    expect(box('Retired (1)').checked).toBe(false);
+    expect(box('Lost/Stolen (1)').checked).toBe(false);
     await press('Check');
     await waitFor(() => expect(sent(api)).toHaveLength(1));
     expect(sent(api)[0]?.parts.map(partOf)).toEqual([

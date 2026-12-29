@@ -145,10 +145,23 @@ export function withQuotesDoubled(text: string): string {
 
 /** The type the report writes after a status' name, in English in every language: "Broken (archived)". */
 const TYPE = /\((deployed|deployable|undeployable|pending|archived)\)\s*$/i;
-/** The names people give to the status of what they no longer have; the asset list has the name alone. */
-const GONE = /archiv|retired|decommission|disposed|ausgemustert|ausgesondert|entsorgt|stillgelegt/i;
+/** The types of the assets Snipe-IT gives to nobody. */
+const NOT_LENT: ReadonlySet<string> = new Set(['archived', 'undeployable']);
+/** The names people give to the status of what they no longer have, or can't use again. */
+const GONE = new RegExp(
+  [
+    ...['archiv', 'retired', 'decommission', 'disposed', '\\blost\\b', 'stolen', '\\bsold\\b', 'scrap', 'not fixable'],
+    ...['ausgemustert', 'ausgesondert', 'entsorgt', 'stillgelegt', 'verloren', 'gestohlen', 'verkauft', 'schrott'],
+    ...['nicht reparierbar', 'nicht reparabel', 'irreparabel'],
+  ].join('|'),
+  'i',
+);
 
-/** Whether a status says that an asset is retired or archived. */
+/**
+ * Whether a status says that an asset is gone or can't be lent: by its type, which the report gives, and only where
+ * there is none, as in the asset list, by its name.
+ */
 export function isGone(status: string): boolean {
-  return TYPE.exec(status)?.[1]?.toLowerCase() === 'archived' || GONE.test(status.replace(TYPE, ''));
+  const type = TYPE.exec(status)?.[1]?.toLowerCase();
+  return type === undefined ? GONE.test(status) : NOT_LENT.has(type);
 }

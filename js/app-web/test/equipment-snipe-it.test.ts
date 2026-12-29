@@ -127,18 +127,27 @@ describe('its cells', () => {
     ]);
   });
 
-  it('say by the status which assets are gone', () => {
-    const gone = [
-      ...['Broken (archived)', 'Archived', 'Archiviert', 'Retired', 'Retired (undeployable)', 'Ausgemustert 2025'],
+  it('say by the status’ type which assets can’t be lent, whatever its name', () => {
+    const out = ['Broken (archived)', 'Retired (undeployable)', 'In Repair (undeployable)', 'Kaputt (Undeployable)'];
+    const comeIn = [
+      ...['Ready to Deploy (deployable)', 'With somebody (deployed)', 'Ordered (pending)'],
+      ...['In Archive Room (deployable)', 'Sold out elsewhere (pending)', 'Lost & found desk (deployed)'],
     ];
-    const kept = [
-      'Ready to Deploy (deployable)',
-      'Ready to Deploy Deployed',
-      'Pending',
-      'In Repair (undeployable)',
-      '',
+    expect(out.filter((status) => !isGone(status))).toEqual([]);
+    expect(comeIn.filter(isGone)).toEqual([]);
+  });
+
+  it('say by the status’ name alone, where the file has no type, which assets are gone', () => {
+    const out = [
+      ...['Archived', 'Retired', 'Decommissioned', 'Disposed of', 'Lost/Stolen', 'LOST', 'Sold', 'Scrapped'],
+      ...['Broken - Not Fixable', 'Archiviert', 'Ausgemustert 2025', 'Ausgesondert', 'Entsorgt', 'Stillgelegt'],
+      ...['Verloren', 'Gestohlen', 'Verkauft', 'Verschrottet', 'Schrott', 'Defekt, nicht reparierbar'],
     ];
-    expect(gone.filter((status) => !isGone(status))).toEqual([]);
-    expect(kept.filter(isGone)).toEqual([]);
+    const comeIn = [
+      ...['Ready to Deploy Deployed', 'Pending', 'Out for Repair', 'In Reparatur', 'Broken', 'Vermisst', ''],
+      ...['To be soldered', 'Unsold'],
+    ];
+    expect(out.filter((status) => !isGone(status))).toEqual([]);
+    expect(comeIn.filter(isGone)).toEqual([]);
   });
 });
