@@ -17,6 +17,7 @@ import type { Browser, BrowserContextOptions, Locator, Page } from '@playwright/
 import { openRowActions, rowMenuEntry } from './admin';
 import { type Api, addDays, every, invite, PEOPLE, type Person, person, signedIn } from './api';
 import { choose, dayField, expectChosen, expectDay, expectNoWords, setDay, setTime } from './controls';
+import { planMenu } from './equipment-plan';
 import { expect, problems, test, watch } from './fixtures';
 import { signIn } from './session';
 import { type Language, textsOf } from './texts';
@@ -517,7 +518,7 @@ for (const run of RUNS) {
         // A week on: 08:18–08:42 drawn on its first day books the room in its category's 15-minute steps, the start
         // rounded down and the end up: 08:15–08:45 (an hour's steps would make it 08:00–09:00). Then "Book", which
         // starts at 9 on the day shown, for an hour.
-        await ben.getByRole('button', { name: t('app.equipment.rooms.forward'), exact: true }).click();
+        await ben.getByRole('button', { name: t('app.equipment.plan.forward'), exact: true }).click();
         await expect(ben).toHaveURL(new RegExp(`date=${roomDay}`));
         // The week may still scroll to its first open hour while it is drawn on: then what was drawn is another time.
         await expect(async () => {
@@ -549,12 +550,10 @@ for (const run of RUNS) {
         await book();
         wanted.push(`${roomDay} 10:00–11:00`);
       }
-      // Of the plugins' toolbar buttons only Subscribe is here, beside "Book".
+      // Of the plugins' toolbar buttons only these two are here, in one menu where the line is short, beside "Book".
       await expect(ben.locator('os-calendar .b-day-view-day-detail').first()).toBeVisible();
-      await expect(ben.locator('[data-page-actions] button')).toHaveText([
-        t('ui.ics.subscribe'),
-        t('app.equipment.rooms.book'),
-      ]);
+      const plugins = planMenu(ben, t) ? [''] : [t('ui.csv.export'), t('ui.ics.subscribe')];
+      await expect(ben.locator('[data-page-actions] button')).toHaveText([...plugins, t('app.equipment.rooms.book')]);
       await speaksEquipment(ben);
       const bookings = await library<{ items: { start: string; end: string; status: string }[] }>(
         'GET',

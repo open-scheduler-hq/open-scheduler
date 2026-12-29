@@ -395,7 +395,9 @@ def test_the_next_page_holds_though_the_last_one_shown_was_renamed_or_went(
         page, cursor = lister(s, acme.id, None)
         assert page == ["Anna", "Bob"]
     with writing(database) as s:
-        s.get_one(UserRow, ids["Bob"]).display_name = "Zeno"
+        bob = s.get(UserRow, ids["Bob"])
+        assert bob is not None
+        bob.display_name = "Zeno"
     with reading(database) as s:
         assert lister(s, acme.id, cursor)[0] == ["Carl", "Dora"]
 

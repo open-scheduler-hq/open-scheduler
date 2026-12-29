@@ -215,6 +215,17 @@ def _(c: TestClient, a: Seed) -> Act:
     return act
 
 
+@route("POST", "/plugins/csv/bookings")  # an export whose resources go in the body; writes nothing
+def _(c: TestClient, a: Seed) -> Act:
+    window = {"workspace_id": a.workspace, "from": "2026-12-01T00:00:00Z", "to": "2027-01-01T00:00:00Z"}
+
+    def act() -> Any:
+        exported = c.post("/v1/plugins/csv/bookings", params=window, json={"resource_ids": [a.resource]})
+        assert exported.status_code == 200, exported.text
+
+    return act
+
+
 @route("POST", "/calendars", "calendar.created")
 def _(c: TestClient, a: Seed) -> Act:
     return post(c, "/calendars", OFFICE)
