@@ -1,6 +1,6 @@
 /**
  * `<os-balances>` (M8 spec §4.7): a person's quota balances in one workspace (allowance, full
- * allowance when pro-rated, used, requested, left, what expires when) and the bridge days they could take. Native
+ * allowance when pro-rated, used, what waits, left, what expires when) and the bridge days they could take. Native
  * markup, no Bryntum widget: it reads through `loadBalances` and draws the result.
  */
 import {
@@ -17,6 +17,7 @@ import {
   type Registry,
   subscribe,
   type Translator,
+  usedWithoutRequested,
 } from '@open-scheduler/core';
 import { sharedSheet, viewSheets } from './assets';
 import { type BalanceRow, type Balances, type Bridge, loadBalances } from './balances/model';
@@ -420,7 +421,7 @@ export class OsBalances extends HTMLElement {
     }
     if (balance.granted) line(t.t('ui.balances.granted', { amount: this.#amount(balance.granted, unit) }));
     if (balance.deducted) line(t.t('ui.balances.deducted', { amount: this.#amount(balance.deducted, unit) }));
-    line(t.t('ui.balances.used', { amount: this.#amount(balance.used, unit) }));
+    line(t.t('ui.balances.used', { amount: this.#amount(usedWithoutRequested(balance), unit) }));
     if (balance.requested) {
       line(t.t('ui.balances.requested', { amount: this.#amount(balance.requested, unit) }));
     }

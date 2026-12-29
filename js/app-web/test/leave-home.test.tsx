@@ -215,7 +215,7 @@ describe('the allowances', () => {
     expect(within(shown).getByText('2 days expire on Mar 31, 2027')).toBeTruthy();
     expect(within(shown).getByText('1 day expire on Jun 30, 2027')).toBeTruthy();
     expect(within(shown).getByRole('progressbar', { name: 'Vacation days' }).getAttribute('aria-valuetext')).toBe(
-      'Used: 9.5 days, Requested: 2 days, 9.5 days left',
+      'Used: 7.5 days, Requested: 2 days, 9.5 days left',
     );
   });
 

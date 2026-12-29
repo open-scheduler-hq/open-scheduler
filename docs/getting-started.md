@@ -3342,8 +3342,9 @@ locale's first day) in the year view. It's off by default, since only some works
 
 `<os-balances>` shows the quota balances of one subject in a workspace (section 6): a card per quota the reader may
 see, with what's left, the period, the allowance (and "13 days of 25 days" when pro-rated), what was added or taken
-away by grants, what's used and requested, and what expires when. Below them are the subject's bridge days for the
-next twelve months, leaving out those already booked.
+away by grants, what's used, what's requested beside it, and what expires when. (The API's `used` holds the requested
+part too; the card's "Used" doesn't, so its numbers add up.) Below them are the subject's bridge days for the next
+twelve months, leaving out those already booked.
 
 ```html
 <os-balances api-base="/scheduler" workspace="…" resource="…" locale="de" theme="auto"></os-balances>

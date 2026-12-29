@@ -14,7 +14,7 @@ import MuiLink from '@mui/material/Link';
 import MenuItem from '@mui/material/MenuItem';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import type { Booking, Translator } from '@open-scheduler/core';
+import { type Booking, type Translator, usedWithoutRequested } from '@open-scheduler/core';
 import { type ReactNode, useId } from 'react';
 import { Link } from 'react-router';
 import { formatAmount, formatDay } from '../../admin/numbers';
@@ -148,7 +148,8 @@ export function BalanceCard({ quota, balance, explained }: CardData & { explaine
   const name = cardName({ quota, balance });
   const { allowance, allowance_full: full = null, granted, deducted, used, requested, remaining } = balance;
   const planned = balance.used_future ?? 0;
-  const amounts = { taken: balance.used_past ?? used - requested - planned, planned, waiting: requested };
+  const decided = usedWithoutRequested(balance);
+  const amounts = { taken: balance.used_past ?? decided - planned, planned, waiting: requested };
   // What can be used of it now: what has expired is in neither number.
   const total = remaining + used;
   const said = (value: number) => t('ui.balances.amount', { amount: value, unit });
@@ -166,7 +167,7 @@ export function BalanceCard({ quota, balance, explained }: CardData & { explaine
     ...(deducted ? [t('ui.balances.deducted', { amount: said(deducted) })] : []),
   ];
   const summary = [
-    t('ui.balances.used', { amount: said(used) }),
+    t('ui.balances.used', { amount: said(decided) }),
     ...(requested ? [t('ui.balances.requested', { amount: said(requested) })] : []),
     t('ui.balances.left', { amount: said(remaining) }),
   ].join(', ');

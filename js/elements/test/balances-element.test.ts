@@ -128,7 +128,8 @@ describe('<os-balances>', () => {
     expect(shown).toContain('14 days left');
     expect(shown).toContain('Allowance: 13 days of 30 days');
     expect(shown).toContain('Added: 4 days');
-    expect(shown).toContain('Used: 2 days');
+    // Side by side they add up to what the bookings take: the requested day isn't in "Used" as well.
+    expect(shown).toContain('Used: 1 day');
     expect(shown).toContain('Requested: 1 day');
     expect(shown).toContain('4 days expire on Mar 31, 2028');
     expect(balances.hidden).toBe(false);

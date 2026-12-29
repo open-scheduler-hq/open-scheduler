@@ -1,12 +1,14 @@
 /**
  * A quota's balances: one row per subject for the period that contains a date, today in the
  * workspace's zone unless the admin picks another, 200 a page with "Show more"; each row's allowance, granted,
- * deducted, used, requested and remaining in the UI's locale, and what expires when. Whose each row is comes from
+ * deducted, used, requested and remaining in the UI's locale, and what expires when. The numbers add up: what is
+ * requested stands in its own column alone. Whose each row is comes from
  * `Subjects` (decision 8); one not found keeps its id in the row's title. A pro-rated allowance shows the full one beside
  * it ("13 of 30"), and a quota per resource can show one resource alone, to preview its pro-rated allowance once the
  * quota's settings are saved, as one per group can show one group.
  */
 import { styled } from '@mui/material/styles';
+import { usedWithoutRequested } from '@open-scheduler/core';
 import { useState } from 'react';
 import { unwrap } from '../api/problems';
 import type { BalanceOut, QuotaOut } from '../api/types';
@@ -75,6 +77,10 @@ export function Balances(props: {
     balance.allowance_full !== balance.allowance
       ? t('app.quotas.ofFull', { amount: amount(balance.allowance), full: amount(balance.allowance_full) })
       : amount(balance.allowance);
+  const cell = (balance: BalanceOut, key: (typeof NUMBERS)[number]) => {
+    if (key === 'allowance') return allowance(balance);
+    return amount(key === 'used' ? usedWithoutRequested(balance) : balance[key]);
+  };
   const period = (balance: BalanceOut) =>
     balance.period_start && balance.period_end
       ? `${formatDay(balance.period_start, tag)} – ${formatDay(balance.period_end, tag)}`
@@ -130,7 +136,7 @@ export function Balances(props: {
                 <ListCell label={t('app.quotas.period')}>{period(balance)}</ListCell>
                 {NUMBERS.map((key) => (
                   <ListCell key={key} label={t(`app.quotas.balance.${key}`)} number>
-                    {key === 'allowance' ? allowance(balance) : amount(balance[key])}
+                    {cell(balance, key)}
                   </ListCell>
                 ))}
                 <ListCell label={t('app.quotas.balance.expiring')}>

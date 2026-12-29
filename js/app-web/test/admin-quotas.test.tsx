@@ -434,7 +434,7 @@ describe('a quota’s balances', () => {
                     allowance: 25,
                     granted: 2.5,
                     deducted: 1,
-                    used: 0.0625,
+                    used: 3.0625,
                     requested: 3,
                     remaining: 1234.4375,
                     expiring: [{ amount: 2, on: '2027-03-31' }],
@@ -452,7 +452,7 @@ describe('a quota’s balances', () => {
       '25',
       '2,5',
       '1',
-      '0,0625',
+      '0,0625', // the requested ones are in the next column alone
       '3',
       '1.234,4375',
       '2 am 31.03.2027',
