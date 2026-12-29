@@ -4,7 +4,7 @@
  * deducted, used, requested and remaining in the UI's locale, and what expires when. Whose each row is comes from
  * `Subjects` (decision 8); one not found keeps its id in the row's title. A pro-rated allowance shows the full one beside
  * it ("13 of 30"), and a quota per resource can show one resource alone, to preview its pro-rated allowance once the
- * quota's settings are saved.
+ * quota's settings are saved, as one per group can show one group.
  */
 import { styled } from '@mui/material/styles';
 import { useState } from 'react';
@@ -41,6 +41,9 @@ export function Balances(props: {
   const [date, setDate] = useState(() => todayIn(props.zone));
   const [only, setOnly] = useState('');
   const quotaId = props.quota.id;
+  // One the quota has stopped covering isn't asked for: the server would refuse it.
+  const left = only !== '' && props.subjects && !props.subjects.options.some((option) => option.value === only);
+  const asked = left ? '' : only;
   const paged = usePaged<BalanceOut>(
     (cursor, signal) =>
       unwrap(
@@ -50,14 +53,14 @@ export function Balances(props: {
             query: {
               date,
               limit: BALANCES_PAGE,
-              ...(only ? { subject: [only] } : {}),
+              ...(asked ? { subject: [asked] } : {}),
               ...(cursor ? { cursor } : {}),
             },
           },
           signal,
         }),
       ),
-    [library, quotaId, date, only, props.version],
+    [library, quotaId, date, asked, props.version],
   );
   const amount = (value: number | null) => (value === null ? t('app.quotas.noValue') : formatAmount(value, tag));
   const allowance = (balance: BalanceOut) =>
@@ -72,6 +75,9 @@ export function Balances(props: {
       ? `${formatDay(balance.period_start, tag)} – ${formatDay(balance.period_end, tag)}`
       : t('app.quotas.allTime');
   const subjects = props.subjects;
+  /** A group's name comes with its balance too, for whoever may not look groups up: its id where the host has none. */
+  const nameOf = ({ subject, subject_name: brought }: BalanceOut, from: Subjects) =>
+    brought && brought !== subject && !from.found(subject) ? brought : from.name(subject);
 
   return (
     <>
@@ -85,12 +91,12 @@ export function Balances(props: {
             if (value) setDate(value);
           }}
         />
-        {subjects?.per === 'resource' && (
+        {(subjects?.per === 'resource' || subjects?.per === 'group') && subjects.options.length > 0 && (
           <SelectField
             name="only"
             label={t('app.quotas.only')}
             options={[{ value: '', label: t('app.quotas.everyone') }, ...subjects.options]}
-            value={only}
+            value={asked}
             onChange={setOnly}
           />
         )}
@@ -114,7 +120,7 @@ export function Balances(props: {
                   rowHeader
                   {...(subjects.found(balance.subject) ? {} : { title: balance.subject })}
                 >
-                  {subjects.name(balance.subject)}
+                  {nameOf(balance, subjects)}
                 </ListCell>
                 <ListCell label={t('app.quotas.period')}>{period(balance)}</ListCell>
                 {NUMBERS.map((key) => (

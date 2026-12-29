@@ -25,10 +25,11 @@ export interface LeaveData {
   types: BookingTypeOut[];
   /** The allowances: per person, over leave types only. */
   quotas: QuotaOut[];
-  /** Everything counted here, whatever it is about and whoever added it: per person, per account, or for all. */
+  /** Everything counted here, whatever it is about and whoever added it: per person, account or group, or for all. */
   counted: QuotaOut[];
-  /** The signed-in account. */
+  /** The signed-in account, and the groups it is in. */
   me: string;
+  groups: readonly string[];
   /** The signed-in person's own entry in People, or null. */
   own: LeavePerson | null;
   /** Whether anyone is in People. */
@@ -99,6 +100,7 @@ export async function readLeave(library: ApiClient, workspace: string, signal: A
     quotas: counted.filter((quota) => quota.per === 'resource' && quota.booking_type_ids.every((id) => ids.has(id))),
     counted,
     me: me.user.id,
+    groups: me.user.groups,
     own: mine.items.map((resource) => personIn(nodes, resource)).find((person) => person !== null) ?? null,
     anyone: nodes.some((node) => node.resource_id !== null),
     can: {

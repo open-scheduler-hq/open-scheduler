@@ -398,6 +398,32 @@ describe('the allowances', () => {
     expect(screen.queryByText('Allowance unused')).toBeNull();
   });
 
+  it('of a group are one card for each of the person’s own groups it covers, with the group’s name', async () => {
+    const shared = quotaOut({
+      ...VACATION_DAYS,
+      id: 'q-group',
+      name: 'Training days',
+      per: 'group',
+      group_ids: ['g-1', 'g-2', 'g-3'],
+    });
+    const names: Record<string, string> = { 'g-1': 'Chemistry', 'g-3': 'Physics' };
+    const api = world({
+      quotas: [shared],
+      groups: ['g-3', 'g-1', 'g-elsewhere'],
+      more: {
+        'GET /api/v1/quotas/{quota_id}/balances': (request) => {
+          const group = request.query.get('subject') ?? '';
+          return onePage([balanceOut(group, { ...YEAR, subject_name: names[group], allowance: 10, remaining: 4 })]);
+        },
+      },
+    });
+    renderApp('/o/a/leave', api);
+    await card('Training days · Chemistry');
+    await card('Training days · Physics');
+    const asked = api.requests.filter((request) => request.path === '/api/v1/quotas/q-group/balances');
+    expect(asked.map((request) => request.query.get('subject')).sort()).toEqual(['g-1', 'g-3']);
+  });
+
   it('say what a plugin puts in the place of the elements’ texts', async () => {
     const registry = createRegistry();
     registry.add('messages', {

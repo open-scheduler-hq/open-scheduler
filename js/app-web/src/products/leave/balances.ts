@@ -1,7 +1,7 @@
 /**
  * What My leave's cards show, read as `<os-balances>` reads it: each allowance of the workspace the person may see, for
- * them or, where it's shared, for all; the next leave year's too once something is booked in it; and the days worth
- * taking beside a public holiday.
+ * them, for each of their groups it covers or, where it's shared, for all; the next leave year's too once something is
+ * booked in it; and the days worth taking beside a public holiday.
  */
 import type { ApiClient, Schemas } from '@open-scheduler/core';
 import { nextDay, previousDay } from '../../admin/zoned';
@@ -15,6 +15,11 @@ export type Bridge = Schemas['BridgeOut'];
 export interface CardData {
   quota: QuotaOut;
   balance: Balance;
+}
+
+/** What a card is called: a group's allowance names the group too. */
+export function cardName({ quota, balance }: CardData): string {
+  return quota.per === 'group' ? `${quota.name} · ${balance.subject_name ?? balance.subject}` : quota.name;
 }
 
 /** An allowance's cards: this leave year's and, once something is booked in it, the next one's. */
@@ -73,11 +78,14 @@ export async function readAllowances(
   limit: number,
   signal: AbortSignal,
 ): Promise<{ shown: Allowance[]; more: boolean }> {
-  const subjects = { resource: person, user: data.me, workspace: null };
+  const whose = (quota: QuotaOut): readonly (string | null)[] => {
+    if (quota.per === 'group') return (quota.group_ids ?? []).filter((group) => data.groups.includes(group));
+    return [{ resource: person, user: data.me, workspace: null }[quota.per]];
+  };
   const asked = [
     ...data.counted.filter((quota) => quota.per !== 'workspace'),
     ...data.counted.filter((quota) => quota.per === 'workspace'),
-  ];
+  ].flatMap((quota) => whose(quota).map((subject) => ({ quota, subject })));
   const archived = new Set(data.types.filter((type) => type.archived).map((type) => type.id));
   const over = (quota: QuotaOut) => quota.booking_type_ids.every((id) => archived.has(id));
   const found: Allowance[] = [];
@@ -86,7 +94,7 @@ export async function readAllowances(
     const read = await Promise.all(
       asked
         .slice(next, next + step)
-        .map((quota) => readAllowance(library, quota, subjects[quota.per], over(quota), signal)),
+        .map(({ quota, subject }) => readAllowance(library, quota, subject, over(quota), signal)),
     );
     found.push(...read.filter((allowance) => allowance.length > 0));
     next += step;

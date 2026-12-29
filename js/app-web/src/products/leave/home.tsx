@@ -319,7 +319,7 @@ function MyCards(props: {
           ? allowances.data.shown.flatMap((cards) =>
               cards.map((card) => (
                 <BalanceCard
-                  key={`${card.quota.id} ${card.balance.period_start}`}
+                  key={`${card.quota.id} ${card.balance.subject} ${card.balance.period_start}`}
                   {...card}
                   // Their own page in People explains the allowances per person.
                   explained={data.quotas.some((quota) => quota.id === card.quota.id) ? props.page : undefined}

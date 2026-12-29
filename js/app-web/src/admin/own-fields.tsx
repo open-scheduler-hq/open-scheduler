@@ -8,17 +8,9 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import FormHelperText from '@mui/material/FormHelperText';
 import FormLabel from '@mui/material/FormLabel';
-import {
-  type FieldDef,
-  isProblem,
-  type NamedPrincipal,
-  type PrincipalKind,
-  type PrincipalSource,
-  ProblemError,
-  principalKey,
-} from '@open-scheduler/core';
+import { type FieldDef, type PrincipalSource, ProblemError, principalKey } from '@open-scheduler/core';
 import type { ImageFiles } from '@open-scheduler/elements/fields';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider';
 import { DayField } from '../ui/day-field';
 import { CheckboxField, Field, FieldGroup, SelectField } from '../ui/field';
@@ -26,21 +18,19 @@ import { FieldBox, FieldTexts, useFieldParts } from '../ui/field-shell';
 import { FileButton } from '../ui/file-field';
 import { ChipsField } from './chips-field';
 import { ChoiceLine } from './choices';
-import { SEARCH_DELAY } from './finder';
+import { type Principal, PrincipalsField } from './principals-field';
 
-/** The fewest characters a search for people takes (the server's). */
-const SEARCH_FROM = 2;
 const PICTURES = 'image/png,image/jpeg,image/webp';
 
-type Entry = { kind: PrincipalKind; id: string };
+const BOTH = ['user', 'group'] as const;
 
 function texts(value: unknown): string[] | null {
   return Array.isArray(value) && value.every((item) => typeof item === 'string') ? [...value] : null;
 }
 
-function entries(value: unknown): Entry[] | null {
+function entries(value: unknown): Principal[] | null {
   if (!Array.isArray(value) || value.some((item) => principalKey(item) === null)) return null;
-  return (value as Entry[]).map(({ kind, id }) => ({ kind, id }));
+  return (value as Principal[]).map(({ kind, id }) => ({ kind, id }));
 }
 
 /** A list as the API takes it: an empty one is no value. */
@@ -221,103 +211,21 @@ function Several({ def, name, hint, disabled, value, onChange }: OwnFieldProps) 
   );
 }
 
-/** Whether the host's hooks can't find people at all. */
-function unsupported(error: unknown): boolean {
-  const problem = error instanceof Error && 'problem' in error ? error.problem : error;
-  return isProblem(problem) && problem.code === 'principals.unsupported';
-}
-
-/**
- * People and groups, named through the library; one it doesn't know shows as its id. Where the host can't look them up
- * the list stays as it is, and the field says so.
- */
 function People({ def, name, hint, disabled, value, onChange, principals }: OwnFieldProps) {
   const { t } = useI18n();
-  const chosen = entries(value) ?? [];
-  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
-  const [available, setAvailable] = useState(true);
-  const [query, setQuery] = useState('');
-  const [found, setFound] = useState<readonly NamedPrincipal[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const named = useCallback(
-    (list: readonly NamedPrincipal[]) =>
-      setNames(
-        (before) => new Map([...before, ...list.map((item) => [`${item.kind}:${item.id}`, item.name] as const)]),
-      ),
-    [],
-  );
-
-  // Whoever is there from the start; who is picked later comes with a name.
-  const first = useRef(chosen.map((entry) => `${entry.kind}:${entry.id}`));
-  useEffect(() => {
-    if (first.current.length === 0) return;
-    let current = true;
-    principals.name(first.current).then(
-      (list) => {
-        if (current) named(list);
-      },
-      (error: unknown) => {
-        // Else the ids show: no search has failed.
-        if (current && unsupported(error)) setAvailable(false);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [principals, named]);
-
-  useEffect(() => {
-    setFailed(false);
-    if (query.length < SEARCH_FROM) {
-      setFound(null);
-      return;
-    }
-    let current = true;
-    const timer = setTimeout(() => {
-      principals.search(query, ['user', 'group']).then(
-        (list) => {
-          if (!current) return;
-          named(list);
-          setFound(list);
-        },
-        (error: unknown) => {
-          if (!current) return;
-          setFound(null);
-          if (unsupported(error)) setAvailable(false);
-          else setFailed(true); // a refusal or no network: say so, not "no one found"
-        },
-      );
-    }, SEARCH_DELAY);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [principals, query, named]);
-
   return (
-    <ChipsField
+    <PrincipalsField
       name={name}
       label={def.label}
-      hint={[hint, available ? null : t('ui.form.principals_unavailable')].filter(Boolean).join(' ') || undefined}
+      hint={hint}
       required={def.required ?? false}
-      disabled={disabled || !available}
-      options={(found ?? []).map((item) => ({ value: `${item.kind}:${item.id}`, label: item.name }))}
-      chosen={chosen.map(({ kind, id }) => ({ value: `${kind}:${id}`, label: names.get(`${kind}:${id}`) ?? id }))}
-      search={{
-        placeholder: t('ui.form.principals_search'),
-        said: failed ? t('ui.form.principals_failed') : found?.length === 0 ? t('app.admin.nobodyFound') : '',
-        onText: (text) => setQuery(text.trim()),
-      }}
-      onChange={(keys) =>
-        onChange(
-          filled(
-            keys.map((key) => {
-              const at = key.indexOf(':');
-              return { kind: key.slice(0, at) as PrincipalKind, id: key.slice(at + 1) };
-            }),
-          ),
-        )
-      }
+      disabled={disabled}
+      kinds={BOTH}
+      principals={principals}
+      chosen={entries(value) ?? []}
+      placeholder={t('ui.form.principals_search')}
+      nothing={t('app.admin.nobodyFound')}
+      onChange={(chosen) => onChange(filled(chosen))}
     />
   );
 }

@@ -142,6 +142,11 @@ export function dateFields(types: readonly ResourceTypeOut[], stored: readonly (
   return { seen, gone: stored.filter((key): key is string => !!key && !seen.has(key)) };
 }
 
+/** The text of whose balances show: a group's own are its members'. */
+export function balancesText(balances: (typeof BALANCES)[number], per: string): string {
+  return `app.quotas.balancesVisible.${balances === 'own' && per === 'group' ? 'members' : balances}`;
+}
+
 export function QuotaSettings(props: {
   quota: QuotaOut | null;
   unit: string;
@@ -275,7 +280,7 @@ export function QuotaSettings(props: {
       <SelectField
         name="balances"
         label={t('app.quotas.balancesVisible')}
-        options={BALANCES.map((value) => ({ value, label: t(`app.quotas.balancesVisible.${value}`) }))}
+        options={BALANCES.map((value) => ({ value, label: t(balancesText(value, props.per)) }))}
         defaultValue={quota?.balances ?? 'everyone'}
         disabled={disabled}
       />

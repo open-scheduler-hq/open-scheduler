@@ -236,6 +236,8 @@ export function timelineOut(overrides: Partial<TimelineOut> = {}): TimelineOut {
 
 export interface LeaveWorld {
   held?: string[];
+  /** The groups the signed-in user is in; none by default. */
+  groups?: string[];
   language?: 'en' | 'de';
   types?: BookingTypeOut[];
   quotas?: Schemas['QuotaOut'][];
@@ -273,7 +275,7 @@ export function leaveWorld(options: LeaveWorld = {}) {
     'GET /api/v1/workspaces/{workspace_id}/timeline': () => json(timelineOut(options.timeline)),
     'GET /api/v1/me': (request) =>
       json({
-        user: { id: 'u-alice', display_name: 'Alice', groups: [] },
+        user: { id: 'u-alice', display_name: 'Alice', groups: options.groups ?? [] },
         tenant_admin: false,
         permissions: request.query.get('workspace_id') === null ? null : held,
       }),

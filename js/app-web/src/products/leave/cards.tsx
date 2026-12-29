@@ -22,7 +22,7 @@ import { useI18n } from '../../i18n/provider';
 import { Loaded } from '../../ui/loaded';
 import { MenuButton } from '../../ui/menu-button';
 import { dayRange } from '../../ui/when';
-import type { Balance, Bridge, CardData } from './balances';
+import { type Balance, type Bridge, type CardData, cardName } from './balances';
 import type { LeaveData } from './data';
 import { type Days, daysOf } from './dates';
 import { LeaveDays } from './days';
@@ -145,6 +145,7 @@ function UseLine(props: { amounts: Record<Part, number>; total: number; name: st
 export function BalanceCard({ quota, balance, explained }: CardData & { explained?: string | undefined }) {
   const { t, tag } = useI18n();
   const { unit } = quota;
+  const name = cardName({ quota, balance });
   const { allowance, allowance_full: full = null, granted, deducted, used, requested, remaining } = balance;
   const planned = balance.used_future ?? 0;
   const amounts = { taken: balance.used_past ?? used - requested - planned, planned, waiting: requested };
@@ -171,7 +172,7 @@ export function BalanceCard({ quota, balance, explained }: CardData & { explaine
   ].join(', ');
   return (
     <Tile
-      title={quota.name}
+      title={name}
       end={<Box sx={{ flex: 'none', fontVariantNumeric: 'tabular-nums' }}>{periodName(balance, { t, tag })}</Box>}
     >
       <Box component="p" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 1, m: 0, mt: 1 }}>
@@ -201,7 +202,7 @@ export function BalanceCard({ quota, balance, explained }: CardData & { explaine
           </MuiLink>
         </Box>
       )}
-      <UseLine amounts={amounts} total={total} name={quota.name} says={summary} />
+      <UseLine amounts={amounts} total={total} name={name} says={summary} />
       <Box
         sx={{
           mt: 'auto',

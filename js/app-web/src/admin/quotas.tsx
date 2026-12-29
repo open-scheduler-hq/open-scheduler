@@ -2,10 +2,10 @@
  * A workspace's quotas (`…/workspaces/<id>/quotas`): the list with each quota's booking types, unit, whose it is,
  * period and allowance, deleted from its row after a question. A new one (`…/new`) opens over the list. One's own page
  * (`…/<quota>`) says what it is set to and shows its balances, grants and allowances; "Edit" opens the same form over
- * it: name, booking types (at least one), unit and whose (fixed once it exists), period, the year's first month (for a
- * year or a quarter), allowance, what happens when exceeded and a description. A booking type the quota names that's
- * gone is noted there, kept through a rename and dropped when the list changes. Without `admin` in the workspace's
- * actions nothing can be changed.
+ * it: name, booking types (at least one), unit and whose (fixed once it exists), the groups of a quota per group (at
+ * least one), period, the year's first month (for a year or a quarter), allowance, what happens when exceeded and a
+ * description. A booking type the quota names that's gone is noted there, kept through a rename and dropped when the
+ * list changes. Without `admin` in the workspace's actions nothing can be changed.
  */
 import Button from '@mui/material/Button';
 import type { ApiClient, Problem } from '@open-scheduler/core';
@@ -31,6 +31,7 @@ import { readBookingTypes } from './booking-types';
 import { readCatalog } from './catalog';
 import { ChoiceLine, ChoiceList } from './choices';
 import { GoneNote } from './gone-ids';
+import { GroupsField, groupsOf, sameGroups } from './groups-field';
 import { useAdminAccess } from './layout';
 import { AdminList, CutNotice, focusAfterRow, Lead, RowRefusal, rowIn, useFocusLater } from './list';
 import { everyPage, PAGE } from './names';
@@ -47,7 +48,7 @@ import { StatusLine } from './status-line';
 import { useWorkspaceAdmin, WorkspaceSection } from './workspace-layout';
 
 const UNITS = ['days', 'hours', 'working_hours', 'bookings'] as const;
-const PERS = ['resource', 'user', 'workspace'] as const;
+const PERS = ['resource', 'user', 'group', 'workspace'] as const;
 const PERIODS = ['year', 'quarter', 'month', 'week', 'day', 'none'] as const;
 const EXCEEDS = ['reject', 'warn'] as const;
 const FORBIDDEN = 'app.quotas.forbidden';
@@ -55,6 +56,11 @@ const FORBIDDEN = 'app.quotas.forbidden';
 function one<T extends string>(data: FormData, name: string, choices: readonly T[], fallback: T): T {
   const value = String(data.get(name) ?? '');
   return (choices as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+/** One per group whose groups are all gone: nobody is in any it covers. */
+export function limitsNobody(quota: QuotaOut): boolean {
+  return quota.per === 'group' && (quota.group_ids ?? []).length === 0;
 }
 
 /** Every page of the workspace's quotas. */
@@ -77,6 +83,7 @@ export async function readQuotas(
  * The `QuotaIn` of a new quota (`stored` null), or the `QuotaPatch` of what changed against `stored`: unit and whose
  * never once it exists; the booking types only when the checked ones differ from the stored ones that still exist
  * (`known`), so a gone type is dropped then and kept through any other change; none checked is refused at the field.
+ * A quota per group names its groups alike: at least one when it is made or they change.
  */
 export function quotaBody(
   data: FormData,
@@ -95,10 +102,13 @@ export function quotaBody(
   const kept = stored ? stored.booking_type_ids.filter((id) => known.has(id)) : [];
   const typesChanged = !stored || ids.length !== kept.length || ids.some((id) => !kept.includes(id));
   if (typesChanged && ids.length === 0) problems.push({ path: ['booking_type_ids'], code: 'app.quotas.typesNone' });
+  const per = stored?.per ?? one(data, 'per', PERS, 'user');
+  const groups = per === 'group' ? groupsOf(data, 'group_ids') : [];
+  const groupsChanged = per === 'group' && !(stored && sameGroups(groups, stored.group_ids ?? []));
+  if (groupsChanged && groups.length === 0) problems.push({ path: ['group_ids'], code: 'app.quotas.groupsNone' });
   if (problems.length > 0) throw formProblem(problems);
 
   const unit = stored?.unit ?? one(data, 'unit', UNITS, 'days');
-  const per = stored?.per ?? one(data, 'per', PERS, 'user');
   const settings = settingsBody(data, stored, unit, per);
   const period = one(data, 'period', PERIODS, stored?.period ?? 'year');
   const yearStart = Number(text('year_start_month') || '1');
@@ -111,6 +121,7 @@ export function quotaBody(
       booking_type_ids: ids,
       unit,
       per,
+      ...(per === 'group' ? { group_ids: groups } : {}),
       period,
       ...(yearly(period) ? { year_start_month: yearStart } : {}),
       allowance,
@@ -122,6 +133,7 @@ export function quotaBody(
   const changes: QuotaPatch = {};
   if (text('name') !== stored.name) changes.name = text('name');
   if (typesChanged) changes.booking_type_ids = ids;
+  if (groupsChanged) changes.group_ids = groups;
   if (period !== stored.period) changes.period = period;
   if (yearly(period) && yearStart !== stored.year_start_month) changes.year_start_month = yearStart;
   if (allowance !== stored.allowance) changes.allowance = allowance;
@@ -183,6 +195,14 @@ function QuotaFields(props: {
           disabled={disabled || quota !== null}
           onChange={setPer}
         />
+        <div hidden={per !== 'group'}>
+          <GroupsField
+            name="group_ids"
+            hint={t('app.quotas.groupsHint')}
+            groups={quota?.group_ids ?? []}
+            disabled={disabled}
+          />
+        </div>
         <SelectField
           name="period"
           label={t('app.quotas.period')}
@@ -380,7 +400,11 @@ function QuotaList() {
                     .join(', '),
               },
               { key: 'unit', label: t('app.quotas.unit'), cell: (quota) => t(`app.quotas.unit.${quota.unit}`) },
-              { key: 'per', label: t('app.quotas.per'), cell: (quota) => t(`app.quotas.per.${quota.per}`) },
+              {
+                key: 'per',
+                label: t('app.quotas.per'),
+                cell: (quota) => t(limitsNobody(quota) ? 'app.quotas.noGroups' : `app.quotas.per.${quota.per}`),
+              },
               {
                 key: 'period',
                 label: t('app.quotas.period'),
@@ -443,7 +467,7 @@ function QuotaPage(props: { id: string }) {
   const changed = () => setVersion((value) => value + 1);
   const subjects = useApi(
     (signal) => (quota ? readSubjects(clients, signal, quota, workspace.id, scope.tenant, t) : Promise.resolve(null)),
-    [clients, quota?.id, quota?.per, workspace.id, scope.tenant],
+    [clients, quota?.id, quota?.per, quota?.group_ids?.join('\n'), workspace.id, scope.tenant],
   );
   const all = <BackLink to={`${base}/quotas`}>{t('app.quotas.all')}</BackLink>;
 
@@ -465,6 +489,7 @@ function QuotaPage(props: { id: string }) {
       return setGone(true);
     }
     setNote(t('app.admin.saved'));
+    changed(); // its allowance or its groups may be others now
   };
 
   const privateType = (types.data?.items ?? []).some(
@@ -492,10 +517,15 @@ function QuotaPage(props: { id: string }) {
     >
       {all}
       <StatusLine>{note}</StatusLine>
-      {(!admin || privateType) && (
+      {(!admin || privateType || (quota && limitsNobody(quota))) && (
         <Lead>
           {!admin && <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>}
-          {privateType && <Notice kind="info">{t('app.quotas.privateNote')}</Notice>}
+          {quota && limitsNobody(quota) && <Notice kind="warning">{t('app.quotas.limitsNobody')}</Notice>}
+          {privateType && (
+            <Notice kind="info">
+              {t(quota?.per === 'group' ? 'app.quotas.privateNoteGroups' : 'app.quotas.privateNote')}
+            </Notice>
+          )}
         </Lead>
       )}
       <Loaded
@@ -508,7 +538,12 @@ function QuotaPage(props: { id: string }) {
       >
         {quota && types.data && (
           <>
-            <QuotaFacts quota={quota} types={types.data.items} resourceTypes={resourceTypes.data ?? []} />
+            <QuotaFacts
+              quota={quota}
+              types={types.data.items}
+              resourceTypes={resourceTypes.data ?? []}
+              subjects={subjects.data ?? null}
+            />
             <Part title={t('app.quotas.balances')}>
               {subjects.problem ? (
                 <Loaded loading={false} problem={subjects.problem} reload={subjects.reload}>

@@ -1,6 +1,6 @@
 /**
  * A quota's grants, allowances and recompute. Grants and allowances are lists of entries,
- * each for one subject (a person, a resource or the whole workspace; `Subjects` names them), sorted by whose they are
+ * each for one subject (a person, a resource, a group or the whole workspace; `Subjects` names them), sorted by whose they are
  * and then by date, added and edited in a dialog over the page (only what changed is sent) and deleted after a
  * question. A grant's amount may be negative (a deduction, tagged so); an allowance's is 0 or more, and a second one for
  * a subject from the same date reads the app's sentence. A write a private booking type forbids says whose numbers
@@ -64,17 +64,18 @@ function dayOf(data: FormData, name: string, problems: Item[]): string {
 /** What a form's button did, under the form. */
 const Said = styled('div')({ marginTop: 12 });
 
-/** Whom an entry is for: a resource of the tree, a person picked by name, or (the whole workspace) nothing. */
+/** Whom an entry is for: a resource of the tree, a group it covers, a person picked by name, or (all) nothing. */
 function SubjectField(props: { name: string; subjects: Subjects; disabled?: boolean }) {
   const { t } = useI18n();
   const parts = useFieldParts(props.name, undefined);
   const [picked, setPicked] = useState<PersonOut | null>(null);
   if (props.subjects.per === 'workspace') return null;
-  if (props.subjects.per === 'resource') {
+  const { per } = props.subjects;
+  if (per === 'resource' || per === 'group') {
     return (
       <SelectField
         name={props.name}
-        label={t('app.grants.resource')}
+        label={t(`app.grants.${per}`)}
         options={[{ value: '', label: '' }, ...props.subjects.options]}
         defaultValue=""
         disabled={props.disabled}
@@ -158,7 +159,8 @@ function Entries<T extends Entry>(props: {
   useEffect(() => {
     if (read.data) setRows(read.data);
   }, [read.data]);
-  const notes = props.privateType ? { forbidden: t('app.grants.forbiddenPrivate') } : undefined;
+  const forbidden = t(subjects.per === 'group' ? 'app.grants.forbiddenPrivateGroup' : 'app.grants.forbiddenPrivate');
+  const notes = props.privateType ? { forbidden } : undefined;
   const adjusted = async <R,>(work: Promise<R>): Promise<R> => {
     try {
       return await work;
@@ -608,6 +610,7 @@ export function Recompute(props: { quota: QuotaOut; subjects: Subjects; disabled
         disabled={props.disabled}
       >
         <Hint>{t('app.recompute.hint')}</Hint>
+        {per === 'group' && <Hint>{t('app.recompute.hintGroups')}</Hint>}
         {per !== 'workspace' && (
           <SelectField
             name="whose"
