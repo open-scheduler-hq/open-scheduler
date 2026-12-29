@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx2 as httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
@@ -420,21 +421,25 @@ def test_a_stop_while_uvicorn_makes_its_loop_is_one_that_comes_right_after(
     stop: signal.Signals, minimal: dict[str, str]
 ) -> None:
     """The loop was left half made: exit code 1, and a warning of Python's about a coroutine nobody awaited."""
+    # Before 0.36, whose step has another name, uvicorn itself leaves out its clean-up here and prints a traceback.
+    recent = hasattr(uvicorn.Config, "get_loop_factory")
+    step = "get_loop_factory" if recent else "setup_event_loop"
     script = f"""
 import signal, sys, uvicorn
 from open_scheduler import cli
-real = uvicorn.Config.get_loop_factory
+real = uvicorn.Config.{step}
 def stopped(self):
     signal.raise_signal(signal.{stop.name})
     return real(self)
-uvicorn.Config.get_loop_factory = stopped
+uvicorn.Config.{step} = stopped
 sys.argv = ["open-scheduler", "serve"]
 cli.run()
 """
     env = environment(minimal, free_port())
     done = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
-    assert not [word for word in ("error:", "Traceback", "RuntimeWarning") if word in done.stderr], done.stderr
+    unwanted = ("error:", "Traceback", "RuntimeWarning") if recent else ("error:", "RuntimeWarning")
+    assert not [word for word in unwanted if word in done.stderr], done.stderr
 
 
 def test_without_migrate_an_empty_database_stops_the_start(minimal: dict[str, str]) -> None:
