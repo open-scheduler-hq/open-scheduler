@@ -4,7 +4,8 @@
  * A balance's `remaining` counts what is valid on the day it's asked for, so this year is asked for as of today, last
  * year as of its last day and next year as of its first. What isn't in it (expired, or valid only later) has a column
  * of its own when there is any: allowance + carried over + adjusted − taken − planned − requested is always what
- * remains plus that. Sick and unpaid leave count against no allowance, so they have no row.
+ * remains plus that. Leave that counts against no allowance has no row; nor has an allowance of a leave type's own in a
+ * leave year that was over before HR made it.
  */
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import Box from '@mui/material/Box';
@@ -34,7 +35,7 @@ import { Filters } from '../../ui/filters';
 import { Hint } from '../../ui/hint';
 import { Loaded } from '../../ui/loaded';
 import { Page } from '../../ui/page';
-import { type LeaveData, type LeavePerson, readPeople, useLeave } from './data';
+import { type LeaveData, type LeavePerson, readPeople, useLeave, VACATION_DAYS } from './data';
 import { leaveYear } from './dates';
 import type { BuiltinPageProps } from './pages';
 
@@ -45,6 +46,7 @@ export interface ReportRow {
   person: string;
   email: string;
   team: string | null;
+  quotaId: string;
   quota: string;
   allowance: number | null;
   /** The allowance of a whole year in full-time work, when the person's is a part of it. */
@@ -71,6 +73,7 @@ export function reportRow(person: LeavePerson, quota: QuotaOut, balance: Balance
     person: person.name,
     email,
     team: person.team,
+    quotaId: quota.id,
     quota: quota.name,
     allowance,
     full: full !== null && full !== allowance ? full : null,
@@ -89,7 +92,7 @@ export function reportCsv(rows: readonly ReportRow[], language: string, t: (code
   const semicolon = csvQuery(language).delimiter === 'semicolon';
   const number = (value: number | null) =>
     value === null ? '' : semicolon ? String(value).replace('.', ',') : String(value);
-  const several = new Set(rows.map((row) => row.quota)).size > 1;
+  const several = new Set(rows.map((row) => row.quotaId)).size > 1;
   const columns: [string, (row: ReportRow) => string][] = [
     ['person', (row) => guardCell(row.person)],
     ['email', (row) => guardCell(row.email)],
@@ -150,6 +153,17 @@ export function ReportsPage(props: BuiltinPageProps) {
     </Page>
   );
 }
+
+/**
+ * Whether the allowance had begun in the leave year that ended on `last`: the vacation's always, one made later only
+ * when something was counted against it or given.
+ */
+const begun = (quota: QuotaOut, last: string, balance: BalanceOut) =>
+  quota.external_id === VACATION_DAYS ||
+  quota.created_at.slice(0, 10) <= last ||
+  balance.used > 0 ||
+  balance.granted > 0 ||
+  balance.deducted > 0;
 
 /** The leave years offered, by where they are from today's: `?year=last`. */
 const YEARS = { last: -1, this: 0, next: 1 } as const;
@@ -221,6 +235,7 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
         const balance = of.get(person.id);
         // Who left before the year began had no leave in it.
         if (!balance || (person.activeUntil !== null && person.activeUntil < year.first)) return [];
+        if (!begun(quota, year.last, balance)) return [];
         return [reportRow(person, quota, balance, people.data?.emails.get(person.id) ?? '')];
       }),
     );
@@ -320,7 +335,7 @@ function Report(props: BuiltinPageProps & { data: LeaveData }) {
           <AdminList
             rows={rows}
             columns={columns}
-            rowKey={(row) => `${row.personId} ${row.quota}`}
+            rowKey={(row) => `${row.personId} ${row.quotaId}`}
             caption={t('app.leave.reports.caption')}
             empty={t('app.leave.reports.empty')}
             start={

@@ -16,6 +16,7 @@ import {
   liveStream,
   RESOURCES,
   SICK,
+  UNPAID,
   VACATION,
   VACATION_DAYS,
 } from './leave';
@@ -375,6 +376,26 @@ describe('the allowances', () => {
     expect(subject('q-prototype')).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
     await waitFor(async () => expect(await allowances()).toHaveLength(4));
+  });
+
+  it('leave out an allowance whose leave nobody can ask for any more, unless something is booked in it', async () => {
+    const archived = [UNPAID, SICK].map((type) => ({ ...type, archived: true }));
+    const quota = (id: string, type: string) =>
+      quotaOut({ ...VACATION_DAYS, id: `q-${id}`, name: `Allowance ${id}`, booking_type_ids: [type] });
+    const api = world({
+      types: [VACATION, ...archived],
+      quotas: [VACATION_DAYS, quota('unused', 't-unpaid'), quota('used', 't-sick')],
+      more: {
+        'GET /api/v1/quotas/{quota_id}/balances': (request) => {
+          const used = request.params.quota_id === 'q-used' ? 1 : 0;
+          return onePage([balanceOut('p-alice', { ...YEAR, allowance: 10, remaining: 10 - used, used })]);
+        },
+      },
+    });
+    renderApp('/o/a/leave', api);
+    expect(await card('Vacation days')).toBeTruthy();
+    expect(await card('Allowance used')).toBeTruthy();
+    expect(screen.queryByText('Allowance unused')).toBeNull();
   });
 
   it('say what a plugin puts in the place of the elements’ texts', async () => {

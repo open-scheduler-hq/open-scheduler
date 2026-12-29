@@ -45,18 +45,21 @@ async function balanceOf(
   }
 }
 
+/** `over`: nobody can ask for its leave any more, so it is shown only while something is booked in it. */
 async function readAllowance(
   library: ApiClient,
   quota: QuotaOut,
   subject: string | null,
+  over: boolean,
   signal: AbortSignal,
 ): Promise<Allowance> {
   const balance = await balanceOf(library, quota, subject, null, signal);
   if (!balance) return [];
-  const now = { quota, balance };
-  if (quota.per !== 'resource' || quota.period !== 'year' || balance.period_end === null) return [now];
+  const now = over && balance.used === 0 ? [] : [{ quota, balance }];
+  if (quota.per !== 'resource' || quota.period !== 'year' || balance.period_end === null) return now;
   const next = await balanceOf(library, quota, subject, nextDay(balance.period_end), signal);
-  return next && next.period_start !== balance.period_start && next.used > 0 ? [now, { quota, balance: next }] : [now];
+  const booked = next && next.period_start !== balance.period_start && next.used > 0;
+  return booked ? [...now, { quota, balance: next }] : now;
 }
 
 /**
@@ -75,11 +78,15 @@ export async function readAllowances(
     ...data.counted.filter((quota) => quota.per !== 'workspace'),
     ...data.counted.filter((quota) => quota.per === 'workspace'),
   ];
+  const archived = new Set(data.types.filter((type) => type.archived).map((type) => type.id));
+  const over = (quota: QuotaOut) => quota.booking_type_ids.every((id) => archived.has(id));
   const found: Allowance[] = [];
   let next = 0;
   for (let step = limit + 1; next < asked.length && found.length <= limit; step *= 2) {
     const read = await Promise.all(
-      asked.slice(next, next + step).map((quota) => readAllowance(library, quota, subjects[quota.per], signal)),
+      asked
+        .slice(next, next + step)
+        .map((quota) => readAllowance(library, quota, subjects[quota.per], over(quota), signal)),
     );
     found.push(...read.filter((allowance) => allowance.length > 0));
     next += step;

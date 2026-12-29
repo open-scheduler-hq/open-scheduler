@@ -21,6 +21,7 @@ vi.mock('@open-scheduler/react', () => {
 vi.mock('@open-scheduler/react/calendar', () => ({ Calendar: () => <div data-testid="calendar" /> }));
 
 type BalanceOut = Schemas['BalanceOut'];
+const BALANCES = 'GET /api/v1/quotas/{quota_id}/balances';
 const ALICE = balanceOut('p-alice', {
   allowance: 30,
   granted: 7,
@@ -42,7 +43,7 @@ function world(items: BalanceOut[] = [ALICE, BEN, CLEO, DAN], options: LeaveWorl
     held: HR,
     ...options,
     more: {
-      'GET /api/v1/quotas/{quota_id}/balances': (request) => {
+      [BALANCES]: (request) => {
         const at = Number(request.query.get('cursor') ?? 0);
         return json({ items: items.slice(at, at + 1), next_cursor: at + 1 < items.length ? String(at + 1) : null });
       },
@@ -76,6 +77,7 @@ const row = (overrides: Partial<ReportRow> = {}): ReportRow => ({
   person: 'Alice',
   email: 'alice@x.example',
   team: 'Engineering',
+  quotaId: 'q-vacation',
   quota: 'Vacation days',
   allowance: 30,
   full: null,
@@ -266,6 +268,41 @@ describe('Reports', () => {
     expect(screen.getByText('Training days')).toBeTruthy();
   });
 
+  it('keeps two allowances of one name apart, in the file too', async () => {
+    const twin = { ...VACATION_DAYS, id: 'q-twin', external_id: null, booking_type_ids: ['t-unpaid'] };
+    renderApp('/o/a/leave/reports', world([ALICE], { quotas: [VACATION_DAYS, twin] }));
+    expect(await screen.findAllByRole('link', { name: 'Alice' })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    const [head, first, second] = (await downloads[0]?.blob.text())?.split('\r\n') ?? [];
+    expect(head).toContain('Team,Type of allowance,Allowance');
+    expect(first).toBe(second);
+    expect(first).toContain('Engineering,Vacation days,30');
+  });
+
+  it('leaves out an allowance in a year that was over before it was made, unless something counts there', async () => {
+    const training = {
+      ...VACATION_DAYS,
+      id: 'q-training',
+      name: 'Training days',
+      external_id: null,
+      booking_type_ids: ['t-unpaid'],
+      created_at: '2027-03-01T00:00:00Z',
+    };
+    const vacation = { ...VACATION_DAYS, created_at: '2027-02-01T00:00:00Z' };
+    const used = { ...balanceOut('p-ben', { allowance: 5, remaining: 3 }), used: 2, used_past: 2 };
+    const balances = (request: { params: Record<string, string>; query: URLSearchParams }) =>
+      json({
+        items: request.params.quota_id === 'q-training' ? [CLEO, used] : [CLEO, BEN],
+        next_cursor: null,
+      });
+    const api = world([], { quotas: [vacation, training], more: { [BALANCES]: balances } });
+    renderApp('/o/a/leave/reports?year=last', api);
+    expect(await screen.findAllByRole('link', { name: 'Ben' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Cleo' })).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('Leave year'), { target: { value: 'this' } });
+    await waitFor(() => expect(screen.getAllByRole('link', { name: 'Cleo' })).toHaveLength(2));
+  });
+
   it('leads to adding people where nobody is in the plan, but only those who may add them', async () => {
     const first = renderApp('/o/a/leave/reports', world([], { people: [], can: ['products.people_write'] }));
     const add = await screen.findByRole('link', { name: 'Add a person' });
@@ -298,7 +335,7 @@ describe('reportCsv', () => {
   });
 
   it('has the two columns that only some reports need', () => {
-    const rows = [row({ unusable: 3 }), row({ quota: 'Training days' })];
+    const rows = [row({ unusable: 3 }), row({ quotaId: 'q-training', quota: 'Training days' })];
     expect(reportCsv(rows, 'en', t).split('\r\n')[0]).toBe(
       'person,email,team,quota,allowance,full,carriedOver,adjusted,taken,planned,requested,unusable,remaining',
     );
