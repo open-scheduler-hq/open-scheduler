@@ -3584,11 +3584,11 @@ utilization strip and its percentages larger.
 
 What a narrow element does:
 
-- **Timeline:** the name column is 120 px wide, instead of 260 px. The toolbar is one row: Today, Back and Forward, the period shown, and a
-  "⋯" button whose panel holds every other control and the plugins' buttons; Escape, a click outside or any action in it
-  closes it. The view picker leaves out the year view, unless it's the view shown. Bars stay at least 32 px high.
-  In any width, a text larger than 16 px makes the name column wider, up to 40% of the element. Where that is less than
-  such a text needs, a name takes two lines, as it does in a narrow element.
+- **Timeline:** the name column is 120 px wide, instead of 260 px. The toolbar is one row: Today, Back and Forward, the
+  period shown, and a "⋯" button whose panel holds every other control and the plugins' buttons; Escape, a click outside
+  or any action in it closes it. In a text so large that the period has no room beside the buttons, it has a row of its
+  own, with the "⋯" button. The view picker leaves out the year view, unless it's the view shown. Bars stay at least
+  32 px high.
 - **Booking form:** one column. Opened from a narrow view, its sheet covers the element (on a phone, about the whole
   screen) instead of floating in the middle.
 - **Calendar:** starts in the agenda when it's under 600 px wide at its first render (see "The calendar" above).

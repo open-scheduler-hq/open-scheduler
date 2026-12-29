@@ -1049,13 +1049,10 @@
   gap: 16px;
 }
 
-/* What stays in a narrow element's row beside the "⋯" button (M5 spec §16.1). */
+/* What stays in a narrow element's row beside the "⋯" button (M5 spec §16.1): no box of its own, so that the period can
+   take the next row. */
 .os-toolbar-kept {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+  display: contents;
 }
 
 .os-toolbar-kept[hidden] {
@@ -1073,10 +1070,13 @@
   font-weight: 600;
 }
 
-/* It takes two lines beside the buttons rather than a row of its own. */
+/* It takes two lines beside the buttons rather than a row of its own, unless a text is so large that they leave too
+   little for its words ("Donnerstag,"). Its own words don't matter: there are as many rows for every month. The "⋯"
+   button stands in the room it keeps at its end, and so goes with it. */
 .os-toolbar-kept .os-period {
-  flex: 1 1 0;
+  flex: 1 1 5.5em;
   min-width: 0;
+  margin-inline-end: calc(var(--more-width) + 8px);
   line-height: 1.2;
 }
 
@@ -1180,10 +1180,22 @@
   position: relative;
 }
 
+.os-toolbar-narrow {
+  --more-width: calc(26px + 1.02em); /* what the "⋯" button takes by itself */
+  align-items: center;
+  column-gap: 6px;
+}
+
 .os-toolbar-narrow .os-toolbar-more {
   flex: none;
   align-self: center; /* as high as the other buttons, however many lines the period takes */
   margin-inline-start: auto;
+}
+
+.os-toolbar-kept:not([hidden]) ~ .os-toolbar-more {
+  width: var(--more-width);
+  margin-inline-start: calc(-6px - var(--more-width));
+  padding-inline: 0;
 }
 
 .os-toolbar-narrow .os-toolbar-menu {

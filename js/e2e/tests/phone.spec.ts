@@ -196,6 +196,57 @@ test.describe('a phone-sized page', () => {
     await page.keyboard.press('Escape');
   });
 
+  test('in a text twice as large the period keeps clear of the ⋯ button, in as many rows for each month', async ({
+    page,
+  }) => {
+    await open(page, THIS_WEEK);
+    const period = page.locator('os-timeline .os-period');
+    const toolbar = page.locator('os-timeline .os-toolbar');
+    /** The period's words, where they stand: past their box's end they'd run under the button. */
+    const words = () =>
+      period.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const { left, right, top, bottom } = range.getBoundingClientRect();
+        return { left, right, top, bottom, lines: range.getClientRects().length };
+      });
+    const usual = (await box(toolbar)).height;
+    await page.addStyleTag({ content: 'os-timeline { font-size: 28px; }' });
+    await expect.poll(async () => (await box(toolbar)).height).toBeGreaterThan(usual);
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ ...PHONE, width });
+      const heights = new Set<number>();
+      for (const view of ['month', 'day', 'week']) {
+        await more(page).click();
+        await control(page, 'view').selectOption(view);
+        for (let step = 0; step < 4; step += 1) {
+          const shown = await period.textContent();
+          const about = `${shown} at ${width}`;
+          const [text, bar, button] = [await words(), await box(toolbar), await box(more(page))];
+          const beside = text.top < button.y + button.height && text.bottom > button.y;
+          expect(text.right, about).toBeLessThanOrEqual(beside ? button.x : bar.x + bar.width);
+          expect(button.x + button.width, about).toBeLessThanOrEqual(bar.x + bar.width);
+          expect(button.height, about).toBe((await box(control(page, 'today'))).height);
+          for (const name of ['today', 'back', 'forward']) {
+            const other = await box(control(page, name));
+            const over = text.left < other.x + other.width && text.top < other.y + other.height;
+            expect(over, `${name}, ${about}`).toBe(false);
+          }
+          if (view === 'month') {
+            expect(text.lines, about).toBe(1);
+            heights.add(bar.height);
+          }
+          await control(page, 'forward').click();
+          await expect(period).not.toHaveText(shown ?? '');
+        }
+      }
+      expect([...heights], `${width}`).toHaveLength(1);
+    }
+    // Back at the usual size, one row again.
+    await page.addStyleTag({ content: 'os-timeline { font-size: 14px; }' });
+    await expect.poll(async () => (await box(toolbar)).height).toBeLessThanOrEqual(52);
+  });
+
   test('done-when 17: the name column is 120 px, and bars are at least 32 px high', async ({ page }) => {
     await open(page, THIS_WEEK);
     await expect
