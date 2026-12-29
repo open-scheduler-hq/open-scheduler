@@ -14,6 +14,7 @@ const CODES = [
   'unprocessable',
   'internal_error',
   'identity.keys_unavailable',
+  'database.busy',
   'user.not_found',
   'booking.conflict',
   'resource.in_use',

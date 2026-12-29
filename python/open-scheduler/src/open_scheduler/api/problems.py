@@ -4,11 +4,13 @@
 errors from FastAPI and Pydantic become 422 `validation_failed`, one item per problem: our own codes
 (`time.missing_offset`, `time.unknown_zone`, `value.invalid`) stay, every other Pydantic error becomes `value.invalid`
 with the Pydantic type as `params.reason`. An item's `path` points into the JSON that was sent: parts Pydantic adds
-that aren't in it, such as a union's tag (`rules/0/duration/min`), are left out (`rules/0/min`). Any other error
-becomes 500 `internal_error`.
+that aren't in it, such as a union's tag (`rules/0/duration/min`), are left out (`rules/0/min`). A write that waited
+too long for another one on SQLite becomes 503 `database.busy`, whatever the route. Any other error becomes 500
+`internal_error`.
 """
 
 import logging
+import sqlite3
 from collections.abc import Mapping, Sequence
 from http import HTTPStatus
 from typing import Any
@@ -17,12 +19,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import ClientDisconnect
 
 from ..engine.fields import Issue
 from ..errors import Conflict, SchedulerError, SeriesRejected, ValidationFailed
 from ..schemas import RejectedOccurrence, to_json_value
+from ..storage.db import database_busy
 from ..validation import body_path, pydantic_issue
 
 __all__ = [
@@ -37,6 +41,7 @@ __all__ = [
 _log = logging.getLogger(__name__)
 
 PROBLEM_JSON = "application/problem+json"
+BUSY_RETRY_SECONDS = 60  # a large import takes a minute or two, and who is refused has waited half a minute already
 
 _SOURCES = frozenset({"body", "query", "path", "header", "cookie"})
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
@@ -161,6 +166,16 @@ async def _http_error(request: Request, error: Exception) -> JSONResponse:
     return problem_response(status, code, str(error.detail), headers=error.headers)
 
 
+async def _database_error(request: Request, error: Exception) -> JSONResponse:
+    """SQLite lets one write in at a time. A write that waited half a minute for a longer one, such as a large import,
+    kept nothing, so it can simply be sent again: 503 with `Retry-After`. Any other error of the database is ours."""
+    if not database_busy(error):
+        raise error
+    _log.warning("a %s request kept nothing: another write held the database too long", request.method)
+    detail = "another write is taking long, and the database lets one in at a time: nothing was kept, try again"
+    return problem_response(503, "database.busy", detail, headers={"Retry-After": str(BUSY_RETRY_SECONDS)})
+
+
 async def _unexpected_error(request: Request, error: Exception) -> JSONResponse:
     """Any other error: a 500 problem without the exception's text, which may hold anything. Starlette still raises
     it after this answer, so the server logs it with its traceback."""
@@ -179,4 +194,7 @@ def install_problem_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _request_validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(ClientDisconnect, _client_gone)
+    # A statement's error, as SQLAlchemy raises it, and the driver's own, where a write begins.
+    for raised in (OperationalError, sqlite3.OperationalError):
+        app.add_exception_handler(raised, _database_error)
     app.add_exception_handler(Exception, _unexpected_error)

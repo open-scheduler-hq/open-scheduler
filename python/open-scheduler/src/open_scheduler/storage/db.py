@@ -15,6 +15,7 @@ from typing import Any, Final, cast
 
 from sqlalchemy import Connection, Engine, create_engine, event, func, select, text
 from sqlalchemy.engine import URL, ExceptionContext, make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..stopping import Stopped
@@ -24,6 +25,7 @@ from .tenant import TENANT_KEY, OSSession
 __all__ = [
     "EVENTS_CHANNEL",
     "Database",
+    "database_busy",
     "engine_url",
     "hide_server_detail",
     "keep_sqlite_file_private",
@@ -38,6 +40,7 @@ _SUPPORTED = ("sqlite", "postgresql")
 # How long a SQLite writer waits for the write lock before "database is locked": the driver's own 5 s is too short
 # behind a slow authorize hook, a big template apply or a worker's job.
 _SQLITE_BUSY_TIMEOUT_MS: Final = 30_000
+_LOCKED: Final = (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)  # the primary codes of "database is locked"
 _log = logging.getLogger(__name__)
 
 
@@ -77,6 +80,24 @@ def lowercase(s: Session) -> Callable[[Any], Any]:
     return getattr(func, _LOWER)
 
 
+def database_busy(error: BaseException) -> bool:
+    """Whether SQLite refused a statement because another connection held its one write lock too long ("database is
+    locked"), as SQLAlchemy raises it or the driver itself. The write kept nothing and can be tried again."""
+    cause = error.orig if isinstance(error, DBAPIError) else error
+    code: object = getattr(cause, "sqlite_errorcode", None)
+    return isinstance(cause, sqlite3.OperationalError) and isinstance(code, int) and code & 0xFF in _LOCKED
+
+
+def _begin_if_free(dbapi: sqlite3.Connection) -> None:
+    """BEGIN IMMEDIATE without waiting for another write; the connection's later ones wait as before."""
+    timeout = int(dbapi.execute("PRAGMA busy_timeout").fetchone()[0])
+    dbapi.execute("PRAGMA busy_timeout=0")
+    try:
+        dbapi.execute("BEGIN IMMEDIATE")
+    finally:
+        dbapi.execute(f"PRAGMA busy_timeout={timeout}")
+
+
 def _enable_sqlite_foreign_keys(dbapi_connection: Any, connection_record: object) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
@@ -100,8 +121,7 @@ class _WriteAheadLog:
             mode = str(cursor.execute("PRAGMA journal_mode=WAL").fetchone()[0])
             refused = None if mode in ("wal", "memory") else f"it stays in the mode {mode!r}"
         except sqlite3.OperationalError as error:
-            locked = error.sqlite_errorcode & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
-            refused = None if locked else str(error)
+            refused = None if database_busy(error) else str(error)
         finally:
             cursor.close()
         if refused is not None and not self._warned:
@@ -321,18 +341,21 @@ class Database:
                 _log.exception("a jobs listener failed")
 
     @contextmanager
-    def system_write(self) -> Generator[Connection]:
+    def system_write(self, *, wait: bool = True) -> Generator[Connection]:
         """A write transaction on the engine, outside any tenant, for the system tables (`os_job`, M3 spec §7.1):
         READ COMMITTED on PostgreSQL, BEGIN IMMEDIATE on SQLite, as `begin_write`. Commits when the block ends, rolls
-        back if it raises."""
+        back if it raises. `wait=False`, for what may as well be written later: while another write holds SQLite's
+        write lock it raises at once (`database_busy` tells), instead of waiting for half a minute."""
         with self.engine.connect() as connection:
             if self.dialect_name == "postgresql":
                 connection.execution_options(isolation_level="READ COMMITTED")
             with connection.begin():
                 if self.dialect_name == "sqlite":
                     dbapi = cast(sqlite3.Connection, connection.connection.dbapi_connection)
-                    if not dbapi.in_transaction:
+                    if not dbapi.in_transaction and wait:
                         dbapi.execute("BEGIN IMMEDIATE")
+                    elif not dbapi.in_transaction:
+                        _begin_if_free(dbapi)
                 yield connection
 
     def _announce(self, tenant_id: str, last_seq: int) -> None:

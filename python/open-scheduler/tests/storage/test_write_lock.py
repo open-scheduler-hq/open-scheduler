@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import create_engine, event, select, text
 
 from open_scheduler.storage import Database
-from open_scheduler.storage.db import _enable_sqlite_foreign_keys
+from open_scheduler.storage.db import _enable_sqlite_foreign_keys, database_busy
 from open_scheduler.storage.models import (
     Booking,
     BookingSeries,
@@ -271,3 +271,24 @@ def test_series_writers_take_turns_and_occurrences_still_insert(db: Database) ->
     for thread in threads:
         thread.join(10)
     assert order == ["first commits", "second has lock"]
+
+
+def test_a_write_that_wont_wait_is_refused_at_once(tmp_path: Path) -> None:
+    """`system_write(wait=False)`, for what may as well be written later: SQLite's writers wait half a minute, and one
+    that isn't worth it doesn't. The connection waits again afterwards."""
+    db = Database(f"sqlite:///{tmp_path / 'os.db'}")
+    with db.system_write() as connection:
+        connection.exec_driver_sql("CREATE TABLE t (v INTEGER)")
+    with db.system_write():
+        started = time.monotonic()
+        with pytest.raises(Exception) as raised, db.system_write(wait=False):
+            pass
+        assert time.monotonic() - started < 5
+    assert database_busy(raised.value)
+    assert not database_busy(ValueError("database is locked"))
+    with db.system_write(wait=False) as connection:
+        assert connection.exec_driver_sql("PRAGMA busy_timeout").scalar() == 30000
+        connection.exec_driver_sql("INSERT INTO t VALUES (1)")
+    with db.engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT v FROM t").scalar() == 1
+    db.engine.dispose()

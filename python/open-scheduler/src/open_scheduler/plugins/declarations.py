@@ -89,6 +89,7 @@ RESERVED: Final = frozenset(
         "booking_type",
         "bridge",
         "calendar",
+        "database",
         "events",
         "external_id",
         "field",

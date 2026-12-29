@@ -4297,6 +4297,8 @@ that builds its own server. None of it needs uvicorn.
 | `masked_url(url)` | the URL with its password as `***`, for a log line |
 
 **Problems.** The library answers every error as `application/problem+json` (RFC 9457) with a `code` and `params`.
+SQLite lets one write in at a time: a write that waited half a minute for a longer one, such as a large import, is
+refused with 503 `database.busy` and `Retry-After: 60`. It kept nothing, so a client can send it again.
 An app that adds routes of its own can answer the same way with `open_scheduler.api.problems`:
 `problem_response(status, code, detail, params=None, *, errors=None, headers=None)` builds one (it also takes the
 `conflicts` and `occurrences` of the library's own 409s),

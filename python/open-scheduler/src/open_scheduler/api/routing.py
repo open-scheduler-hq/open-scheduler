@@ -252,14 +252,16 @@ _ALWAYS = (401, 403, 404, 422, 503)
 _DESCRIPTIONS = {
     503: (
         "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys "
-        "can't be fetched to check the caller's token (service mode)"
+        "can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a "
+        "write waited too long for another one (SQLite)"
     )
 }
 
 
 def problems(*statuses: int) -> dict[int | str, dict[str, Any]]:
     """OpenAPI `responses` for the problem statuses a route can return, besides 401/403/404/422/503. Any route that
-    reads the caller can answer 503: `JwtHooks` answer `identity.keys_unavailable` while the keys can't be fetched."""
+    reads the caller can answer 503: `JwtHooks` answer `identity.keys_unavailable` while the keys can't be fetched. So
+    can any that writes, on SQLite: `database.busy`, when another write holds the database too long."""
     return {
         status: {
             "description": _DESCRIPTIONS.get(status, status_phrase(status)),
