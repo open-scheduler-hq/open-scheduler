@@ -4,7 +4,8 @@
  * where a time drawn on an item's row is booked for someone else, and once in German on a phone. The bookings are on the
  * next day, so the test doesn't depend on the day or the hour it runs. The category and the search narrow the rows, the
  * file and the feed; a booking opens its details over the page, once also for a double click. An item retired since it
- * was booked has its row on the days it is booked, and takes no new booking.
+ * was booked has its row on the days it is booked, and takes no new booking, nor one dropped there; a search for it
+ * says on other days that nothing matches.
  */
 import { readFile } from 'node:fs/promises';
 import { addDays, every, invite, PEOPLE, person, signedIn } from './api';
@@ -64,7 +65,7 @@ for (const run of RUNS) {
       const button = (key: string) => page.getByRole('main').getByRole('button', { name: t(key), exact: true });
       const query = (name: string) => new URL(page.url()).searchParams.get(name);
       const everything = [site, ...ROOMS, INSTRUMENT, GROUP, SHELF];
-      const retired = `${RETIRED}${t('app.equipment.all.retired')}`;
+      const retired = `${RETIRED}${t('app.equipment.plan.retired')}`;
       if (desktop) await page.setViewportSize({ width: 1440, height: 900 }); // where the file and the feed are buttons
       await signIn(page, PEOPLE.alice, t);
       await page.goto(`/o/${organization}/equipment/all`);
@@ -164,6 +165,14 @@ for (const run of RUNS) {
       await fits(page);
       await button('app.equipment.find.clear').click();
       await expect(treeRows(page)).toHaveText([...everything, retired]);
+      // The retired item matches, but has no row in a year without a booking of it.
+      await page.goto(`/o/${organization}/equipment/all?date=${addDays(day, 365)}&q=${RETIRED}`);
+      const said = page.locator('os-timeline .os-empty [role="status"]');
+      await expect(said).toHaveText(t('app.equipment.find.none'));
+      await search.fill('');
+      await expect(treeRows(page)).toHaveText(everything);
+      await expect(said).toHaveText('');
+      await page.goto(`/o/${organization}/equipment/all?date=${day}`);
       await search.fill('micro');
       await expect(treeRows(page)).toHaveText([site, INSTRUMENT]);
       await page.reload();

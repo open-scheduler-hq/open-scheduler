@@ -23,7 +23,6 @@ import type { Booking, BookingAction } from '@open-scheduler/core';
 import { Timeline } from '@open-scheduler/react';
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { formatDay } from '../../admin/numbers';
 import { useI18n } from '../../i18n/provider';
 import { useWorkspaceToday } from '../../pages/workspace-today';
 import { usePlugins } from '../../plugins/load';
@@ -43,6 +42,7 @@ import { BookDialog, InEquipmentZone, type SeriesMade } from './book';
 import { Booked } from './booked';
 import { type EquipmentData, linkedDay, useEquipment } from './data';
 import { MAX_NAME, NameField } from './name-field';
+import { lastDayOf, useNotOffered } from './not-offered';
 import { daysOf, hourOf } from './open-times';
 import { itemsFeed, MOST_ITEMS, type PlanFeed, usePlanActions } from './plan-actions';
 import { PlanBar, Said } from './plan-bar';
@@ -55,11 +55,12 @@ import { catalogueHref } from './view';
 
 const VIEWS = ['day', 'week', 'month'] as const;
 
-/** The items of `tree` that have a place in it, in its order: those the core can have a row for. */
-const placedItems = (tree: EquipmentTree) => [...tree.items.values()].filter((item) => item.node !== null);
+/** An item as the booking dialog takes it too. */
+type PlacedItem = EquipmentItem & { category: string };
 
-/** The last day that `[…, end)` takes a part of, in `zone`. */
-const lastDayOf = (end: string, zone: string) => localOf(new Date(Date.parse(end) - 1).toISOString(), zone).day;
+/** The items of `tree` that have a place in it, in its order: those the core can have a row for. */
+const placedItems = (tree: EquipmentTree): PlacedItem[] =>
+  [...tree.items.values()].flatMap((item) => (item.node === null ? [] : [{ ...item, category: item.categoryId }]));
 
 export function AllBookingsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
@@ -107,13 +108,13 @@ type Drawn = CustomEvent<{ resources: string[]; start: Date; end: Date }>;
 type Opened = CustomEvent<{ booking: Booking; allowed: readonly BookingAction[] }>;
 
 interface Asked {
-  item: EquipmentItem;
+  item: PlacedItem;
   start: string;
   end: string;
   editTimes: boolean;
 }
 
-function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: EquipmentItem[]; today: string }) {
+function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: PlacedItem[]; today: string }) {
   const { t, tag } = useI18n();
   const { library } = useClients();
   const { registry } = usePlugins(props.organization);
@@ -146,9 +147,10 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
   const details = useBookingDialog();
   const itemDetails = useResourceDialog();
 
+  const { notes, refusalOf } = useNotOffered(data, items, today);
   const opening = useRef(false);
   /** The days from `first` to `last` are what was drawn in a month: the dialog opens once their times are found. */
-  const openDays = async (item: EquipmentItem, step: number, first: string, last: string) => {
+  const openDays = async (item: PlacedItem, step: number, first: string, last: string) => {
     if (opening.current) return;
     opening.current = true;
     const kind = data.allCategories.find(({ id }) => id === item.categoryId);
@@ -168,16 +170,10 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
     const kind = data.allCategories.find(({ id }) => id === item.categoryId);
     const step = kind?.minuteStep ?? 1;
     const times = drawnTimes(start, end, data.zone, step);
-    const [first, last] = [localOf(times.start, data.zone).day, lastDayOf(times.end, data.zone)];
-    const until = item.activeUntil;
-    // Find & book doesn't offer them either, though the server would book a retired one (§3.15).
-    const refused = kind?.archived
-      ? t('app.equipment.all.archivedDrawn', { name: item.name, category: kind.name })
-      : until !== null && until < last
-        ? t('app.equipment.all.retiredDrawn', { name: item.name, date: formatDay(until, tag) })
-        : null;
+    const refused = refusalOf(item.id, times.end);
     setRefusal(refused);
     if (refused) return;
+    const [first, last] = [localOf(times.start, data.zone).day, lastDayOf(times.end, data.zone)];
     if (view === 'month') void openDays(item, step, first, last);
     else setBooking({ item, ...times, editTimes: false });
   };
@@ -194,16 +190,14 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
     if (next) go({ ...next });
   };
 
-  const names = useMemo(() => {
-    const archived = new Set(data.allCategories.flatMap((item) => (item.archived ? [item.id] : [])));
-    const notes = items.flatMap((item): [string, string][] => {
-      if (item.activeUntil !== null && item.activeUntil < today) return [[item.id, t('app.equipment.all.retired')]];
-      return archived.has(item.categoryId) ? [[item.id, t('app.equipment.all.archived')]] : [];
-    });
-    const capacities = new Map(items.map((item) => [item.id, item.capacity]));
-    return itemNames(t, capacities, data.maintenanceType, new Map(notes));
-  }, [t, items, data, today]);
   const narrowed = [category?.name, name].filter(Boolean).join(' · ');
+  const narrows = narrowed !== '';
+  const names = useMemo(() => {
+    const capacities = new Map(items.map((item) => [item.id, item.capacity]));
+    const named = itemNames(t, capacities, data.maintenanceType, notes);
+    // What matches may all be retired, with no booking then: the server has no row for it, and the timeline says so.
+    return narrows ? { ...named, empty: t('app.equipment.find.none') } : named;
+  }, [t, items, data, notes, narrows]);
   const feed: PlanFeed = narrowed
     ? {
         name: narrowed,
@@ -226,6 +220,7 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
     registry: actions.registry,
     view,
     date,
+    refusalOf,
   });
   const { refusal, setRefusal } = plan;
 
@@ -291,7 +286,7 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Equ
       {booking && (
         <BookDialog
           data={data}
-          item={{ ...booking.item, category: booking.item.categoryId }}
+          item={booking.item}
           start={booking.start}
           end={booking.end}
           amount={1}

@@ -129,14 +129,16 @@ for someone, draw a time on its row. In the month, double-click a day or draw ov
 form: they start with the first hour the item is free that day, or run from the first day's opening to the last day's
 closing. In a row full of bars, press
 the item's name, then "Book". "Category" and "Search" narrow the rows. On a phone, book on Find & book instead. An item
-you retired stays in the days that hold a booking of it, with "No longer offered" under its name, and takes no new ones;
-so does an item whose category you archived.
+you retired stays in the days that hold a booking of it, with "No longer offered" under its name; one whose category you
+archived stays too. Neither takes new bookings, nor one dragged there from another row. To sort out what is still booked
+there, drag it to another item's row or to another time, or open it.
 
-A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
-the times. "Book" starts with the first hour the room is free, as an item's details do for their item. "Timeline" beside
-"Calendar" shows all rooms under each other, so you see which is free: draw a time on a room's row to book it, or
-press a room's name to see what it is and its next days. It opens in a day. In a week, a short booking's bar has no room
-for a name: point at it to see what it is. The browser remembers which of the two you used last.
+A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give the
+times. "Book" starts with the first hour the room is free, as an item's details do for their item. "Timeline" beside
+"Calendar" shows all rooms under each other, so you see which is free: draw a time on a room's row to book it, or press
+a room's name to see what it is and its next days. A room you retired keeps its row there while something is booked in
+it, as on All bookings, and takes no new bookings. The timeline opens in a day. In a week, a short booking's bar has no
+room for a name: point at it to see what it is. The browser remembers which of the two you used last.
 
 **Booking every week.** In the booking form, choose under "Repeat" how often: every day, every weekday, every week,
 every two weeks or every month, and under "Until" the last day. The form says how many times that is and which of them

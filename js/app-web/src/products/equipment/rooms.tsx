@@ -13,8 +13,9 @@
  *   calendar feed, of the room on the calendar, or of the timeline's rooms. A booking is named by its note, else by its
  *   person, else its category; its tooltip says the person too.
  * - The timeline's week has days wide enough to see an hour and to hit it, and scrolls to the ones that don't fit.
- * - The timeline's rows are the rooms the list offers, under their sites. The list then says which room "Book" means:
- *   the way in for the keyboard and for phones, in both.
+ * - The timeline's rows are the rooms under their sites, those no longer offered too while something is booked in them
+ *   (not-offered.ts): they take no new bookings. The list has the offered ones and says which room "Book" means: the way
+ *   in for the keyboard and for phones, in both.
  * - Drawing opens Equipment's booking dialog for the room, the times rounded to its category's step in Equipment's zone
  *   (the start down, the end up); a double click is an hour. "Book" (the phone's way) opens it with the day and the
  *   times to pick: an hour from the next step the room is open for, on the day shown when that is later than today, or
@@ -29,7 +30,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import type { Booking, BookingAction } from '@open-scheduler/core';
 import { Timeline } from '@open-scheduler/react';
 import { Calendar } from '@open-scheduler/react/calendar';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { Clients } from '../../api/clients';
 import { useI18n } from '../../i18n/provider';
@@ -54,11 +55,12 @@ import { BookDialog, type BookItem, InEquipmentZone, type SeriesMade } from './b
 import { Booked } from './booked';
 import { ChangeDialog, categoryOf, changeable } from './change';
 import { type EquipmentData, linkedDay, readEquipment, useEquipment } from './data';
+import { isOffered, type PlanItem, useNotOffered } from './not-offered';
 import { nextHour } from './open-times';
 import { roomsFeed, usePlanActions } from './plan-actions';
 import { PlanBar, Said } from './plan-bar';
 import { PlanButtons } from './plan-buttons';
-import { ROOM_NAMES } from './plan-names';
+import { roomNames } from './plan-names';
 import { drawnTimes, followed, type Moved, periodRange } from './plan-times';
 import { type PlanElement, usePlanView, WEEK_DAYS } from './plan-view';
 import { type EquipmentTree, readEquipmentTree, useEquipmentTree } from './tree';
@@ -71,17 +73,22 @@ type RoomsView = (typeof VIEWS)[number];
 const SHOWS = ['calendar', 'timeline'] as const;
 type RoomsShow = (typeof SHOWS)[number];
 
-export interface Room extends BookItem {
+export interface Room extends BookItem, PlanItem {
+  /** Whether it can be booked today: the page's list has those. */
+  offered: boolean;
   /** Its site (a top group of the tree); null when it is in none. */
   site: string | null;
   /** The calendar of its opening hours, its own or its category's; null: open at any time. */
   calendar: string | null;
 }
 
-/** The meeting rooms of `tree` that are offered on `today`: by site in the tree's order (none first), then name. */
+/**
+ * The meeting rooms of `tree`, by site in the tree's order (none first), then name: those offered on `today`, and those
+ * no longer offered that can have a row, for what is booked in them.
+ */
 export function roomsOf(tree: EquipmentTree, data: EquipmentData, today: string, tag: string): Room[] {
   const kinds = new Map(
-    data.categories.filter((category) => category.preset === 'room').map((category) => [category.id, category]),
+    data.allCategories.filter((category) => category.preset === 'room').map((category) => [category.id, category]),
   );
   const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
   const siteOf = (nodeId: string | null): string | null => {
@@ -93,19 +100,18 @@ export function roomsOf(tree: EquipmentTree, data: EquipmentData, today: string,
   const rank = (room: Room) => (room.site === null ? -1 : (order.get(room.site) ?? data.sites.length));
   const collator = new Intl.Collator(tag);
   return [...tree.items.values()]
-    .filter((item) => kinds.has(item.categoryId) && !(item.activeUntil !== null && item.activeUntil < today))
-    .map((item) => ({
-      id: item.id,
-      name: item.name,
-      category: item.categoryId,
-      capacity: item.capacity,
-      site: siteOf(item.node),
-      calendar: item.calendarId ?? kinds.get(item.categoryId)?.calendarId ?? null,
-    }))
+    .flatMap((item): Room[] => {
+      const kind = kinds.get(item.categoryId);
+      const { id, name, capacity, activeUntil } = item;
+      const offered = isOffered(data, { category: item.categoryId, activeUntil }, today);
+      if (!kind || !(offered || item.node !== null)) return [];
+      const calendar = item.calendarId ?? kind.calendarId;
+      return [{ id, name, category: kind.id, capacity, activeUntil, offered, site: siteOf(item.node), calendar }];
+    })
     .sort((a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
 }
 
-/** The rooms the page offers today, for who makes something of them elsewhere: a calendar feed, in its settings. */
+/** The rooms the page's timeline shows, for who makes something of them elsewhere: a calendar feed, in its settings. */
 export async function readRooms(
   { library, products }: Pick<Clients, 'library' | 'products'>,
   workspace: string,
@@ -136,11 +142,11 @@ function RoomsRead(props: BuiltinPageProps & { data: EquipmentData }) {
   const { data } = props;
   const tree = useEquipmentTree(props.workspace, data);
   const today = useWorkspaceToday(data.zone) ?? localOf(new Date().toISOString(), data.zone).day;
-  const rooms = tree.data ? roomsOf(tree.data, data, today, tag) : [];
+  const rooms = useMemo(() => (tree.data ? roomsOf(tree.data, data, today, tag) : []), [tree.data, data, today, tag]);
   return (
     <Loaded loading={tree.loading && !tree.data} problem={tree.problem} reload={tree.reload}>
       {tree.data &&
-        (rooms.length === 0 ? (
+        (!rooms.some((room) => room.offered) ? (
           <Empty
             title={t('app.equipment.rooms.none')}
             action={
@@ -152,7 +158,7 @@ function RoomsRead(props: BuiltinPageProps & { data: EquipmentData }) {
             }
           />
         ) : (
-          <Rooms {...props} rooms={rooms} today={today} />
+          <Rooms {...props} all={rooms} today={today} />
         ))}
     </Loaded>
   );
@@ -168,13 +174,15 @@ interface Asked {
   editTimes: boolean;
 }
 
-function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; today: string }) {
+/** `all`: every room, one of them offered at least. */
+function Rooms(props: BuiltinPageProps & { data: EquipmentData; all: Room[]; today: string }) {
   const { t, tag } = useI18n();
   const { library } = useClients();
   const { session } = useSession();
   const { registry } = usePlugins(props.organization);
   const narrow = useNarrow();
-  const { data, rooms, today } = props;
+  const { data, all, today } = props;
+  const rooms = all.filter((item) => item.offered);
   const [search, setSearch] = usePageQuery();
   const room = rooms.find((item) => item.id === search.get('room')) ?? (rooms[0] as Room);
   const date = linkedDay(`?${search.toString()}`) ?? today;
@@ -227,14 +235,17 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
   const drawn = (event: Drawn) => {
     event.preventDefault();
     const { resources, start, end } = event.detail;
-    const drawnRoom = rooms.find((item) => item.id === resources[0]) ?? room;
-    setBooking({ room: drawnRoom, ...drawnTimes(start, end, data.zone, step(drawnRoom)), editTimes: false });
+    const drawnRoom = all.find((item) => item.id === resources[0]) ?? room;
+    const times = drawnTimes(start, end, data.zone, step(drawnRoom));
+    const refused = refusalOf(drawnRoom.id, times.end);
+    setRefusal(refused);
+    if (!refused) setBooking({ room: drawnRoom, ...times, editTimes: false });
   };
   const own = (stored: Booking) => (stored.booked_for ?? stored.created_by) === user;
   /** One's own booking that Equipment's form can show and the server lets one change: opens it there. */
   const openOwn = (event: Opened): boolean => {
     const { booking: stored, allowed } = event.detail;
-    const itsRoom = rooms.find((item) => item.id === stored.resources[0]?.resource_id);
+    const itsRoom = all.find((item) => item.id === stored.resources[0]?.resource_id);
     const fits = itsRoom && changeable(stored) && categoryOf(data, stored) !== undefined;
     if (!fits || !own(stored) || !allowed.includes('update')) return false;
     setOutdated(false);
@@ -264,12 +275,14 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     const next = followed({ view, date }, event.detail, VIEWS, show === 'timeline' ? data.zone : null);
     if (next) go(next);
   };
-  const actions = usePlanActions(registry, ROOM_NAMES, show, {
+  const { notes, refusalOf } = useNotOffered(data, all, today);
+  const names = useMemo(() => roomNames(notes), [notes]);
+  const actions = usePlanActions(registry, names, show, {
     feed:
       show === 'timeline'
-        ? roomsFeed(t, props.title, rooms)
+        ? roomsFeed(t, props.title, all)
         : { name: room.name, intro: t('app.equipment.rooms.feedRoom', { room: room.name }), items: [room.id] },
-    items: show === 'timeline' ? rooms.map((item) => item.id) : [room.id],
+    items: show === 'timeline' ? all.map((item) => item.id) : [room.id],
     range: periodRange(view, date, tag, data.zone),
   });
   const plan = usePlanView({
@@ -278,6 +291,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
     registry: actions.registry,
     view,
     date,
+    refusalOf,
   });
   const { refusal, setRefusal } = plan;
   const common = {
@@ -355,7 +369,7 @@ function Rooms(props: BuiltinPageProps & { data: EquipmentData; rooms: Room[]; t
             ref={shown}
             {...common}
             utilization="none"
-            resources={rooms.map((item) => item.id)}
+            resources={all.map((item) => item.id)}
             openResources
             onOpenResource={(event) => resourceDetails.open(event.detail.resource)}
           />

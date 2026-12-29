@@ -78,6 +78,38 @@ export async function drawHours(page: Page, item: string, from: number, to: numb
   await page.mouse.up();
 }
 
+/** `part`'s middle, and where it ends, once it is on screen and stands still. */
+export async function still(part: Locator): Promise<{ x: number; y: number; right: number; bottom: number }> {
+  let last = '';
+  let same = 0;
+  let at = { x: 0, y: 0, right: 0, bottom: 0 };
+  await part.scrollIntoViewIfNeeded();
+  await expect(async () => {
+    const box = await part.boundingBox();
+    if (!box) throw new Error('not on screen');
+    at = {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+      right: box.x + box.width,
+      bottom: box.y + box.height,
+    };
+    const now = Object.values(at).map(Math.round).join();
+    same = now === last ? same + 1 : 1;
+    last = now;
+    expect(same, 'it still moves').toBeGreaterThanOrEqual(3);
+  }).toPass({ intervals: [100], timeout: 10_000 });
+  return at;
+}
+
+/** Drags with the mouse from one place to another. */
+export async function dragTo(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+}
+
 /**
  * The menu "Export CSV" and "Subscribe" are in beside the page's title, in a window that has it: on a phone, and where
  * the title's line is short (the app's plan-buttons.tsx); null where they are buttons.

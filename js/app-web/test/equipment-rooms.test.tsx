@@ -7,6 +7,7 @@ import {
   type BookingContext,
   createRegistry,
   type Registry,
+  type ResourceContext,
   type Schemas,
   type ViewContext,
 } from '@open-scheduler/core';
@@ -15,9 +16,11 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import type { equipmentRegistry } from '../src/products/equipment/words';
-import { page as onePage, pluginOut, resourceOut } from './admin';
+import { page as onePage, pluginOut, resourceOut, resourceTypeOut } from './admin';
 import {
+  BOOKING_TYPES,
   BORROWER,
+  EQUIPMENT_STATE,
   EQUIPMENT_WORKSPACE,
   equipmentBooking,
   isDryRun,
@@ -28,6 +31,7 @@ import {
 import { ADMIN_NODES, ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { csvMessages, type Handler, json, productsMessages, refused } from './fake-api';
 import { besideTitle, exportedIn, subscribedIn, toolbarOf, viewContext } from './plan-buttons';
+import { letsMove } from './plan-moves';
 import { mediaOf, windowOf } from './pointer';
 import { renderApp } from './render';
 
@@ -127,6 +131,23 @@ function roomBooking(body: unknown) {
     resources: [{ resource_id: sent.resources[0]?.resource_id ?? '', amount: 1 }],
   });
 }
+
+const HALLS = { ...ROOMS, id: 'bt-hall', name: 'Halls', archived: true };
+/** A second category of rooms, "Halls", archived since; "Hall" at Main is in it. */
+const HALLS_ARCHIVED = {
+  resources: [...ADMIN_RESOURCES, ...ROOM_RESOURCES, { ...room('r-hall', 'Hall'), resource_type_id: 'rt-hall' }],
+  more: {
+    'GET /api/v1/booking-types': () => onePage([...BOOKING_TYPES, HALLS]),
+    'GET /api/v1/resource-types': () => onePage([...RESOURCE_TYPES, resourceTypeOut({ id: 'rt-hall', name: 'Halls' })]),
+    'GET /api/v1/workspaces/{workspace_id}/nodes': () =>
+      json([...ADMIN_NODES, ...ROOM_NODES, node('n-hall', 'n-main', 'r-hall', 6)]),
+    'GET /api/v1/plugins/products/equipment': () => {
+      const rooms = EQUIPMENT_STATE.categories.filter(({ preset }) => preset === 'room');
+      const halls = rooms.map((category) => ({ ...category, resource_type_id: 'rt-hall', booking_type_id: HALLS.id }));
+      return json({ ...EQUIPMENT_STATE, categories: [...EQUIPMENT_STATE.categories, ...halls] });
+    },
+  } satisfies Record<string, Handler>,
+};
 
 const calendar = () => screen.findByTestId('calendar');
 const timeline = () => screen.findByTestId('timeline');
@@ -432,7 +453,8 @@ describe('the page’s bar', () => {
 });
 
 describe('the timeline', () => {
-  const ALL_ROOMS = ['r-ada', 'r-lovelace', 'r-turing', 'r-zuse', 'r-babbage'];
+  /** Every room, the retired one too: the server leaves it out of a period without a booking of it. */
+  const ALL_ROOMS = ['r-ada', 'r-gone', 'r-lovelace', 'r-turing', 'r-zuse', 'r-babbage'];
 
   /** What the timeline says when it moves: the period around `date`, its first day on screen, and what is on screen. */
   const moved = (view: string, date: string, period: [string, string], visible: [string, string]) =>
@@ -478,6 +500,81 @@ describe('the timeline', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
     await calendar();
     expect(view.location()).toBe('/o/a/equipment/calendar?show=calendar');
+  });
+
+  it('says of a room that is no longer offered that it takes no new bookings; the list leaves it out', async () => {
+    const notes = () => {
+      const [note] = registryShown().list('resourceNote', new Set());
+      const of = (id: string) => note?.render({ resource: { id } } as ResourceContext) ?? null;
+      return Object.fromEntries(['r-ada', 'r-lovelace', 'r-gone', 'r-hall'].map((id) => [id, of(id)]));
+    };
+    const offered = ['Room Ada', 'Lovelace', 'Turing', 'Zuse', 'Babbage'];
+    const view = renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    expect(notes()).toEqual({ 'r-ada': null, 'r-lovelace': null, 'r-gone': 'No longer offered', 'r-hall': null });
+    expect([...roomSelect().options].map((option) => option.textContent)).toEqual(offered);
+    view.unmount();
+    renderApp('/o/a/equipment/calendar?show=timeline', world({ language: 'de', ...HALLS_ARCHIVED }));
+    await timeline();
+    expect(seen.props.resources).toEqual([
+      'r-ada',
+      'r-gone',
+      'r-hall',
+      'r-lovelace',
+      'r-turing',
+      'r-zuse',
+      'r-babbage',
+    ]);
+    expect(notes()).toMatchObject({ 'r-gone': 'Nicht mehr angeboten', 'r-hall': 'Kategorie archiviert' });
+    const raum = screen.getByLabelText('Raum') as HTMLSelectElement;
+    expect([...raum.options].map((option) => option.textContent)).toEqual(offered);
+  });
+
+  it('refuses a time drawn on the row of such a room, and a booking dropped there from another', async () => {
+    renderApp('/o/a/equipment/calendar?show=timeline', world(HALLS_ARCHIVED));
+    await timeline();
+    const alert = async () => (await screen.findByRole('alert')).textContent;
+    const monday = ['2027-03-22T09:00:00Z', '2027-03-22T10:00:00Z'] as const;
+    const retired = 'Gone room takes no bookings after Jun 30, 2026: it is no longer offered then.';
+    const archived = 'Hall takes no new bookings: its category “Halls” is archived.';
+    expect(draw(...monday, ['r-gone']).defaultPrevented).toBe(true); // nor does the library's own form open
+    expect(await alert()).toBe(retired);
+    draw(...monday, ['r-hall']);
+    expect(await alert()).toBe(archived);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(letsMove(seen.props, monday, ['r-ada', 'r-gone'])).toBe(false);
+    expect(await alert()).toBe(retired);
+    expect(letsMove(seen.props, monday, ['r-ada', 'r-hall'])).toBe(false);
+    expect(await alert()).toBe(archived);
+    // Within its row it moves as before, and to a room that is offered.
+    expect([letsMove(seen.props, monday), letsMove(seen.props, monday, ['r-gone', 'r-ada'])]).toEqual([true, true]);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('refuses a time drawn past the last day of a room still offered, as the calendar does', async () => {
+    const view = renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    const said = 'Lovelace takes no bookings after Dec 31, 2027: it is no longer offered then.';
+    draw('2028-01-03T09:00:00Z', '2028-01-03T10:00:00Z', ['r-lovelace']);
+    expect((await screen.findByRole('alert')).textContent).toBe(said);
+    view.unmount();
+    window.localStorage.clear();
+    renderApp('/o/a/equipment/calendar?room=r-lovelace', world());
+    await calendar();
+    draw('2028-01-03T09:00:00Z', '2028-01-03T10:00:00Z', ['r-lovelace']);
+    expect((await screen.findByRole('alert')).textContent).toBe(said);
+    draw('2027-12-31T09:00:00Z', '2027-12-31T10:00:00Z', ['r-lovelace']);
+    expect(await screen.findByRole('dialog', { name: 'Book Lovelace' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('starts over with no draw: its registry is the same one', async () => {
+    renderApp('/o/a/equipment/calendar?show=timeline', world());
+    await timeline();
+    const registry = registryShown();
+    fireEvent.change(roomSelect(), { target: { value: 'r-babbage' } });
+    await waitFor(() => expect(roomSelect().value).toBe('r-babbage'));
+    expect(registryShown()).toBe(registry);
   });
 
   it('makes a feed of every room it shows, called like the page', async () => {
@@ -776,6 +873,14 @@ describe('a booking on Rooms', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
   }
+
+  it('of one’s own in a room no longer offered opens there too: it can be moved out of the way', async () => {
+    renderApp('/o/a/equipment/calendar?show=timeline', world(patching()));
+    await timeline();
+    press('onBookingClick', { ...MINE, resources: [{ resource_id: 'r-gone', amount: 1 }] });
+    expect(await dialog()).toBeTruthy();
+    expect(seen.opened).toEqual([]);
+  });
 
   it('is read again once changed, and the page says so', async () => {
     renderApp('/o/a/equipment/calendar', world(patching()));

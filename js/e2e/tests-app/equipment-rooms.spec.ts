@@ -14,7 +14,18 @@ import type { Locator, Page } from '@playwright/test';
 import { inBackground } from '../background';
 import { addDays, every, invite, mondayIn, PEOPLE, person, signedIn } from './api';
 import { choose, dayField, expectChosen, expectDay, setTime } from './controls';
-import { drawHours, fits, planMenu, pressPlanButton, ROOMS, shop, todayHere, ZONE } from './equipment-plan';
+import {
+  dragTo,
+  drawHours,
+  fits,
+  planMenu,
+  pressPlanButton,
+  ROOMS,
+  shop,
+  still,
+  todayHere,
+  ZONE,
+} from './equipment-plan';
 import { expect, test } from './fixtures';
 import { RUNS, said, startOfDay, tagOf } from './products';
 import { signIn } from './session';
@@ -290,37 +301,6 @@ for (const run of RUNS) {
       await fits(page);
     });
   });
-}
-
-/** `part`'s middle, and where it ends, once it is on screen and stands still. */
-async function still(part: Locator): Promise<{ x: number; y: number; right: number; bottom: number }> {
-  let last = '';
-  let same = 0;
-  let at = { x: 0, y: 0, right: 0, bottom: 0 };
-  await part.scrollIntoViewIfNeeded();
-  await expect(async () => {
-    const box = await part.boundingBox();
-    if (!box) throw new Error('not on screen');
-    at = {
-      x: box.x + box.width / 2,
-      y: box.y + box.height / 2,
-      right: box.x + box.width,
-      bottom: box.y + box.height,
-    };
-    const now = Object.values(at).map(Math.round).join();
-    same = now === last ? same + 1 : 1;
-    last = now;
-    expect(same, 'it still moves').toBeGreaterThanOrEqual(3);
-  }).toPass({ intervals: [100], timeout: 10_000 });
-  return at;
-}
-
-async function dragTo(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
-  await page.mouse.move(to.x, to.y, { steps: 6 });
-  await page.mouse.up();
 }
 
 for (const show of ['calendar', 'timeline'] as const) {

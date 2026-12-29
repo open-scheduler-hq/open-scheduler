@@ -257,8 +257,8 @@ function PlaceButton({ place, making }: { place: Place; making: Making }) {
       let ctx = contextOf(place, space, { client, translator, toast, dialog, reload });
       if (place.way === 'rooms') {
         const rooms = await readRooms({ library, products }, place.workspace, tag, signal);
-        // A feed of no rooms would be one of all that is booked there.
-        if (rooms.length === 0) return making.tell(t('app.equipment.rooms.none'), 'warning');
+        // As the page has it; and a feed of no rooms would be one of all that is booked there.
+        if (!rooms.some((room) => room.offered)) return making.tell(t('app.equipment.rooms.none'), 'warning');
         ctx = forFeed(ctx, roomsFeed(t, place.title, rooms));
       }
       if (place.way === 'items') ctx = forFeed(ctx, itemsFeed(t, place.title));

@@ -26,6 +26,7 @@ import {
 import { ADMIN_RESOURCES, adminWorld, pageText, resourcesAnswer } from './equipment-admin';
 import { type Handler, json } from './fake-api';
 import { besideTitle, exportedIn, subscribedIn, toolbarOf, viewContext } from './plan-buttons';
+import { letsMove } from './plan-moves';
 import { mediaOf, windowOf } from './pointer';
 import { renderApp } from './render';
 
@@ -253,6 +254,31 @@ describe('the rows', () => {
     expect(view.location()).toBe(`${PAGE}?view=week&date=2027-03-22`);
   });
 
+  it('are none too where all that matches is retired and not booked then: the timeline says the same', async () => {
+    /** What the timeline says in the rows' place, in the person's language: the text added last counts. */
+    const empty = (locale = 'en') =>
+      registryShown()
+        .list('messages')
+        .filter((item) => item.locale === locale)
+        .flatMap(({ entries }) => entries['ui.timeline.empty'] ?? [])
+        .at(-1);
+    const view = renderApp(`${PAGE}?q=old`, world());
+    await timeline();
+    expect(seen.props.resources).toEqual(['r-old']); // the server may know of a booking of it
+    expect(empty()).toBe('No item matches.');
+    const registry = registryShown();
+    fireEvent.change(search(), { target: { value: 'old m' } });
+    await waitFor(() => expect(view.location()).toBe(`${PAGE}?q=old+m`));
+    expect(registryShown()).toBe(registry); // nothing starts over while someone types
+    fireEvent.change(search(), { target: { value: '' } });
+    await waitFor(() => expect(seen.props.resources).toEqual(EVERYTHING));
+    expect(empty()).toBe('There are no items here yet.');
+    view.unmount();
+    renderApp(`${PAGE}?category=rt-loan`, world({ language: 'de' }));
+    await timeline();
+    expect(empty('de')).toBe('Kein Gegenstand passt.');
+  });
+
   it('leave out a category that isn’t there any more, as if none was picked', async () => {
     renderApp(`${PAGE}?category=rt-gone`, world());
     await timeline();
@@ -475,7 +501,7 @@ describe('a time drawn on an item that takes no new bookings', () => {
     await timeline();
     draw('r-laptop', '2027-03-22T21:00:00Z', '2027-03-22T23:30:00Z'); // half an hour into the 23rd, in Berlin
     expect(await alert()).toBe(
-      'Laptop nimmt nach dem 22.03.2027 keine Buchungen an: Der Gegenstand wird dann nicht mehr angeboten.',
+      'Laptop nimmt nach dem 22.03.2027 keine Buchungen mehr an und wird dann nicht mehr angeboten.',
     );
     draw('r-laptop', '2027-03-22T21:00:00Z', '2027-03-22T23:00:00Z');
     expect(await screen.findByRole('dialog')).toBeTruthy();
@@ -487,6 +513,39 @@ describe('a time drawn on an item that takes no new bookings', () => {
     draw('r-laptop', '2027-03-22T09:00:00Z', '2027-03-22T10:00:00Z');
     expect(await alert()).toBe('Laptop takes no new bookings: its category “Loan items” is archived.');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('a booking dropped on the row of an item that takes no new bookings', () => {
+  const MONDAY = ['2027-03-22T09:00:00Z', '2027-03-22T10:00:00Z'] as const;
+  const alert = async () => (await screen.findByRole('alert')).textContent;
+  const moves = (...given: [readonly [string, string], (readonly [string, string])?]) => letsMove(seen.props, ...given);
+
+  it('goes back with the sentence that drawing there gives: a retired item, one of an archived category', async () => {
+    renderApp(PAGE, world({ more: LOANS_ARCHIVED }));
+    await timeline();
+    expect(moves(MONDAY, ['r-microscope', 'r-old'])).toBe(false);
+    expect(await alert()).toBe('Old microscope takes no bookings after Jun 30, 2026: it is no longer offered then.');
+    expect(moves(MONDAY, ['r-microscope', 'r-laptop'])).toBe(false);
+    expect(await alert()).toBe('Laptop takes no new bookings: its category “Loan items” is archived.');
+    // One the page lets pass is asked about, and saved or not: what was said of the last one goes.
+    expect(moves(MONDAY, ['r-microscope', 'r-ada'])).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('is let pass where the item is still offered at the new time, its last day included', async () => {
+    renderApp(PAGE, world());
+    await timeline();
+    expect(moves(['2026-06-30T20:00:00Z', '2026-06-30T22:00:00Z'], ['r-ada', 'r-old'])).toBe(true);
+    expect(moves(['2026-06-30T20:00:00Z', '2026-06-30T22:15:00Z'], ['r-ada', 'r-old'])).toBe(false);
+  });
+
+  it('moves within its own row as before: what was booked there can still be sorted out', async () => {
+    renderApp(PAGE, world({ more: LOANS_ARCHIVED }));
+    await timeline();
+    // The timeline names no rows then, whichever row it is.
+    expect(moves(MONDAY)).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

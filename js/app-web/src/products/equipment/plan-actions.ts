@@ -120,7 +120,7 @@ function besideTitle(
   };
 }
 
-/** `base` with Equipment's words, bookings and rows named by `names`, and of the toolbar's buttons only `OWN`, elsewhere. */
+/** `base` with Equipment's words and those of `names`, and of the toolbar's buttons only `OWN`, elsewhere. */
 function planRegistry(
   base: Registry,
   names: PlanNames,
@@ -135,6 +135,15 @@ function planRegistry(
       if (point === 'toolbarActions') {
         const buttons = words.list('toolbarActions', active).filter(({ id }) => OWN.has(id));
         return buttons.map((button) => besideTitle(button, shown, offered)) as unknown as typeof listed;
+      }
+      if (point === 'messages' && names.empty !== undefined) {
+        const said = { plugin: 'app', entries: { 'ui.timeline.empty': names.empty } }; // in the person's language
+        const texts = (['en', 'de'] as const).map((locale) => ({
+          ...said,
+          id: `app.equipment.plan.${locale}`,
+          locale,
+        }));
+        return [...listed, ...(texts as unknown as typeof listed)];
       }
       const own = { barName: names.bar, tooltipLines: names.tooltip, resourceNote: names.note };
       const first = own[point as keyof typeof own];
