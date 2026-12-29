@@ -367,6 +367,36 @@ test('a week’s first and last day are told whole, whichever width its days sha
   }
 });
 
+test('in a text twice as large a week’s days share the axis only where each still holds its name', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z'));
+  await page.setViewportSize({ width: 930, height: 800 });
+  await open(page, 'locale=en&view=week&date=2026-12-24');
+  await opensOn(page, '2026-12-20 00:00');
+  expect((await days(page))[2]).toBeLessThan(100);
+  const text = (size: string) =>
+    page.locator('os-timeline').evaluate((element, to) => {
+      (element as HTMLElement).style.fontSize = to;
+    }, size);
+  /** Whether two days’ names nearly touch. */
+  const cramped = () =>
+    page.locator('os-timeline .b-sch-header-row:last-of-type .b-sch-header-time-axis-cell').evaluateAll((cells) =>
+      cells.some((cell) => {
+        const words = document.createRange();
+        words.selectNodeContents(cell);
+        return words.getBoundingClientRect().width > cell.getBoundingClientRect().width - 6;
+      }),
+    );
+  await text('32px'); // while it’s open
+  // The name column takes more of the element in this text, and the days what is left of it.
+  for (const width of [930, 890, 910, 950, 970, 990, 1050, 1150]) {
+    await resized(page, width);
+    expect(await cramped(), String(width)).toBe(false);
+  }
+  await text('');
+  await resized(page, 930);
+  expect((await days(page)).slice(0, 2)).toEqual(['2026-12-20', '2026-12-27']);
+});
+
 test('Ctrl and the wheel, a pinch and a double press on a day’s name don’t zoom the timeline its own way', async ({
   page,
 }) => {

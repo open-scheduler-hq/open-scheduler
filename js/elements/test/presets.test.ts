@@ -54,13 +54,21 @@ describe('the views’ presets (M5 spec §10, docs/bryntum.md)', () => {
 
 describe('how wide a day of a week is', () => {
   it('is a seventh of the axis where the seven nearly fit, so that none is off the screen', () => {
-    expect(weekDay(1940, 288)).toBeCloseTo(277.14, 2);
-    expect(weekDay(1512, 288)).toBe(216); // three quarters: an hour is 9 px
-    expect(weekDay(630, 100)).toBe(90); // Bryntum's own days too
+    expect(weekDay(1940, 288, 16)).toBeCloseTo(277.14, 2);
+    expect(weekDay(1512, 288, 16)).toBe(216); // three quarters: an hour is 9 px
+    expect(weekDay(630, 100, 16)).toBe(90); // Bryntum's own days too
   });
 
   it('is as wide as it was where the seven fit, or are too many for the axis', () => {
-    for (const axis of [2016, 2500, 3500]) expect(weekDay(axis, 288), String(axis)).toBe(288);
-    for (const axis of [1511, 880, 246, 0]) expect(weekDay(axis, 288), String(axis)).toBe(288);
+    for (const axis of [2016, 2500, 3500]) expect(weekDay(axis, 288, 16), String(axis)).toBe(288);
+    for (const axis of [1511, 880, 246, 0]) expect(weekDay(axis, 288, 16), String(axis)).toBe(288);
+  });
+
+  it('holds a day’s name in a larger text: three times its size, unless the days are narrower anyway', () => {
+    expect(weekDay(539, 100, 16)).toBe(77);
+    expect(weekDay(539, 100, 28)).toBe(100); // 84 px for the name
+    expect(weekDay(595, 100, 28)).toBe(85);
+    expect(weekDay(690, 100, 40)).toBe(100); // 120 px, which a day never had
+    expect(weekDay(1512, 288, 40)).toBe(216);
   });
 });

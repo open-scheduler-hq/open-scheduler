@@ -714,7 +714,12 @@ export class OsTimeline extends HTMLElement {
       this.#fitRows();
       this.#repaintBars(); // the names with words under them ask again whether both fit
     });
-    this.#text ??= new TextSize(this.#frame, () => this.#fitRows());
+    this.#text ??= new TextSize(this.#frame, () => {
+      this.#fitRows();
+      // A week's days share the axis as far as each holds its name. Where the axis has another width too, as in an
+      // element that shows just now, its own observer places the period, once Bryntum knows that width.
+      if (this.#scheduler && this.#axisWidth(this.#scheduler) === this.#axisWas) this.#refit();
+    });
     this.#notes ??= new ResizeObserver((entries) => this.#wrapNoted(entries));
     this.#nameRoom ??= new NameWidth(this.#frame, () => {
       if (this.#nameColumn?.width !== this.#nameGiven) return; // the user dragged it
@@ -1679,7 +1684,7 @@ export class OsTimeline extends HTMLElement {
   #shareWeek(scheduler: Scheduler): boolean {
     const axis = this.#view === 'week' ? this.#axisWidth(scheduler) : 0;
     if (axis <= 0) return false;
-    const width = weekDay(axis, (scheduler.viewPreset as ViewPreset).tickWidth);
+    const width = weekDay(axis, (scheduler.viewPreset as ViewPreset).tickWidth, this.#textPixels());
     if (Math.abs(scheduler.tickSize - width) <= SAME_TICK) return false;
     scheduler.tickSize = width;
     return true;

@@ -21,10 +21,16 @@ const MONTH_DAY = 40;
  */
 const LEAST_DAY = 0.75;
 
-/** How wide a week's days are on an axis of `axis` pixels: `width`, or a seventh of it where the seven nearly fit. */
-export function weekDay(axis: number, width: number): number {
+/** What a day's name over it takes ("Mo 28"), and the ground beside it, for each pixel of the text's size. */
+const DAY_NAME = 3;
+
+/**
+ * How wide a week's days are on an axis of `axis` pixels: `width`, or a seventh of it where the seven nearly fit, and
+ * each still holds its name in a text of `text` pixels.
+ */
+export function weekDay(axis: number, width: number, text: number): number {
   const seventh = axis / 7;
-  return seventh < width && seventh >= width * LEAST_DAY ? seventh : width;
+  return seventh < width && seventh >= Math.max(width * LEAST_DAY, DAY_NAME * text) ? seventh : width;
 }
 
 /**
