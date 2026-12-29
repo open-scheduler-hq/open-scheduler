@@ -195,4 +195,29 @@ describe('the plugins in the admin area', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByText(/names and settings couldn’t be loaded/)).toBeNull();
   });
+
+  it('reads the names again too when asked before their first read has failed', async () => {
+    // Their names are read once the plugins' scripts are there: one that takes long keeps them behind the list.
+    const { registry } = host().plugins;
+    let arrive: (() => void) | undefined;
+    const importModule = () =>
+      new Promise((resolve) => {
+        arrive = () => resolve({ default: { name: 'demo-ui', register: () => undefined } });
+      });
+    const down = () => new Response('down', { status: 503 });
+    const up = () => json([CSV, DEMO]);
+    // The scripts' addresses, the list, the list again, the names; then all that is asked for.
+    const answers = [up, down, up, down];
+    const fake = api({ 'GET /api/v1/plugins': () => (answers.shift() ?? up)() });
+    renderApp('/o/a/admin/plugins', fake, { plugins: { registry, importModule } });
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(arrive).toBeTruthy();
+    fireEvent.click(again);
+    expect(await screen.findByRole('region', { name: 'csv' })).toBeTruthy();
+    expect(answers).toHaveLength(1);
+    arrive?.();
+    expect(await screen.findByRole('region', { name: 'CSV files' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByText(/names and settings couldn’t be loaded/)).toBeNull();
+  });
 });

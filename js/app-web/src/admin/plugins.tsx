@@ -146,12 +146,12 @@ export function AdminPluginsPage() {
     (signal) => unwrap(library.GET('/v1/plugins', { params: { query: { locale: language } }, signal })),
     [library, language],
   );
-  const { panelsFor, failed, retry } = usePlugins(org);
+  const { panelsFor, retry } = usePlugins(org);
   // The list can't be read for the reason their names can't: said once, and tried again together.
   useSaysFailed(list.problem !== null);
   const again = () => {
     list.reload();
-    if (failed) retry();
+    retry();
   };
   const tenant = panelsFor('tenant');
   const names = new Set((list.data ?? []).map((plugin) => plugin.name));

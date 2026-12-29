@@ -43,8 +43,11 @@ interface PluginsState {
   readonly loaded: ReadonlyMap<string, ServerPlugins>;
   /** The keys whose plugins couldn't be read. */
   readonly failed: ReadonlySet<string>;
-  /** Reads the plugins of `key` with `run`, unless they're read or being read. */
-  load(key: string, run: () => Promise<ServerPlugins | null>): void;
+  /**
+   * Reads the plugins of `key` with `run`, unless they're read or being read. `asked`: somebody pressed "Try again", so
+   * should the read under way fail, they are read once more.
+   */
+  load(key: string, run: () => Promise<ServerPlugins | null>, asked?: boolean): void;
   /** The texts of `server` as the translator's layers, the same array until the registry changes. */
   layersOf(server: ServerPlugins): readonly Messages[];
   /** Counts the registry's changes. */
@@ -73,6 +76,7 @@ export function PluginsProvider(props: { host?: PluginHost | undefined; children
   const [loaded, setLoaded] = useState<ReadonlyMap<string, ServerPlugins>>(() => new Map());
   const pending = useRef(new Set<string>());
   const done = useRef(new Set<string>());
+  const again = useRef(new Set<string>());
   const layers = useRef(new WeakMap<ServerPlugins, { version: number; layers: readonly Messages[] }>());
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
   const [saying, setSaying] = useState(0);
@@ -86,18 +90,24 @@ export function PluginsProvider(props: { host?: PluginHost | undefined; children
     );
   }, []);
   // A failed read is tried again by the next page that needs it, or by `retry`.
-  const load = useCallback((key: string, run: () => Promise<ServerPlugins | null>) => {
-    if (pending.current.has(key) || done.current.has(key)) return;
+  const load = useCallback((key: string, run: () => Promise<ServerPlugins | null>, asked = false) => {
+    if (done.current.has(key)) return;
+    if (pending.current.has(key)) {
+      if (asked) again.current.add(key);
+      return;
+    }
     pending.current.add(key);
     setFailed((before) => (before.has(key) ? new Set([...before].filter((item) => item !== key)) : before));
-    const fail = () => setFailed((before) => new Set([...before, key]));
-    run()
-      .then((server) => {
-        if (!server) return fail();
-        done.current.add(key);
-        setLoaded((before) => new Map(before).set(key, server));
-      }, fail)
-      .finally(() => pending.current.delete(key));
+    const read = async (): Promise<void> => {
+      const server = await run().catch(() => null);
+      if (!server && again.current.delete(key)) return read();
+      again.current.delete(key);
+      pending.current.delete(key);
+      if (!server) return setFailed((before) => new Set([...before, key]));
+      done.current.add(key);
+      setLoaded((before) => new Map(before).set(key, server));
+    };
+    void read();
   }, []);
   const value = useMemo<PluginsState>(() => {
     const layersOf = (server: ServerPlugins) => {
@@ -120,7 +130,7 @@ export interface Plugins {
   readonly server: ServerPlugins | null;
   /** Whether their texts are the translator's: a panel mounts only then, so it mounts once, with them. */
   readonly ready: boolean;
-  /** Whether they couldn't be read; `retry` reads them again. */
+  /** Whether they couldn't be read; `retry` reads them again, also when the read under way is yet to fail. */
   readonly failed: boolean;
   retry(): void;
   /** Those whose UI module didn't load, so what it adds to the pages is missing; `retryUi` tries them again. */
@@ -162,7 +172,7 @@ export function usePlugins(organization: string | null): Plugins {
     if (key !== null) load(key, read);
   }, [key, load, read]);
   const retry = useCallback(() => {
-    if (key !== null) load(key, read);
+    if (key !== null) load(key, read, true);
   }, [key, load, read]);
 
   const server = key === null ? null : (loaded.get(key) ?? null);
