@@ -65,6 +65,27 @@ function instants(booking: { start: string; end: string }): [string, string] {
   return [new Date(booking.start).toISOString(), new Date(booking.end).toISOString()];
 }
 
+/** The months the tests book in, which the sample data leaves empty. */
+const MONTHS = [
+  ['2027-02-28T00:00:00Z', '2027-05-01T00:00:00Z'],
+  ['2028-02-01T00:00:00Z', '2028-03-01T00:00:00Z'],
+] as const;
+
+// Each test finds its week empty, also when it has run before on the same server (`--repeat-each`).
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/demo/login', { data: { user: 'alice' } })).status()).toBe(204);
+  const { items: workspaces } = await json<WorkspacePage>(request.get('/scheduler/v1/workspaces?limit=100'));
+  for (const { id } of workspaces) {
+    for (const [from, to] of MONTHS) {
+      const window = `workspace_id=${id}&from=${from}&to=${to}&limit=500`;
+      const { items: left } = await json<{ items: Booking[] }>(request.get(`/scheduler/v1/bookings?${window}`));
+      for (const booked of left) {
+        expect((await request.delete(`/scheduler/v1/bookings/${booked.id}`)).status()).toBe(204);
+      }
+    }
+  }
+});
+
 test('the API says who is signed in, and what each user may do in each workspace', async ({ page }) => {
   await open(page, THIS_WEEK, 'Bob');
   const me = await json<{ user: { id: string; display_name: string } }>(page.request.get('/scheduler/v1/me'));
