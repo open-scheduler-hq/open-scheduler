@@ -288,10 +288,11 @@ def _hold(session: SchedulerSession, s: Session, workspace_id: uuid.UUID) -> Non
 
 def _allowances(session: SchedulerSession, workspace_id: uuid.UUID) -> list[QuotaOut]:
     """Leave's allowances, oldest first; the vacation's also when Advanced made it something a location's default
-    doesn't apply to."""
+    doesn't apply to. Not a quota in its place that isn't per person: one per group asks the host for people's groups
+    whenever it counts, which a change here may not wait for while it holds what the allowances count."""
     found = leave_quotas(session)
     vacation = session.quotas.list(workspace_id, external_id=QUOTA_ID, limit=1).items
-    return [*(q for q in vacation if q.id not in {f.id for f in found}), *found]
+    return [*(q for q in vacation if q.per == "resource" and q.id not in {f.id for f in found}), *found]
 
 
 def _take_out(
@@ -530,8 +531,8 @@ def keep_allowance_names(action: str, write: Write, read: Session) -> None:
         return
     if record.kind != "leave" or not _is_leave(read, record.workspace_id):
         return
-    quotas = read.scalars(select(Quota).where(Quota.workspace_id == record.workspace_id, Quota.name == record.name))
-    for quota in list(quotas):
+    named = select(Quota).where(Quota.workspace_id == record.workspace_id, Quota.name == record.name)
+    for quota in list(read.scalars(named.where(Quota.per == "resource"))):
         its_own = quota.booking_type_ids == [str(record.id)] and quota.external_id != QUOTA_ID
         if its_own and _taken(read, record.workspace_id, body.name, quota.id):
             raise AllowanceNameTaken("another allowance has this name", params={"name": body.name})

@@ -55,14 +55,14 @@ class Counting(World):
     def vacation(self) -> dict[str, Any]:
         return {"quota_id": self.quota["id"]}
 
-    def book(self, type_name: str, person: Any, first: str, last: str) -> Any:
+    def book(self, type_name: str, person: Any, first: str, last: str, *, booked_for: str | None = None) -> Any:
         """Leave of whole days in Berlin, `last` included."""
         body = {
             "booking_type_id": self.types[type_name]["id"],
             "resources": [{"resource_id": person["id"]}],
             "start": _midnight(first),
             "end": _midnight(last, after=True),
-            "booked_for": None,
+            "booked_for": booked_for,
         }
         return self.place.call("POST", "/bookings", body, status=201)
 
@@ -182,6 +182,40 @@ def test_a_type_that_counts_against_several_is_moved_out_of_all(leave: Counting)
     leave.place.call("PATCH", f"/quotas/{leave.quota['id']}", {"booking_type_ids": both}, status=200)
     leave.against("Training", {"quota_id": leave.quotas()["Training"]["id"]})
     assert (leave.counted("Training"), leave.counted("Vacation days")) == ({"Training"}, {"Vacation"})
+
+
+def test_a_quota_per_group_in_the_vacations_place_is_none_of_leaves_allowances(
+    leave: Counting, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Advanced can give one the vacation's external id. Counting for it asks the host who is in which group, and a slow
+    answer would hold up everybody's bookings while a change holds what the allowances count."""
+    both = [leave.types[name]["id"] for name in ("Vacation", "Training")]
+    leave.place.call("DELETE", f"/quotas/{leave.quota['id']}", status=204)
+    copied = {key: leave.quota[key] for key in ("workspace_id", "external_id", "unit", "period")}
+    team = {**copied, "name": "Team days", "per": "group", "group_ids": ["lab"], "allowance": 100}
+    leave.quota = leave.place.call("POST", "/quotas", {**team, "booking_type_ids": both}, status=201)
+    leave.book("Sick leave", linked(leave.place, "Anna", "u-anna"), "2027-02-01", "2027-02-02", booked_for="u-anna")
+    asked: list[str] = []
+    monkeypatch.setattr(leave.place.hooks, "get_user", lambda tenant_id, user_id: asked.append(user_id))
+
+    leave.against("Training", FIVE)
+    assert leave.counted("Team days") == {"Vacation", "Training"}
+    leave.against("Sick leave", leave.vacation(), status=404)
+    assert asked == []
+    leave.place.call("PUT", f"{LEAVE_API}/year", {"year_start_month": 4}, status=200)
+    months = {name: quota["year_start_month"] for name, quota in leave.quotas().items()}
+    assert (months, asked) == ({"Team days": 1, "Training": 4}, [])
+
+
+def test_a_type_is_renamed_whatever_a_quota_per_group_of_its_name_could_be_called(leave: Counting) -> None:
+    """Only an allowance of the type's own is renamed with it."""
+    team = {"workspace_id": leave.workspace, "name": "Training", "unit": "days", "per": "group", "group_ids": ["lab"]}
+    training = leave.types["Training"]["id"]
+    body = {**team, "period": "year", "allowance": 100, "booking_type_ids": [training]}
+    leave.place.call("POST", "/quotas", body, status=201)
+    leave.place.call("PATCH", f"/booking-types/{training}", {"name": "Vacation days"}, status=200)
+    leave.place.run_jobs()
+    assert set(leave.quotas()) == {"Vacation days", "Training"}
 
 
 def test_an_allowance_of_its_own_is_renamed_with_its_type(leave: Counting) -> None:
