@@ -71,6 +71,7 @@ import { SubstitutesPage } from '../settings/substitutes';
 import { TokensPage } from '../settings/tokens';
 import { StartPage } from '../setup/start';
 import { OutsideFrame } from '../shell/frame';
+import { Book, Visit } from '../visitors/pages';
 import {
   AccountLayout,
   Home,
@@ -119,6 +120,8 @@ export function AppRoutes() {
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/invitation" element={<Invitation />} />
+          <Route path="/book" element={<Book />} />
+          <Route path="/visit" element={<Visit />} />
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route element={<RequireSession />}>

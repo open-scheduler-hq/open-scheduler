@@ -15,6 +15,7 @@ export {
 } from './approval';
 export { type FileOut, ImageCache, type ObjectUrls, uploadImage } from './files';
 export * from './form';
+export { isGuest } from './guests';
 export {
   canonicalLocale,
   createTranslator,

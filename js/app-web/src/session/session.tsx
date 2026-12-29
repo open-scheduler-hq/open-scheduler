@@ -2,10 +2,10 @@
  * The session: the instance's status, then who is signed in, read once at the start and again
  * on `reload()`; the connection and both clients, made once per page. A reload never unmounts the pages under it.
  */
-import type { ApiClient, Problem } from '@open-scheduler/core';
+import type { Problem } from '@open-scheduler/core';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { type AiClient, type AppClient, createClients, type ProductsClient } from '../api/clients';
+import { type Clients, createClients } from '../api/clients';
 import { Connection } from '../api/connection';
 import { problemOf, unwrap } from '../api/problems';
 import type { SessionOut, StatusOut } from '../api/types';
@@ -30,11 +30,7 @@ export interface SessionState {
   adopt(session: SessionOut): void;
 }
 
-export interface ClientsState {
-  app: AppClient;
-  library: ApiClient;
-  ai: AiClient;
-  products: ProductsClient;
+export interface ClientsState extends Clients {
   connection: Connection;
 }
 

@@ -112,6 +112,7 @@
   "ui.busy": "Belegt",
   "ui.busy_load": "In anderen Arbeitsbereichen gebucht: {load, number}",
   "ui.private": "Privat",
+  "ui.visitor": "Gast",
   "ui.other_workspace": "Arbeitsbereich: {name}",
   "ui.nav.today": "Heute",
   "ui.nav.back": "Zurück",

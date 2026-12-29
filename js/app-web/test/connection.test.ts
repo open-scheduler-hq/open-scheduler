@@ -121,7 +121,8 @@ describe('the answers', () => {
   });
 
   it('never send a page that needs no session to the sign-in page', async () => {
-    for (const page of ['/sign-in?next=/o/a', '/sign-in/second-factor', '/setup', '/invitation', '/reset-password']) {
+    const pages = ['/sign-in?next=/o/a', '/sign-in/second-factor', '/setup', '/invitation', '/reset-password'];
+    for (const page of [...pages, '/book', '/visit']) {
       const { connection, events } = setup(page);
       expect(await connection.answered(401, problem(401, 'auth.required')), page).toBe('caller');
       expect(events.signedOut).not.toHaveBeenCalled();

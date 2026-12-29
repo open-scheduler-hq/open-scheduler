@@ -46,6 +46,7 @@ import {
   handsOver,
   INBOX_LIMIT,
   isEmptyFilter,
+  isGuest,
   isZone,
   type ListColumn,
   type ListRow,
@@ -841,7 +842,7 @@ export class OsList extends HTMLElement {
       locale: this.#plugins.translator.locale,
       privateName: this.#t('ui.private'),
       halfDays: { am: this.#t('ui.form.morning'), pm: this.#t('ui.form.afternoon') },
-      nameOf: (id: string | null) => controller?.nameOf(id) ?? id ?? '',
+      nameOf: (id: string | null) => (isGuest(id) ? this.#t('ui.visitor') : (controller?.nameOf(id) ?? id ?? '')),
     };
   }
 

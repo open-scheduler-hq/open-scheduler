@@ -55,6 +55,16 @@ describe('the clients', () => {
     expect(workspaces?.headers.get(ORG)).toBe('org-1');
   });
 
+  it('say nothing of who is signed in where a visitor asks, and no answer there ends a session', async () => {
+    const { clients, requests, events } = setup(() => json(problem(401, 'unauthenticated'), 401));
+    const { response } = await clients.visitors.POST('/v1/plugins/products/visitors/link', { body: { link: 'x' } });
+    expect(response.status).toBe(401);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.credentials).toBe('omit');
+    expect([requests[0]?.headers.get(CSRF), requests[0]?.headers.get(ORG)]).toEqual([null, null]);
+    expect(events.signedOut).not.toHaveBeenCalled();
+  });
+
   it('send a request refused for its CSRF token again, once, with the new token and the same body', async () => {
     const { clients, requests, bodies, events } = setup((_, index) =>
       index === 0 ? json(problem(403, 'csrf.failed'), 403) : json({ id: 'w-2' }, 201),

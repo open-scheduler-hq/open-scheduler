@@ -174,6 +174,8 @@ describe('the switch on the pages outside the frame', () => {
     ['/reset-password', out],
     ['/verify-email', out],
     ['/invitation', out],
+    ['/book', out],
+    ['/visit', out],
     ['/nothing-here', signedIn],
     ['/o/not-mine', signedIn],
   ];

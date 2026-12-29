@@ -1,8 +1,10 @@
 /**
  * The API clients: the app's (`openapi-fetch` over its generated `paths`, at
  * `/api/app`), the library's (core's `createApiClient`, at `/api`) and its plugins' (AI, products: People and
- * Locations), each typed from its own document. Both send through one `fetch` that adds the
+ * Locations), each typed from its own document. They send through one `fetch` that adds the
  * connection's headers, tells the connection about every refused answer, and sends a request again when it says so.
+ * Only `visitors` doesn't: somebody without an account asks there, so it says nothing of who is signed in, and no
+ * answer there ends a session.
  */
 import { type ApiClient, createApiClient, isProblem, type Problem } from '@open-scheduler/core';
 import createClient, { type Client } from 'openapi-fetch';
@@ -22,6 +24,8 @@ export interface Clients {
   library: ApiClient;
   ai: AiClient;
   products: ProductsClient;
+  /** The products plugin's public routes (`…/products/visitors/…`), with no cookie and no header of the session. */
+  visitors: ProductsClient;
 }
 
 /** The answers the connection acted on (the session ended, …): a page shows nothing for them. */
@@ -71,5 +75,10 @@ export function createClients(connection: Connection, fetchImpl?: typeof fetch):
     library: createApiClient({ baseUrl: `${origin}/api`, getHeaders: () => connection.headers(), fetch: send }),
     ai: createClient<AiPaths>({ baseUrl: `${origin}/api`, credentials: 'same-origin', fetch: send }),
     products: createClient<ProductsPaths>({ baseUrl: `${origin}/api`, credentials: 'same-origin', fetch: send }),
+    visitors: createClient<ProductsPaths>({
+      baseUrl: `${origin}/api`,
+      credentials: 'omit',
+      ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    }),
   };
 }

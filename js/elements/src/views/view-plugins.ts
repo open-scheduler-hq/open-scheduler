@@ -11,6 +11,7 @@ import {
   type DaysOf,
   type DialogOptions,
   defaultRegistry,
+  isGuest,
   loadServerPlugins,
   messageLanguage,
   NO_SERVER_PLUGINS,
@@ -205,6 +206,7 @@ export class ViewPlugins {
       type: type && structuredClone(type),
       allowed: allowedOf(allowed),
       personName: (person) => {
+        if (isGuest(person)) return this.#translator.t('ui.visitor');
         // The controller gives an id back for one the read didn't name.
         const name = person === null ? '' : controller.nameOf(person);
         return name === person ? '' : name;

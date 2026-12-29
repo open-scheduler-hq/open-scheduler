@@ -36,7 +36,8 @@ const APP_ORGANIZATION_ROUTES =
   /^\/api\/app\/v1\/(organization|products|me\/notifications|qr\.svg$|qr-sheet\.svg$)(\/|$)/;
 const APP_API = /^\/api\/app\//;
 /** The pages that need no session: a 401 there is the page's to show. */
-const PUBLIC_PAGES = /^\/(setup|sign-in|sign-up|forgot-password|reset-password|verify-email|invitation)(\/|$)/;
+const PUBLIC_PAGES =
+  /^\/(setup|sign-in|sign-up|forgot-password|reset-password|verify-email|invitation|book|visit)(\/|$)/;
 /** The 401s that mean the session is gone; any other 401 (a mistyped password, an expired step) is the caller's. */
 const SESSION_ENDED = new Set(['auth.required', 'unauthenticated']);
 

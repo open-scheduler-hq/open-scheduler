@@ -169,6 +169,7 @@ const UI = [
   'ui.busy',
   'ui.busy_load',
   'ui.private',
+  'ui.visitor', // somebody without an account (M10 spec §6.5)
   'ui.other_workspace',
   'ui.nav.today',
   'ui.nav.back',

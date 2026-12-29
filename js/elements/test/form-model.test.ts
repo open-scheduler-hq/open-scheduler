@@ -571,6 +571,19 @@ describe('whom it’s for', () => {
     expect(model.bookedFor).toBe('zoe');
     expect(model.forChoices.at(-1)).toEqual({ value: 'zoe', label: 'zoe' });
   });
+
+  it('calls somebody without an account a visitor', async () => {
+    const guest = 'open-scheduler:guest:0190';
+    const read = formRead({ actions: ['book', 'book_others'], bookings: [storedBooking({ booked_for: guest })] });
+    const model = new FormModel({
+      controller: serving(read).controller,
+      timeline: read,
+      init: { bookingId: B1 },
+      now: NOW,
+    });
+    await model.load();
+    expect(model.forChoices.at(-1)).toEqual({ value: guest, code: 'ui.visitor' });
+  });
 });
 
 describe('confirm now', () => {

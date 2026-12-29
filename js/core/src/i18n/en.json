@@ -112,6 +112,7 @@
   "ui.busy": "Busy",
   "ui.busy_load": "Booked in other workspaces: {load, number}",
   "ui.private": "Private",
+  "ui.visitor": "Visitor",
   "ui.other_workspace": "Workspace: {name}",
   "ui.nav.today": "Today",
   "ui.nav.back": "Back",

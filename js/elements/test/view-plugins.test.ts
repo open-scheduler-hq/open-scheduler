@@ -93,6 +93,8 @@ describe('ViewPlugins: a booking’s context', () => {
     expect(ctx?.personName('u-desk')).toBe('');
     expect(ctx?.personName('u-blank')).toBe('');
     expect(ctx?.personName(null)).toBe('');
+    // Somebody without an account, who booked through a link.
+    expect(ctx?.personName('open-scheduler:guest:0190')).toBe('Visitor');
   });
 
   it('gives a bar the name a plugin gives the booking, else none: its type’s then', () => {

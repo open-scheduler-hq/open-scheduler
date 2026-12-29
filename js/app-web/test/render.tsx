@@ -23,6 +23,7 @@ import '../src/people/area';
 import '../src/products/equipment/manage';
 import '../src/products/leave/manage';
 import '../src/products/planning/manage';
+import '../src/visitors/area';
 
 export function statusOut(overrides: Partial<StatusOut> = {}): StatusOut {
   return {

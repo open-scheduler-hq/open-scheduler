@@ -24,6 +24,7 @@ import {
   type HandoverAction,
   handoverOffered,
   isComplete,
+  isGuest,
   localProblem,
   makerAllowed,
   networkProblem,
@@ -136,7 +137,7 @@ export type FormState = 'loading' | 'ready' | 'failed';
 
 /** A choice of "For" (spec §4.3 item 4): a user id, or null for nobody; `code` is a text code, `label` a name. */
 export type ForChoice =
-  | { readonly value: string | null; readonly code: 'ui.form.me' | 'ui.form.nobody' }
+  | { readonly value: string | null; readonly code: 'ui.form.me' | 'ui.form.nobody' | 'ui.visitor' }
   | { readonly value: string; readonly label: string };
 
 /** A save's answer: `created` tells a new booking from an edit. */
@@ -701,7 +702,8 @@ export class FormModel {
     const current = this.bookedFor;
     if (current !== null && !choices.some((choice) => choice.value === current)) {
       const user = this.timeline.users.find((known) => known.id === current);
-      choices.push({ value: current, label: user?.display_name || current });
+      if (isGuest(current)) choices.push({ value: current, code: 'ui.visitor' });
+      else choices.push({ value: current, label: user?.display_name || current });
     }
     return choices;
   }
