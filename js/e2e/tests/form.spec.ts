@@ -633,6 +633,65 @@ test('the form over a view asks before what was entered goes, and Escape in its 
   expect((await page.request.delete(`/scheduler/v1/bookings/${vacation.id}`)).status()).toBe(204);
 });
 
+test('Escape with the focus on nothing is for the dialog on top: a second view’s form, or one the page opens', async ({
+  page,
+}) => {
+  await open(page, week('2028-02-21'));
+  await showWorkspace(page, 'Vacation', VACATION_ROWS);
+  const vacation = await create(page, {
+    workspace: 'Vacation',
+    type: 'Vacation',
+    resource: 'Alice',
+    start: '2028-02-20T23:00:00Z', // Monday in Berlin
+    end: '2028-02-22T23:00:00Z',
+    description: 'Under a dialog',
+    status: 'confirmed',
+  });
+  const [first, second] = ['os-timeline:not(#second)', 'os-timeline#second'];
+  const pressOnPage = async () => {
+    await page.evaluate(() => {
+      let focused = document.activeElement;
+      while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+      if (focused instanceof HTMLElement) focused.blur();
+    });
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await page.keyboard.press('Escape');
+  };
+  try {
+    await openForm(page, await bar(page, vacation, 'Alice'));
+    await page.locator(first).evaluate((view) => {
+      const another = view.cloneNode() as HTMLElement;
+      another.id = 'second';
+      view.after(another);
+    });
+    await expect(page.locator(second).locator('.b-sch-event-wrap').first()).toBeAttached();
+    await page
+      .locator(second)
+      .evaluate((view, id) => (view as unknown as { openBooking(id: string): void }).openBooking(id), vacation.id);
+    await expect(sheetForm(page, second).locator('h2')).toBeVisible();
+    await pressOnPage();
+    await expect(sheetForm(page, second)).toHaveCount(0);
+    await expect(sheetForm(page, first)).toHaveCount(1);
+
+    await page.evaluate(() => {
+      const dialog = document.createElement('dialog');
+      dialog.id = 'pages-own';
+      dialog.innerHTML = '<p>The page asks something.</p><button>Yes</button>';
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+    const own = page.locator('#pages-own');
+    await expect(own).toBeVisible();
+    await pressOnPage();
+    await expect(own).toBeHidden();
+    await expect(sheetForm(page, first)).toHaveCount(1);
+    await pressOnPage();
+    await expect(sheetForm(page, first)).toHaveCount(0);
+  } finally {
+    expect((await page.request.delete(`/scheduler/v1/bookings/${vacation.id}`)).status()).toBe(204);
+  }
+});
+
 test('an approver who may not approve their own booking sees the refusal under "Confirm now"', async ({ page }) => {
   await open(page, THIS_WEEK); // as Alice, the owner
   const api = page.request;

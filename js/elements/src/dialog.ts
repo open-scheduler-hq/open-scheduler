@@ -151,7 +151,7 @@ export function openSheet(
     const nowhere = event.target === document.body || event.target === document.documentElement;
     if (!nowhere || !dialog.isConnected || !isEscape(event)) return;
     const over = [host, element, element.shadowRoot].flatMap((root) => [...(root?.querySelectorAll('dialog') ?? [])]);
-    if (!over.some((other) => other !== dialog && other.open)) left(event);
+    if (!over.some((other) => other !== dialog && other.open) && !isCovered(dialog)) left(event);
   };
   document.addEventListener('keydown', pressedOnPage);
   void closed.then(() => document.removeEventListener('keydown', pressedOnPage));
@@ -164,6 +164,39 @@ export function openSheet(
     void closed.then(stop);
   }
   return { closed, close, rename: (name) => dialog.setAttribute('aria-label', name) };
+}
+
+/**
+ * Whether a modal dialog opened after `dialog` is over it, wherever in the page: the page's own, or another view's
+ * sheet. The browser has no list of them, but nothing in `dialog` can be hit then. Its middle and its corners are
+ * tried, since what isn't modal, such as a message of the page's, covers only a part of it.
+ */
+function isCovered(dialog: HTMLDialogElement): boolean {
+  const { left, top, width, height } = dialog.getBoundingClientRect();
+  const places = [
+    [0.5, 0.5],
+    [0.1, 0.1],
+    [0.9, 0.1],
+    [0.1, 0.9],
+    [0.9, 0.9],
+  ] as const;
+  const hit = places
+    .map(([x, y]) => elementAt(dialog.ownerDocument, left + x * width, top + y * height))
+    .filter((element) => element !== null);
+  return hit.length > 0 && !hit.some((element) => dialogOf(element) === dialog);
+}
+
+/** The element the page shows at a place, inside the shadow roots too. */
+function elementAt(root: Document | ShadowRoot, x: number, y: number): Element | null {
+  const found = root.elementFromPoint(x, y);
+  const inside = found?.shadowRoot && found.shadowRoot !== root ? elementAt(found.shadowRoot, x, y) : null;
+  return inside ?? found;
+}
+
+/** The nearest dialog `element` is in, out through the shadow roots. */
+function dialogOf(element: Element): Element | null {
+  const root = element.getRootNode();
+  return element.closest('dialog') ?? (root instanceof ShadowRoot ? dialogOf(root.host) : null);
 }
 
 /**

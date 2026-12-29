@@ -110,6 +110,28 @@ describe('leaving a view’s form', () => {
     expect(question()).toBeNull();
   });
 
+  it.each(['the page’s own dialog', 'another view’s sheet'])('leaves an Escape on the page to %s over it', (which) => {
+    open();
+    const other = document.createElement('dialog');
+    const holder = document.body.appendChild(document.createElement('div'));
+    (which === 'the page’s own dialog' ? holder : holder.attachShadow({ mode: 'open' })).append(other);
+    // What the browser shows on top, which a test's page without a layout can't tell.
+    const shown = (top: Element | null) => (_x: number, _y: number) => top;
+    const hits = (top: Element) => {
+      const within = top.getRootNode();
+      document.elementFromPoint = shown(within instanceof ShadowRoot ? within.host : top);
+      if (within instanceof ShadowRoot) within.elementFromPoint = shown(top);
+    };
+    try {
+      hits(other);
+      expect([pressOnPage().defaultPrevented, isOpen()]).toEqual([false, true]);
+      hits(root.querySelector('dialog.os-sheet')?.firstElementChild as Element);
+      expect([pressOnPage().defaultPrevented, isOpen()]).toEqual([true, false]);
+    } finally {
+      Reflect.deleteProperty(document, 'elementFromPoint');
+    }
+  });
+
   it('no longer takes the page’s Escape once it is gone, also when it went with its view', async () => {
     const { sheet } = open();
     sheet.close();
