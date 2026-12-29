@@ -519,7 +519,7 @@ def balances_export(
     named = [(subject_name(b), b) for b in balances]
     named.sort(key=lambda entry: (name_key(entry[0]), entry[0], entry[1].subject))
     unit = options.text(f"unit.{quota.unit}") if options.csv.labels else quota.unit
-    rows = [_balance_row(name, balance, unit) for name, balance in named]
+    rows = [_balance_row(name, balance, unit, titled=options.csv.labels) for name, balance in named]
     period = named[0][1] if named else None
     if period is not None and period.period_start is not None and period.period_end is not None:
         first, last = period.period_start.isoformat(), period.period_end.isoformat()
@@ -535,7 +535,10 @@ def _uuids(subjects: Iterable[str]) -> Iterator[uuid.UUID]:
             yield uuid.UUID(subject)
 
 
-def _balance_row(name: str, balance: BalanceOut, unit: str) -> list[Cell]:
+def _balance_row(name: str, balance: BalanceOut, unit: str, *, titled: bool) -> list[Cell]:
+    """Under titles, for people, "Used" is without what is only requested, which has a column of its own, as in the
+    app's tables. Under the keys, for programs, `used` is the API's, which holds both."""
+    used = balance.used - balance.requested if titled else balance.used
     return [
         name,
         balance.subject or None,
@@ -545,7 +548,7 @@ def _balance_row(name: str, balance: BalanceOut, unit: str) -> list[Cell]:
         plain(balance.allowance_full) if balance.allowance_full is not None else None,
         plain(balance.granted),
         plain(balance.deducted),
-        plain(balance.used),
+        plain(used),
         plain(balance.requested),
         plain(balance.carried_over),
         plain(balance.used_past),

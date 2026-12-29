@@ -435,6 +435,35 @@ def test_the_date_chooses_the_period_and_subjects_filter(client: TestClient) -> 
     assert error_items(balances(client, t.annual, date="2027-02-31")) == [("value.invalid", ["date"])]
 
 
+def test_what_is_only_requested_stands_beside_what_is_used_not_in_it(client: TestClient) -> None:
+    """As the app's table of balances has it, so the numbers add up. Under the keys, for programs, `used` is the API's,
+    which holds both."""
+    t = team(client)
+    vacation = client.get(f"/v1/quotas/{t.annual}").json()["booking_type_ids"][0]
+    call(client, "PATCH", f"/booking-types/{vacation}", {"approval": "required"}, status=200)
+    asked = create(
+        client,
+        "/bookings",
+        {
+            "booking_type_id": vacation,
+            "start": "2027-02-01T00:00:00+01:00",
+            "end": "2027-02-03T00:00:00+01:00",
+            "resources": [{"resource_id": t.alice}],
+        },
+    )
+    assert asked["status"] == "requested"
+
+    def alice(**params: str) -> dict[str, str]:
+        return records(balances(client, t.annual, date="2027-02-01", subject=[t.alice], **params))[0]
+
+    titled = alice()
+    parts = ("Allowance", "Granted", "Used", "Requested", "Used (past)", "Used (future)", "Remaining")
+    assert [titled[part] for part in parts] == ["25", "3", "5", "2", "0", "5", "21"]
+    read = client.get(f"/v1/quotas/{t.annual}/balances", params={"date": "2027-02-01", "subject": t.alice})
+    keyed, [given] = alice(headers="keys"), read.json()["items"]
+    assert (keyed["used"], keyed["requested"]) == ("7", "2") == (str(given["used"]), str(given["requested"]))
+
+
 def test_german_titles_and_units(client: TestClient) -> None:
     t = team(client)
     header, alice, _ = table(balances(client, t.annual, date="2027-02-01", locale="de", delimiter="semicolon"), ";")

@@ -481,7 +481,7 @@ The built-in plugin `csv` serves, signed in:
 | `GET /v1/plugins/csv/bookings?workspace_id&from&to` | one per booking and resource |
 | `POST /v1/plugins/csv/bookings?workspace_id&from&to` | the same, of the resources its body names (added 2026-12-29) |
 | `GET /v1/plugins/csv/resources?workspace_id` | one per resource in the workspace's tree; without `workspace_id`, every resource of the tenant |
-| `GET /v1/plugins/csv/balances?quota_id&date` | one per quota subject, as `GET /v1/quotas/{id}/balances` gives them (its `date` and `subject` too) |
+| `GET /v1/plugins/csv/balances?quota_id&date` | one per quota subject, as `GET /v1/quotas/{id}/balances` gives them (its `date` and `subject` too); since 2026-12-30, "Used" under the titles is without what is only requested, as in the app's table; `used` under the keys holds both |
 
 - The bookings route also takes `status` (repeatable), `booking_type_id` and `resource_id` (repeatable) to filter. The
   window rules are the list API's: both ends with offsets, at most 400 days (M1 §5.4).

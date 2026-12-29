@@ -2533,7 +2533,7 @@ below.
 | `GET /v1/plugins/csv/bookings?workspace_id&from&to` | one per booking and resource; `status`, `booking_type_id` and `resource_id` filter them |
 | `POST /v1/plugins/csv/bookings?workspace_id&from&to` | the same for `{"resource_ids": [...]}` in the body (1 to 10,000), when they are too many for an address |
 | `GET /v1/plugins/csv/resources?workspace_id` | one per resource in the workspace's tree; without `workspace_id`, every resource of the tenant |
-| `GET /v1/plugins/csv/balances?quota_id&date` | one per subject of the quota, as `GET /v1/quotas/{id}/balances` gives them |
+| `GET /v1/plugins/csv/balances?quota_id&date` | one per subject of the quota, as `GET /v1/quotas/{id}/balances` gives them; the column titled "Used" is without what is only requested, which has its own (with `headers=keys`, `used` holds both, as there) |
 
 Each also takes:
 
