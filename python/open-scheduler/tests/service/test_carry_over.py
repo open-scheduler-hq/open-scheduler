@@ -31,7 +31,7 @@ from open_scheduler.service import Scheduler, SchedulerSession, carry_over
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, Job, Quota, Resource
 
-from .build import OFFICE, booking_type, calendar, place, problems, resource, workspace
+from .build import OFFICE, book, booking_type, calendar, place, problems, resource, workspace
 from .conftest import ALICE
 from .quota_build import Office, days_off, make_office
 from .series_build import Clock
@@ -283,6 +283,32 @@ def test_a_resource_created_after_the_period_gets_nothing(
     assert [g.amount for g in grants_of(s, team.quota, team.office.alice)] == [5]
     s.quotas.carry_over(team.quota.id, CarryOverRunIn(period=date(2027, 1, 1), force=True))
     assert [g.amount for g in grants_of(s, team.quota, newcomer)] == [5]
+
+
+def test_people_who_booked_nothing_carry_over_too_in_a_quota_per_user(
+    scheduler: Scheduler, s: SchedulerSession, clock: Clock
+) -> None:
+    """The people of the workspace: the users its resources are. Of any other user the library knows only once they
+    have booked, or have a grant or an allowance."""
+    office = make_office(s)
+    for name in ("bob", "chris"):
+        place(s, office.ws, resource(s, f"{name.title()}’s row", user_id=name, calendar_id=office.germany.id))
+    resource(s, "Erin", user_id="erin")  # isn't in the workspace
+    quota = leave(s, office.ws.id, office.vacation.id, per="user")
+    start = datetime(2027, 3, 1, tzinfo=BERLIN)
+    book(s, office.vacation, start, start + timedelta(days=1), office.alice, booked_for="bob")
+    late = datetime(2028, 1, 1, 0, 10, tzinfo=BERLIN)
+    at(clock, late)
+    newcomer = resource(s, "Nina", user_id="nina")
+    place(s, office.ws, newcomer)
+    created(s, Resource, newcomer.id, late)
+    at(clock, NEW_YEAR)
+    scheduler.run_due_jobs()
+    carried = {grant.subject: grant.amount for grant in s.quota_grants.list(quota.id).items}
+    assert carried == {"bob": 5, "chris": 5}
+    assert {balance.subject for balance in s.quotas.balances(quota.id).items} == {"bob", "chris"}
+    s.quotas.carry_over(quota.id, CarryOverRunIn(period=date(2027, 1, 1), force=True))
+    assert {grant.subject for grant in s.quota_grants.list(quota.id).items} == {"bob", "chris", "nina"}
 
 
 # --- a quota's periods are fixed while carried grants exist -----------------------------------------------------------

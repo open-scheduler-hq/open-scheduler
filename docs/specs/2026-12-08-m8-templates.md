@@ -498,10 +498,16 @@ within an hour of midnight.
 already do. The balance's `expiring` shows them.
 
 *Amended in part C:*
-- The schedule leaves out a period that ended before the quota was set up, and resources created after the period
-  ended. The run-now route's `force` includes them; a grant that exists is always kept right. Without `period`, the
-  route carries the period before the current one. It answers `{"created", "updated", "unchanged"}`; it's 409
-  `quota.no_carry_over` for a quota without carry-over and 422 `period_not_ended` for a period that hasn't ended.
+- The schedule leaves out a period that ended before the quota was set up, and resources created after the period ended;
+  for `per: user`, users whose resources in the tree were all created after it, unless they have a booking, a grant or
+  an allowance in the quota. The run-now route's `force` includes them; a grant that exists is always kept right.
+  Without `period`, the route carries the period before the current one. It answers `{"created", "updated",
+  "unchanged"}`; it's 409 `quota.no_carry_over` for a quota without carry-over and 422 `period_not_ended` for a period
+  that hasn't ended.
+- **Who booked nothing carries over like everybody else.** The subjects are every resource in the workspace's tree
+  (`per: resource`), the quota's groups, or the workspace. For `per: user` they are the users of the resources in the
+  tree, and every user with a booking, a grant or an allowance in the quota. A user who is none of these isn't known
+  to the library: their rest is carried over within the hour after their first booking.
 - Carried grants are locked (409 `grant.carried_over`) only while the quota carries over; once it stops, they're
   ordinary grants. While any exist, the quota's `period` and `year_start_month` can't change (422, reason `carried`),
   since the grants belong to its periods.

@@ -365,13 +365,15 @@ def test_a_grant_is_hidden_when_it_holds_for_private_days(setup: SchedulerSessio
     lasting = setup.quota_grants.create(quota.id, grant(Y2026))
     off(setup, clinic, Y2026)
     carry(setup, quota, Y2026)
-    [carried] = [item for item in setup.quota_grants.list(quota.id).items if item.carried_from is not None]
+    theirs = setup.quota_grants.list(quota.id, subject="bob").items
+    [carried] = [item for item in theirs if item.carried_from is not None]
     frank, alice = as_("frank"), as_("alice")
     new = frank.quota_grants.create(quota.id, grant(Y2027))
     assert frank.quota_grants.list(quota.id).items == [new]
     assert frank.quota_grants.list(quota.id, subject="bob").items == [new]
     assert frank.quota_grants.get(new.id) == new
-    assert {item.id for item in alice.quota_grants.list(quota.id).items} == {old.id, lasting.id, carried.id, new.id}
+    seen = alice.quota_grants.list(quota.id, subject="bob").items
+    assert {item.id for item in seen} == {old.id, lasting.id, carried.id, new.id}
     attempts: list[Callable[[], object]] = [
         lambda: frank.quota_grants.get(old.id),
         lambda: frank.quota_grants.get(carried.id),
@@ -426,7 +428,10 @@ def test_an_event_knows_whether_its_grant_told_of_private_leave(
     carry(setup, quota, Y2025)
     with db.session("acme") as s:
         rows = s.scalars(select(Event).where(Event.subject_kind == "quota_grant").order_by(Event.seq))
-        assert [(row.facts or {})["counts_private"] for row in rows] == [True, False, True, True, True, True, True]
+        told = [(row.facts or {})["counts_private"] for row in rows]
+    by_hand, carried = told[:5], told[5:]
+    assert by_hand == [True, False, True, True, True]
+    assert carried == [True] * 8  # what each of the four people had left of both years
 
 
 # --- a booking's check, and counting again --------------------------------------------------------------------------

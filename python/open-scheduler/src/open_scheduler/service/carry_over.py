@@ -14,6 +14,7 @@ from collections.abc import Collection, Sequence
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, Table, or_, select
 
@@ -25,7 +26,7 @@ from ..hooks import TenantLocale
 from ..i18n import text
 from ..plugins.declarations import Schedule
 from ..schemas import CarryOverOut
-from ..storage.models import Booking, Quota, QuotaGrant, QuotaUsage, Resource, Workspace
+from ..storage.models import Booking, Quota, QuotaGrant, QuotaUsage, Resource, Workspace, WorkspaceNode
 from ..storage.tenant import OSSession
 from . import events, jobs
 from .context import Context
@@ -104,7 +105,7 @@ def _today(s: OSSession, ctx: Context, quota: Quota) -> date:
     return local_date(ctx.now(), zone(workspace.time_zone))
 
 
-def _zone_of(s: OSSession, quota: Quota) -> Any:
+def _zone_of(s: OSSession, quota: Quota) -> ZoneInfo:
     workspace = s.scalar(select(Workspace).where(Workspace.id == quota.workspace_id))
     assert workspace is not None
     return zone(workspace.time_zone)
@@ -112,9 +113,11 @@ def _zone_of(s: OSSession, quota: Quota) -> Any:
 
 def _subjects(s: OSSession, quota: Quota, period: Period, *, force: bool) -> list[str]:
     """Decision 11: the quota's subjects as balances list them, plus every subject with a carry-over grant out of
-    `period`. Unless `force`, a subject without such a grant is left out when the period ended before the quota was
-    set up, or, for `per: "resource"`, before the resource was: the system never saw that period. A group taken out of
-    its quota keeps its grant as it is: with its usage gone, everything would look left over (M8 spec §14.9)."""
+    `period`, plus, for `per: "user"`, the users of the workspace's resources: balances list a user once they have
+    booked, and who booked nothing has the most left. Unless `force`, a subject without such a grant is left out when
+    the period ended before the quota was set up, or before their resource was: the system never saw that period. A
+    group taken out of its quota keeps its grant as it is: with its usage gone, everything would look left over (M8
+    spec §14.9)."""
     from .quotas import every_subject  # quotas.py imports this module's functions lazily
 
     with_grant = set(
@@ -125,9 +128,11 @@ def _subjects(s: OSSession, quota: Quota, period: Period, *, force: bool) -> lis
     if quota.per == "group":
         with_grant.intersection_update(quota.group_ids)
     found = every_subject(s, quota) | with_grant
+    where = _zone_of(s, quota)
+    if quota.per == "user":
+        found |= _users(s, quota, None if force else period[1], where)
     if force:
         return sorted(found)
-    where = _zone_of(s, quota)
     if local_date(quota.created_at, where) > period[1]:
         return sorted(with_grant)
     if quota.per == "resource":
@@ -140,6 +145,16 @@ def _subjects(s: OSSession, quota: Quota, period: Period, *, force: bool) -> lis
             later.update(str(id) for id, created in rows if local_date(created, where) > period[1])
         found -= later
     return sorted(found)
+
+
+def _users(s: OSSession, quota: Quota, until: date | None, where: ZoneInfo) -> set[str]:
+    """The users whose resources are in the quota's workspace; with `until`, of resources made by that day only."""
+    rows = s.execute(
+        select(Resource.user_id, Resource.created_at)
+        .join(WorkspaceNode, WorkspaceNode.resource_id == Resource.id)
+        .where(WorkspaceNode.workspace_id == quota.workspace_id, Resource.user_id.is_not(None))
+    )
+    return {user for user, created in rows if user and (until is None or local_date(created, where) <= until)}
 
 
 def _is_uuid(text: str) -> bool:
