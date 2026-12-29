@@ -85,6 +85,24 @@ describe('a visitor’s page', () => {
     expect(screen.getByRole('link', { name: 'Choose another time' }).getAttribute('href')).toBe(`/book#link=${LINK}`);
   });
 
+  it('goes on at what was refused, and offers no other time for a busy server', async () => {
+    const busy = () => refused(503, 'database.busy');
+    renderApp(PAGE, visiting(unconfirmed, { [ROUTES.confirm]: busy, [ROUTES.forget]: busy }));
+    await screen.findByRole('heading', { level: 1, name: 'Camera' });
+    screen.getByRole('button', { name: 'Confirm' }).focus();
+    press('Confirm');
+    const said = await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(said));
+    expect(said.textContent).toMatch(/^The server is busy.*Try again in a minute\.$/);
+    expect(screen.queryByRole('link', { name: 'Choose another time' })).toBeNull();
+    press('Delete this request');
+    press('Yes, delete it');
+    await waitFor(() => expect(screen.getByRole('alert')).not.toBe(said));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('alert')));
+    expect(screen.getByRole('alert').textContent).toMatch(/^The server is busy/);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeTruthy(); // nothing was deleted
+  });
+
   it.each([
     ['confirmed', {}, 'Booked', 'It’s booked for you.'],
     ['declined', { can_cancel: false }, 'Declined', 'Acme declined it.'],

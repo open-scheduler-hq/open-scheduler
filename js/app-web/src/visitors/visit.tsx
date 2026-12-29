@@ -44,6 +44,9 @@ const TONES = {
   cancelled: undefined,
 } as const;
 
+/** The refusals that another time gets round; a busy server, or too many bookings ahead, it doesn't. */
+const OF_THE_TIME: ReadonlySet<string> = new Set(['products.visit_taken', 'products.visit_refused']);
+
 export function Visit() {
   const code = useAddressCode('visit');
   return (
@@ -150,7 +153,7 @@ function BookAgain(props: { to: string | null; text?: string }) {
 }
 
 function Shown(props: { visit: VisitShown; busy: Act | null; problem: Problem | null; onAct(what: Act): void }) {
-  const { t, translator, tag } = useI18n();
+  const { t, tag } = useI18n();
   const { visit, busy, problem, onAct } = props;
   const { organization, state } = visit;
   const stands = useRef<HTMLDivElement>(null);
@@ -180,10 +183,11 @@ function Shown(props: { visit: VisitShown; busy: Act | null; problem: Problem | 
         <Stands visit={visit} />
       </Box>
       {problem && (
-        <Notice kind="error">
-          {translator.formatProblem(problem)}
-          {state === 'unconfirmed' && <BookAgain to={visit.book} text={t('app.visitor.visit.otherTime')} />}
-        </Notice>
+        <Refused problem={problem}>
+          {state === 'unconfirmed' && OF_THE_TIME.has(problem.code) && (
+            <BookAgain to={visit.book} text={t('app.visitor.visit.otherTime')} />
+          )}
+        </Refused>
       )}
       {(visit.can_confirm || visit.can_cancel) && (
         <Actions>
@@ -225,6 +229,21 @@ function Shown(props: { visit: VisitShown; busy: Act | null; problem: Problem | 
       )}
       <BookAgain to={state === 'unconfirmed' ? null : visit.book} />
     </Page>
+  );
+}
+
+/** What was refused. The focus goes on there, as a form's does: the button that had it was switched off or is gone. */
+function Refused(props: { problem: Problem; children: ReactNode }) {
+  const { translator } = useI18n();
+  const { problem } = props;
+  const said = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each refusal anew, though it says the same
+  useEffect(() => said.current?.focus(), [problem]);
+  return (
+    <Notice ref={said} kind="error" tabIndex={-1}>
+      {translator.formatProblem(problem)}
+      {props.children}
+    </Notice>
   );
 }
 
