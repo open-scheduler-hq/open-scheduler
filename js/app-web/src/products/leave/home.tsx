@@ -16,6 +16,7 @@ import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
 import { type Booking, type BookingAction, waitingFor, waitingText } from '@open-scheduler/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router';
 import { useFocusLater } from '../../admin/list';
 import { StatusLine } from '../../admin/status-line';
@@ -147,13 +148,22 @@ export function HomePage(props: BuiltinPageProps) {
   };
   const mayAsk = data !== undefined && (own !== null || data.can.bookOthers);
   const sick = data && mayAsk ? sickType(data.types) : null;
-  const opening = useRef(false);
+  /** The person's working days are being read, for the day the form opens with. */
+  const [reading, setReading] = useState(false);
+  const sickButton = useRef<HTMLButtonElement>(null);
   const reportSick = async (type: string) => {
-    if (opening.current) return;
-    opening.current = true;
     const { today } = off;
-    const day = data && own && today ? await firstSickDay(library, own.id, today, data.zone) : today;
-    opening.current = false;
+    let day = today;
+    if (data && own && today) {
+      setReading(true);
+      day = await firstSickDay(library, own.id, today, data.zone);
+      // The button is on again before the form opens. While it was off it lost the focus, which the form gives back to
+      // what had it.
+      flushSync(() => setReading(false));
+      if (document.activeElement === document.body) sickButton.current?.focus();
+      // Another form or a booking's details opened meanwhile: that is what the person is at now.
+      if (document.querySelector('[role="dialog"]')) return;
+    }
     setAsking({
       typeId: type,
       title: t('app.leave.home.reportSick'),
@@ -169,7 +179,11 @@ export function HomePage(props: BuiltinPageProps) {
       actions={
         mayAsk && (
           <>
-            {sick && <Button onClick={() => void reportSick(sick.id)}>{t('app.leave.home.reportSick')}</Button>}
+            {sick && (
+              <Button ref={sickButton} loading={reading} onClick={() => void reportSick(sick.id)}>
+                {t('app.leave.home.reportSick')}
+              </Button>
+            )}
             <Button variant="contained" color="primary" startIcon={<AddOutlined />} onClick={() => setAsking({})}>
               {askLabel}
             </Button>

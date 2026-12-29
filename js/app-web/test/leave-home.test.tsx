@@ -798,6 +798,83 @@ describe('reporting sick', () => {
     expect(days).toMatchObject({ first: '2027-01-11', last: '2027-01-11' });
   });
 
+  /** Alice's working days, which nobody hears of until `answer`: a slow link. */
+  const slowly = () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const days = working(['2027-01-13T08:00:00Z']);
+    const read = days?.['GET /api/v1/calendars/{calendar_id}/working-time'];
+    const more: LeaveWorld['more'] = {
+      ...days,
+      'GET /api/v1/calendars/{calendar_id}/working-time': async (request) => {
+        await held;
+        return read ? read(request) : refused(404, 'not_found');
+      },
+    };
+    return { more, answer: () => answer() };
+  };
+
+  it('shows on its button that it reads the working days, and gives it the focus back at the end', async () => {
+    const { more, answer } = slowly();
+    renderApp('/o/a/leave', posts(undefined, { more }));
+    await rows();
+    const button = await screen.findByRole('button', { name: 'Report sick' });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(within(button).getByRole('progressbar')).toBeTruthy());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // As browsers take the focus from a button that is off; jsdom leaves it there, even at `blur()`.
+    const other = document.body.appendChild(document.createElement('input'));
+    other.focus();
+    other.remove();
+    expect(document.activeElement).toBe(document.body);
+    answer();
+    const dialog = within(await screen.findByRole('dialog', { name: 'Report sick' }));
+    expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-01-13');
+    expect(within(button).queryByRole('progressbar')).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
+  it('opens with today where the working days take longer than three seconds', async () => {
+    const { more, answer } = slowly();
+    renderApp('/o/a/leave', posts(undefined, { more }));
+    await rows();
+    const button = await screen.findByRole('button', { name: 'Report sick' });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW, shouldAdvanceTime: true });
+    fireEvent.click(button);
+    await act(() => vi.advanceTimersByTimeAsync(2_500));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(600));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Report sick' }));
+    const first = () => (dialog.getByLabelText('First day') as HTMLInputElement).value;
+    expect(first()).toBe('2027-01-11');
+    // The answer comes too late: the day in the form stays.
+    answer();
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(first()).toBe('2027-01-11');
+  });
+
+  it.each([
+    ['a form', () => screen.getByRole('button', { name: 'Request leave' })],
+    ['a booking’s details', () => screen.getAllByRole('link', { name: 'Vacation' })[1]],
+  ])('opens nothing over %s that the person went on to meanwhile', async (_, other) => {
+    const { more, answer } = slowly();
+    renderApp('/o/a/leave', posts(undefined, { more }));
+    await rows();
+    const button = await screen.findByRole('button', { name: 'Report sick' });
+    fireEvent.click(button);
+    await waitFor(() => expect(within(button).getByRole('progressbar')).toBeTruthy());
+    fireEvent.click(other() as HTMLElement);
+    const opened = await screen.findByRole('dialog');
+    answer();
+    await waitFor(() => expect(within(button).queryByRole('progressbar', { hidden: true })).toBeNull());
+    expect([...document.querySelectorAll('[role="dialog"]')]).toEqual([opened]);
+    expect(screen.queryByRole('dialog', { name: 'Report sick' })).toBeNull();
+  });
+
   it('is the usual form again once another type is chosen', async () => {
     renderApp('/o/a/leave', posts());
     fireEvent.click(await screen.findByRole('button', { name: 'Report sick' }));
