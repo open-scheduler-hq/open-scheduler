@@ -40,6 +40,14 @@ differently there too: see the end of Changed, and Fixed.
   the npm packages: their "Subscribe" sends it, and 0.1.1's server refuses it.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
+- **Equipment & rooms: move over from Snipe-IT.** "Import a CSV file" in the Catalogue takes Snipe-IT's own export of its
+  assets as it is, sorts them into categories and places, and leaves out archived ones and everything about people.
+- **Equipment & rooms: a CSV file can hold items of several categories**; categories and places that are missing are
+  added on the way. In the API it's `POST /equipment/import`.
+- **Leave: a leave type can have an allowance of its own**, such as five days a year for Training. Choose it under
+  "Counts against" in Settings → Leave types, which says what the change does to leave already booked before you save
+  it. In the API, `PUT /leave/types/{id}/allowance` replaces `PUT /leave/types/{id}/counts`, `allowance` replaces
+  `counts` in `POST /leave/types`, and `PUT /leave/year` sets the leave year of all allowances.
 - **Leave can be changed**: "Change" on My leave and on the leave's page opens the request form with the leave in it,
   and so does a click on it in the Team calendar, also once it has started. The form says when a change sends it back
   for approval. Approved leave that isn't yours to change says whom to ask.
