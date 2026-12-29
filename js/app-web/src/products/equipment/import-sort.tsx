@@ -47,6 +47,12 @@ export const NO_PICKS: SortPicks = { statuses: new Map(), deleted: false, goes: 
 
 /** At most this many names are said in one sentence. */
 const NAMES_SAID = 20;
+/** The names of a sentence: the first of them and how many more there are, when they are too many to read. */
+export function namesSaid(t: ReturnType<typeof useI18n>['t'], names: readonly string[]): string {
+  if (names.length <= NAMES_SAID) return names.join(', ');
+  const first = names.slice(0, NAMES_SAID).join(', ');
+  return t('app.equipment.import.andMore', { names: first, count: names.length - NAMES_SAID });
+}
 /** The list's choices for the missing places, beside a site's `in:<node>`. */
 const AT_TOP = 'top';
 const NOWHERE = 'none';
@@ -114,13 +120,6 @@ function Choices(props: SortStepProps & { tree: EquipmentTree }) {
   const tooMany = [statuses, values].some((found) => found.length > MAX_VALUES);
   const counted = (value: FileValue, none: string) =>
     t('app.equipment.import.withCount', { name: value.name || none, count: value.count });
-  const said = (names: readonly string[]) =>
-    names.length > NAMES_SAID
-      ? t('app.equipment.import.andMore', {
-          names: names.slice(0, NAMES_SAID).join(', '),
-          count: names.length - NAMES_SAID,
-        })
-      : names.join(', ');
 
   if (tooMany) {
     return (
@@ -208,12 +207,17 @@ function Choices(props: SortStepProps & { tree: EquipmentTree }) {
       {(places.missing.length > 0 || places.several.length > 0) && (
         <FieldGroup name="places" legend={t('app.equipment.import.places')}>
           {places.several.length > 0 && (
-            <Hint sx={{ mb: 1.5 }}>{t('app.equipment.import.severalPlaces', { names: said(places.several) })}</Hint>
+            <Hint sx={{ mb: 1.5 }}>
+              {t('app.equipment.import.severalPlaces', { names: namesSaid(t, places.several) })}
+            </Hint>
           )}
           {places.missing.length > 0 && (
             <>
               <Hint sx={{ mb: 1.5 }}>
-                {t('app.equipment.import.missingPlaces', { count: places.missing.length, names: said(places.missing) })}
+                {t('app.equipment.import.missingPlaces', {
+                  count: places.missing.length,
+                  names: namesSaid(t, places.missing),
+                })}
               </Hint>
               <Box sx={{ maxWidth: '29rem' }}>
                 <SelectField

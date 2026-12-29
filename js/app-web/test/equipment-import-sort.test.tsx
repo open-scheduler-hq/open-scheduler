@@ -339,6 +339,38 @@ describe('any other file with categories', () => {
     );
   });
 
+  it('says how many rows get an ID, and that the same file would add them again', async () => {
+    const said = 'Importing the same file again would add';
+    renderApp(`${PAGE}?import=all`, world());
+    await chooseFile('ID,Name,Category\nT-1,Tripod,AV\n,Lamp,AV\n,Scope,Instruments\n');
+    await press('Continue');
+    await press('Check');
+    expect(await screen.findByText(`2 rows have no ID and get new ones. ${said} them once more.`)).toBeTruthy();
+    await press('Back to categories and places');
+    await pick(await screen.findByRole('combobox', { name: 'AV (2)' }), 'Leave out');
+    await press('Check');
+    expect(await screen.findByText(`1 row has no ID and gets a new one. ${said} it once more.`)).toBeTruthy();
+    await press('Another file');
+    await chooseFile('ID,Name,Category\nT-1,Tripod,AV\n');
+    await press('Continue');
+    await press('Check');
+    expect(await screen.findByText('New category: AV.')).toBeTruthy();
+    expect(screen.queryByText(new RegExp(said))).toBeNull();
+  });
+
+  it('names the first twenty new places and categories, and how many more there are', async () => {
+    renderApp(`${PAGE}?import=all`, world());
+    const rows = Array.from({ length: 23 }, (_, at) => `Item ${at + 1},Kind ${at + 1},Shelf ${at + 1}`);
+    await chooseFile(['Name,Category,Place', ...rows].join('\n'));
+    await press('Continue');
+    await press('Check');
+    const listed = (word: string) => Array.from({ length: 20 }, (_, at) => `${word} ${at + 1}`).join(', ');
+    expect(await screen.findByText(`New in the tree: ${listed('Shelf')} and 3 more.`)).toBeTruthy();
+    expect(screen.getByText(`New categories: ${listed('Kind')} and 3 more.`)).toBeTruthy();
+    await press('Import');
+    expect(await screen.findByText(new RegExp(`^The categories ${listed('Kind')} and 3 more are new,`))).toBeTruthy();
+  });
+
   it('asks which column was meant when there are too many categories', async () => {
     renderApp(`${PAGE}?import=all`, world());
     const rows = Array.from({ length: 101 }, (_, index) => `Item ${index},Kind ${index}`);

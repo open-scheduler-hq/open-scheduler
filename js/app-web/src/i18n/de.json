@@ -2700,6 +2700,7 @@
   "app.equipment.import.slow": "Bei so vielen Zeilen kann das eine Minute oder länger dauern. Lassen Sie die Seite offen.",
   "app.equipment.import.newCategories": "{count, plural, one {Neue Kategorie: {names}.} other {Neue Kategorien: {names}.}}",
   "app.equipment.import.newPlaces": "Neu im Baum: {names}.",
+  "app.equipment.import.newIds": "{count, plural, one {# Zeile hat keine ID und bekommt eine neue.} other {# Zeilen haben keine ID und bekommen neue.}} Dieselbe Datei noch einmal zu importieren, würde sie noch einmal hinzufügen.",
   "app.equipment.import.stayed": "{count, plural, one {# Gegenstand ist schon in einer anderen Kategorie und bleibt dort.} other {# Gegenstände sind schon in einer anderen Kategorie und bleiben dort.}}",
   "app.equipment.import.leftOut": "{count, plural, one {# Zeile wird ausgelassen.} other {# Zeilen werden ausgelassen.}}",
   "app.equipment.import.lost": "„{column}“ wird für {category} nicht importiert: Die Kategorie hat kein solches Feld.",

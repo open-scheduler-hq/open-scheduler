@@ -46,7 +46,7 @@ import { Notice } from '../../ui/notice';
 import { ListCell, ListRow, ListTable } from '../../ui/table';
 import type { CatalogueViewProps } from './catalogue';
 import type { EquipmentCategory } from './data';
-import { FieldGrid, NO_PICKS, SortStep } from './import-sort';
+import { FieldGrid, NO_PICKS, namesSaid, SortStep } from './import-sort';
 import { cellText, fileToSend, guessTargets, itemTargets } from './items-csv';
 import { MAX_VALUES, type Sorted, type SortedPart, type SortFile, sortTargets } from './items-sort';
 import { isNotes, type SnipeItColumn, snipeItColumns, snipeItKeys, unguarded, withQuotesDoubled } from './snipe-it';
@@ -93,6 +93,8 @@ interface Checked {
   lines: number[];
   /** What is sent, the same for the dry run and the import: its fresh IDs stay. */
   sent: Sent;
+  /** How many rows have no ID and got a fresh one. */
+  newIds: number;
   /** How the rows were sorted into categories and places, when they were. */
   sorted: Sorted | null;
   answer: ImportOut | null;
@@ -383,7 +385,7 @@ function ImportSteps(
   };
 
   const checkSent = async (
-    what: Pick<Checked, 'header' | 'rows' | 'lines' | 'sent' | 'sorted'>,
+    what: Pick<Checked, 'header' | 'rows' | 'lines' | 'sent' | 'newIds' | 'sorted'>,
     readPlaced: () => Promise<ReadonlySet<string> | null>,
   ) => {
     const { sent } = what;
@@ -413,10 +415,10 @@ function ImportSteps(
     if (sorted.parts.length > MAX_VALUES) {
       return setColumnsProblem(t('app.equipment.import.tooManyValues', { max: MAX_VALUES }));
     }
-    const { header, rows, lines, parts } = sorted;
+    const { header, rows, lines, parts, newIds } = sorted;
     const sent = { parts: parts.map((part) => ({ part, csv: writeCsv(part.header, part.rows) })) };
     const placed = new Set([...tree.items.values()].flatMap((item) => (item.node === null ? [] : [item.id])));
-    await checkSent({ header, rows, lines, sent, sorted }, async () => placed);
+    await checkSent({ header, rows, lines, sent, newIds, sorted }, async () => placed);
   };
 
   const apply = async () => {
@@ -619,7 +621,7 @@ function ImportSteps(
                   })}
             </Notice>
           )}
-          {answer && sorted && <SortedSaid sorted={sorted} />}
+          {answer && <CheckSaid sorted={sorted ?? null} newIds={checked.newIds} />}
           {/* Over the rows, however many they are. */}
           <Actions>
             <Button variant="contained" color="primary" disabled={busy || !clean} onClick={() => void apply()}>
@@ -643,7 +645,7 @@ function ImportSteps(
             <p>
               {t('app.equipment.import.madeCategories', {
                 count: done.categories.length,
-                names: done.categories.join(', '),
+                names: namesSaid(t, done.categories),
               })}{' '}
               <MuiLink component={Link} to={equipmentHref(props.organization, 'settings')}>
                 {t('app.equipment.import.toSettings')}
@@ -656,20 +658,13 @@ function ImportSteps(
   );
 }
 
-/** What sorting the rows makes and leaves, before the rows themselves. */
-function SortedSaid(props: { sorted: Sorted }) {
+/** What the import makes beside the items, what it leaves, and what gets an ID, before the rows themselves. */
+function CheckSaid(props: { sorted: Sorted | null; newIds: number }) {
   const { t } = useI18n();
-  const { sorted } = props;
+  const { sorted, newIds } = props;
   const lines = [
-    sorted.newCategories.length > 0 &&
-      t('app.equipment.import.newCategories', {
-        count: sorted.newCategories.length,
-        names: sorted.newCategories.join(', '),
-      }),
-    sorted.newPlaces.length > 0 && t('app.equipment.import.newPlaces', { names: sorted.newPlaces.join(', ') }),
-    sorted.stayed > 0 && t('app.equipment.import.stayed', { count: sorted.stayed }),
-    sorted.leftOut > 0 && t('app.equipment.import.leftOut', { count: sorted.leftOut }),
-    ...sorted.lost.map((each) => t('app.equipment.import.lost', each)),
+    ...(sorted ? sortedSaid(sorted, t) : []),
+    newIds > 0 && t('app.equipment.import.newIds', { count: newIds }),
   ].filter((line) => line !== false);
   if (lines.length === 0) return null;
   return (
@@ -679,6 +674,19 @@ function SortedSaid(props: { sorted: Sorted }) {
       ))}
     </Box>
   );
+}
+
+/** What sorting the rows into categories and places makes and leaves. */
+function sortedSaid(sorted: Sorted, t: ReturnType<typeof useI18n>['t']): (string | false)[] {
+  const { newCategories, newPlaces, stayed, leftOut, lost } = sorted;
+  return [
+    newCategories.length > 0 &&
+      t('app.equipment.import.newCategories', { count: newCategories.length, names: namesSaid(t, newCategories) }),
+    newPlaces.length > 0 && t('app.equipment.import.newPlaces', { names: namesSaid(t, newPlaces) }),
+    stayed > 0 && t('app.equipment.import.stayed', { count: stayed }),
+    leftOut > 0 && t('app.equipment.import.leftOut', { count: leftOut }),
+    ...lost.map((each) => t('app.equipment.import.lost', each)),
+  ];
 }
 
 /** The dry run's rows with their outcomes: only those with a problem when there is any. */

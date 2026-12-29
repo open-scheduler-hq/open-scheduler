@@ -237,6 +237,18 @@ describe('the rows sorted', () => {
       ['new-1', 'Tripod'],
       ['new-2', 'Lamp'],
     ]);
+    expect(answer.newIds).toBe(2);
+  });
+
+  it('count the fresh IDs of the rows that come in alone', () => {
+    const at = file({ Tag: 'external_id', Name: 'name', Category: 'category' }, [
+      ['A-9', 'Lamp', 'Loan items'],
+      [' ', 'Tripod', 'Loan items'],
+      ['', 'Scope', 'Instruments'],
+    ]);
+    const answer = sorted(at, choices({ 'loan items': 'id:rt-loan', instruments: '' }), tree(), CATEGORIES, fresh);
+    expect(answer.newIds).toBe(1);
+    expect(sorted(ASSETS, choices({ laptops: 'id:rt-loan' }), tree(), CATEGORIES).newIds).toBe(0);
   });
 
   it('describe an item by several columns, and by what its category has no field for', () => {
@@ -296,6 +308,7 @@ describe('a description of several columns', () => {
     expect(fileToSend([['Tripod', 'Blue', 'secret', 'Tall']], columns, () => 'x')).toEqual({
       header: ['external_id', 'name', 'description'],
       rows: [['x', 'Tripod', 'H1: Blue\nH3: Tall']],
+      newIds: 1,
     });
   });
 });

@@ -95,6 +95,8 @@ export interface Sorted {
   leftOut: number;
   /** How many items stay in another category than their row's goes to. */
   stayed: number;
+  /** How many rows have no ID, so each got a fresh one: the same file would add them again. */
+  newIds: number;
   newCategories: string[];
   newPlaces: string[];
   /** The columns with a value for a category that has no such field, and nowhere else to put it. */
@@ -284,6 +286,7 @@ export function sorted(
   const made = new Map<string, string>();
   const lost = new Map<string, { column: string; category: string }>();
   let stayed = 0;
+  let newIds = 0;
 
   const placeOf = (place: string): string => {
     if (place === '') return '';
@@ -316,6 +319,7 @@ export function sorted(
     if (!category) continue;
     const fields = there ? cellFields(there.fieldDefs).map((def) => def.key) : NEW_FIELDS[kind ?? 'loan'];
 
+    if (own === '') newIds += 1;
     const cells = new Map<string, string>([['external_id', own || fresh()]]);
     const described: FileColumn[] = [];
     for (const column of sent) {
@@ -363,6 +367,7 @@ export function sorted(
     lines,
     leftOut: file.rows.length - shown.length,
     stayed,
+    newIds,
     newCategories: sortedParts.flatMap((part) => ('preset' in part.category ? [part.category.name] : [])),
     newPlaces: [...made.values()],
     lost: [...lost.values()],

@@ -178,27 +178,32 @@ export function descriptionOf(said: readonly { header: string; prose: boolean; v
 
 /**
  * The file to send: only the columns matched, headed by their keys, the descriptions as one, and an ID in every row: a
- * fresh one where a row has none (an ID column added first when the file has none).
+ * fresh one where a row has none (an ID column added first when the file has none), and how many got one (`newIds`).
  */
 export function fileToSend(
   rows: readonly (readonly string[])[],
   columns: readonly FileColumn[],
   fresh: () => string = freshId,
-): { header: string[]; rows: string[][] } {
+): { header: string[]; rows: string[][]; newIds: number } {
   const used = columns.filter((column) => column.key !== '');
   const described = used.filter((column) => column.key === 'description');
   const kept = used.filter((column) => column.key !== 'description' || column === described[0]);
   const header = kept.map((column) => column.key);
   const idAt = header.indexOf('external_id');
+  let newIds = 0;
+  const freshOne = () => {
+    newIds += 1;
+    return fresh();
+  };
   const sent = rows.map((row) => {
     const cells = kept.map((column) =>
       column === described[0] && described.length > 1
         ? descriptionOf(described.map((each) => ({ ...each, value: cellText(row[each.index]) })))
         : (row[column.index] ?? ''),
     );
-    if (idAt < 0) return [fresh(), ...cells];
-    if ((cells[idAt] ?? '').trim() === '') cells[idAt] = fresh();
+    if (idAt < 0) return [freshOne(), ...cells];
+    if ((cells[idAt] ?? '').trim() === '') cells[idAt] = freshOne();
     return cells;
   });
-  return { header: idAt < 0 ? ['external_id', ...header] : header, rows: sent };
+  return { header: idAt < 0 ? ['external_id', ...header] : header, rows: sent, newIds };
 }

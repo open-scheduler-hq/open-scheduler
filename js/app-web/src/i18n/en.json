@@ -2700,6 +2700,7 @@
   "app.equipment.import.slow": "With this many rows it can take a minute or more. Leave the page open.",
   "app.equipment.import.newCategories": "{count, plural, one {New category: {names}.} other {New categories: {names}.}}",
   "app.equipment.import.newPlaces": "New in the tree: {names}.",
+  "app.equipment.import.newIds": "{count, plural, one {# row has no ID and gets a new one.} other {# rows have no ID and get new ones.}} Importing the same file again would add {count, plural, one {it} other {them}} once more.",
   "app.equipment.import.stayed": "{count, plural, one {# item is in another category already and stays there.} other {# items are in another category already and stay there.}}",
   "app.equipment.import.leftOut": "{count, plural, one {# row is left out.} other {# rows are left out.}}",
   "app.equipment.import.lost": "“{column}” isn’t imported for {category}, which has no such field.",
