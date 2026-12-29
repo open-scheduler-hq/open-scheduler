@@ -1,6 +1,8 @@
 """Limits, counts and the log line (M9 spec §2.6–2.8)."""
 
 import logging
+import subprocess
+import sys
 import threading
 import time
 from datetime import date, timedelta
@@ -279,3 +281,39 @@ def test_a_call_that_cant_be_counted_is_in_the_log(
         assert "isn't in the use counts" in said.getMessage() and "input_tokens=10" in said.getMessage()
         assert said.exc_info is None and SECRET_TEXT not in caplog.text
         assert tenant_usage(env.scheduler, "acme", 1) == []
+
+
+SERVER = """
+import logging, sys
+from open_scheduler.service import Scheduler
+from open_scheduler.storage import Database
+from open_scheduler_ai.calls import _count
+from open_scheduler_ai.providers import Usage
+
+logging.basicConfig(format="%(levelname)s %(message)s", level=logging.WARNING)
+scheduler = Scheduler(Database(sys.argv[1]), load_entry_points=False)
+for feature, tokens in (("booking", 10), ("setup", 20)):
+    _count(scheduler, "acme", feature, Usage(input_tokens=tokens, output_tokens=5), error=False, own_key=True)
+print("stopping")
+"""
+
+
+def test_a_server_that_stops_says_which_calls_it_couldnt_count(db: Database) -> None:
+    """It doesn't wait for the import that holds the database: the calls it hasn't counted yet go to its log."""
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    free = threading.Event()
+    holder = hold_for(db, 60, free)
+    try:
+        command = [sys.executable, "-c", SERVER, db.engine.url.render_as_string(hide_password=False)]
+        ended = subprocess.run(command, capture_output=True, text=True, timeout=50, check=False)
+        assert holder.is_alive()
+    finally:
+        free.set()
+        holder.join()
+    assert (ended.returncode, ended.stdout) == (0, "stopping\n"), ended.stderr
+    assert ended.stderr.splitlines() == [
+        "WARNING an ai call isn't in the use counts (the server stopped): "
+        f"tenant='acme' feature={feature} input_tokens={tokens} output_tokens=5"
+        for feature, tokens in (("booking", 10), ("setup", 20))
+    ]

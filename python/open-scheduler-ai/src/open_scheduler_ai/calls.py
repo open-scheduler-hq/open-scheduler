@@ -1,6 +1,7 @@
 """One guarded call to a provider (M9 spec §2.6–2.8): the limits first, then the call, then its count, and one log line
 with the feature, the duration, the tokens and the error code; never the text or the key."""
 
+import atexit
 import logging
 import threading
 import time
@@ -118,22 +119,37 @@ def _count(
     except Exception as failure:
         if not database_busy(failure):
             raise
-        tokens = (usage.input_tokens, usage.output_tokens) if usage else (0, 0)
-        later = partial(_count_later, count, tenant_id, feature, tokens)
-        threading.Thread(target=later, name="open-scheduler-ai-count", daemon=True).start()
+        thread = threading.Thread(target=_count_later, args=(count,), name="open-scheduler-ai-count", daemon=True)
+        used = usage or Usage()
+        _uncounted[thread] = (tenant_id, feature, used.input_tokens, used.output_tokens)
+        thread.start()
 
 
-def _count_later(count: Callable[[], None], tenant_id: str, feature: str, tokens: tuple[int, int]) -> None:
+_uncounted: Final[dict[threading.Thread, tuple[str, str, int, int]]] = {}
+"""The calls still to be counted, by the thread that waits to do it: tenant, feature, input and output tokens."""
+
+
+def _count_later(count: Callable[[], None]) -> None:
+    thread = threading.current_thread()
     try:
         record(count)
     except Exception as failure:
-        _log.warning(
-            "an ai call isn't in the use counts (%s): tenant=%r feature=%s input_tokens=%d output_tokens=%d",
-            type(failure).__name__,
-            tenant_id,
-            feature,
-            *tokens,
-        )
+        _not_counted(thread, type(failure).__name__)
+    _uncounted.pop(thread, None)
+
+
+def _not_counted(thread: threading.Thread, why: str) -> None:
+    call = _uncounted.pop(thread, None)
+    if call is not None:
+        said = "an ai call isn't in the use counts (%s): tenant=%r feature=%s input_tokens=%d output_tokens=%d"
+        _log.warning(said, why, *call)
+
+
+@atexit.register
+def _say_uncounted() -> None:
+    """The process ends without waiting for the database, and its threads with it."""
+    for thread in list(_uncounted):
+        _not_counted(thread, "the server stopped")
 
 
 def try_settings(
