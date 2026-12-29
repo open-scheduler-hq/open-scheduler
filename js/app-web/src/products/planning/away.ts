@@ -47,7 +47,8 @@ async function readAway(
     return span ? [{ warning, ...span }] : [];
   });
   const [one, ...others] = spans;
-  if (!one) return NOBODY;
+  // Before the people are read there is nobody to name: it's asked once they are.
+  if (!one || people.length === 0) return NOBODY;
   const first = others.reduce((day, span) => earlier(day, span.first), one.first);
   const after = addDays(
     others.reduce((day, span) => later(day, span.last), one.last),

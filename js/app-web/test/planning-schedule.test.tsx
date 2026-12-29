@@ -658,6 +658,32 @@ describe('an allocation moved on the timeline', () => {
     await waitFor(() => expect(reads).toBe(1));
     expect(screen.queryByText(/is away/)).toBeNull();
   });
+
+  it('before the people are read: the page asks for the days once it knows who they are, not twice', async () => {
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const days = awayOn('p-alice', ['2027-03-15', '2027-03-16']);
+    const more: PlanningWorld['more'] = {
+      'GET /api/v1/workspaces/{workspace_id}/utilization': (request) => {
+        reads += 1;
+        return days(request);
+      },
+      'GET /api/v1/resources': async (request) => {
+        if (request.query.has('user_id')) return onePage([]);
+        await held;
+        return onePage(RESOURCES);
+      },
+    };
+    renderApp('/o/a/planning', planningWorld({ held: PLANNER, more }));
+    await screen.findByTestId('timeline');
+    saved(warnings);
+    release();
+    expect(await screen.findByText('Alice is away on planned days: Mar 15 – 16, 2027.')).toBeTruthy();
+    expect(reads).toBe(1);
+  });
 });
 
 describe('the open roles', () => {
