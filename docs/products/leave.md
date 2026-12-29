@@ -231,7 +231,8 @@ Leave's Settings are for HR and the organization's admins. Each section saves on
   change a balance in the middle of a year. When a location's allowance changed, the person's page shows the
   difference, and HR can "Give the difference now" as an adjustment.
 - **Adjustments** add or take away days in one leave year, with a reason.
-- **Carry-over** moves what is left into the new leave year, within the cap, until it expires.
+- **Carry-over** moves what is left into the new leave year, within the cap, until it expires. Somebody who
+  took no leave at all has it too; somebody who left before the new leave year begins doesn't.
 
 ### More than one allowance
 

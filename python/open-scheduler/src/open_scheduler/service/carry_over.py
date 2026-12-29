@@ -115,9 +115,10 @@ def _subjects(s: OSSession, quota: Quota, period: Period, *, force: bool) -> lis
     """Decision 11: the quota's subjects as balances list them, plus every subject with a carry-over grant out of
     `period`, plus, for `per: "user"`, the users of the workspace's resources: balances list a user once they have
     booked, and who booked nothing has the most left. Unless `force`, a subject without such a grant is left out when
-    the period ended before the quota was set up, or before their resource was: the system never saw that period. A
-    group taken out of its quota keeps its grant as it is: with its usage gone, everything would look left over (M8
-    spec §14.9)."""
+    the period ended before the quota was set up, or before their resource was: the system never saw that period.
+    Never among them: whose resource had its last day before the next period, as they can't use what is left, and a
+    group taken out of its quota, whose usage is gone, so everything would look left over (M8 spec §14.9). A grant
+    they have already stays as it is."""
     from .quotas import every_subject  # quotas.py imports this module's functions lazily
 
     with_grant = set(
@@ -127,10 +128,12 @@ def _subjects(s: OSSession, quota: Quota, period: Period, *, force: bool) -> lis
     )
     if quota.per == "group":
         with_grant.intersection_update(quota.group_ids)
-    found = every_subject(s, quota) | with_grant
+    gone = _gone(s, quota, period[1])
+    with_grant -= gone
+    found = (every_subject(s, quota) | with_grant) - gone
     where = _zone_of(s, quota)
     if quota.per == "user":
-        found |= _users(s, quota, None if force else period[1], where)
+        found |= _users(s, quota, None if force else period[1], where) - gone
     if force:
         return sorted(found)
     if local_date(quota.created_at, where) > period[1]:
@@ -145,6 +148,14 @@ def _subjects(s: OSSession, quota: Quota, period: Period, *, force: bool) -> lis
             later.update(str(id) for id, created in rows if local_date(created, where) > period[1])
         found -= later
     return sorted(found)
+
+
+def _gone(s: OSSession, quota: Quota, last: date) -> set[str]:
+    """The subjects whose resource's last day (`active_until`) is `last` or before."""
+    if quota.per not in ("resource", "user"):
+        return set()
+    subject = Resource.id if quota.per == "resource" else Resource.user_id
+    return {str(id) for id in s.scalars(select(subject).where(Resource.active_until <= last)) if id is not None}
 
 
 def _users(s: OSSession, quota: Quota, until: date | None, where: ZoneInfo) -> set[str]:

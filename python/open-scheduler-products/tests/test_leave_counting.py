@@ -318,16 +318,19 @@ def test_the_leave_years_before_and_what_they_carried_over_stay(leave: Counting)
 
 
 def test_who_took_no_leave_all_year_carries_over_like_everybody_else(db: Database) -> None:
-    """At the turn of the leave year, by the hourly schedule."""
+    """At the turn of the leave year, by the hourly schedule. Who left by then has nothing carried over."""
     now = [datetime(2027, 3, 10, 9, tzinfo=UTC)]
     with place_at(db, clock=lambda: now[0]) as place:
         leave = Counting(place)
         anna, ben = leave.person("Anna"), leave.person("Ben")
+        gone, leaving = leave.person("Cleo", left="2027-12-31"), leave.person("Dana", left="2028-02-29")
         leave.book("Vacation", anna, "2027-06-01", "2027-07-09")  # nearly all of it
         now[0] = datetime(2028, 1, 1, 0, 30, tzinfo=ZoneInfo("Europe/Berlin"))
         place.run_jobs()
         carried = [leave.balance("Vacation days", person, "2028-01-15")["carried_over"] for person in (anna, ben)]
         assert 0 < carried[0] < carried[1] == 5
+        ends = [leave.balance("Vacation days", person, "2028-01-15")["carried_over"] for person in (gone, leaving)]
+        assert ends == [0, 5]
 
 
 def test_leave_changed_later_counts_in_each_year_by_what_its_type_counted_against_then(leave: Counting) -> None:

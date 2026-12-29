@@ -1,6 +1,7 @@
 """Carry-over (M8 spec §4.2): what's left at a period's end becomes one grant in the next,
 made by the hourly `quotas.carry_over` schedule and kept right while it's valid; the route runs one period on demand."""
 
+import json
 import threading
 import uuid
 from collections.abc import Iterator
@@ -11,12 +12,13 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from open_scheduler.engine import Blocks
 from open_scheduler.errors import InvalidState, ValidationFailed
 from open_scheduler.hooks import AllowAll
 from open_scheduler.schemas import (
+    CarryOverIn,
     CarryOverRunIn,
     QuotaAllowanceIn,
     QuotaGrantIn,
@@ -26,14 +28,17 @@ from open_scheduler.schemas import (
     QuotaOut,
     QuotaPatch,
     ResourceOut,
+    ResourcePatch,
+    WebhookIn,
 )
 from open_scheduler.service import Scheduler, SchedulerSession, carry_over
 from open_scheduler.storage import Database
-from open_scheduler.storage.models import Event, Job, Quota, Resource
+from open_scheduler.storage.models import Event, Job, Quota, QuotaGrant, Resource
 
 from .build import OFFICE, book, booking_type, calendar, place, problems, resource, workspace
 from .conftest import ALICE
 from .quota_build import Office, days_off, make_office
+from .receivers import Receiver
 from .series_build import Clock
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -56,6 +61,13 @@ def scheduler(db: Database, clock: Clock) -> Scheduler:
 def s(scheduler: Scheduler) -> Iterator[SchedulerSession]:
     with scheduler.session("acme", ALICE) as session:
         yield session
+
+
+@pytest.fixture
+def receiver() -> Iterator[Receiver]:
+    found = Receiver()
+    yield found
+    found.close()
 
 
 def leave(s: SchedulerSession, ws_id: Any, type_id: Any, **kw: Any) -> QuotaOut:
@@ -309,6 +321,73 @@ def test_people_who_booked_nothing_carry_over_too_in_a_quota_per_user(
     assert {balance.subject for balance in s.quotas.balances(quota.id).items} == {"bob", "chris"}
     s.quotas.carry_over(quota.id, CarryOverRunIn(period=date(2027, 1, 1), force=True))
     assert {grant.subject for grant in s.quota_grants.list(quota.id).items} == {"bob", "chris", "nina"}
+
+
+@pytest.mark.parametrize("per", ["resource", "user"])
+def test_who_left_before_the_new_period_gets_nothing_and_keeps_what_they_have(
+    scheduler: Scheduler, s: SchedulerSession, clock: Clock, per: str
+) -> None:
+    """Their last day is the old period's last at the latest. Who leaves during the new one still gets theirs."""
+    office = make_office(s)
+    quota = leave(s, office.ws.id, office.vacation.id, per=per)
+    ends = {"gone": date(2027, 12, 31), "leaving": date(2028, 1, 1), "staying": None, "left": None}
+    rows = {name: resource(s, name, user_id=name, active_until=until) for name, until in ends.items()}
+    for row in rows.values():
+        place(s, office.ws, row)
+    start = datetime(2027, 3, 1, tzinfo=BERLIN)
+    booked = {
+        name: book(s, office.vacation, start, start + timedelta(days=28), rows[name], booked_for=name)
+        for name in ("gone", "left")
+    }
+    names = {name if per == "user" else str(row.id): name for name, row in rows.items()}
+
+    def carried() -> dict[str, Decimal]:
+        found = s.quota_grants.list(quota.id).items
+        return {names[grant.subject]: grant.amount for grant in found if grant.subject in names}
+
+    at(clock, NEW_YEAR)
+    scheduler.run_due_jobs()
+    assert carried() == {"leaving": 5, "staying": 5, "left": 2}
+    s.quotas.update(quota.id, QuotaPatch(carry_over=CarryOverIn(max=Decimal(3))))
+    s.resources.update(rows["left"].id, ResourcePatch(active_until=date(2027, 6, 30)))
+    for booking in booked.values():
+        s.bookings.cancel(booking.id)
+    at(clock, NEW_YEAR + timedelta(hours=1))
+    scheduler.run_due_jobs()
+    assert carried() == {"leaving": 3, "staying": 3, "left": 2}
+    s.quotas.carry_over(quota.id, CarryOverRunIn(period=date(2027, 1, 1), force=True))
+    assert carried() == {"leaving": 3, "staying": 3, "left": 2}
+
+
+def test_whom_a_run_never_saw_gets_what_was_left_of_each_period_still_carried_within_the_hour(
+    db: Database, s: SchedulerSession, clock: Clock, receiver: Receiver
+) -> None:
+    """As after an update from a version that carried over for users with bookings only: Bob's grants are there,
+    Chris's aren't. Webhooks hear of each new grant."""
+    scheduler = Scheduler(db, load_entry_points=False, clock=clock, webhooks_allow_private_networks=True)
+    office = make_office(s)
+    for name in ("bob", "chris"):
+        place(s, office.ws, resource(s, f"{name.title()}’s row", user_id=name))
+    quota = leave(s, office.ws.id, office.vacation.id, per="user", carry_over={"max": 5, "expires_after": "P13M"})
+    for year in (2027, 2028):
+        at(clock, datetime(year + 1, 1, 1, 0, 30, tzinfo=BERLIN))
+        scheduler.run_due_jobs()
+    with s.write() as raw:
+        raw.execute(delete(QuotaGrant).where(QuotaGrant.subject == "chris"))
+    s.webhooks.create(WebhookIn(url=f"{receiver.url}/in", events=["quota_grant.created"]))
+
+    def new() -> list[tuple[str, int]]:
+        found = s.quota_grants.list(quota.id, subject="chris").items
+        return sorted((str(grant.carried_from), int(grant.amount)) for grant in found)
+
+    at(clock, datetime(2029, 1, 10, 9, 5, tzinfo=BERLIN))  # what 2027 left is valid until the end of January
+    scheduler.run_due_jobs()
+    assert new() == [("2027-01-01", 5), ("2028-01-01", 5)]
+    sent = [json.loads(got.body)["data"] for got in receiver.received]
+    assert [(grant["subject"], grant["carried_from"]) for grant in sent] == [
+        ("chris", "2027-01-01"),
+        ("chris", "2028-01-01"),
+    ]
 
 
 # --- a quota's periods are fixed while carried grants exist -----------------------------------------------------------

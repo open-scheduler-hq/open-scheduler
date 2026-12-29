@@ -872,7 +872,8 @@ periods. To change them, turn carry-over off, which makes them ordinary grants, 
 `POST /v1/quotas/{id}/carry-over` with `{"period": "<a day of the period to carry>"}` carries one period at once, for
 `workspace.admin`, and answers how many grants it `created`, `updated` and left `unchanged`; without `period`, it's the
 one before the current period. A period that hasn't ended is refused (422 `period_not_ended`). The schedule leaves out
-a period that ended before the quota was set up and resources added after it ended; `force` includes them.
+a period that ended before the quota was set up and resources added after it ended; `force` includes them. A resource
+whose `active_until` is before the next period's first day gets nothing, nor does its user, also with `force`.
 
 **Pro-rating.** A quota `per: "resource"` may say `pro_rate`: the allowance times the share of the period between the
 resource's `start_field` and `end_field`, two `date` fields of its type (either may be empty). `by` counts

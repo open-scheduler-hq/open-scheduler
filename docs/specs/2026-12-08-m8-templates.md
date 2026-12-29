@@ -504,10 +504,14 @@ already do. The balance's `expiring` shows them.
   Without `period`, the route carries the period before the current one. It answers `{"created", "updated",
   "unchanged"}`; it's 409 `quota.no_carry_over` for a quota without carry-over and 422 `period_not_ended` for a period
   that hasn't ended.
+- **Who left before the next period begins carries nothing over,** also with `force`: a resource whose `active_until` is
+  before its first day and, for `per: user`, the user of such a resource. A grant they have already stays as it is.
 - **Who booked nothing carries over like everybody else.** The subjects are every resource in the workspace's tree
   (`per: resource`), the quota's groups, or the workspace. For `per: user` they are the users of the resources in the
   tree, and every user with a booking, a grant or an allowance in the quota. A user who is none of these isn't known
-  to the library: their rest is carried over within the hour after their first booking.
+  to the library: their rest is carried over within the hour after their first booking. Whom no run has carried over for
+  yet gets, at the next hourly run, a grant out of the last period and out of each older one that the quota still has a
+  valid carry-over of.
 - Carried grants are locked (409 `grant.carried_over`) only while the quota carries over; once it stops, they're
   ordinary grants. While any exist, the quota's `period` and `year_start_month` can't change (422, reason `carried`),
   since the grants belong to its periods.
