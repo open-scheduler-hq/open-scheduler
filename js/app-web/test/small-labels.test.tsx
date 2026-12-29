@@ -24,6 +24,7 @@ const CHIPS: Record<string, string> = {
   'products/leave/off-today.tsx': 'counts, and holds a picture',
   'shell/approvals-count.tsx': 'counts',
   'ui/tag.tsx': 'the Tag',
+  'visitors/parts.tsx': 'can be pressed',
 };
 
 afterEach(cleanup);
