@@ -456,12 +456,19 @@ def test_the_apps_browser_jobs_install_the_browsers_they_run() -> None:
     quarter of an hour."""
     engines = {"chromium": "chromium", "german": "chromium", "phone": "chromium", "firefox": "firefox"}
     engines["mobile-safari"] = "webkit"
-    [step] = ci_runs("app-e2e", "playwright install")
-    assert "playwright install --with-deps ${{ matrix.install }})" in step["run"]
+    [step] = ci_runs("app-e2e", "install_browsers.sh")
+    assert "../../scripts/install_browsers.sh ${{ matrix.install }})" in step["run"]
     for job in CI["app-e2e"]["strategy"]["matrix"]["include"]:
         projects = re.findall(r"--project=(\S+)", job["projects"])
         used = {"chromium", *(engines[name] for name in projects)}  # `setup`: Chromium
         assert job["install"].split() == sorted(used), job
+
+
+def test_ci_installs_browsers_with_the_script_that_tries_again() -> None:
+    """It doesn't wait a job's whole time for a slow mirror (`test_install_browsers.py`)."""
+    text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "playwright install" not in text
+    assert text.count("scripts/install_browsers.sh ") == 4
 
 
 def test_no_more_jobs_start_at_once_than_github_runs() -> None:
