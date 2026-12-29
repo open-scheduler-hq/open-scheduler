@@ -204,8 +204,8 @@ describe('the question before a booking is moved or deleted', () => {
   });
 
   it.each([
-    ['en', 'The visitor will be told by email, if they gave an address.', 'Eve Holt will be told.'],
-    ['de', 'Der Gast bekommt eine E-Mail, falls eine Adresse angegeben ist.', 'Eve Holt bekommt Bescheid.'],
+    ['en', 'The visitor is told by email if they confirmed their address.', 'Eve Holt will be told.'],
+    ['de', 'Der Gast bekommt eine E-Mail, wenn die Adresse bestätigt ist.', 'Eve Holt bekommt Bescheid.'],
   ])('says in %s that a visitor hears of it too, who has no account to be told in', async (locale, line, eve) => {
     const visitor = 'open-scheduler:guest:018f3e5a-0000-7000-8000-000000000001';
     const more = { booked_for: visitor, resources: [{ resource_id: 'eve', amount: 1 }] };

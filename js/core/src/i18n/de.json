@@ -201,7 +201,7 @@
   "ui.move_after": "Neu: {hasPlace, select, yes {{place}, } other {}}{when}",
   "ui.told": "{count, plural, one {{people} bekommt Bescheid.} other {{people} bekommen Bescheid.}}",
   "ui.told_many": "{count, number} Personen bekommen Bescheid.",
-  "ui.told_visitor": "Der Gast bekommt eine E-Mail, falls eine Adresse angegeben ist.",
+  "ui.told_visitor": "Der Gast bekommt eine E-Mail, wenn die Adresse bestätigt ist.",
   "ui.bookings_count": "{count, plural, one {# Buchung} other {# Buchungen}}",
   "ui.toolbar": "Aktionen",
   "ui.toolbar.more": "Mehr",
