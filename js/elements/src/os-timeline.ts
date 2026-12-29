@@ -924,7 +924,7 @@ export class OsTimeline extends HTMLElement {
   #retext(): void {
     this.#messages.retext();
     this.#renderToolbar();
-    this.#panel.close(); // its texts were the old language's
+    this.#panel.offer(this.#filter, this.#filterChoices(), true);
     this.#renderControls();
     this.#sayEmpty();
     const scheduler = this.#scheduler;
@@ -1351,6 +1351,7 @@ export class OsTimeline extends HTMLElement {
       this.#startLive();
       this.#renderToolbar();
       if (read) this.#keepKnownFilter(read);
+      this.#panel.offer(this.#filter, this.#filterChoices()); // opened before the read
       if (regrouped) await regrouped;
       this.#applyFilter(); // the rows' bars are known now
       this.#renderControls();

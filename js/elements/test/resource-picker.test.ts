@@ -47,6 +47,24 @@ describe('ResourcePicker (M5 spec §11.1, Decision 4)', () => {
       .filter((item) => !item.hidden)
       .map((item) => item.textContent);
 
+  it('stays open as the workspace is read: its rows come, with the search as typed', () => {
+    picker.open(anchor, [LASER], { nodes: [], resources: [] });
+    expect(shown()).toEqual([]);
+    const search = box('resource-search');
+    search.value = 'laser';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    picker.offer([LASER], read);
+    expect(ticked()).toEqual([LASER]);
+    const found = shown();
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.length).toBeLessThan(host.querySelectorAll('.os-picker-item').length);
+    const again = box('resource-search');
+    expect([again.value, document.activeElement]).toEqual(['laser', again]);
+    picker.offer([LASER], structuredClone(read));
+    expect(box('resource-search')).toBe(again);
+    expect(changes).toEqual([]);
+  });
+
   it('opens under its button: a search, "All resources", and the tree with its groups as headings', () => {
     picker.open(anchor, [], read);
     expect(picker.isOpen).toBe(true);

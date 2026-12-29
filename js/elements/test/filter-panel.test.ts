@@ -23,6 +23,7 @@ describe('FilterPanel (M5 spec §8.2)', () => {
   let anchor: HTMLButtonElement;
   let panel: FilterPanel;
   let changes: Filter[];
+  let translator: ReturnType<typeof createTranslator>;
 
   beforeEach(() => {
     host = document.createElement('div');
@@ -30,7 +31,7 @@ describe('FilterPanel (M5 spec §8.2)', () => {
     anchor = document.createElement('button');
     host.append(anchor);
     changes = [];
-    const translator = createTranslator('en');
+    translator = createTranslator('en');
     panel = new FilterPanel(
       (filter) => changes.push(filter),
       (code, params) => translator.t(code, params),
@@ -154,6 +155,50 @@ describe('FilterPanel (M5 spec §8.2)', () => {
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
     expect(panel.isOpen).toBe(false);
     expect(host.querySelector('.os-filter-panel')).toBeNull();
+  });
+
+  it('stays open as the workspace is read: its lists come, and what is typed keeps its place and the focus', () => {
+    panel.open(anchor, {}, { fields: [], types: [] });
+    const dialog = host.querySelector('[role="dialog"]');
+    expect(host.querySelectorAll('[name="filter-type"]')).toHaveLength(0);
+    const text = named<HTMLInputElement>('filter-text');
+    text.value = 'micro';
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    text.setSelectionRange(2, 2);
+    panel.offer({ text: 'micro' }, { fields: FIELDS, types: TYPES });
+    expect(host.querySelector('[role="dialog"]')).toBe(dialog);
+    expect(named<HTMLInputElement>('filter-type', 't-leave').checked).toBe(true);
+    expect(named('filter-field-department', 'design')).toBeTruthy();
+    const again = named<HTMLInputElement>('filter-text');
+    expect([again.value, again.selectionStart, document.activeElement]).toEqual(['micro', 2, again]);
+    // The same once more: nothing under the user's hand is made anew.
+    panel.offer({ text: 'micro' }, { fields: structuredClone(FIELDS), types: structuredClone(TYPES) });
+    expect(named('filter-text')).toBe(again);
+    expect(changes).toEqual([{ text: 'micro' }]); // the user's, and none of the panel's own
+  });
+
+  it('stays open in another language, with its words, ticks and focus', () => {
+    open({ bookingTypes: ['t-alloc'] });
+    named('filter-type', 't-leave').focus();
+    translator = createTranslator('de');
+    panel.offer({ bookingTypes: ['t-alloc'] }, { fields: FIELDS, types: TYPES }, true);
+    expect(host.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Filter');
+    expect(named('filter-clear').textContent).toBe('Zurücksetzen');
+    expect(named<HTMLInputElement>('filter-type', 't-leave').checked).toBe(false);
+    expect(document.activeElement).toBe(named('filter-type', 't-leave'));
+  });
+
+  it('does nothing while it is closed', () => {
+    panel.offer({}, { fields: FIELDS, types: TYPES }, true);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('keeps the page’s types and "Hide tentative" when something is typed before the types are known', () => {
+    panel.open(anchor, { bookingTypes: ['t-alloc'], hideTentative: true }, { fields: [], types: [] });
+    const text = named<HTMLInputElement>('filter-text');
+    text.value = 'a';
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(changes).toEqual([{ text: 'a', bookingTypes: ['t-alloc'], hideTentative: true }]);
   });
 
   it('opens again as a toggle on the same button', () => {

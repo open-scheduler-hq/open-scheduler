@@ -244,6 +244,9 @@ differently there too: see the end of Changed, and Fixed.
   They now open far enough on for today, or the day in the address, and the week after it to be on screen, and keep
   them there as the element's width changes, until you scroll; on a phone, most of what is on screen is still to come.
   Back and Forward open on the period's first day, as before.
+- **Filter and Resources open while the page still loads.** Pressed that early, their panel closed again by itself, or
+  stayed without its lists. It now stays open and gets its lists as they come, with what you typed. Typing in it then no
+  longer loses the booking types the page had picked.
 - **The timeline's header names a month or a week where it begins.** The name stood in the middle of it, so the next
   month's was out of sight while its first days were on screen. A week is named in the page's language, "KW 1 · Jan.
   2027" in German; it said "w.01 Dez 2027" there.

@@ -109,6 +109,8 @@ const CLOCK_MS = 60_000;
 const RELOAD_EVERY_MS = 1000;
 /** The id of our filter on the event store (spec §8.1, §11.1). */
 const FILTER_ID = 'os-filter';
+/** The rows there are before the first read. */
+const NO_ROWS: Pick<Timeline, 'nodes' | 'resources'> = { nodes: [], resources: [] };
 
 /** What Calendar's drag events hand us (the typings name more). */
 interface DragInfo {
@@ -242,8 +244,7 @@ export class OsCalendar extends HTMLElement {
           }
         },
         toggleFilter: (anchor) => this.#panel.toggle(anchor, this.#filter, this.#filterChoices()),
-        toggleResources: (anchor) =>
-          this.#picker.toggle(anchor, this.#picked, this.#controller?.timeline ?? { nodes: [], resources: [] }),
+        toggleResources: (anchor) => this.#picker.toggle(anchor, this.#picked, this.#controller?.timeline ?? NO_ROWS),
       },
       this.#words,
       { navigation: true, views: CALENDAR_VIEWS, grouping: false, resources: true },
@@ -550,8 +551,7 @@ export class OsCalendar extends HTMLElement {
   #retext(): void {
     this.#messages.retext();
     this.#renderToolbar();
-    this.#panel.close(); // its texts were the old language's
-    this.#picker.close();
+    this.#offerChoices(true);
     this.#renderControls();
     this.#calendar?.eventStore.forEach((record: Model) => {
       if (record.get('busy') === true) record.set('name', this.#t('ui.busy'));
@@ -951,6 +951,7 @@ export class OsCalendar extends HTMLElement {
       this.#renderToolbar();
       const read = controller.timeline;
       if (read) this.#keepKnown(read);
+      this.#offerChoices(); // opened before the read
       this.#applyFilter();
       if (read) this.#followRange(read.workspace.views?.range ?? null);
       this.#followDay();
@@ -1100,6 +1101,12 @@ export class OsCalendar extends HTMLElement {
   }
 
   // --- The filter and the resources (spec §8, §11.1) ------------------------------------------------------------
+
+  /** Has the open panel and the open picker offer what is read now, with `words` in the element's texts as they are. */
+  #offerChoices(words = false): void {
+    this.#panel.offer(this.#filter, this.#filterChoices(), words);
+    this.#picker.offer(this.#picked, this.#controller?.timeline ?? NO_ROWS, words);
+  }
 
   #filterChoices(): FilterChoices {
     const read = this.#controller?.timeline;

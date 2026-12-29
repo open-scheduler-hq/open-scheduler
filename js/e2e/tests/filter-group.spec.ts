@@ -407,3 +407,43 @@ test('controls="off" leaves the navigation, grouping and filter to the page; the
   await page.locator('os-timeline').evaluate((element) => element.removeAttribute('controls'));
   await expect(ours).toBeVisible();
 });
+
+for (const [element, button, path, query] of [
+  ['os-timeline', 'filter', '/', THIS_WEEK],
+  ['os-calendar', 'filter', '/demo/calendar', 'locale=en&view=week&date=2026-12-16'],
+  ['os-calendar', 'resources', '/demo/calendar', 'locale=en&view=week&date=2026-12-16'],
+  ['os-list', 'filter', '/demo/list', 'locale=en&from=2026-12-14&to=2026-12-27'],
+] as const) {
+  test(`what "${button}" of ${element} opens before the workspace is read stays open, and gets its lists`, async ({
+    page,
+  }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.goto(`${path}?${query}`);
+    // The plugins' texts and the workspace, as the element asks for them: the demo page asks too, before it shows one.
+    let reads = 0;
+    await page.route(/\/scheduler\/v1\/(plugins\?|workspaces\/[^/]+\/timeline\?)/, async (route) => {
+      if ((await page.locator(element).count()) > 0) {
+        reads++;
+        await held;
+      }
+      await route.continue();
+    });
+    await page.getByRole('button', { name: 'Alice', exact: true }).click();
+    await page.locator(`${element} [name="${button}"]`).click();
+    const panel = page.locator(`${element} .os-filter-panel`);
+    const search = panel.locator('input[type="search"]');
+    await search.fill('a');
+    expect(reads).toBeGreaterThan(0);
+    const rows = panel.locator('input[name="filter-type"], input[name="resource"]');
+    await expect(rows).toHaveCount(0);
+    release();
+    await expect(rows).not.toHaveCount(0);
+    await page.waitForTimeout(600); // whatever else comes with the read
+    await expect(panel).toBeVisible();
+    await expect(search).toHaveValue('a');
+    await expect(search).toBeFocused();
+  });
+}

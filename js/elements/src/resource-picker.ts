@@ -8,6 +8,7 @@
 import type { Timeline } from '@open-scheduler/core';
 import type { Translate } from './controls';
 import { matching, type PickerItem, pickerItems } from './form/resources';
+import { holdFocus } from './hold-focus';
 import { placeUnder } from './place-under';
 
 /** How far each level of the tree is indented. */
@@ -72,6 +73,29 @@ export class ResourcePicker {
     panel.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
     panel.remove();
     this.#anchor?.setAttribute('aria-expanded', 'false');
+  }
+
+  /**
+   * The rows the open picker offers, anew: the workspace was read, or with `words` the element's texts came, after it
+   * was opened. It stays open, with its search and where the focus is.
+   */
+  offer(picked: readonly string[], read: Pick<Timeline, 'nodes' | 'resources'>, words = false): void {
+    const [panel, anchor] = [this.#panel, this.#anchor];
+    const items = pickerItems(read);
+    if (!panel || !anchor || (!words && JSON.stringify(items) === JSON.stringify(this.#items))) return;
+    const focus = holdFocus(panel);
+    const typed = panel.querySelector<HTMLInputElement>('[name="resource-search"]')?.value ?? '';
+    this.#items = items;
+    panel.setAttribute('aria-label', this.#t('ui.resources.title'));
+    panel.replaceChildren();
+    this.#build(panel);
+    this.sync(picked);
+    const search = panel.querySelector<HTMLInputElement>('[name="resource-search"]');
+    if (search) search.value = typed;
+    this.#search();
+    this.#letGo?.();
+    this.#letGo = placeUnder(anchor, panel); // as wide as its rows now
+    focus();
   }
 
   /** Shows `picked` in the open picker (a pick the page made while it's open); none picked: "All resources". */

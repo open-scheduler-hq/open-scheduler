@@ -541,7 +541,7 @@ export class OsList extends HTMLElement {
   #retext(): void {
     this.#messages.retext();
     this.#renderToolbar();
-    this.#panel.close(); // its texts were the old language's
+    this.#panel.offer(this.#filter, this.#filterChoices(), true);
     this.#renderControls();
     this.#renderNote();
     const grid = this.#grid;
@@ -925,6 +925,7 @@ export class OsList extends HTMLElement {
       this.#loaded = wanted;
       this.#plugins.syncTranslator(this.#plugins.translator.locale);
       this.#keepKnownFilter(read);
+      this.#panel.offer(this.#filter, this.#filterChoices()); // opened before the read
       this.#fill();
       this.#startLive();
       this.#renderToolbar();

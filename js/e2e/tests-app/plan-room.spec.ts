@@ -159,6 +159,7 @@ test('what a plan’s Filter and Resources open starts under its button, and fol
       const button = bar.getByRole('button', { name, exact: true });
       await button.click();
       const panel = bar.getByRole('dialog');
+      await expect(panel).toBeVisible(); // what isn't shown yet has no box
       const [box, under, row] = [await panel.boundingBox(), await button.boundingBox(), await bar.boundingBox()];
       if (!box || !under || !row) throw new Error(`${view}: nothing opened`);
       // Or as far before its button as it takes to end with the row.

@@ -7,6 +7,7 @@
  */
 import type { BookingType, Filter, FilterField } from '@open-scheduler/core';
 import type { Translate } from './controls';
+import { holdFocus } from './hold-focus';
 import { placeUnder } from './place-under';
 
 export interface FilterChoices {
@@ -88,6 +89,25 @@ export class FilterPanel {
     panel.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
     panel.remove();
     this.#anchor?.setAttribute('aria-expanded', 'false');
+  }
+
+  /**
+   * What the open panel has to offer, anew: the workspace was read, or with `words` the element's texts came, after it
+   * was opened. It stays open, with what is typed and ticked and where the focus is.
+   */
+  offer(filter: Filter, choices: FilterChoices, words = false): void {
+    const [panel, anchor] = [this.#panel, this.#anchor];
+    if (!panel || !anchor || (!words && JSON.stringify(choices) === JSON.stringify(this.#choices))) return;
+    const focus = holdFocus(panel);
+    this.#choices = choices;
+    this.#left = this.#leftOut(filter);
+    panel.setAttribute('aria-label', this.#t('ui.filter.title'));
+    panel.replaceChildren();
+    this.#build(panel, filter);
+    this.sync(filter);
+    this.#letGo?.();
+    this.#letGo = placeUnder(anchor, panel); // as wide as its lists now
+    focus();
   }
 
   /** Shows `filter` in the open panel's controls (a filter the page set while it's open). */
@@ -264,6 +284,8 @@ export class FilterPanel {
     }
     const types = this.#inputs('filter-type');
     const kept = types.filter((input) => input.checked).map((input) => input.value);
+    // Before the workspace is read there are none to tick: the page's choice of types stays as it was.
+    const unread = types.length === 0 ? this.#shown.bookingTypes : undefined;
     // Types the panel doesn't offer count as ticked: unticking one never hides them.
     const offered = new Set(types.map((input) => input.value));
     const unoffered = this.#choices.types.filter((type) => !offered.has(type.id)).map((type) => type.id);
@@ -273,6 +295,7 @@ export class FilterPanel {
       ...(text === '' ? {} : { text }),
       ...(Object.keys(fields).length > 0 ? { fields } : {}),
       ...(kept.length < types.length ? { bookingTypes: [...kept, ...unoffered] } : {}),
+      ...(unread ? { bookingTypes: [...unread] } : {}),
       ...(mine ? { mine: true } : {}),
       ...(tentative ? { hideTentative: true } : {}),
     };
