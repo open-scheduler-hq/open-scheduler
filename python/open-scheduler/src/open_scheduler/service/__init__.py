@@ -276,14 +276,16 @@ class SchedulerSession:
             yield s
 
     @contextmanager
-    def write(self, *, dry_run: bool = False) -> Generator[OSSession]:
+    def write(self, *, dry_run: bool = False, wait: float | None = None) -> Generator[OSSession]:
         """A write, as the core's: the same transaction and locks (BEGIN IMMEDIATE on SQLite, READ COMMITTED on
         PostgreSQL), committed when the block ends, rolled back if it raises. The jobs it queues go with the commit.
         `dry_run`: everything runs, the database's checks included, then it rolls back. The services' calls inside it
         join it, so they commit or roll back with it, and their reads and checks see its changes; one that raises
         leaves nothing of what it did, so the caller may catch the error and carry on. `savepoint()` undoes several
-        calls, and the block's own rows, together."""
-        with self._ctx.write(dry_run=dry_run) as s:
+        calls, and the block's own rows, together. SQLite lets one write in at a time: `wait`, how many seconds at most
+        to wait for another (None: half a minute; 0 for what may as well be written later), then it's refused, which
+        `open_scheduler.storage.database_busy(error)` tells."""
+        with self._ctx.write(dry_run=dry_run, wait=wait) as s:
             yield s
 
     @contextmanager

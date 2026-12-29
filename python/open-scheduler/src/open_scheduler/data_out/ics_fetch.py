@@ -5,6 +5,7 @@ server lets it out and the owner may see it in that workspace."""
 
 import hashlib
 import logging
+import sqlite3
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import replace
@@ -20,6 +21,7 @@ from ..errors import Forbidden, NotFound
 from ..hooks import User
 from ..plugins import Public, Session, private_block_id, public_router
 from ..schemas import AllocationOut, BookingOut, BookingTypeOut, FieldDef, ResourceOut, TimelineOut, WorkspaceOut
+from ..storage import database_busy
 from .csv_exports import field_value
 from .csv_format import CsvOptions, cell_text
 from .ics_feeds import FEED_ROUTE, STATUSES, FeedOut, IcsFeed, IcsSecret, IcsSettings, feed_out, hashed
@@ -79,15 +81,17 @@ def fetch_routes(settings: IcsSettings) -> APIRouter:
 
 
 def _record_fetch(session: Session, feed_id: uuid.UUID, now: datetime) -> None:
-    """Writes the feed's `last_fetched_at`. It's bookkeeping: when the database won't take it (SQLite locked, a
-    read-only replica), the fetch is logged and the feed still served."""
+    """Writes the feed's `last_fetched_at`. It's bookkeeping: when the database won't take it (a read-only replica),
+    that is logged and the feed still served; while another write holds SQLite's one write lock, such as a large
+    import, a later fetch writes it."""
     try:
-        with session.write() as s:  # not a change of the feed: `updated_at` stays
+        with session.write(wait=0) as s:  # not a change of the feed: `updated_at` stays
             s.execute(
                 update(IcsFeed).where(IcsFeed.id == feed_id).values(last_fetched_at=now, updated_at=IcsFeed.updated_at)
             )
-    except SQLAlchemyError as error:
-        _log.warning("the last_fetched_at of feed %s isn't recorded: %s", feed_id, error)
+    except (SQLAlchemyError, sqlite3.OperationalError) as error:  # the driver's own, where a write begins
+        level = logging.DEBUG if database_busy(error) else logging.WARNING
+        _log.log(level, "the last_fetched_at of feed %s isn't recorded: %s", feed_id, error)
 
 
 def _owner(scheduler: Public, secret: str) -> tuple[str, uuid.UUID, User]:

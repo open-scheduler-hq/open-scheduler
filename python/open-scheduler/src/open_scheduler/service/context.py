@@ -222,7 +222,7 @@ class Context:
             s.close()
 
     @contextmanager
-    def write(self, *, dry_run: bool = False) -> Generator[OSSession]:
+    def write(self, *, dry_run: bool = False, wait: float | None = None) -> Generator[OSSession]:
         """One write transaction: BEGIN IMMEDIATE / READ COMMITTED first, commit on success, rollback otherwise.
 
         `dry_run`: everything runs, including the database's own checks at the flush, then the transaction rolls back
@@ -238,6 +238,9 @@ class Context:
         resources, the types' privacy, event facts, authorization answers) is dropped after a joined block that
         changed something or was rolled back, so the calls after it see what it did.
         `RuntimeError` inside a read, or inside another session's operation (`_refuse_nesting`).
+
+        `wait`: how many seconds at most to wait while another write holds SQLite's one write lock, 0 for not at all
+        (None: half a minute); then the write is refused as busy (`Database.system_write`). A joined write has the lock.
         """
         joined = self._own(write=True)
         if joined is not None:
@@ -251,7 +254,7 @@ class Context:
         token = _operation.set(s)
         queued = False
         try:
-            self.db.begin_write(s)
+            self.db.begin_write(s, wait=wait)
             yield s
             if dry_run:
                 s.flush()

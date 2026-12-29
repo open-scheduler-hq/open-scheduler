@@ -3,6 +3,7 @@ may see the timelines now; busy/free unless the feed asks for details, and priva
 and the owner's permissions let it out."""
 
 import re
+import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 from icalendar import Calendar, Event
 from sqlalchemy.exc import OperationalError
 
+import open_scheduler.storage.db as storage
 from open_scheduler.api import create_app
 from open_scheduler.data_out import ics_fetch
 from open_scheduler.data_out.ics_plugin import IcsPlugin
@@ -581,6 +583,26 @@ def test_a_fetch_whose_record_cant_be_written_still_serves_the_feed(
     assert len(events(fetch(client, feed["path"]))) > 0
     assert "last_fetched_at" in caplog.text and "database is locked" in caplog.text
     assert call(client, "GET", f"{FEEDS}/{feed['id']}", status=200)["last_fetched_at"] is None
+
+
+def test_a_fetch_doesnt_wait_to_be_recorded(
+    client: TestClient, db: Database, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """While a long write, such as a large import, holds SQLite's one write lock, the feed is served at once; a later
+    fetch is recorded."""
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    week(client)
+    feed = create(client, FEEDS, {"name": "Lab"})
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 1500)
+    with db.system_write():
+        started = time.monotonic()
+        assert len(events(fetch(client, feed["path"]))) > 0
+        assert time.monotonic() - started < 1
+    assert "last_fetched_at" not in caplog.text  # nothing went wrong
+    assert call(client, "GET", f"{FEEDS}/{feed['id']}", status=200)["last_fetched_at"] is None
+    fetch(client, feed["path"])
+    assert call(client, "GET", f"{FEEDS}/{feed['id']}", status=200)["last_fetched_at"] is not None
 
 
 def test_the_last_fetch_is_recorded_at_most_once_an_hour(client: TestClient, clock: Clock) -> None:

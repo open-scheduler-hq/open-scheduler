@@ -2,6 +2,8 @@
 name people and calendar feeds read as their owner. A fake clock; the statements on the table are counted."""
 
 import logging
+import time
+from contextlib import ExitStack
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -9,6 +11,7 @@ import pytest
 from sqlalchemy import event, insert, inspect, select
 from sqlalchemy.engine import Engine
 
+import open_scheduler.storage.db as storage
 from open_scheduler.hooks import User
 from open_scheduler.identity import KnownUsers
 from open_scheduler.storage import Database
@@ -243,7 +246,7 @@ def test_prune_on_demand(known: KnownUsers, clock: Clock, db: Database) -> None:
 def test_a_failing_sweep_logs_and_the_write_stands(
     known: KnownUsers, db: Database, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken() -> int:
+    def broken(**how: Any) -> int:
         raise RuntimeError("the disk is full")
 
     monkeypatch.setattr(known, "prune", broken)
@@ -251,6 +254,7 @@ def test_a_failing_sweep_logs_and_the_write_stands(
         known.record("acme", alice(), issued_at=None)
     assert known.get("acme", "alice") == alice()
     assert any("prune" in r.getMessage() for r in caplog.records if r.name.startswith("open_scheduler.identity"))
+    assert "the disk is full" in caplog.text
 
 
 def test_a_failing_database_logs_and_doesnt_raise(
@@ -272,3 +276,56 @@ def test_the_database_may_be_given_as_a_url_or_an_engine(db: Database, clock: Cl
 def test_a_naive_issued_at_is_refused(known: KnownUsers) -> None:
     with pytest.raises(ValueError, match="aware"):
         known.record("acme", alice(), issued_at=datetime(2026, 12, 5, 9))  # naive on purpose
+
+
+# --- while a long write holds SQLite ----------------------------------------------------------------------------------
+
+
+def test_a_request_doesnt_wait_to_be_noted(
+    db: Database, clock: Clock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A large import holds SQLite's one write lock for minutes, and every request, a read too, notes its user: it
+    goes on at once, unnoted, and the user's next request notes them."""
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 1500)
+    known = KnownUsers(db, clock=clock.now)
+    with db.system_write(), caplog.at_level(logging.INFO):
+        started = time.monotonic()
+        for _ in range(3):
+            known.record("acme", alice("staff"), issued_at=None)
+        assert time.monotonic() - started < 1
+    assert caplog.text == ""  # nothing went wrong
+    assert known.get("acme", "alice") is None
+    known.record("acme", alice("staff"), issued_at=None)
+    assert known.get("acme", "alice") == alice("staff")
+
+
+def test_a_request_doesnt_wait_for_the_days_pruning(
+    db: Database, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The day's first note is written, then another write takes the lock before the old records go: they go with a
+    later request, and not only the next day."""
+    if db.dialect_name != "sqlite":
+        pytest.skip("SQLite only: PostgreSQL's writes wait for the same rows alone")
+    monkeypatch.setattr(storage, "_SQLITE_BUSY_TIMEOUT_MS", 1500)
+    known = KnownUsers(db, clock=clock.now, max_age=timedelta(days=90))
+    known.record("acme", alice(), issued_at=None)
+    clock.advance(91 * DAY)
+    bob = User(id="bob", display_name="Bob")
+    upsert = known._upsert  # pyright: ignore[reportPrivateUsage]
+    with ExitStack() as held:
+
+        def then_somebody_writes(*args: Any) -> None:
+            upsert(*args)
+            held.enter_context(db.system_write())
+
+        monkeypatch.setattr(known, "_upsert", then_somebody_writes)
+        started = time.monotonic()
+        known.record("acme", bob, issued_at=None)
+        assert time.monotonic() - started < 1
+    monkeypatch.setattr(known, "_upsert", upsert)
+    assert [user for _, user, _ in rows(db)] == ["alice", "bob"]
+    clock.advance(600)
+    known.record("acme", bob, issued_at=None)
+    assert [user for _, user, _ in rows(db)] == ["bob"]
