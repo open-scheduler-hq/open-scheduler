@@ -253,8 +253,8 @@ test('Month from the year scrolls again when Bryntum’s shifting axis lands it 
     interface Scheduler {
       scrollToDate(date: Date, options?: object): Promise<void>;
     }
-    const { bryntum } = window as unknown as { bryntum: { query(type: string): Scheduler } };
-    const scheduler = bryntum.query('scheduler');
+    const { bryntum } = window as unknown as { bryntum: { query(test: (widget: unknown) => boolean): Scheduler } };
+    const scheduler = bryntum.query((widget) => (widget as { isScheduler?: boolean }).isScheduler === true);
     const scroll = scheduler.scrollToDate.bind(scheduler);
     let early = true;
     scheduler.scrollToDate = (date, options) => {
