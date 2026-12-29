@@ -601,6 +601,43 @@ describe('importing a category’s items', () => {
     expect(forbiddenIn(pageText(document.body), 'de')).toEqual([]);
   });
 
+  it.each([
+    [
+      'en',
+      'CSV file',
+      'Check',
+      'Back to the columns',
+      'The server is busy with a large import or change, so this wasn’t saved. Try again in',
+    ],
+    [
+      'de',
+      'CSV-Datei',
+      'Prüfen',
+      'Zurück zu den Spalten',
+      'Der Server ist gerade mit einem großen Import oder einer großen Änderung beschäftigt',
+    ],
+  ] as const)(
+    'says that somebody else’s import holds the server, and checks again (%s)',
+    async (language, ...words) => {
+      const [field, check, back, busy] = words;
+      let held = true;
+      const canned = cannedImport();
+      const api = world(language, (request) => (held ? refused(503, 'database.busy') : canned(request)));
+      renderApp(IMPORT_PAGE, api);
+      await choose('Name\nLaptop\n', field);
+      await screen.findByRole('combobox', { name: 'Name' });
+      fireEvent.click(screen.getByRole('button', { name: check }));
+      expect((await screen.findByRole('alert')).textContent).toContain(busy);
+      held = false;
+      // The file and what was chosen for its columns are still there.
+      fireEvent.click(screen.getByRole('button', { name: back }));
+      await screen.findByRole('combobox', { name: 'Name' });
+      fireEvent.click(screen.getByRole('button', { name: check }));
+      await waitFor(() => expect(sent(api)).toHaveLength(2));
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    },
+  );
+
   it('gives the focus to each step’s heading, and to what the import did', async () => {
     const page = renderApp(IMPORT_PAGE, world());
     const focused = (name: string) =>
