@@ -1,6 +1,10 @@
 """The worker (M3 spec §7.2): a claiming thread and a pool that runs the due jobs, woken by its own process's commits
 and checking every few seconds for the rest, surviving jobs that raise and a database that's briefly gone, stopping
-after the jobs it runs, and pruning at start."""
+after the jobs it runs, and pruning at start.
+
+Earlier tests of the process may have left workers of other databases running, such as the guides' examples. So what
+a test puts in place of `jobs.claim` or `Worker._claim` is for its own scheduler alone, and `said` leaves out what the
+others log."""
 
 import asyncio
 import logging
@@ -30,6 +34,8 @@ from open_scheduler.storage.models import Event, Job, WebhookAttempt
 KIND = "test.worker"
 ALICE = User(id="alice")
 LONG = timedelta(seconds=60)  # a poll too slow to explain a quick run
+
+Said = Callable[[], list[logging.LogRecord]]
 
 
 def eventually(check: Callable[[], bool], timeout: float = 5.0) -> None:
@@ -71,6 +77,13 @@ def scheduler(db: Database) -> Iterator[Scheduler]:
     scheduler.stop_worker(timeout=10)
 
 
+@pytest.fixture
+def said(caplog: pytest.LogCaptureFixture) -> Said:
+    """What was logged during the test, less what the workers that ran before it log."""
+    others = {thread.ident for thread in threads()}
+    return lambda: [record for record in caplog.records if record.thread not in others]
+
+
 def queue(db: Database, **payload: Any) -> None:
     ctx = Context(db, "acme", ALICE, None, Plugins((), load_entry_points=False))
     with ctx.write() as s:
@@ -80,6 +93,10 @@ def queue(db: Database, **payload: Any) -> None:
 def threads() -> set[threading.Thread]:
     """The workers' threads that run: the claiming loops and the jobs'."""
     return {thread for thread in threading.enumerate() if thread.name.startswith("open-scheduler-")}
+
+
+def serves(its: worker.Worker, scheduler: Scheduler) -> bool:
+    return its._scheduler is scheduler  # pyright: ignore[reportPrivateUsage]
 
 
 def statuses(db: Database) -> list[str]:
@@ -124,21 +141,22 @@ def test_a_job_that_raises_leaves_the_worker_running(scheduler: Scheduler, kind:
 
 
 def test_the_worker_outlives_a_database_that_is_briefly_gone(
-    scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    scheduler: Scheduler, kind: Kind, monkeypatch: pytest.MonkeyPatch, said: Said
 ) -> None:
     claim = jobs.claim
     failures = [OperationalError("SELECT", {}, Exception("the server went away"))] * 3
 
-    def flaky(*args: Any, **options: Any) -> list[jobs.Claimed]:
-        if failures:
+    def flaky(db: Database, *args: Any, **options: Any) -> list[jobs.Claimed]:
+        if db is scheduler.db and failures:
             raise failures.pop()
-        return claim(*args, **options)
+        return claim(db, *args, **options)
 
     monkeypatch.setattr(jobs, "claim", flaky)
     queue(scheduler.db, n=1)
     scheduler.start_worker(poll_every=timedelta(milliseconds=50))
     eventually(lambda: kind.ran == [{"n": 1}])
-    assert caplog.text.count("could not claim jobs") == 1  # the first failure in a row; the rest go to debug
+    lines = [r for r in said() if r.levelno >= logging.WARNING and "could not claim jobs" in r.getMessage()]
+    assert len(lines) == 1  # the first failure in a row; the rest go to debug
 
 
 # --- while another write holds SQLite ---------------------------------------------------------------------------------
@@ -154,7 +172,11 @@ def hasty(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_busy_database_is_one_line_in_the_log(
-    hasty: None, scheduler: Scheduler, kind: Kind, caplog: pytest.LogCaptureFixture
+    hasty: None,
+    scheduler: Scheduler,
+    kind: Kind,
+    caplog: pytest.LogCaptureFixture,
+    said: Said,
 ) -> None:
     """It's no fault: a large import holds the one write lock for a minute or two, and the jobs wait for it."""
     queue(scheduler.db, n=1)
@@ -164,10 +186,10 @@ def test_a_busy_database_is_one_line_in_the_log(
             time.sleep(0.6)  # several cycles, each refused
             assert kind.ran == []
         eventually(lambda: statuses(scheduler.db) == ["done"])
-    said = [r for r in caplog.records if r.levelno >= logging.WARNING]
-    assert [r.exc_info for r in said] == [None] * len(said), caplog.text
-    assert sum("could not claim jobs" in r.getMessage() for r in said) == 1
-    assert all("another write holds the database" in r.getMessage() for r in said)
+    lines = [r for r in said() if r.levelno >= logging.WARNING]
+    assert [r.exc_info for r in lines] == [None] * len(lines), caplog.text
+    assert sum("could not claim jobs" in r.getMessage() for r in lines) == 1
+    assert all("another write holds the database" in r.getMessage() for r in lines)
 
 
 def hold_for(db: Database, seconds: float) -> threading.Thread:
@@ -186,7 +208,10 @@ def hold_for(db: Database, seconds: float) -> threading.Thread:
 
 
 def test_a_job_that_did_its_work_is_recorded_once_the_database_is_free(
-    hasty: None, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    hasty: None,
+    scheduler: Scheduler,
+    monkeypatch: pytest.MonkeyPatch,
+    said: Said,
 ) -> None:
     """Its email went: were its outcome lost, it would run again after its lease, and the email go out twice."""
     ran: list[int] = []
@@ -201,11 +226,14 @@ def test_a_job_that_did_its_work_is_recorded_once_the_database_is_free(
     assert scheduler.run_due_jobs().done == 1
     holders[0].join()
     assert ran == [1] and statuses(scheduler.db) == ["done"]
-    assert "Traceback" not in caplog.text
+    assert not any(record.exc_info for record in said())
 
 
 def test_a_job_whose_own_write_is_refused_runs_again(
-    hasty: None, scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    hasty: None,
+    scheduler: Scheduler,
+    monkeypatch: pytest.MonkeyPatch,
+    said: Said,
 ) -> None:
     """Of a kind without retries, such as the products' reminders."""
     monkeypatch.setattr(jobs, "BUSY_AGAIN", timedelta(milliseconds=50), raising=False)
@@ -224,7 +252,7 @@ def test_a_job_whose_own_write_is_refused_runs_again(
     eventually(lambda: statuses(scheduler.db) in (["done"], ["failed"]))
     holders[0].join()
     assert ran == [1] and statuses(scheduler.db) == ["done"]
-    assert "Traceback" not in caplog.text
+    assert not any(record.exc_info for record in said())
 
 
 def test_a_job_whose_outcome_never_finds_the_database_free_is_given_up(
@@ -305,7 +333,7 @@ def test_the_claiming_loop_outlives_an_error_in_a_cycle(
     failures = [RuntimeError("a bug in the cycle")]
 
     def flaky(self: worker.Worker) -> None:
-        if failures:
+        if serves(self, scheduler) and failures:
             raise failures.pop()
         claim(self)
 
@@ -326,7 +354,7 @@ def test_a_base_exception_ends_the_claiming_loop_and_a_new_worker_can_start(
     exits = [SystemExit(1)]
 
     def exit_once(self: worker.Worker) -> None:
-        if exits:
+        if serves(self, scheduler) and exits:
             raise exits.pop()
         claim(self)
 
@@ -505,12 +533,12 @@ def test_run_worker_stops_on_keyboard_interrupt_after_its_running_jobs(
     claim = jobs.claim
     interrupted = threading.Event()
 
-    def claim_then_interrupt(*args: Any, **options: Any) -> list[jobs.Claimed]:
-        if kind.started.is_set() and not interrupted.is_set():
+    def claim_then_interrupt(db: Database, *args: Any, **options: Any) -> list[jobs.Claimed]:
+        if db is scheduler.db and kind.started.is_set() and not interrupted.is_set():
             interrupted.set()
             threading.Timer(0.2, kind.release.set).start()
             raise KeyboardInterrupt
-        return claim(*args, **options)
+        return claim(db, *args, **options)
 
     monkeypatch.setattr(jobs, "claim", claim_then_interrupt)
     queue(scheduler.db, n=1, block=True)
@@ -520,14 +548,17 @@ def test_run_worker_stops_on_keyboard_interrupt_after_its_running_jobs(
     assert not scheduler.worker_running
 
 
-def stop_as_it_claims(monkeypatch: pytest.MonkeyPatch, stop: signal.Signals) -> list[signal.Signals]:
-    """Once a claim has taken a job, before the pool has it, `stop` is sent to the main thread; empty once it was."""
+def stop_as_it_claims(
+    monkeypatch: pytest.MonkeyPatch, scheduler: Scheduler, stop: signal.Signals
+) -> list[signal.Signals]:
+    """Once a claim of the scheduler's has taken a job, before the pool has it, `stop` is sent to the main thread;
+    empty once it was."""
     claim = jobs.claim
     stops = [stop]
 
-    def claim_then_stop(*args: Any, **options: Any) -> list[jobs.Claimed]:
-        claimed = claim(*args, **options)
-        if claimed and stops:
+    def claim_then_stop(db: Database, *args: Any, **options: Any) -> list[jobs.Claimed]:
+        claimed = claim(db, *args, **options)
+        if db is scheduler.db and claimed and stops:
             main = threading.main_thread().ident
             assert main is not None
             signal.pthread_kill(main, stops.pop())
@@ -543,7 +574,7 @@ def test_a_stop_leaves_the_claim_under_way_alone(
 ) -> None:
     """Ctrl+C (and SIGTERM, which `open-scheduler worker` turns into the same) lands in the main thread, which only
     waits. In the claiming loop it left jobs just claimed unrun until their lease ran out, 5 minutes later."""
-    stops = stop_as_it_claims(monkeypatch, signal.SIGINT)
+    stops = stop_as_it_claims(monkeypatch, scheduler, signal.SIGINT)
     queue(scheduler.db, n=1)
     before = signal.signal(signal.SIGINT, signal.default_int_handler)  # a shell's background job starts with it ignored
     try:
@@ -562,7 +593,7 @@ def test_a_host_that_exits_at_a_signal_leaves_no_worker_behind(
 ) -> None:
     """A host's own handler may call `sys.exit()`, which comes out of `run_worker`. Were the process to go on, its loop
     would go on claiming, unseen: `worker_running` is False, and another `run_worker()` would start a second."""
-    stops = stop_as_it_claims(monkeypatch, signal.SIGTERM)
+    stops = stop_as_it_claims(monkeypatch, scheduler, signal.SIGTERM)
     before = threads()
 
     def leave(signum: int, frame: object) -> None:
@@ -608,8 +639,12 @@ def test_a_stop_in_pythons_own_lock_code_is_a_stop_too(
 def test_what_ends_the_claiming_loop_comes_out_of_run_worker(
     scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    claim = worker.Worker._claim  # pyright: ignore[reportPrivateUsage]
+
     def leave(self: worker.Worker) -> None:
-        raise SystemExit(3)
+        if serves(self, scheduler):
+            raise SystemExit(3)
+        claim(self)
 
     monkeypatch.setattr(worker.Worker, "_claim", leave)
     with pytest.raises(SystemExit) as left:
