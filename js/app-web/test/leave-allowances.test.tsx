@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { choose, mouse } from './controls';
 import { json, refused } from './fake-api';
-import { EMPLOYEE, expectLeaveWords, HR, type LeaveWorld, leaveWorld } from './leave';
+import { EMPLOYEE, expectLeaveWords, HR, type LeaveWorld, leaveWorld, VACATION_DAYS } from './leave';
 import { personOut, personType } from './people';
 import { renderApp } from './render';
 
@@ -172,6 +172,31 @@ describe('HR', () => {
         },
       ],
     ]);
+  });
+
+  it('says which allowance a button and its dialog are about when there are several', async () => {
+    const training = { ...VACATION_DAYS, id: 'q-training', name: 'Training', booking_type_ids: ['t-unpaid'] };
+    const items = [allowance(), allowance({ quota_id: 'q-training', quota_name: 'Training', current: 5, default: 5 })];
+    const api = world({
+      quotas: [VACATION_DAYS, training],
+      more: {
+        [`GET ${ALLOWANCES}`]: () => json({ items }),
+        [`PUT ${ALLOWANCES}/{quota_id}`]: () => json({ items }),
+      },
+    });
+    renderApp('/o/a/people/p-alice', api);
+    const part = await section();
+    expect(await part.findByRole('button', { name: 'Set their own: Vacation days' })).toBeTruthy();
+    fireEvent.click(part.getByRole('button', { name: 'Add an adjustment: Training' }));
+    const add = within(await screen.findByRole('dialog', { name: 'Add an adjustment: Training' }));
+    fireEvent.click(add.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(part.getByRole('button', { name: 'Set their own: Training' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Alice’s own allowance: Training' }));
+    fireEvent.change(form.getByLabelText('Allowance'), { target: { value: '8' } });
+    fireEvent.click(form.getByRole('button', { name: 'Save' }));
+    await part.findByText('Saved.');
+    expect(sent(api).map(([, path]) => path)).toEqual(['/plugins/products/leave/people/p-alice/allowances/q-training']);
   });
 
   it('goes back to the location’s after a question', async () => {

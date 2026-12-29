@@ -228,8 +228,12 @@ function OneAllowance(props: {
     grants.data && allowance.difference !== null && allowance.default !== null && base !== null
       ? Number((allowance.default - base).toFixed(4))
       : 0;
+  // Where there are several, a button and its dialog say which allowance they are about.
+  const several = props.data.quotas.length > 1;
+  const named = (what: string) =>
+    several ? t('app.leave.allowances.named', { what, allowance: allowance.quota_name }) : what;
   const button = (what: 'set' | 'add' | 'give', label: string, icon?: ReactNode): ReactNode => (
-    <Button startIcon={icon} onClick={() => start(what)}>
+    <Button startIcon={icon} aria-label={several ? named(label) : undefined} onClick={() => start(what)}>
       {label}
     </Button>
   );
@@ -308,7 +312,7 @@ function OneAllowance(props: {
       )}
       {open === 'set' && (
         <FormDialog
-          title={t('app.leave.allowances.ownOf', { name: person.name })}
+          title={named(t('app.leave.allowances.ownOf', { name: person.name }))}
           submit={t('app.save')}
           onSubmit={set}
           onClose={() => setOpen(null)}
@@ -328,7 +332,7 @@ function OneAllowance(props: {
       )}
       {(open === 'add' || open === 'give') && (
         <FormDialog
-          title={t(open === 'give' ? 'app.leave.allowances.giveNow' : 'app.leave.allowances.add')}
+          title={named(t(open === 'give' ? 'app.leave.allowances.giveNow' : 'app.leave.allowances.add'))}
           submit={t('app.leave.allowances.addButton')}
           onSubmit={add}
           onClose={() => setOpen(null)}
