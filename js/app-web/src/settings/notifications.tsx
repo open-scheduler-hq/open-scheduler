@@ -181,8 +181,8 @@ const Boxes = styled(Table)(({ theme }) => ({
   [theme.breakpoints.down('sm')]: {
     '& th': { paddingInline: 8 },
     '& th:first-of-type': { paddingInlineStart: 14 },
-    // Its longest word ("Geräteadministratoren") is wider than what the two others leave.
-    '& tbody th': { hyphens: 'auto', overflowWrap: 'anywhere' },
+    // Its longest word ("Geräteadministratoren") is wider than what the two others leave; a short one stays whole.
+    '& tbody th': { hyphens: 'auto', hyphenateLimitChars: '12 5 5', overflowWrap: 'anywhere' },
   },
 }));
 

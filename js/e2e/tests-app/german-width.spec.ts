@@ -1,6 +1,6 @@
 /**
- * What stands on the app's pages has room beside the navigation on a small laptop, in German, whose words are longer:
- * at 1024 px, and at 900, the narrowest window that shows the navigation beside the page.
+ * What stands on the app's pages has room in German, whose words are longer: beside the navigation on a small laptop,
+ * at 1024 px, and at 900, the narrowest window that shows the navigation beside the page; and on a phone.
  */
 import type { Page } from '@playwright/test';
 import { type Api, PEOPLE, signedIn } from './api';
@@ -129,5 +129,22 @@ test('a row’s buttons stand beside its name in the administration, and a works
   await expect(tabs).toHaveCount(8);
   const tops = await tabs.evaluateAll((all) => all.map((tab) => Math.round(tab.getBoundingClientRect().top)));
   expect(new Set(tops).size, 'the rows the tabs take').toBe(2);
+  await alice.request.dispose();
+});
+
+test('the notifications’ table breaks no short word on a phone', async ({ page }, info) => {
+  const alice = await signedIn(PEOPLE.alice);
+  const org = await organization(alice, `Phone words ${info.project.name}${info.retry}`);
+  await measured(page);
+  await signIn(page, PEOPLE.alice, t);
+  const found: Record<string, string[]> = {};
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/o/${org}/settings/notifications`);
+    await expect(page.getByRole('table').getByRole('checkbox').first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    found[width] = await page.evaluate(() => window.__osLook.squeezed());
+  }
+  expect(found).toEqual({ 320: [], 360: [], 390: [] });
   await alice.request.dispose();
 });

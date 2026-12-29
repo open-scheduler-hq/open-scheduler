@@ -185,6 +185,7 @@ differently there too: see the end of Changed, and Fixed.
   "password" in the middle, and "Withdraw" was cut off. Every row of the instance's Users has an "Actions" menu. At
   1024 px, a row's buttons stand beside its name, not under it, so more rows are in view, and a workspace's tabs take
   two rows in German, not three. Leave's report and the search of Find & book fit into a small laptop's window too.
+  On a phone, the table under Notifications breaks no short German word in two.
 - **A workspace's calendar that starts with a month or a day shows it at once.** It opened with a week, which slid away.
 - **A timeline without rows says why**, and offers to clear a filter that hides everything. It showed Bryntum's "No
   records to display", also while it loaded.
