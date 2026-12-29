@@ -2486,11 +2486,12 @@ class ResourceFreeOut(_Out):
 
 class LiveBookingOp(_Out):
     """Put the booking in `bookings`, unless the client holds a later version; `allowed`, what the user may do with
-    it."""
+    it; `users`, the names of its people, as the timeline's `users` has them."""
 
     op: Literal["booking"]
     booking: BookingOut
     allowed: list[BookingAction]
+    users: list[UserOut] = []
 
 
 class LiveBookingRemovedOp(_Out):

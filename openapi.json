@@ -4744,6 +4744,14 @@
             },
             "type": "array",
             "title": "Allowed"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/UserOut"
+            },
+            "type": "array",
+            "title": "Users",
+            "default": []
           }
         },
         "type": "object",
@@ -4753,7 +4761,7 @@
           "allowed"
         ],
         "title": "LiveBookingOp",
-        "description": "Put the booking in `bookings`, unless the client holds a later version; `allowed`, what the user may do with\nit."
+        "description": "Put the booking in `bookings`, unless the client holds a later version; `allowed`, what the user may do with\nit; `users`, the names of its people, as the timeline's `users` has them."
       },
       "LiveBookingRemovedOp": {
         "properties": {

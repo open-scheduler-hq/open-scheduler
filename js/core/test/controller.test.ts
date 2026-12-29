@@ -908,6 +908,26 @@ describe('TimelineController: names and a list without a window (M5 spec §12)',
     expect(controller.nameOf('open-scheduler')).toBe('open-scheduler');
   });
 
+  it('takes the names that come with a live change, also of a booking the user holds; a name the read gave stays', async () => {
+    const controller = await named();
+    const users = [
+      { id: 'alice', display_name: 'Alice before' },
+      { id: 'bob', display_name: 'Bob' },
+    ];
+    controller.apply(11, [{ op: 'booking', booking: booking({ id: B2, booked_for: 'bob' }), allowed: [], users }]);
+    expect([controller.nameOf('bob'), controller.nameOf('alice')]).toEqual(['Bob', 'Alice']);
+    expect(controller.timeline?.users.map((user) => user.id)).toEqual(['alice', 'bob']);
+    controller.hold(B2);
+    const eve = [{ id: 'eve', display_name: 'Eve' }];
+    controller.apply(12, [
+      { op: 'booking', booking: booking({ id: B2, booked_for: 'eve', version: 9 }), allowed: [], users: eve },
+    ]);
+    expect(controller.nameOf('eve')).toBe('Eve');
+    // An older server names nobody.
+    controller.apply(13, [{ op: 'booking', booking: booking({ id: B3, booked_for: 'zed' }), allowed: [] }]);
+    expect(controller.nameOf('zed')).toBe('zed');
+  });
+
   it('takes a list of bookings as its own: they replace the read’s, with their actions and names', async () => {
     const controller = await named();
     const requested = booking({ id: B2, ...FAR, status: 'requested', booked_for: 'bob', version: 2 });

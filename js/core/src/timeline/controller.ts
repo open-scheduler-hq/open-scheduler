@@ -530,6 +530,10 @@ export class TimelineController {
       case 'booking':
       case 'booking_removed': {
         const id = op.op === 'booking' ? op.booking.id : op.id;
+        // Its people may be new to the view. A name the read gave stays: the stream may have looked its own up before.
+        for (const user of (op.op === 'booking' && op.users) || []) {
+          if (!this.#users.has(user.id)) this.#users.set(user.id, user);
+        }
         const held = this.#held.get(id);
         if (held) {
           if (!again) held.ops.push(op);

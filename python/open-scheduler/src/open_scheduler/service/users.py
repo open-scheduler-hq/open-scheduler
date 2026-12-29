@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import cast
 
 from ..hooks import AllowAll, User, UserBatchLookup, UserLookup, reserved_user_id
-from ..schemas import UserOut
+from ..schemas import BookingOut, UserOut
 
 _log = logging.getLogger("open_scheduler.service")
 
@@ -63,6 +63,13 @@ def _batch(lookup: UserBatchLookup, tenant_id: str, user_ids: Sequence[str]) -> 
             continue
         named.append(UserOut(id=user.id, display_name=user.display_name))
     return named
+
+
+def people_of(bookings: Iterable[BookingOut]) -> set[str]:
+    """Whom a read of `bookings` names (M5 spec §12.5): who made them, whom they are for, who handed them out and who
+    took them back."""
+    named = (id for b in bookings for id in (b.created_by, b.booked_for, b.checked_out_by, b.returned_by))
+    return {id for id in named if id is not None}
 
 
 def name_users(hooks: object | None, tenant_id: str, ids: Iterable[str | None]) -> list[UserOut]:

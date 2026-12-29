@@ -543,7 +543,7 @@ is one message: its `id` is the event's seq, and its data is `{"ops": [...]}`, a
 
 | Op | Holds | The client |
 |---|---|---|
-| `booking` | a requested or confirmed `BookingOut` of this workspace that the user may view, with its `allowed` | puts it in `bookings`, unless it holds a later version |
+| `booking` | a requested or confirmed `BookingOut` of this workspace that the user may view, with its `allowed`, and since 2026-12-29 `users`, the names of its people (M5 §12.5) | puts it in `bookings`, unless it holds a later version |
 | `booking_removed` | `id` | removes it from `bookings` |
 | `private` | a private block (§4.7) | puts it in `private_bookings` |
 | `private_removed` | `id` (the block's) | removes it from `private_bookings` |

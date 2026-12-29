@@ -27,7 +27,7 @@ told as they are.
 import logging
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, Literal
 
@@ -48,6 +48,7 @@ from ..schemas import (
     LiveReloadOp,
     OtherBookingTypeOut,
     OtherWorkspaceOut,
+    UserOut,
     WorkspaceOut,
 )
 from ..storage.models import Booking, Event, Workspace, WorkspaceNode
@@ -57,7 +58,7 @@ from .context import Context, get_or_404
 from .convert import booking_out, workspace_out
 from .event_facts import asked, of_booking
 from .timeline import Place, booking_actions, place
-from .users import lookup_user
+from .users import lookup_user, name_users, people_of
 from .visibility import Visibility, private_block, private_block_id
 
 __all__ = ["MAX_BEHIND", "Change", "Ending", "Live", "LiveBatch", "ViewerState"]
@@ -81,13 +82,15 @@ _SHOWING = (LiveBookingOp, LivePrivateOp, LiveOtherOp)  # the ops that show a bo
 class ViewerState:
     """What one user's stream of one workspace knows besides the log: the workspace as last seen; the resources of its
     tree, read when the stream opens and again when the tree changes; the user's role assignments, read when it
-    opens and again after an event that changes roles or assignments; and whether the users they stand in for were
-    looked up, when it opens and again after a change of their substitutions."""
+    opens and again after an event that changes roles or assignments; whether the users they stand in for were
+    looked up, when it opens and again after a change of their substitutions; and the people it has named, each looked
+    up once."""
 
     workspace: WorkspaceOut
     tree: frozenset[uuid.UUID]
     assignments: access.Assignments | None = None
     stages_prepared: bool = False  # whom the user stands in for was looked up (`Context.prepare_stages`) since a change
+    names: dict[str, UserOut] = field(default_factory=dict[str, UserOut])
 
 
 @dataclass(frozen=True)
@@ -140,14 +143,41 @@ class Live:
                     f"{last - after} events behind, more than {MAX_BEHIND}: start again from now",
                     params={"after": after},
                 )
-            return _look(self._ctx, s, viewer, rows, after, catching_up=True)
+            batch = _look(self._ctx, s, viewer, rows, after, catching_up=True)
+        return self._named(viewer, batch)
 
     def look_at(self, viewer: ViewerState, rows: Sequence[Event], after: int) -> LiveBatch:
         """What events read elsewhere change for the user, as `changes` (the hub's feed read them, once for all its
         streams): `rows` are the events after `after`, in order."""
         self._prepare(viewer)
         with self._ctx.read() as s:
-            return _look(self._ctx, s, viewer, rows, after)
+            batch = _look(self._ctx, s, viewer, rows, after)
+        return self._named(viewer, batch)
+
+    def _named(self, viewer: ViewerState, batch: LiveBatch) -> LiveBatch:
+        """`batch` with the names of the people of the bookings it shows: the client's timeline names only those it was
+        read with (M5 spec §12.5). Looked up after the read has given its connection back, as the timeline's are."""
+        people = {
+            id
+            for _, ops in batch.items
+            if not isinstance(ops, str)
+            for id in people_of(op.booking for op in ops if isinstance(op, LiveBookingOp))
+        }
+        if not people:
+            return batch
+        found = name_users(self._ctx.hooks, self._ctx.tenant_id, people - viewer.names.keys())
+        viewer.names.update((user.id, user) for user in found)
+
+        def named(op: LiveOp) -> LiveOp:
+            if not isinstance(op, LiveBookingOp):
+                return op
+            users = [viewer.names[id] for id in sorted(people_of([op.booking])) if id in viewer.names]
+            return op.model_copy(update={"users": users})
+
+        items: list[tuple[int, Change]] = [
+            (seq, ops if isinstance(ops, str) else [named(op) for op in ops]) for seq, ops in batch.items
+        ]
+        return LiveBatch(items, batch.last_seq)
 
     def recheck(self, viewer: ViewerState) -> Change | None:
         """Whether the user may still view the workspace, asked again (M3 spec §6.5), with their role assignments read

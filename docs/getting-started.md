@@ -1708,8 +1708,8 @@ with month_later.session(tenant_id="default", user=alice) as s:
 
 **Live updates.** `GET /v1/workspaces/{workspace_id}/stream`, for anyone who may view the workspace, keeps an open
 timeline current. It's a stream of Server-Sent Events: each message holds the ops one event brings for that viewer,
-and its `id` is the event's seq. The ops put a booking on the timeline (`booking`, with what the user may do with it;
-a later `version` wins), a private block (`private`) or another workspace's booking (`other`); they take one off
+and its `id` is the event's seq. The ops put a booking on the timeline (`booking`, with what the user may do with it
+and the names of its people; a later `version` wins), a private block (`private`) or another workspace's booking (`other`); they take one off
 (`booking_removed`, `private_removed`, `other_removed`); or they ask to load the timeline again (`reload`, with a
 reason such as `busy`, when the load of other workspaces' bookings changed). A viewer sees what the timeline would
 show them: that a block moved, not that a sick leave was approved.

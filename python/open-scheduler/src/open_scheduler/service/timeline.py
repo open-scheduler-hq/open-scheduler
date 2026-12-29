@@ -77,7 +77,7 @@ from .convert import (
 )
 from .names import name_groups, resources_principal_keys, split_keys
 from .series import series_actions, template_draft
-from .users import name_users
+from .users import name_users, people_of
 from .visibility import Visibility, private_block
 
 __all__ = ["Place", "booking_actions", "build_timeline", "busy_blocks", "place", "workspace_actions"]
@@ -374,15 +374,9 @@ def build_timeline(
     # the read has given its connection back, so a host whose lookup reads its own tables on the same engine doesn't
     # wait for this one's.
     # And the principals the shown resources' fields hold: private ones the reader can't see are already gone (M8 §2.1).
-    people = {
-        id
-        for b in answer.bookings
-        for id in (b.created_by, b.booked_for, b.checked_out_by, b.returned_by)
-        if id is not None
-    }
     keys = resources_principal_keys(answer.resources, answer.resource_types)
     users, groups = split_keys(keys)
-    named = name_users(ctx.hooks, ctx.tenant_id, people | set(users))
+    named = name_users(ctx.hooks, ctx.tenant_id, people_of(answer.bookings) | set(users))
     return answer.model_copy(update={"users": named, "groups": name_groups(ctx.hooks, ctx.tenant_id, groups)})
 
 

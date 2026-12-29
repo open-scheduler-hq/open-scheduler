@@ -3850,7 +3850,7 @@ export interface components {
         /**
          * LiveBookingOp
          * @description Put the booking in `bookings`, unless the client holds a later version; `allowed`, what the user may do with
-         *     it.
+         *     it; `users`, the names of its people, as the timeline's `users` has them.
          */
         LiveBookingOp: {
             /**
@@ -3861,6 +3861,11 @@ export interface components {
             booking: components["schemas"]["BookingOut"];
             /** Allowed */
             allowed: ("update" | "delete" | "cancel" | "approve" | "check_out" | "return" | "view_private")[];
+            /**
+             * Users
+             * @default []
+             */
+            users?: components["schemas"]["UserOut"][];
         };
         /**
          * LiveBookingRemovedOp

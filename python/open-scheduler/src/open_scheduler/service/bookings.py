@@ -66,7 +66,7 @@ from .event_facts import facts, of_booking, pair
 from .person_groups import AskedGroups
 from .quota_usage import Usage, drop_usage, lock_booking_quotas, stored_usage, write_usage
 from .timeline import booking_actions
-from .users import name_users
+from .users import name_users, people_of
 from .visibility import Visibility
 
 __all__ = ["Bookings"]
@@ -655,8 +655,8 @@ class Bookings:
                 allowed = {b.id: booking_actions(self._ctx, b, view_private=sees_private(b)) for b in page.items}
             result = BookingPage(items=items, next_cursor=page.next_cursor, allowed=allowed)
         if "users" in include:  # after the read has given its connection back
-            people = (id for b in result.items for id in (b.created_by, b.booked_for, b.checked_out_by, b.returned_by))
-            result = result.model_copy(update={"users": name_users(self._ctx.hooks, self._ctx.tenant_id, people)})
+            named = name_users(self._ctx.hooks, self._ctx.tenant_id, people_of(result.items))
+            result = result.model_copy(update={"users": named})
         return result
 
 

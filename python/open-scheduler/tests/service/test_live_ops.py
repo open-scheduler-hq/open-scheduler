@@ -42,6 +42,7 @@ from open_scheduler.schemas import (
     ResourcePatch,
     ResourceTypePatch,
     RoleAssignmentIn,
+    UserOut,
     WorkspaceOut,
     WorkspacePatch,
 )
@@ -193,6 +194,63 @@ def test_what_the_user_may_do_comes_with_the_booking(
     book(setup, team.meeting, at(11), at(12), team.room, booked_for="vera")
     allowed = [op.allowed for found in watch(vera, team.team, start) for op in found if isinstance(op, LiveBookingOp)]
     assert allowed == [["update", "delete", "cancel", "view_private"], [*EVERY_ACTION, "view_private"]]
+
+
+class Directory(Rules):
+    """A host that looks people up; `asked`, whom it was asked about."""
+
+    def __init__(self, db: Database) -> None:
+        super().__init__()
+        self.asked: list[str] = []
+        self._db = db
+
+    def get_user(self, tenant_id: str, user_id: str) -> User | None:
+        assert self._db.engine.pool.status() == self.idle  # the look has given its connection back
+        self.asked.append(user_id)
+        return None if user_id == "gone" else User(id=user_id, display_name=user_id.title())
+
+    idle = ""
+
+
+def test_a_booking_comes_with_the_names_of_its_people(db: Database, setup: SchedulerSession, team: Team) -> None:
+    """Whoever is booked for the first time since the timeline was read isn't in its `users` (M5 spec §12.5)."""
+    hooks = Directory(db)
+    hooks.refuse["booking.view"] = private_unless_involved
+    hooks.idle = db.engine.pool.status()
+    with Scheduler(db, hooks, load_entry_points=False).session("acme", User(id="vera")) as vera:
+        start = now(setup)
+        made = book(setup, team.meeting, at(9), at(10), team.room, booked_for="bob")
+        book(setup, team.meeting, at(11), at(12), team.room, booked_for="gone")
+        book(setup, team.sick, at(13), at(14), team.room, booked_for="zed")  # a block, which names nobody
+        book(setup, team.training, at(15), at(16), team.bob, booked_for="dave")  # another workspace's
+        setup.bookings.cancel(made.id)
+        sent = [op for found in watch(vera, team.team, start) if not isinstance(found, str) for op in found]
+        assert [op.op for op in sent] == ["booking", "booking", "private", "other", "booking_removed"]
+        named = [op.users for op in sent if isinstance(op, LiveBookingOp)]
+        bob, by = UserOut(id="bob", display_name="Bob"), UserOut(id="setup", display_name="Setup")
+        assert named == [[bob, by], [by]]
+        assert sorted(hooks.asked) == ["bob", "gone", "setup"]
+
+
+def test_a_stream_asks_for_a_name_once(db: Database, setup: SchedulerSession, team: Team) -> None:
+    hooks = Directory(db)
+    hooks.idle = db.engine.pool.status()
+    with Scheduler(db, hooks, load_entry_points=False).session("acme", User(id="vera")) as vera:
+        viewer, start = vera.live.open(team.team.id), now(setup)
+        for hour in (9, 11):
+            book(setup, team.meeting, at(hour), at(hour + 1), team.room, booked_for="bob")
+            batch = vera.live.changes(viewer, start)
+            start = batch.last_seq
+            [(_, ops)] = batch.items
+            assert [[user.id for user in op.users] for op in ops if isinstance(op, LiveBookingOp)] == [["bob", "setup"]]
+        assert sorted(hooks.asked) == ["bob", "setup"]
+
+
+def test_a_host_that_looks_nobody_up_names_nobody(setup: SchedulerSession, vera: SchedulerSession, team: Team) -> None:
+    start = now(setup)
+    book(setup, team.meeting, at(9), at(10), team.room, booked_for="bob")
+    [[op]] = watch(vera, team.team, start)
+    assert isinstance(op, LiveBookingOp) and op.users == []
 
 
 def test_the_op_says_whether_the_user_may_see_the_bookings_private_fields(
