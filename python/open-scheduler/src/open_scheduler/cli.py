@@ -38,16 +38,15 @@ from dataclasses import dataclass
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, NamedTuple, TypeAlias, TypeVar, cast
 
-from pydantic import ValidationError
-from sqlalchemy import Connection, Engine, create_engine, event, inspect
-from sqlalchemy.exc import DBAPIError, SQLAlchemyError
-
 from . import __version__, env
 from .env import Retention as _Retention
 from .env import Timeout as _Timeout
 from .stopping import ctrl_c_interrupts, stops_end, stops_ignored, stops_raise
 
 if TYPE_CHECKING:
+    from sqlalchemy import Connection, Engine
+    from sqlalchemy.exc import SQLAlchemyError
+
     from .file_settings import FileSettings
     from .plugins import Plugins
     from .secrets import Rotator
@@ -625,7 +624,7 @@ def _serve(args: argparse.Namespace) -> int:
     return serve(read.settings)
 
 
-def _up_to_date(engine: Engine, registry: "Plugins") -> bool:
+def _up_to_date(engine: "Engine", registry: "Plugins") -> bool:
     """Whether every history of the core and of `registry`'s plugins is at its latest revision; if not, says which
     aren't."""
     from .storage.migrate import revisions
@@ -645,10 +644,12 @@ def _up_to_date(engine: Engine, registry: "Plugins") -> bool:
     return False
 
 
-def _migration_engine(url: str) -> Engine:
+def _migration_engine(url: str) -> "Engine":
     """The engine `db upgrade` and `db downgrade` migrate on: SQLite's file as it is (its foreign keys and journal mode
     as it has them), but kept to its owner and the values of a failed statement hidden, PostgreSQL's words for it too,
     as `Database` does."""
+    from sqlalchemy import create_engine
+
     from .storage.db import engine_url, hide_server_detail, keep_sqlite_file_private
 
     keep_sqlite_file_private(url)
@@ -658,6 +659,8 @@ def _migration_engine(url: str) -> Engine:
 
 
 def _upgrade(url: str, plugins: _Plugins) -> int:
+    from sqlalchemy import event
+
     from .plugins import Plugins
     from .storage.migrate import migrate_histories, revisions
 
@@ -698,6 +701,7 @@ def _upgrade(url: str, plugins: _Plugins) -> int:
 
 def _downgrade(parser: argparse.ArgumentParser, url: str, plugins: _Plugins, name: str, revision: str) -> int:
     from alembic.util import CommandError
+    from sqlalchemy import event
 
     from .plugins import Plugins
     from .storage.migrate import downgrade_plugin, revisions
@@ -924,6 +928,8 @@ def _key(parser: argparse.ArgumentParser, name: str) -> bytes | None:
 
 
 def _rotate(parser: argparse.ArgumentParser, url: str, plugins: _Plugins) -> int:
+    from sqlalchemy import inspect
+
     from .plugins import Plugins
     from .secrets import SecretBox, SecretError, rotate_secrets
     from .storage import Database
@@ -998,15 +1004,19 @@ def _bootstrap(url: str, plugins: _Plugins, tenant: str, user: str, reset_role: 
 
 def _first_line(error: Exception) -> str:
     """An error's first line; for Pydantic's, its first error's message (`text can't contain NUL characters`)."""
+    from pydantic import ValidationError
+
     if isinstance(error, ValidationError) and error.errors():
         return error.errors()[0]["msg"]
     text = str(error).strip()
     return text.splitlines()[0] if text else type(error).__name__
 
 
-def _database_error(error: SQLAlchemyError) -> str:
+def _database_error(error: "SQLAlchemyError") -> str:
     """One line for a database that can't be used: the driver's own words (`unable to open database file`), without
     SQLAlchemy's statement and link."""
+    from sqlalchemy.exc import DBAPIError
+
     cause = error.orig if isinstance(error, DBAPIError) and error.orig is not None else error
     return f"error: the database can't be used: {_first_line(cause)}"
 
@@ -1035,6 +1045,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if history is not None:
         values = [value for value in values if ":" in value]  # the others load plugins, as elsewhere
     plugins = _plugins(parser, values, args.disable)
+    from sqlalchemy.exc import SQLAlchemyError
+
     from .plugins import PluginError
     from .plugins.manager import load_installed
 

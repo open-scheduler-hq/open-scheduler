@@ -1,5 +1,5 @@
-"""The `open-scheduler` command (`cli`), from its first moment: the command line takes up to a second to load, so
-nothing heavy is imported before it takes Ctrl+C."""
+"""The `open-scheduler` command (`cli`), from its first moment: what a command needs takes up to a second to load, so
+nothing heavy is imported before Ctrl+C ends that."""
 
 from .stopping import ctrl_c_ends
 
