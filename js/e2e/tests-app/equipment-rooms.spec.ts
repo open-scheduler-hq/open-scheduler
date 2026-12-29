@@ -364,6 +364,7 @@ for (const show of ['calendar', 'timeline'] as const) {
       show === 'timeline'
         ? barOf(page, id).first()
         : page.locator(`os-calendar .b-cal-event-wrap[data-event-id="${id}"]`).first();
+    const before = await stored();
     const entry = entryOf(made.id);
     const dialog = page.getByRole('dialog', { name: t('app.equipment.change.title') });
     const focused = () =>
@@ -390,20 +391,32 @@ for (const show of ['calendar', 'timeline'] as const) {
     await dialog.getByRole('button', { name: t('app.cancel'), exact: true }).click();
     await expect(dialog).toHaveCount(0);
 
-    // Moved and made longer with the mouse: it is saved, and no form opens.
+    // Moved and made longer with the mouse: a question comes first, and no form opens. "Cancel" puts it back.
+    const question = page.locator(`os-${show} dialog.os-dialog`);
+    const says = question.locator('.os-dialog-body p');
     const saved = () =>
       page.waitForResponse((answer) => answer.request().method() === 'PATCH').then((answer) => answer.status());
     const hour = show === 'timeline' ? { x: 60, y: 0 } : { x: 0, y: 60 };
     const from = await still(entry);
-    const moved = saved();
     await dragTo(page, from, { x: from.x + hour.x, y: from.y + hour.y });
+    await expect(says.first()).toHaveText('Team sync');
+    await expect(says.nth(1)).toHaveText(`${PEOPLE.alice.name} · ${ROOMS[0]}`);
+    await question.getByRole('button', { name: t('ui.cancel'), exact: true }).click();
+    await expect(question).toHaveCount(0);
+    expect(await still(entry)).toEqual(from);
+    expect(await stored()).toMatchObject({ start: before.start, end: before.end });
+    await dragTo(page, from, { x: from.x + hour.x, y: from.y + hour.y });
+    const moved = saved();
+    await question.getByRole('button', { name: t('ui.move_booking'), exact: true }).click();
     expect(await moved).toBe(200);
     const later = await stored();
     expect(Date.parse(later.start)).toBeGreaterThan(Date.parse(at('09:00')));
     const edge = await still(entry);
-    const longer = saved();
     const end = show === 'timeline' ? { x: edge.right - 1, y: edge.y } : { x: edge.x, y: edge.bottom - 2 };
     await dragTo(page, end, { x: end.x + hour.x / 2, y: end.y + hour.y / 2 });
+    await expect(says.first()).toHaveText('Team sync');
+    const longer = saved();
+    await page.keyboard.press('Enter');
     expect(await longer).toBe(200);
     expect(Date.parse((await stored()).end)).toBeGreaterThan(Date.parse(later.end));
     await page.waitForTimeout(600);

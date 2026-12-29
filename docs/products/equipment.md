@@ -123,8 +123,8 @@ categories and items.
 sites and groups of the Catalogue: who has what, what is free, what is out of service. A bar says how many of an item
 with several pieces it takes ("2 of 5"), whom it is for, and its note; "Overdue" comes first when a loan should be back
 already. Click or tap it to open the booking, where you check it out, take it back, change or cancel it. To book an item
-for someone, draw a time on its row; in the month, double-click a day and give the times. "Category" and "Search" narrow
-the rows. On a phone, book on Find & book instead.
+for someone, draw a time on its row; in the month, double-click a day and give the times. In a row full of bars, press
+the item's name, then "Book". "Category" and "Search" narrow the rows. On a phone, book on Find & book instead.
 
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give
 the times. "Book" starts with the first hour the room is free, as an item's details do for their item. "Timeline" beside
@@ -143,8 +143,9 @@ cancel only this one or all that are still to come.
 **Changing a booking.** Press "Change" beside "Cancel booking", on My bookings or in the booking's details, which a
 click on its name opens. On Rooms, click or tap your own booking. Its day, times, note and how many can change; for
 another item, make another booking. The form says whether it's possible as you change it, and whether the booking then
-waits for approval again. Of a loan that is out, listed under "On loan", only when it's due back can change. Dragging a
-booking on Rooms still moves it. A booking that repeats has no "Change" on My bookings: click it on Rooms, or change its
+waits for approval again. Of a loan that is out, listed under "On loan", only when it's due back can change. On Rooms
+and on All bookings you can also drag a booking, or one of its edges: a question then says whose it is, when it was and
+when it would be, and who will be told. "Move" saves it, "Cancel" leaves it where it was. A booking that repeats has no "Change" on My bookings: click it on Rooms, or change its
 series in Advanced.
 
 ## Pages

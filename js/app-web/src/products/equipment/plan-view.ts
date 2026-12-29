@@ -1,7 +1,8 @@
 /**
  * What the calendar and the timeline on Equipment's pages with a plan (M10 spec §6.3) have in common, on Rooms and on
  * All bookings: the workspace in Equipment's zone, without their own controls, and what they refuse as a sentence for
- * the page to say.
+ * the page to say. A row is mostly bars, other people's too, so one is easily dragged that nobody meant to: they ask
+ * before a booking moves. Their menu has no "Delete": the booking's details cancel it, with a word on why.
  */
 import type { Problem, Registry } from '@open-scheduler/core';
 import { useCallback, useState } from 'react';
@@ -32,6 +33,7 @@ export function usePlanView(plan: {
   const getHeaders = useCallback(() => connection.headers(), [connection]);
   const refused = useCallback(
     async (event: Refused) => {
+      event.preventDefault(); // the page says it: the element needn't too
       const { problem, message } = event.detail;
       if ((await connection.answered(problem.status, problem)) !== 'handled') setRefusal(message);
     },
@@ -45,6 +47,8 @@ export function usePlanView(plan: {
     theme: 'auto',
     timeZone: plan.zone,
     controls: 'off',
+    confirmMoves: true,
+    deletable: false,
     registry: plan.registry,
     getHeaders,
     view: plan.view,

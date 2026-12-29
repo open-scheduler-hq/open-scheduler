@@ -38,7 +38,15 @@ describe('component() (M5 spec §17)', () => {
 
   it('renders the tag with each attribute prop in kebab case, as text', () => {
     const element = render(
-      createElement(Timeline, { apiBase: '/s', workspace: 'w', locale: 'de', live: false, utilization: true }),
+      createElement(Timeline, {
+        apiBase: '/s',
+        workspace: 'w',
+        locale: 'de',
+        live: false,
+        utilization: true,
+        confirmMoves: true,
+        deletable: false,
+      }),
     );
     expect(element.tagName).toBe('OS-TIMELINE');
     expect(element.getAttribute('api-base')).toBe('/s');
@@ -46,6 +54,7 @@ describe('component() (M5 spec §17)', () => {
     expect(element.getAttribute('locale')).toBe('de');
     expect(element.getAttribute('live')).toBe('false');
     expect(element.getAttribute('utilization')).toBe('true');
+    expect([element.getAttribute('confirm-moves'), element.getAttribute('deletable')]).toEqual(['true', 'false']);
   });
 
   it('passes utilization as percent or left, and the list’s overdue status', () => {

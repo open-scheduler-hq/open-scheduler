@@ -2458,7 +2458,7 @@
   "app.equipment.change.approval": "Die Buchung wartet dann wieder auf Genehmigung: Sie erfahren, wie entschieden wird.",
   "app.equipment.change.hint": "Ändern Sie {several, select, yes {Tag, Uhrzeit oder Anzahl} other {Tag oder Uhrzeit}}: Dann steht hier, ob es frei ist.",
   "app.equipment.change.page": "Alles zu dieser Buchung",
-  "app.equipment.all.hint": "Ziehen Sie in einer Zeile eine Zeit auf, um zu buchen, oder nutzen Sie „Suchen & buchen“.",
+  "app.equipment.all.hint": "Ziehen Sie in einer Zeile eine Zeit auf, um zu buchen. Zeile voll? Wählen Sie den Namen, dann „Buchen“.",
   "app.equipment.all.none": "Es gibt noch keine Gegenstände.",
   "app.equipment.all.feed": "Kalender-Apps können die Buchungen aller Gegenstände über eine private Adresse anzeigen, auch die später hinzugefügter Gegenstände. Ohne Details erscheint jede Buchung als „Belegt“.",
   "app.equipment.all.feedShown": "Kalender-Apps können die Buchungen der gerade angezeigten Gegenstände über eine private Adresse anzeigen. Ohne Details erscheint jede Buchung als „Belegt“.",

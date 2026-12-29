@@ -133,7 +133,7 @@ describe('the rows', () => {
       timeZone: 'Europe/Berlin',
       openResources: true,
     });
-    expect(pageText()).toContain('Draw a time on a row to book it then, or use “Find & book”.');
+    expect(pageText()).toContain('Draw a time on a row to book it then. Row full? Press the item’s name, then “Book”.');
     expect([...category().options].map((option) => option.textContent)).toEqual([
       'All categories',
       'Instruments',
@@ -292,6 +292,12 @@ describe('a time drawn on an item’s row', () => {
 });
 
 describe('a booking', () => {
+  it('never moves without a question first, and its menu has no “Delete”: the details cancel it', async () => {
+    renderApp(PAGE, world());
+    await timeline();
+    expect(seen.props).toMatchObject({ confirmMoves: true, deletable: false });
+  });
+
   it.each(['onBookingClick', 'onOpenBooking'] as const)('opens its details over the page (%s)', async (what) => {
     const view = renderApp(`${PAGE}?category=rt-loan`, world());
     await timeline();
@@ -503,15 +509,17 @@ describe('the words', () => {
     expect(forbiddenIn(pageText(document.body), language)).toEqual([]);
   });
 
-  it('says a refusal of the timeline’s as a sentence', async () => {
+  it.each(['onBookingRejected', 'onError'] as const)('says a refusal once, as a sentence (%s)', async (what) => {
     renderApp(PAGE, world());
     await timeline();
+    const event = new CustomEvent('refused', {
+      cancelable: true,
+      detail: { problem: { status: 409, code: 'booking.conflict' }, message: 'Laptop is already booked.' },
+    });
     await act(async () => {
-      await (seen.props.onBookingRejected as (event: unknown) => Promise<void>)(
-        new CustomEvent('os-booking-rejected', {
-          detail: { problem: { status: 409, code: 'booking.conflict' }, message: 'Laptop is already booked.' },
-        }),
-      );
+      const said = (seen.props[what] as (event: Event) => Promise<void>)(event);
+      expect(event.defaultPrevented).toBe(true); // at once: the timeline says nothing of its own then
+      await said;
     });
     expect((await screen.findByRole('alert')).textContent).toBe('Laptop is already booked.');
   });

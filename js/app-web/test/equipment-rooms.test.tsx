@@ -685,6 +685,12 @@ describe('the timeline', () => {
     expect(screen.getByText(/^Draw a time on a room’s row to book it then/)).toBeTruthy();
   });
 
+  it.each(['calendar', 'timeline'])('asks before a booking moves, and offers no “Delete” (%s)', async (show) => {
+    renderApp(`/o/a/equipment/calendar?show=${show}`, world());
+    await screen.findByTestId(show);
+    expect(seen.props).toMatchObject({ confirmMoves: true, deletable: false });
+  });
+
   it('says a refusal of the timeline’s as a sentence', async () => {
     renderApp('/o/a/equipment/calendar?show=timeline', world());
     await timeline();
