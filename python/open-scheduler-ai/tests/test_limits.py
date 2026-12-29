@@ -223,9 +223,10 @@ def test_a_busy_database_never_replaces_what_a_call_brought(
     """The answer is paid for, and a large import began while the model wrote it: it comes back, and the call is
     counted once the database is free."""
     holders: list[threading.Thread] = []
+    free = threading.Event()
 
     def meanwhile(request: Completion) -> dict[str, bool]:
-        holders.append(hold_for(db, 0.6))
+        holders.append(hold_for(db, 20, free))
         if fails:
             raise ProviderError("ai.provider_error", "overloaded", usage=Usage(input_tokens=10, output_tokens=0))
         return {"ok": True}
@@ -239,6 +240,7 @@ def test_a_busy_database_never_replaces_what_a_call_brought(
             answer = ask(env)
             assert isinstance(answer, Answer) and answer.data == {"ok": True}
         assert holders[0].is_alive()  # and nobody waited for it
+        free.set()
         holders[0].join()
         deadline = time.monotonic() + 5
         while not (use := tenant_usage(env.scheduler, "acme", 1)):
@@ -252,9 +254,10 @@ def test_a_call_that_cant_be_counted_is_in_the_log(
     db: Database, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     holders: list[threading.Thread] = []
+    free = threading.Event()
 
     def meanwhile(request: Completion) -> dict[str, bool]:
-        holders.append(hold_for(db, 0.8))
+        holders.append(hold_for(db, 20, free))
         return {"ok": True}
 
     with client_for(db, fake=FakeProvider(replies=[meanwhile])) as env:
@@ -262,8 +265,17 @@ def test_a_call_that_cant_be_counted_is_in_the_log(
         hurry(db, monkeypatch)
         monkeypatch.setattr(jobs, "RECORD_FOR", timedelta(milliseconds=100))
         ask(env)
+
+        def warnings() -> list[logging.LogRecord]:
+            return [r for r in caplog.records if r.name == "open_scheduler_ai" and r.levelno >= logging.WARNING]
+
+        deadline = time.monotonic() + 5
+        while not warnings():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        free.set()
         holders[0].join()
-        [said] = [r for r in caplog.records if r.name == "open_scheduler_ai" and r.levelno >= logging.WARNING]
+        [said] = warnings()
         assert "isn't in the use counts" in said.getMessage() and "input_tokens=10" in said.getMessage()
         assert said.exc_info is None and SECRET_TEXT not in caplog.text
         assert tenant_usage(env.scheduler, "acme", 1) == []

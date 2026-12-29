@@ -229,15 +229,17 @@ def test_a_draft_comes_back_though_the_database_is_too_busy_to_check_it(
 ) -> None:
     """The model's answer is paid for: the person gets their draft, and saving it checks it anyway."""
     holders: list[threading.Thread] = []
+    free = threading.Event()
     with world(db) as w:
 
         def meanwhile(request: Any) -> dict[str, Any]:
-            holders.append(hold_for(db, 0.6))
+            holders.append(hold_for(db, 20, free))
             return answer(booking_type=w.types["vacation"]["Vacation"], start="2026-12-23", end="2027-01-02")
 
         w.env.made.fake.replies = [meanwhile]
         hurry(db, monkeypatch)
         got = propose(w, "vacation", "I'm off Dec 23 – Jan 2")
+        free.set()
         holders[0].join()
         assert got["draft"]["start"] == "2026-12-23T00:00:00+01:00"
         assert got["check"] == {

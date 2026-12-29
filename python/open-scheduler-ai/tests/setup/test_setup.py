@@ -452,7 +452,7 @@ def test_a_turn_the_database_is_too_busy_to_begin_runs_a_minute_later(
         setup_id = start(env)
         [claimed] = jobs.claim(env.scheduler.db, env.clock(), limit=1, kinds=env.scheduler.kinds)
         hurry(db, monkeypatch)
-        holder = hold_for(db, 0.4)
+        holder = hold_for(db, 1.0)
         assert jobs.run(env.scheduler, claimed) == "retried"
         holder.join()
         assert (got(env, setup_id)["state"], requests(env)) == ("queued", [])
@@ -487,9 +487,10 @@ def test_an_answer_the_database_stays_too_busy_for_ends_the_setup_and_isnt_asked
 ) -> None:
     """Otherwise it would stay "writing", and the organization couldn't start another for a day."""
     holders: list[threading.Thread] = []
+    free = threading.Event()
 
     def meanwhile(request: Completion) -> dict[str, Any]:
-        holders.append(hold_for(db, 1.0))
+        holders.append(hold_for(db, 20, free))
         monkeypatch.setattr(jobs, "RECORD_FOR", timedelta(milliseconds=100))
         return answer()
 
@@ -499,6 +500,7 @@ def test_an_answer_the_database_stays_too_busy_for_ends_the_setup_and_isnt_asked
         hurry(db, monkeypatch)
         with contextlib.suppress(sqlite3.OperationalError):  # nor can the job's own outcome be recorded: its lease ends
             env.scheduler.run_due_jobs()
+        free.set()
         holders[0].join()
         env.clock.move(minutes=6)
         env.scheduler.run_due_jobs()

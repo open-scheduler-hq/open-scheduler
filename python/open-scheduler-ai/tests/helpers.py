@@ -1,7 +1,6 @@
 """Helpers of the AI plugin's tests: an API client with the plugin, signed in by headers, on a clock tests move."""
 
 import threading
-import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -131,14 +130,16 @@ def own_key(**changes: Any) -> dict[str, Any]:
     return {"mode": "own", "provider": "anthropic", "model": "claude-opus-5-5", "key": ANTHROPIC_KEY, **changes}
 
 
-def hold_for(db: Database, seconds: float) -> threading.Thread:
-    """Another write that holds the database's one write lock from now on, for `seconds`: a large import, say."""
+def hold_for(db: Database, seconds: float, free: threading.Event | None = None) -> threading.Thread:
+    """Another write that holds the database's one write lock from now on, for `seconds`, or until `free` is set if
+    that comes first: a large import, say."""
+    until = free or threading.Event()
     began = threading.Event()
 
     def write() -> None:
         with db.system_write(wait=5):
             began.set()
-            time.sleep(seconds)
+            until.wait(seconds)
 
     holder = threading.Thread(target=write)
     holder.start()
