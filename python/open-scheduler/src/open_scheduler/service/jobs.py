@@ -22,16 +22,17 @@ Tenants take turns (M3 spec §7.2): a claim takes the due jobs of the tenants wi
 tenant's earliest due first, so one tenant's backlog never holds up another's jobs.
 """
 
+import copy
 import logging
 import random
 import threading
 import time
 import uuid
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar, cast
 
 from sqlalchemy import ColumnElement, Connection, and_, case, delete, func, literal, or_, select, text, update
 from sqlalchemy.orm import Session, aliased
@@ -382,9 +383,16 @@ def claim(
     return [_claimed(row.id, row.tenant_id, row.kind, row.payload, row.attempts) for row in rows]
 
 
-def _claimed(id: uuid.UUID, tenant_id: str, kind: str, stored: Mapping[str, Any], attempt: int) -> Claimed:
-    payload = {key: value for key, value in stored.items() if key != _BUSY}
-    return Claimed(id, tenant_id, kind, payload, attempt, busy=int(stored.get(_BUSY, 0)))
+def _claimed(id: uuid.UUID, tenant_id: str, kind: str, stored: Any, attempt: int) -> Claimed:
+    """The claim is committed by now, so nothing here may raise: the jobs claimed with this one would wait for their
+    leases. A payload that isn't an object, which only a row written past `queue` can hold, goes to its kind as it is;
+    there's nowhere in it to count, so a busy database costs such a job an attempt."""
+    if not isinstance(stored, dict):
+        return Claimed(id, tenant_id, kind, stored, attempt, busy=BUSY_AT_MOST)
+    payload = cast(dict[str, Any], stored)
+    count = payload.get(_BUSY)
+    payload = {key: value for key, value in payload.items() if key != _BUSY}
+    return Claimed(id, tenant_id, kind, payload, attempt, busy=count if isinstance(count, int) else 0)
 
 
 def _ranked(now: datetime, eligible: list[ColumnElement[bool]], shares: Shares | None) -> Any:
@@ -563,7 +571,8 @@ def run(scheduler: "Scheduler", job: Claimed) -> Outcome:
         _log.error("job %s of tenant %r has an unknown kind %r", job.id, job.tenant_id, job.kind)
         return _failed(db, job, f"unknown job kind {job.kind!r}", ctx.now())
     try:
-        kind.run(Running(job, ctx, scheduler))
+        own = replace(job, payload=copy.deepcopy(job.payload))  # its kind may change it, and a put-off job stores it
+        kind.run(Running(own, ctx, scheduler))
     except GiveUp as error:
         _log.warning("job %s (%s) of tenant %r gave up: %s", job.id, job.kind, job.tenant_id, error)
         return _failed(db, job, str(error), ctx.now())

@@ -1,6 +1,7 @@
 """Jobs (M3 spec §7.1): queued in the write that causes them, claimed with a lease, run in a session of their own
 tenant, tried again on their kind's schedule, and pruned. A fixed clock drives every time."""
 
+import copy
 import logging
 import sqlite3
 from dataclasses import dataclass
@@ -646,3 +647,49 @@ def test_a_claim_taken_over_records_nothing_though_the_next_one_gave_its_attempt
     assert (first.attempt, second.attempt, third.attempt) == (1, 2, 2)
     assert not jobs.finish(scheduler.db, first, clock())
     assert jobs.finish(scheduler.db, third, clock())
+
+
+def test_a_put_off_job_keeps_its_payload_whatever_its_kind_did_to_it(
+    scheduler: Scheduler, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kind may take what it's given apart: the next run gets all of it again."""
+    seen: list[dict[str, Any]] = []
+
+    def work(running: jobs.Running) -> None:
+        payload = running.job.payload
+        seen.append(copy.deepcopy(payload))
+        payload.pop("todo")
+        payload["people"].clear()
+        if len(seen) == 1:
+            raise busy()
+
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(work))
+    queue(scheduler, payload={"todo": "send", "people": ["ann", "ben"]})
+    assert scheduler.run_due_jobs() == JobsRun(done=0, retried=1, failed=0)
+    clock.advance(MINUTE)
+    assert scheduler.run_due_jobs() == JobsRun(done=1, retried=0, failed=0)
+    assert seen == [{"todo": "send", "people": ["ann", "ben"]}] * 2
+
+
+@pytest.mark.parametrize("odd", [["a", "list"], "a text", None, {"open_scheduler.busy": "x"}], ids=type)
+def test_a_payload_that_isnt_what_it_should_be_costs_no_other_job(
+    scheduler: Scheduler, clock: Clock, monkeypatch: pytest.MonkeyPatch, odd: Any
+) -> None:
+    """Only a row written past `queue` can hold one. Its kind gets it as it is, and its failure is its own."""
+    ran: list[Any] = []
+
+    def work(running: jobs.Running) -> None:
+        ran.append(running.job.payload)
+        if running.job.payload != {"n": 1}:
+            raise busy()
+
+    monkeypatch.setitem(jobs.KINDS, KIND, jobs.Kind(work))
+    ctx = context(scheduler)
+    with ctx.write() as s:
+        jobs.queue(s, KIND, {}, now=ctx.now()).payload = odd
+        jobs.queue(s, KIND, {"n": 1}, now=ctx.now())
+    claimed = jobs.claim(scheduler.db, clock(), limit=5, kinds=[KIND])
+    outcomes = [jobs.run(scheduler, job) for job in claimed]
+    # nowhere to count how often it was put off, except in an object: an ordinary failure, of a kind with one attempt
+    assert outcomes == ["retried" if isinstance(odd, dict) else "failed", "done"]
+    assert ran == [{} if isinstance(odd, dict) else odd, {"n": 1}]
