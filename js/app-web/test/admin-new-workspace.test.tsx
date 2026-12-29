@@ -343,7 +343,8 @@ describe('a workspace from a template file', () => {
     const app = await fromFile(fake);
     pick(JSON.stringify(DOCUMENT));
     expect(await screen.findByText('Rooms by the hour')).toBeTruthy();
-    expect(screen.getByText('Room booking')).toBeTruthy();
+    // A long name without a space wraps rather than widening the page.
+    expect(getComputedStyle(screen.getByText('Room booking')).overflowWrap).toBe('anywhere');
     expect(sent(fake.requests, 'POST', '/api/v1/templates/describe')[0]?.body).toEqual({
       template: DOCUMENT,
       locale: 'en',

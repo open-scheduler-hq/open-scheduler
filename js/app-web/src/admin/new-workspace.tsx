@@ -347,7 +347,11 @@ function TemplateWorkspace(props: {
       )}
       {shown && (
         <>
-          {props.from !== 'installed' && <Typography variant="h3">{shown.name}</Typography>}
+          {props.from !== 'installed' && (
+            <Typography variant="h3" sx={{ overflowWrap: 'anywhere' }}>
+              {shown.name}
+            </Typography>
+          )}
           {shown.description && <Hint>{shown.description}</Hint>}
           {shown.parameters.length > 0 && !countries.loading && (
             <>

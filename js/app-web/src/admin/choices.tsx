@@ -56,7 +56,13 @@ export function ChoiceLine(props: Box | OneOf) {
         // MUI's own, which puts the box in line with the text above; each step of the tree more.
         ml: `${-11 + (props.depth ?? 0) * 22}px`,
         // The text's first line beside the box, which is larger for a finger.
-        '& .MuiFormControlLabel-label': { pt: '7px', '@media (pointer: coarse)': { pt: '12px' } },
+        // A name without a space wraps too.
+        '& .MuiFormControlLabel-label': {
+          pt: '7px',
+          minWidth: 0,
+          overflowWrap: 'anywhere',
+          '@media (pointer: coarse)': { pt: '12px' },
+        },
       }}
       control={
         props.kind === 'radio' ? (

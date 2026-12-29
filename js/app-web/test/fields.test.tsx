@@ -375,6 +375,14 @@ function ReadAgain(props: { box(stored: boolean): ReactNode }) {
   );
 }
 
+describe('ChoiceLine', () => {
+  it('wraps a long name without a space rather than widening the page', () => {
+    renderForm(<ChoiceLine kind="checkbox" name="agree" label="I agree" />);
+    const { overflowWrap, minWidth } = getComputedStyle(screen.getByText('I agree'));
+    expect([overflowWrap, minWidth]).toEqual(['anywhere', '0']);
+  });
+});
+
 describe.each<[name: string, box: (stored: boolean) => ReactNode]>([
   ['CheckboxField', (stored) => <CheckboxField name="agree" label="I agree" defaultChecked={stored} />],
   ['ChoiceLine', (stored) => <ChoiceLine kind="checkbox" name="agree" label="I agree" defaultChecked={stored} />],
