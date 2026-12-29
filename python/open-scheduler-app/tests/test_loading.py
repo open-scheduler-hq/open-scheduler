@@ -22,14 +22,18 @@ QUICK = {
 """What says a version, a help or a usage error."""
 
 COMMAND = """
-import sys
+import os, sys
 had = set(sys.modules)
 from open_scheduler.__main__ import run
 sys.argv = ["open-scheduler", *sys.argv[1:]]
 try:
     run()
 finally:
-    loaded = {name for name in set(sys.modules) - had if name.partition(".")[0] not in sys.stdlib_module_names}
+    # Python's own are those of its list, and what lies beside them: 3.15 has a module that its list doesn't name.
+    own = {name for name, module in sys.modules.items()
+           if os.path.dirname(getattr(module, "__file__", None) or "") == os.path.dirname(os.__file__)}
+    own |= sys.stdlib_module_names
+    loaded = {name for name in set(sys.modules) - had if name.partition(".")[0] not in own}
     print("loaded:", *sorted(loaded), file=sys.stderr)
 """
 

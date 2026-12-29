@@ -11,7 +11,7 @@ import pytest
 def test_a_command_that_only_says_something_loads_no_package(command: str) -> None:
     """SQLAlchemy and pydantic took most of its time. Without the installed extensions, which import what they like."""
     script = """
-import importlib.metadata, sys
+import importlib.metadata, os, sys
 importlib.metadata.entry_points = lambda **_: []
 had = set(sys.modules)
 from open_scheduler.__main__ import run
@@ -19,7 +19,11 @@ sys.argv = ["open-scheduler", *sys.argv[1:]]
 try:
     run()
 finally:
-    loaded = {name for name in set(sys.modules) - had if name.partition(".")[0] not in sys.stdlib_module_names}
+    # Python's own are those of its list, and what lies beside them: 3.15 has a module that its list doesn't name.
+    own = {name for name, module in sys.modules.items()
+           if os.path.dirname(getattr(module, "__file__", None) or "") == os.path.dirname(os.__file__)}
+    own |= sys.stdlib_module_names
+    loaded = {name for name in set(sys.modules) - had if name.partition(".")[0] not in own}
     print("loaded:", *sorted(loaded), file=sys.stderr)
 """
     env = {name: value for name, value in os.environ.items() if not name.startswith("OPEN_SCHEDULER_")}
