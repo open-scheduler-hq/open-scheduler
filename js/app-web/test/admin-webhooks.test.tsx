@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { adminApi, keptBeyondThePage, sent, workspaceOut } from './admin';
 import { wayBack } from './back';
 import { type Handler, json, refused } from './fake-api';
-import { renderApp } from './render';
+import { renderApp, sessionOut } from './render';
 
 const TYPES = [
   { kind: 'resource', actions: ['created', 'updated', 'deleted'] },
@@ -56,6 +56,8 @@ function attempt(overrides: Record<string, unknown>) {
     duration_ms: 120,
     status_code: 200,
     error: null,
+    error_code: null,
+    error_params: {},
     response: null,
     succeeded: true,
     private: false,
@@ -416,6 +418,42 @@ describe('the webhooks in the admin area', () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(looks()).toBe(before);
   });
+
+  it.each([
+    ['en', 'No answer within 60 seconds', 'The certificate was refused: certificate has expired'],
+    ['de', 'Keine Antwort innerhalb von 60 Sekunden', 'Das Zertifikat wurde abgelehnt: certificate has expired'],
+  ] as const)(
+    'says in %s why there was no answer, in the list and among the attempts',
+    async (locale, late, distrusted) => {
+      const failed = (overrides: Record<string, unknown>) =>
+        attempt({ succeeded: false, status_code: null, ...overrides });
+      const items = [
+        failed({
+          id: 'a-1',
+          error: 'no answer within 60 seconds',
+          error_code: 'webhook.timeout',
+          error_params: { seconds: 60 },
+        }),
+        failed({
+          id: 'a-2',
+          error: 'the certificate was refused: certificate has expired',
+          error_code: 'webhook.certificate',
+          error_params: { reason: 'certificate has expired' },
+        }),
+      ];
+      const session = sessionOut();
+      session.user.locale = locale;
+      const fake = api({
+        'GET /api/app/v1/session': () => json(session),
+        'GET /api/v1/webhooks/{webhook_id}/attempts': () => json({ items, next_cursor: null }),
+      });
+      const app = renderApp('/o/a/admin/webhooks', fake);
+      expect((await screen.findAllByText(late)).length).toBeGreaterThan(0);
+      await app.go('/o/a/admin/webhooks/h-1');
+      expect(await screen.findByText(distrusted)).toBeTruthy();
+      expect(screen.getByText(late)).toBeTruthy();
+    },
+  );
 
   it('rotates the secret only once asked, and shows the new one', async () => {
     const fake = api({

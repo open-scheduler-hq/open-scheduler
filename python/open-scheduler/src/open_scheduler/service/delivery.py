@@ -46,6 +46,7 @@ from ..storage.tenant import OSSession
 from . import events, jobs
 from .convert import webhook_out
 from .event_reads import changed_fields, event_out, without_active_until, without_fields
+from .webhook_errors import text_of
 from .webhook_rules import DELIVERY, PING, matches, private_subject
 from .webhooks import open_secret
 
@@ -134,13 +135,13 @@ def check(host: str, port: int, *, allow_private: bool) -> list[Address]:
     try:
         found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
     except (OSError, UnicodeError) as error:  # gaierror, or a label too long for IDNA
-        raise Unreachable("the host name doesn't resolve") from error
+        raise Unreachable(text_of("webhook.unresolved")) from error
     families = (socket.AF_INET, socket.AF_INET6)
     addresses = list(dict.fromkeys((family, sockaddr) for family, _, _, _, sockaddr in found if family in families))
     if not addresses:
-        raise Unreachable("the host name doesn't resolve")
+        raise Unreachable(text_of("webhook.unresolved"))
     if not allow_private and not all(is_global(ipaddress.ip_address(sockaddr[0])) for _, sockaddr in addresses):
-        raise Unreachable("the host has an address that isn't public")
+        raise Unreachable(text_of("webhook.not_public"))
     return addresses
 
 
@@ -205,7 +206,7 @@ def post(
         connection.close()
     if connection.expired:  # cut off: the client takes the end of the stream for the end of the answer
         return Answer(None, error=_failure(TimeoutError(), expired=True, seconds=seconds))
-    return Answer(status, text, "redirects aren't followed" if 300 <= status < 400 else None, retry_after)
+    return Answer(status, text, text_of("webhook.redirect") if 300 <= status < 400 else None, retry_after)
 
 
 class _Pinned(http.client.HTTPConnection):
@@ -276,18 +277,18 @@ class _Pinned(http.client.HTTPConnection):
 def _failure(error: OSError | http.client.HTTPException, *, expired: bool, seconds: float) -> str:
     """What went wrong, in words for the attempts' log; never an address."""
     if expired or isinstance(error, TimeoutError):
-        return f"no answer within {seconds:g} seconds"
+        return text_of("webhook.timeout", seconds=seconds)
     if isinstance(error, http.client.RemoteDisconnected):
-        return "the receiver closed the connection without answering"
+        return text_of("webhook.no_answer")
     if isinstance(error, ssl.SSLCertVerificationError):
-        return f"the certificate was refused: {error.verify_message}"
+        return text_of("webhook.certificate", reason=error.verify_message)
     if isinstance(error, ssl.SSLError):
-        return f"TLS failed: {error.reason or error}"
+        return text_of("webhook.tls", reason=str(error.reason or error))
     if isinstance(error, ConnectionRefusedError):
-        return "the connection was refused"
+        return text_of("webhook.refused")
     if isinstance(error, http.client.HTTPException):
-        return "the answer isn't HTTP"
-    return f"the connection failed: {error.strerror or error}"
+        return text_of("webhook.not_http")
+    return text_of("webhook.connection", reason=str(error.strerror or error))
 
 
 def _text(data: bytes) -> str:

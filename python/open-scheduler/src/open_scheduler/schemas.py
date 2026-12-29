@@ -2669,9 +2669,10 @@ class WebhookPingOut(_Out):
 class WebhookAttemptOut(_Out):
     """One try at delivering a message (M3 spec §7.5). `message_id`: the event's id, or a ping's; `attempt`: 1 for the
     first try; `status_code`: the receiver's answer, or `error` says why there was none (a timeout, a refused
-    address); `response`: the first 1 KiB of the answer. `private`: the message held private data
-    (`include_private`); a receiver may echo what it got, so then `response` is null unless the reader may see private
-    data tenant-wide."""
+    address), in English for a log; `error_code` (`webhook.timeout`, `webhook.refused`, …) and `error_params` say the
+    same for a UI to put into the reader's language, null and empty without one; `response`: the first 1 KiB of the
+    answer. `private`: the message held private data (`include_private`); a receiver may echo what it got, so then
+    `response` is null unless the reader may see private data tenant-wide."""
 
     id: uuid.UUID
     webhook_id: uuid.UUID
@@ -2682,6 +2683,8 @@ class WebhookAttemptOut(_Out):
     duration_ms: int
     status_code: int | None
     error: str | None
+    error_code: str | None
+    error_params: dict[str, Any]
     response: str | None
     succeeded: bool
     private: bool

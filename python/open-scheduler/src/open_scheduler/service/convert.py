@@ -55,6 +55,7 @@ from ..storage.models import (
     WorkspaceNode,
 )
 from .context import field_defs
+from .webhook_errors import code_of
 
 __all__ = [
     "blocked_period_out",
@@ -421,6 +422,7 @@ def webhook_out(w: Webhook) -> WebhookOut:
 
 def webhook_attempt_out(a: WebhookAttempt, *, response: bool) -> WebhookAttemptOut:
     """`response`: whether to show the receiver's answer (M3 spec §7.5)."""
+    error_code, error_params = code_of(a.error)
     return WebhookAttemptOut(
         id=a.id,
         webhook_id=a.webhook_id,
@@ -431,6 +433,8 @@ def webhook_attempt_out(a: WebhookAttempt, *, response: bool) -> WebhookAttemptO
         duration_ms=a.duration_ms,
         status_code=a.status_code,
         error=a.error,
+        error_code=error_code,
+        error_params=error_params,
         response=a.response if response else None,
         succeeded=a.succeeded,
         private=a.private,

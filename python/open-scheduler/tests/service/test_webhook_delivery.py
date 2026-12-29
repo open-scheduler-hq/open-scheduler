@@ -345,6 +345,7 @@ def test_a_refused_address_is_a_failed_attempt(db: Database, clock: Clock, recei
         "the host has an address that isn't public",
         "",
     )
+    assert (attempt.error_code, attempt.error_params) == ("webhook.not_public", {})  # for a UI's own words
     assert receiver.received == []
 
 

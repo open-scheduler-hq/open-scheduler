@@ -1752,8 +1752,9 @@ more before, the worker switches the webhook off (`active: false`, a `webhook.up
 switch it on again when the receiver is back. A tenant has at most 20 webhooks (422 `webhook.too_many`), and one
 tenant's deliveries take at most half of the worker's threads, so receivers that never answer can't hold up another
 tenant's. With the host's key (`OPEN_SCHEDULER_SECRET_KEY`), secrets are kept sealed with it. `GET /v1/webhooks/{id}/attempts` lists each try for 30 days, with
-the status or the error and the start of the answer, and `POST /v1/webhooks/{id}/ping` sends a `webhook.ping` to try a
-receiver out, also while the webhook is off.
+the status or the error and the start of the answer (`error` is in English; `error_code`, such as `webhook.timeout`, and
+`error_params` say the same for a page in the reader's language), and `POST /v1/webhooks/{id}/ping` sends a
+`webhook.ping` to try a receiver out, also while the webhook is off.
 
 Deliveries go only to public addresses: the worker resolves the host, refuses private, loopback and other local
 addresses, so that a webhook can't reach into your network, and connects to the address it checked. A receiver on

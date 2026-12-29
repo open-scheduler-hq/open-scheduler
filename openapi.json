@@ -10995,6 +10995,22 @@
             ],
             "title": "Error"
           },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Error Params"
+          },
           "response": {
             "anyOf": [
               {
@@ -11026,12 +11042,14 @@
           "duration_ms",
           "status_code",
           "error",
+          "error_code",
+          "error_params",
           "response",
           "succeeded",
           "private"
         ],
         "title": "WebhookAttemptOut",
-        "description": "One try at delivering a message (M3 spec §7.5). `message_id`: the event's id, or a ping's; `attempt`: 1 for the\nfirst try; `status_code`: the receiver's answer, or `error` says why there was none (a timeout, a refused\naddress); `response`: the first 1 KiB of the answer. `private`: the message held private data\n(`include_private`); a receiver may echo what it got, so then `response` is null unless the reader may see private\ndata tenant-wide."
+        "description": "One try at delivering a message (M3 spec §7.5). `message_id`: the event's id, or a ping's; `attempt`: 1 for the\nfirst try; `status_code`: the receiver's answer, or `error` says why there was none (a timeout, a refused\naddress), in English for a log; `error_code` (`webhook.timeout`, `webhook.refused`, …) and `error_params` say the\nsame for a UI to put into the reader's language, null and empty without one; `response`: the first 1 KiB of the\nanswer. `private`: the message held private data (`include_private`); a receiver may echo what it got, so then\n`response` is null unless the reader may see private data tenant-wide."
       },
       "WebhookIn": {
         "properties": {

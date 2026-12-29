@@ -8,7 +8,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import type { Problem } from '@open-scheduler/core';
+import type { Problem, Translator } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { problemOf, unwrap } from '../api/problems';
@@ -43,8 +43,9 @@ import { useWebhookChoices, WebhookDialog, type WebhookValues, webhookChanges } 
 const WEBHOOKS_PAGE = 50;
 const ATTEMPTS_PAGE = 20;
 
-/** What a delivery came to: the answer's status, or why there was none. */
-const resultOf = (row: WebhookAttemptOut) => String(row.status_code ?? row.error ?? '');
+/** What a delivery came to: the answer's status, or why there was none (the server's English for one without a code). */
+const resultOf = (row: WebhookAttemptOut, t: Translator['t']) =>
+  String(row.status_code ?? (row.error_code ? t(row.error_code, row.error_params) : (row.error ?? '')));
 
 /** An address breaks after a slash, or else anywhere, without a hyphen, and has a width of its own for that. */
 const Address = styled(Link)({
@@ -90,7 +91,7 @@ function LastDelivery(props: { webhook: WebhookOut }) {
       )}
       {last && !last.succeeded && (
         <Typography variant="body2" sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
-          {resultOf(last)}
+          {resultOf(last, t)}
         </Typography>
       )}
     </Box>
@@ -313,7 +314,9 @@ function Attempts(props: { webhook: WebhookOut; awaited: string | null }) {
   const said = () => {
     if (awaited === null) return null;
     if (!ping) return t(late === awaited ? 'app.webhooks.pingLate' : 'app.webhooks.pinged');
-    return ping.succeeded ? t('app.webhooks.pingDelivered') : t('app.webhooks.pingFailed', { result: resultOf(ping) });
+    return ping.succeeded
+      ? t('app.webhooks.pingDelivered')
+      : t('app.webhooks.pingFailed', { result: resultOf(ping, t) });
   };
 
   return (
@@ -342,7 +345,7 @@ function Attempts(props: { webhook: WebhookOut; awaited: string | null }) {
                 <ListCell label={t('app.webhooks.column.attempt')} number>
                   {row.attempt}
                 </ListCell>
-                <ListCell label={t('app.webhooks.column.result')}>{resultOf(row)}</ListCell>
+                <ListCell label={t('app.webhooks.column.result')}>{resultOf(row, t)}</ListCell>
                 <ListCell label={t('app.webhooks.column.duration')} number>
                   {t('app.webhooks.duration', { ms: row.duration_ms })}
                 </ListCell>
