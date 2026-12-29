@@ -36,6 +36,12 @@ export function LongText(props: { children: string }) {
     sizes.observe(text.current);
     return () => sizes.disconnect();
   }, [look]);
+  // A font that arrives after the first drawing can make a folded text longer, which leaves its own size as it is.
+  useEffect(() => {
+    const { fonts } = document;
+    fonts?.addEventListener('loadingdone', look);
+    return () => fonts?.removeEventListener('loadingdone', look);
+  }, [look]);
   return (
     <Box>
       <Typography

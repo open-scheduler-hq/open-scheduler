@@ -1,5 +1,5 @@
 import { fromWallClock, wallClock } from '@open-scheduler/core';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatWhen } from '../src/ui/when';
 import { type FakeRequest, json, refused } from './fake-api';
@@ -215,6 +215,32 @@ describe("a resource's page", () => {
     expect(less.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(less);
     expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
+  });
+
+  it('folds a description that grows past its first lines as the page’s font arrives', async () => {
+    const fonts = new EventTarget();
+    const added = vi.spyOn(fonts, 'addEventListener');
+    const removed = vi.spyOn(fonts, 'removeEventListener');
+    Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+    try {
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(80);
+      const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(80);
+      const described = { ...MICROSCOPE, description: 'Stands by the window.\n'.repeat(20) };
+      const { unmount } = renderApp(
+        '/o/a/r/r-1',
+        api({ 'GET /api/v1/resources/{resource_id}': () => json(described) }),
+      );
+      await screen.findByText(/^Stands by the window/);
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+      height.mockReturnValue(100);
+      act(() => void fonts.dispatchEvent(new Event('loadingdone')));
+      expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
+      unmount();
+      expect(added).toHaveBeenCalled();
+      expect(removed.mock.calls).toEqual(added.mock.calls);
+    } finally {
+      Reflect.deleteProperty(document, 'fonts');
+    }
   });
 
   it('has no box for a description of blanks only', async () => {
