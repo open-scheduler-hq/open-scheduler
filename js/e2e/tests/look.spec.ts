@@ -31,7 +31,19 @@ function part(target: Locator, which: Which = {}): Promise<string> {
       (element as HTMLElement).style.all = 'revert';
       found.after(element);
     }
-    await Promise.allSettled(element.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    // What is around it too: a colour is inherited, and WebKit starts a part's own change again once its parent's ends.
+    const moving = () => {
+      const found = element.getAnimations({ subtree: true });
+      for (let at: Element | null = element; at; ) {
+        const root = at.getRootNode();
+        at = at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+        found.push(...(at?.getAnimations() ?? []));
+      }
+      const ends = (animation: Animation) => animation.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY;
+      return found.filter((animation) => animation.playState === 'running' && ends(animation));
+    };
+    for (let found = moving(); found.length > 0; found = moving())
+      await Promise.allSettled(found.map((animation) => animation.finished));
     const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const hex = (color: string): string => {
       if (!canvas) throw new Error('no canvas');
