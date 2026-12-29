@@ -154,6 +154,20 @@ def test_a_rest_that_is_carried_on_stays_hidden_and_one_that_ran_out_does_not(
     assert [int(grant.amount) for grant in grants] == ([carried] if 2027 in shown else [])
 
 
+def test_a_rest_stays_hidden_for_as_many_years_as_it_is_carried_on(
+    setup: SchedulerSession, clinic: Clinic, as_: Users
+) -> None:
+    quota = absences(setup, clinic, carry_over=CarryOverIn(expires_after="P1Y"))
+    off(setup, clinic, date(2024, 6, 3), 3, sick=True)
+    for year in (Y2025, Y2026):
+        off(setup, clinic, year)
+    without_sick(setup, clinic, quota, date(2025, 1, 1))
+    for period in (date(2024, 6, 1), Y2025, Y2026):
+        carry(setup, quota, period)
+    assert setup.quotas.balances(quota.id, day=Y2027, subjects=["bob"]).items[0].carried_over == 7 + 9 + 9
+    assert years(as_("frank"), quota) == [2028]
+
+
 def test_a_grant_that_private_leave_could_use_hides_the_later_year_it_lasts_into(
     setup: SchedulerSession, clinic: Clinic, as_: Users
 ) -> None:

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import func, select
 
+from open_scheduler.schemas import QuotaPatch
 from open_scheduler.service.quotas import Quotas
 from open_scheduler.storage import Database
 from open_scheduler_products.models import LeaveAllowanceRow, LeaveDefaultRow
@@ -530,6 +531,16 @@ def test_a_change_from_this_year_on_says_nothing_of_the_private_leave_of_earlier
     leave.place.call("PUT", path, leave.vacation(), status=200, user=boss, params=dry)
     leave.place.call("POST", f"/quotas/{leave.quota['id']}/carry-over", {"force": True}, status=200)
     leave.place.call("PUT", path, leave.vacation(), status=403, user=boss, params=dry)
+
+
+def test_a_change_tells_of_private_leave_that_counts_from_a_later_year_on(leave: Counting, boss: str) -> None:
+    """It says who has too much booked in the years to come, too."""
+    both = [uuid.UUID(leave.types[name]["id"]) for name in ("Vacation", "Sick leave")]
+    with leave.place.session() as session:
+        patch = QuotaPatch(booking_type_ids=both)
+        session.quotas.update(uuid.UUID(leave.quota["id"]), patch, counts_from=date(2028, 1, 1))
+    path = f"{LEAVE_API}/types/{leave.types['Training']['id']}/allowance"
+    leave.place.call("PUT", path, leave.vacation(), status=403, user=boss, params={"dry_run": "true"})
 
 
 def test_whether_a_change_tells_of_private_leave_is_asked_once_nothing_else_changes_what_counts(
