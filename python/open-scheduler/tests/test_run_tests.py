@@ -57,8 +57,9 @@ def test_a_file_left_out_must_be_one() -> None:
 
 
 @pytest.fixture
-def packages(tmp_path: Path) -> Path:
+def packages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Two packages, each with a `tests` of its own, as in `python/`; the second has a test that fails."""
+    monkeypatch.setenv("PY_COLORS", "0")  # CI has colours forced, whose codes stand between the words
     for package, name, text in (
         ("one", "test_a.py", "def test_a() -> None: ...\n"),
         ("one", "deeper/test_b.py", "def test_b() -> None: ...\ndef test_c() -> None: ...\n"),
@@ -74,7 +75,7 @@ def packages(tmp_path: Path) -> Path:
 
 def test_it_runs_them_and_fails_when_one_does(packages: Path, capfd: pytest.CaptureFixture[str]) -> None:
     assert run_tests.main(["--processes", "2"], packages) == 1
-    out = re.sub(r"\x1b\[[0-9;]*m", "", capfd.readouterr().out)
+    out = capfd.readouterr().out
     ends = re.findall(r"^\d \| =+ (\d) (passed|failed) in ", out, re.MULTILINE)
     # The larger file of `one` in a process of its own, its other one beside `two`'s, a pytest for each package.
     assert sorted(ends) == [("1", "failed"), ("1", "passed"), ("2", "passed")]
