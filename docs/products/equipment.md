@@ -324,6 +324,8 @@ in. It's an address you send or put on a website, and a QR code for a poster at 
   So untick approval only for an address few people have, keep the longest booking and the days ahead short, answer
   requests soon, and make a new address when a link is misused.
 - **Limits.** Beside the category's own: the longest booking in hours, how many days ahead, and a last day.
+  The category's limit per person counts a visitor by their confirmed email address. A limit per group doesn't hold
+  visitors: they are in no group.
 - **Your privacy notice.** Give its web address, and the page links to it. The page itself says what is kept and how long.
 - **Ending it.** Untick "The link works" to pause it. "New address" ends the old one, on a poster too, with the requests
   nobody has confirmed yet. "Delete the link" removes it. Bookings made through it stay each time.

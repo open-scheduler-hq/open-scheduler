@@ -47,6 +47,9 @@ differently there too: see the end of Changed, and Fixed.
   the npm packages: their "Subscribe" sends it, and 0.1.1's server refuses it.
 - **Equipment & rooms: Find & book has a search** by a part of an item's name or place, also in the API: `q` of
   `GET /equipment/find`.
+- **Equipment & rooms: booking links.** People without an account book an item or a room, or ask for it, from a link
+  or a QR code. They confirm by email, and see, change or cancel the booking on a page of their own, where they can
+  also delete their data. Without an email server every such booking needs approval. Products migration 0006.
 - **Equipment & rooms: move over from Snipe-IT.** "Import a CSV file" in the Catalogue takes Snipe-IT's own export of its
   assets as it is, sorts them into categories and places, and leaves out archived ones and everything about people.
 - **Equipment & rooms: a CSV file can hold items of several categories**; categories and places that are missing are
@@ -101,6 +104,9 @@ differently there too: see the end of Changed, and Fixed.
 - **`confirm-moves` and `deletable` on `<os-timeline>` and `<os-calendar>`**: a question before a booking moves, and no
   "Delete" in its menu. A plugin's `resourceNote` says a few words under a resource's name, and `preventDefault()` on
   `os-booking-rejected` and `os-error` lets your page say a refusal itself.
+
+- **For plugins: guests and `VisitorHost`** (experimental). A plugin books for people the host has no account for; a
+  host that takes visitors answers the new hooks.
 
 ### Changed
 

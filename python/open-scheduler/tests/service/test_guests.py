@@ -22,6 +22,7 @@ from open_scheduler.schemas import (
     BookingIn,
     BookingPatch,
     QuotaIn,
+    QuotaRecomputeIn,
     ResourceIn,
     ResourcePatch,
     SeriesIn,
@@ -32,6 +33,7 @@ from open_scheduler.storage import Database
 from open_scheduler.storage.models import Event, Job, NoticeRecipient, Resource
 
 from .build import booking_type, place, resource, workspace
+from .group_build import GroupHost
 from .privacy_build import hookless
 from .test_handover import NOW, hours
 
@@ -170,6 +172,34 @@ def test_a_limit_per_person_counts_a_guest_by_themselves(scheduler: Scheduler, l
         with pytest.raises(RuleRejected):
             s.bookings.create(lab.body(NOW + hours(4), NOW + hours(5), booked_for=GUEST))
         s.bookings.create(lab.body(NOW + hours(4), NOW + hours(5), booked_for=other))
+
+
+def test_a_guest_is_in_no_group_and_no_host_is_asked_about_them(db: Database, lab: Lab) -> None:
+    class Groups(GroupHost):
+        """It would put anyone it's asked about into the group, and say so of whom."""
+
+        def get_user(self, tenant_id: str, user_id: str) -> User | None:
+            self.asked.append(user_id)
+            return User(id=user_id, groups=("lab-a",))
+
+        def last_known_groups(self, tenant_id: str, user_id: str) -> Collection[str] | None:
+            self.asked.append(user_id)
+            return ("lab-a",)
+
+    host = Groups()
+    scheduler = Scheduler(db, host, clock=lambda: NOW, plugins=[Desk()], load_entry_points=False)
+    limit = {"workspace_id": lab.ws.id, "name": "1 h", "booking_type_ids": [lab.type.id], "group_ids": ["lab-a"]}
+    with scheduler.plugin_session("acme", "desk") as s:
+        quota = s.quotas.create(
+            QuotaIn.model_validate({**limit, "unit": "hours", "per": "group", "period": "week", "allowance": 1})
+        )
+        guests = s.bookings.create(lab.body(NOW + hours(1), NOW + hours(4), booked_for=GUEST))
+        s.bookings.update(guests.id, BookingPatch(end=NOW + hours(5)))
+        s.quotas.recompute(quota.id, QuotaRecomputeIn())
+        assert host.asked == []
+        with pytest.raises(RuleRejected):  # the limit holds: for somebody the host does know
+            s.bookings.create(lab.body(NOW + hours(6), NOW + hours(8), booked_for="mia"))
+        assert host.asked == ["mia"]
 
 
 def test_a_plugins_session_sees_its_own_tenant_only(scheduler: Scheduler, lab: Lab) -> None:
