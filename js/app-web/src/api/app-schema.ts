@@ -910,7 +910,11 @@ export interface paths {
          */
         get: operations["resource_code"];
         put?: never;
-        post?: never;
+        /**
+         * Booking Link Code
+         * @description A booking link's address as one QR code, for whoever has the address.
+         */
+        post: operations["booking_link_code"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2114,6 +2118,11 @@ export interface components {
             channels: {
                 [key: string]: boolean;
             };
+        };
+        /** LinkCodeIn */
+        LinkCodeIn: {
+            /** Path */
+            path: string;
         };
         /**
          * LinkIn
@@ -4545,6 +4554,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    booking_link_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkCodeIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

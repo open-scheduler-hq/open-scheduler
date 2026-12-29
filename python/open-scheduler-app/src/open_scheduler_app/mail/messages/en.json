@@ -50,5 +50,6 @@
   "smtp_test.outro": "You get it because you asked for a test in the instance's settings.",
   "notice.action": "Open it in {instance}",
   "notice.outro": "You get this email as a member of {organization}.",
-  "notice.settings": "Choose which emails you get"
+  "notice.settings": "Choose which emails you get",
+  "visitor.outro": "You get this email because this address was given for a booking."
 }

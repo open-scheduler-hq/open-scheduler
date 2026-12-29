@@ -50,6 +50,7 @@ Kind = Literal[
     "identity_linked",
     "smtp_test",
     "notice",
+    "visitor",
 ]
 KINDS: Final[tuple[Kind, ...]] = get_args(Kind)
 

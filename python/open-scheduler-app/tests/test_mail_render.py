@@ -40,6 +40,12 @@ VALUES: dict[str, dict[str, str]] = {
         "settings_link": "https://app.example.test/o/1/settings/notifications",
         "organization": "Acme Labs",
     },
+    "visitor": {
+        "title": "Booking approved: Blue room",
+        "lines": "At: Acme Labs\nComment: Key at the desk",
+        "action": "Open my booking",
+        "link": "https://app.example.test/visit#visit=abc123",
+    },
 }
 
 

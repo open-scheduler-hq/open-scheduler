@@ -11,6 +11,7 @@ file, its sealed columns and settings, and its messages."""
 
 import base64
 import contextlib
+import hmac
 import os
 import secrets
 import uuid
@@ -76,6 +77,15 @@ _SETTING_ROW: Final = uuid.UUID(int=0)
 
 class SecretBox(library.SecretBox):
     """The library's box, with the app's sealed settings, and its errors as the app's `SecretError`."""
+
+    def __init__(self, current: bytes, old: bytes | None = None) -> None:
+        super().__init__(current, old)
+        self._hash_key = hmac.digest(current, b"open-scheduler-app keyed hash", "sha256")
+
+    def keyed_hash(self, value: str) -> str:
+        """The same for the same value while the key stays, and telling the value to nobody who lacks the key: a plain
+        hash of something short, such as an address, is found by trying them all."""
+        return hmac.digest(self._hash_key, value.encode(), "sha256").hex()
 
     def open(self, sealed: str, *, where: EncryptedColumn, row_id: uuid.UUID | str) -> bytes:
         try:

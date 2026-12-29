@@ -758,6 +758,11 @@ def _qr(two: Two) -> None:
     assert two.call("GET", f"/v1/qr.svg?resource={resource}", header=True).status_code in (403, 404)
 
 
+@probe("POST", "/v1/qr.svg", not_scoped="it draws the address in the body and reads nothing: the code is the secret")
+def _qr_of_an_address(two: Two) -> None:
+    problem(two.call("POST", "/v1/qr.svg", {"path": f"o/{two.globex}/r/{uuid.uuid4()}"}), 422, "validation_failed")
+
+
 @probe("GET", "/v1/qr-sheet.svg")
 def _qr_sheet(two: Two) -> None:
     _, workspace = _globex_lab(two)

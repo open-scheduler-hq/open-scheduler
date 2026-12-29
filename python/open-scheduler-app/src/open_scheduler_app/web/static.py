@@ -21,6 +21,10 @@ INDEX: Final = "index.html"
 ASSETS: Final = "assets"
 _IMMUTABLE: Final = "public, max-age=31536000, immutable"  # file names carry their content's hash
 _HOUR: Final = "public, max-age=3600"
+# The pages for people without an account (M10 spec §6.5): their addresses hold a code, so no search engine lists them
+# and no cache keeps them.
+_VISITORS: Final = (["book"], ["visit"])  # a path's first part
+_PRIVATE: Final = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
 # By suffix, or by the whole name of a file without one: `mimetypes` knows some only from the system's own table.
 _TYPES: Final = {
     ".js": "text/javascript",
@@ -79,7 +83,8 @@ class WebApp:
         index = self.folder / INDEX
         if not index.is_file():
             return HTMLResponse(_NOT_BUILT, status_code=503, headers={"Cache-Control": "no-store"})
-        return FileResponse(index, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+        headers = _PRIVATE if path.split("/")[1:2] in _VISITORS else {"Cache-Control": "no-cache"}
+        return FileResponse(index, media_type="text/html; charset=utf-8", headers=headers)
 
 
 def web_app(folder: Path = WEB_DIST) -> ASGIApp:

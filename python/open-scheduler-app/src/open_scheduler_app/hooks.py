@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import or_, select
 from starlette.requests import Request
 
-from open_scheduler.hooks import AuthCheck, Credential, FoundPrincipal, User
+from open_scheduler.hooks import AuthCheck, Credential, FoundPrincipal, User, VisitorEmail
 from open_scheduler.permissions import decide
 from open_scheduler.storage import Database, by_name, lowercase
 
@@ -19,7 +19,9 @@ from .accounts import check_email, email_key
 from .domains import same_domain
 from .errors import AppError
 from .org_settings import organization_settings
-from .storage import GroupMemberRow, GroupRow, MembershipRow, OrganizationRow, UserRow, reading
+from .outbox import OutgoingEmail
+from .storage import GroupMemberRow, GroupRow, MembershipRow, OrganizationRow, ProductRow, UserRow, reading
+from .throttle import address_key
 from .web import caller_of
 
 if TYPE_CHECKING:
@@ -45,8 +47,8 @@ def _organization(tenant_id: str) -> uuid.UUID | None:
 
 class AppHooks:
     """Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry, NotificationPreferences,
-    PrincipalSearch, TenantLocale and VerifiedMemberLookup, for the app's accounts. `attach` gives it the app's state,
-    which is made after it."""
+    PrincipalSearch, TenantLocale, VerifiedMemberLookup and VisitorHost, for the app's accounts. `attach` gives it the
+    app's state, which is made after it."""
 
     def __init__(self, database: Database) -> None:
         self._database = database
@@ -261,3 +263,42 @@ class AppHooks:
             return None
         with reading(self._database) as s:
             return enabled(s, state, organization, user, kind)
+
+    # --- visitors without an account (M10 spec §6.5) ------------------------------------------------------------------
+
+    def visitor_organization(self, tenant_id: str, product: str) -> str | None:
+        """The organization's name while it has the product and hasn't switched it off."""
+        organization = _organization(tenant_id)
+        if organization is None:
+            return None
+        with reading(self._database) as s:
+            return s.scalars(
+                select(OrganizationRow.name)
+                .join(ProductRow, ProductRow.organization_id == OrganizationRow.id)
+                .where(OrganizationRow.id == organization, ProductRow.product_id == product, ProductRow.enabled)
+            ).first()
+
+    def visitor_address(self, request: Request) -> str:
+        """The address the sign-in limits go by, which only a trusted proxy may name, under the app's key."""
+        return self._attached().box.keyed_hash(f"visitor|{address_key(caller_of(request).address)}")
+
+    def visitor_url(self, path: str) -> str:
+        return f"{self._attached().settings.public_url}/{path}"
+
+    def visitor_email_ready(self) -> bool:
+        from .mail.config import smtp_config  # it reads the storage, as `notice_channels`' preferences do
+
+        return self._state is not None and smtp_config(self._state) is not None
+
+    def email_visitor(self, tenant_id: str, email: VisitorEmail) -> None:
+        """Through the app's outbox, sealed until it's sent. It doesn't count towards the address's own emails (the
+        `mail` limit), or a stranger could use up somebody's password resets."""
+        values = {"title": email.title, "lines": "\n".join(email.lines), "action": email.action, "link": email.url}
+        self._attached().outbox.send(
+            OutgoingEmail("visitor", email.to, values, email.locale, organization_id=_organization(tenant_id))
+        )
+
+    def _attached(self) -> "AppState":
+        if self._state is None:
+            raise RuntimeError("the hooks aren't attached to an app")
+        return self._state
