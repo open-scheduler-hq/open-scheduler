@@ -246,6 +246,59 @@ def test_a_stream_asks_for_a_name_once(db: Database, setup: SchedulerSession, te
         assert sorted(hooks.asked) == ["bob", "setup"]
 
 
+def test_a_removed_or_renamed_persons_name_leaves_the_stream_at_its_next_check(
+    db: Database, setup: SchedulerSession, team: Team
+) -> None:
+    """Who asked to be forgotten isn't named for as long as the stream lives (15 minutes), only up to its next check."""
+
+    class Changing(Directory):
+        known: dict[str, User | None]
+
+        def get_user(self, tenant_id: str, user_id: str) -> User | None:
+            found = super().get_user(tenant_id, user_id)
+            return self.known.get(user_id, found)
+
+    hooks = Changing(db)
+    hooks.known = {}
+    hooks.idle = db.engine.pool.status()
+    with Scheduler(db, hooks, load_entry_points=False).session("acme", User(id="vera")) as vera:
+        viewer, start = vera.live.open(team.team.id), now(setup)
+
+        def named(hour: int, person: str) -> list[str]:
+            nonlocal start
+            book(setup, team.meeting, at(hour), at(hour + 1), team.room, booked_for=person)
+            batch = vera.live.changes(viewer, start)
+            start = batch.last_seq
+            [(_, [op])] = batch.items
+            assert isinstance(op, LiveBookingOp)
+            return [user.display_name for user in op.users]
+
+        assert [named(9, "bob"), named(10, "gerda")] == [["Bob", "Setup"], ["Gerda", "Setup"]]
+        hooks.known = {"bob": User(id="bob", display_name="Robert"), "gerda": None}
+        assert vera.live.recheck(viewer) is None
+        assert [named(11, "bob"), named(12, "gerda")] == [["Robert", "Setup"], ["Setup"]]
+
+
+def test_a_stream_asks_for_somebody_unknown_once_until_its_next_check(
+    db: Database, setup: SchedulerSession, team: Team
+) -> None:
+    hooks = Directory(db)
+    hooks.idle = db.engine.pool.status()
+    with Scheduler(db, hooks, load_entry_points=False).session("acme", User(id="vera")) as vera:
+        viewer, start = vera.live.open(team.team.id), now(setup)
+
+        def asked(hour: int) -> int:
+            """How often the host was asked for `gone` so far, after one more booking for them."""
+            nonlocal start
+            book(setup, team.meeting, at(hour), at(hour + 1), team.room, booked_for="gone")
+            start = vera.live.changes(viewer, start).last_seq
+            return hooks.asked.count("gone")
+
+        assert [asked(9), asked(10)] == [1, 1]
+        assert vera.live.recheck(viewer) is None
+        assert [asked(11), asked(12)] == [2, 2]  # the host may know them by now
+
+
 def test_a_host_that_looks_nobody_up_names_nobody(setup: SchedulerSession, vera: SchedulerSession, team: Team) -> None:
     start = now(setup)
     book(setup, team.meeting, at(9), at(10), team.room, booked_for="bob")

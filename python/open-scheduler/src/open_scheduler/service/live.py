@@ -83,14 +83,14 @@ class ViewerState:
     """What one user's stream of one workspace knows besides the log: the workspace as last seen; the resources of its
     tree, read when the stream opens and again when the tree changes; the user's role assignments, read when it
     opens and again after an event that changes roles or assignments; whether the users they stand in for were
-    looked up, when it opens and again after a change of their substitutions; and the people it has named, each looked
-    up once."""
+    looked up, when it opens and again after a change of their substitutions; and the people it has asked the host for
+    since its last `recheck`, each once: None for one the host didn't name."""
 
     workspace: WorkspaceOut
     tree: frozenset[uuid.UUID]
     assignments: access.Assignments | None = None
     stages_prepared: bool = False  # whom the user stands in for was looked up (`Context.prepare_stages`) since a change
-    names: dict[str, UserOut] = field(default_factory=dict[str, UserOut])
+    names: dict[str, UserOut | None] = field(default_factory=dict[str, UserOut | None])
 
 
 @dataclass(frozen=True)
@@ -165,13 +165,15 @@ class Live:
         }
         if not people:
             return batch
-        found = name_users(self._ctx.hooks, self._ctx.tenant_id, people - viewer.names.keys())
+        new = people - viewer.names.keys()
+        found = name_users(self._ctx.hooks, self._ctx.tenant_id, new)
+        viewer.names.update(dict.fromkeys(new))  # who isn't found too, or each of their events would ask again
         viewer.names.update((user.id, user) for user in found)
 
         def named(op: LiveOp) -> LiveOp:
             if not isinstance(op, LiveBookingOp):
                 return op
-            users = [viewer.names[id] for id in sorted(people_of([op.booking])) if id in viewer.names]
+            users = [user for id in sorted(people_of([op.booking])) if (user := viewer.names.get(id)) is not None]
             return op.model_copy(update={"users": users})
 
         items: list[tuple[int, Change]] = [
@@ -188,7 +190,9 @@ class Live:
         `forbidden` when they may not, or the host no longer knows them; `restart` when `authorize` raised (logged). A
         `get_user` that raises denies nothing: it's logged, and asked again at the next check. For what the log
         doesn't tell, such as a group's members: the stream asks every `Hub.recheck_every` seconds, and a transport of
-        a host's own should ask as often."""
+        a host's own should ask as often. The names are forgotten too, so whoever was renamed, or removed because they
+        asked for it, isn't named as before for longer than that."""
+        viewer.names.clear()
         ctx = self._ctx
         narrowed = False
         if isinstance(ctx.hooks, UserLookup):
