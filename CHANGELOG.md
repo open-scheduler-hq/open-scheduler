@@ -614,6 +614,12 @@ differently there too: see the end of Changed, and Fixed.
 - **An email that has to be sent again keeps its `Message-ID`**, so mail programs can tell it's the same one.
 - **A command called in a process that took a stop earlier** no longer ends that whole process, and a request cancelled
   by something other than a stop is logged with its traceback again.
+- **A live page learns within about a minute** that somebody was renamed or removed: their old name could still arrive
+  for up to 15 minutes. A host isn't asked at every event any more for somebody it doesn't know.
+- **An installed plugin that can't be imported** is named with its own error, not with one from a second import.
+- **A host that runs the server in its own event loop** (`await uvicorn_server(...).serve()`) keeps that loop when the
+  server ends, and threads that first ask `open_scheduler_app` for different names at once no longer block each other on
+  Python 3.14.
 
 ## [0.1.1] - 2026-12-24
 
