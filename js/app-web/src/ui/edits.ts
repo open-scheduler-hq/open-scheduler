@@ -2,9 +2,13 @@
  * Whether the reader changed something in a form, whatever kind of field it is in. Not every field says so itself: a
  * list opened with a mouse and a calendar put their choice into a hidden control, and a row is added or taken away by a
  * button. So each press is followed by a look at what the form would send. What comes into it between two presses (an
- * answer of the server's) is no edit. Typing something and taking it back is one.
+ * answer of the server's) is no edit. Typing something and taking it back is one; what is typed only to find a choice
+ * (`FINDS`) is none, until one is chosen.
  */
 import { type RefObject, type SyntheticEvent, useCallback, useRef } from 'react';
+
+/** On a box that only searches: what is typed there isn't sent. */
+export const FINDS = { 'data-finds': '' };
 
 /** What `form` would send now, as one text. */
 function sent(form: HTMLFormElement): string {
@@ -27,7 +31,8 @@ export function useEdits(form: RefObject<HTMLFormElement | null>, onEdit: (() =>
     return dialog === null || dialog.contains(form.current);
   };
   const typed = (event: SyntheticEvent) => {
-    if (own(event)) edited();
+    const finds = event.target instanceof Element && event.target.matches('[data-finds]');
+    if (own(event) && !finds) edited();
   };
   const pressed = (event: SyntheticEvent) => {
     const root = form.current;

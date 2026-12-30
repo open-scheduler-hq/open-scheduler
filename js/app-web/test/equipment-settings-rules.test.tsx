@@ -7,6 +7,7 @@
  */
 import type { Schemas } from '@open-scheduler/core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from '../src/api/products-schema';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
@@ -928,6 +929,8 @@ describe('a category’s limit per group', () => {
     for (const value of ['40', '']) fireEvent.change((await limit()).getByLabelText(HOURS), { target: { value } });
     save(await limit());
     expect(await (await limit()).findByText('Nothing changed.')).toBeTruthy();
+    // Looking for a group that isn't there enters nothing: it's the usual way to the link.
+    await userEvent.setup().type((await limit()).getByRole('combobox', { name: 'Groups' }), 'Stu');
     fireEvent.click(await (await limit()).findByRole('link', { name: 'Make one under Groups' }));
     expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
     expect(await screen.findByRole('heading', { level: 1, name: 'Groups' })).toBeTruthy();

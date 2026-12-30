@@ -8,6 +8,7 @@ import Chip from '@mui/material/Chip';
 import FormHelperText from '@mui/material/FormHelperText';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import { useState } from 'react';
+import { FINDS } from '../ui/edits';
 import { FieldShell, useFieldParts } from '../ui/field-shell';
 import { FLOATING } from '../ui/floating';
 import type { Found } from '../ui/search-field';
@@ -98,6 +99,7 @@ export function ChipsField(props: {
             slotProps={{
               input: {
                 ...params.slotProps.htmlInput,
+                ...FINDS,
                 'aria-invalid': parts.error ? true : undefined,
                 'aria-describedby': parts.described,
               },
