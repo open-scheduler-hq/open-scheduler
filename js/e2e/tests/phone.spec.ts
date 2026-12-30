@@ -199,6 +199,7 @@ test.describe('a phone-sized page', () => {
   test('in a text twice as large the period keeps clear of the ⋯ button, in as many rows for each month', async ({
     page,
   }) => {
+    test.setTimeout(60_000); // seventy-two periods
     await open(page, THIS_WEEK);
     const period = page.locator('os-timeline .os-period');
     const toolbar = page.locator('os-timeline .os-toolbar');
@@ -213,7 +214,13 @@ test.describe('a phone-sized page', () => {
     const usual = (await box(toolbar)).height;
     await page.addStyleTag({ content: 'os-timeline { font-size: 28px; }' });
     await expect.poll(async () => (await box(toolbar)).height).toBeGreaterThan(usual);
-    for (const width of [390, 360, 320]) {
+    // Letters are wider on some systems than on others: in Verdana's, as wide as any there, most months take two lines.
+    for (const [font, width] of ['system-ui', 'Verdana, "DejaVu Sans"'].flatMap((font) =>
+      [390, 360, 320].map((width) => [font, width] as const),
+    )) {
+      await page.locator('os-timeline').evaluate((element, to) => {
+        element.style.fontFamily = to;
+      }, font);
       await page.setViewportSize({ ...PHONE, width });
       const heights = new Set<number>();
       for (const view of ['month', 'day', 'week']) {
@@ -221,7 +228,7 @@ test.describe('a phone-sized page', () => {
         await control(page, 'view').selectOption(view);
         for (let step = 0; step < 4; step += 1) {
           const shown = await period.textContent();
-          const about = `${shown} at ${width}`;
+          const about = `${shown} at ${width}, ${font}`;
           const [text, bar, button] = [await words(), await box(toolbar), await box(more(page))];
           const beside = text.top < button.y + button.height && text.bottom > button.y;
           expect(text.right, about).toBeLessThanOrEqual(beside ? button.x : bar.x + bar.width);
@@ -233,15 +240,18 @@ test.describe('a phone-sized page', () => {
             expect(over, `${name}, ${about}`).toBe(false);
           }
           if (view === 'month') {
-            expect(text.lines, about).toBe(1);
+            expect(text.lines, about).toBeLessThanOrEqual(2);
             heights.add(bar.height);
           }
           await control(page, 'forward').click();
           await expect(period).not.toHaveText(shown ?? '');
         }
       }
-      expect([...heights], `${width}`).toHaveLength(1);
+      expect([...heights], `${width}, ${font}`).toHaveLength(1);
     }
+    await page.locator('os-timeline').evaluate((element) => {
+      element.style.fontFamily = '';
+    });
     // Back at the usual size, one row again.
     await page.addStyleTag({ content: 'os-timeline { font-size: 14px; }' });
     await expect.poll(async () => (await box(toolbar)).height).toBeLessThanOrEqual(52);

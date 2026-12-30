@@ -1078,11 +1078,14 @@
 }
 
 /* It takes two lines beside the buttons rather than a row of its own, unless a text is so large that they leave too
-   little for its words ("Donnerstag,"). Its own words don't matter: there are as many rows for every month. The "⋯"
-   button stands in the room it keeps at its end, and so goes with it. */
+   little for its words ("Donnerstag,"). Its own words don't matter: there are as many rows for every month, and in a text
+   from 21 px on, where a month may need two lines, always the height for them, so that no step moves the rows below. The
+   "⋯" button stands in the room it keeps at its end, and so goes with it. */
 .os-toolbar-kept .os-period {
   flex: 1 1 5.5em;
+  align-content: center;
   min-width: 0;
+  min-height: clamp(0px, (1em - 20px) * 100, 2.4em);
   margin-inline-end: calc(var(--more-width) + 8px);
   line-height: 1.2;
 }
