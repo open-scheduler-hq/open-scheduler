@@ -6,6 +6,7 @@ import {
   dayOpensAt,
   isoDate,
   loadWindow,
+  longestTitle,
   MAX_WINDOW_DAYS,
   midnightNear,
   opensAt,
@@ -254,6 +255,16 @@ describe('weekNumber', () => {
     expect(weekNumber(day(2026, 12, 29), 0)).toEqual({ week: 52, year: 2026 }); // Sun 27 – Sat 2
     expect(weekNumber(day(2027, 1, 3), 0)).toEqual({ week: 1, year: 2027 }); // Sun 3 – Sat 9
     expect(weekNumber(day(2027, 1, 2), 0)).toEqual({ week: 52, year: 2026 });
+  });
+});
+
+describe('longestTitle', () => {
+  const en = createTranslator('en');
+
+  it('is the longest month’s, and none where the view shows no month', () => {
+    expect(longestTitle('month', day(2027, 1, 12), en)).toBe('September 2027');
+    expect(longestTitle('agenda', day(2027, 1, 12), en)).toBe('September 2027');
+    expect(longestTitle('week', day(2027, 1, 12), en)).toBe('');
   });
 });
 

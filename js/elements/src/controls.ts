@@ -17,6 +17,8 @@ export interface ControlsState {
   readonly title: string;
   readonly groupBy?: GroupBy;
   readonly groupings?: readonly { readonly value: GroupBy; readonly label: string }[];
+  /** The longest title another step may bring: a narrow toolbar keeps the room for it. */
+  readonly longestTitle?: string;
   readonly filterCount: number;
   /** Whether any row has rows below it: Expand all and Collapse all show only then. */
   readonly expandable?: boolean;
@@ -167,6 +169,7 @@ export class Controls {
     this.#forward.title = t('ui.nav.forward');
     // The title is a live region: written only when it changes, a scroll within the period isn't announced again.
     if (this.#title.textContent !== state.title) this.#title.textContent = state.title;
+    this.#title.dataset.longest = state.longestTitle ?? '';
     this.#view.setAttribute('aria-label', t('ui.nav.view'));
     this.#options(
       this.#view,

@@ -177,6 +177,19 @@ export function periodTitle(view: View, range: Range, translator: Translator): s
 }
 
 /**
+ * The longest title a month near `date` has, where the view shows one: the toolbar keeps the room for it, so that a step
+ * to another month doesn't change its height. '' for the other views.
+ */
+export function longestTitle(view: View, date: Date, translator: Translator): string {
+  if (view !== 'month' && view !== 'agenda') return '';
+  const months = Array.from({ length: 12 }, (_, month) => {
+    const start = new Date(date.getFullYear(), month, 1);
+    return periodTitle(view, { start, end: start }, translator);
+  });
+  return months.reduce((longest, title) => (title.length > longest.length ? title : longest));
+}
+
+/**
  * The name over the days of the week that holds `date`, with weeks starting on `weekStartDay`: its number, and the
  * month it begins in. The time axis's first week may begin before the axis does.
  */

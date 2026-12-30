@@ -146,6 +146,7 @@ import {
   dayOpensAt,
   isoDate,
   loadWindow,
+  longestTitle,
   midnightNear,
   opensAt,
   periodTitle,
@@ -1978,6 +1979,7 @@ export class OsTimeline extends HTMLElement {
       title: anchor
         ? periodTitle(this.#view, visibleRange(this.#view, anchor, this.#weekStart()), this.#plugins.translator)
         : '',
+      longestTitle: anchor ? longestTitle(this.#view, anchor, this.#plugins.translator) : '',
       groupBy: this.#groupBy,
       groupings: [
         { value: 'tree', label: this.#t('ui.group.tree') },

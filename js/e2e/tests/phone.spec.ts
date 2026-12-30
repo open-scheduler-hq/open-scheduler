@@ -257,6 +257,42 @@ test.describe('a phone-sized page', () => {
     await expect.poll(async () => (await box(toolbar)).height).toBeLessThanOrEqual(52);
   });
 
+  test('the toolbar is as high for every month, whatever the text’s size, and one row where they all fit', async ({
+    page,
+  }) => {
+    await open(page, THIS_WEEK);
+    await more(page).click();
+    await control(page, 'view').selectOption('month');
+    const period = page.locator('os-timeline .os-period');
+    const heights: Record<string, number[]> = {};
+    for (let month = 0; month < 12; month += 1) {
+      const shown = (await period.textContent()) ?? '';
+      expect(shown).toMatch(/^[A-Z][a-z]+ \d{4}$/);
+      const now = await page.locator('os-timeline').evaluate((element) => {
+        const bar = element.shadowRoot?.querySelector('.os-toolbar') as HTMLElement;
+        const { style } = element as HTMLElement;
+        const before = style.cssText;
+        const found: [string, number][] = [];
+        for (const font of ['system-ui', 'Verdana, "DejaVu Sans"']) {
+          for (const width of [320, 360, 390]) {
+            for (const text of [14, 15.5, 17.5, 19, 20, 24]) {
+              style.cssText = `${before}; font: ${text}px ${font}; width: ${width}px`;
+              found.push([`${text} at ${width}, ${font}`, bar.offsetHeight]);
+            }
+          }
+        }
+        style.cssText = before;
+        return found;
+      });
+      for (const [at, height] of now) heights[at] = [...(heights[at] ?? []), height];
+      await control(page, 'forward').click();
+      await expect(period).not.toHaveText(shown);
+    }
+    for (const [at, all] of Object.entries(heights)) expect(new Set(all).size, `${at}: ${all}`).toBe(1);
+    const [usual] = heights['14 at 390, system-ui'] ?? [];
+    expect(heights['15.5 at 390, system-ui']?.[0]).toBe(usual);
+  });
+
   test('done-when 17: the name column is 120 px, and bars are at least 32 px high', async ({ page }) => {
     await open(page, THIS_WEEK);
     await expect

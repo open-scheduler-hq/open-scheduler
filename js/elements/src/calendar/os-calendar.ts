@@ -83,7 +83,7 @@ import { type FilterChoices, FilterPanel } from '../filter-panel';
 import { drawnDraft } from '../form/open';
 import { NARROW_PX } from '../narrow';
 import { dayAsked, type HeaderSource } from '../options';
-import { covers, isoDate, loadWindow, periodTitle, type Range, step, visibleRange } from '../range';
+import { covers, isoDate, loadWindow, longestTitle, periodTitle, type Range, step, visibleRange } from '../range';
 import { ResourcePicker } from '../resource-picker';
 import { skipScrollMeasure } from '../scroll-measure';
 import { allowedOf, dialogTexts, isHandover } from '../status';
@@ -1100,6 +1100,7 @@ export class OsCalendar extends HTMLElement {
       title: date
         ? periodTitle(this.#view, visibleRange(this.#view, date, this.#weekStart()), this.#plugins.translator)
         : '',
+      longestTitle: date ? longestTitle(this.#view, date, this.#plugins.translator) : '',
       filterCount: filterParts(this.#filter),
       resourceCount: this.#picked.length,
     });
