@@ -2573,6 +2573,7 @@
   "app.equipment.change.page": "Alles zu dieser Buchung",
   "app.equipment.all.hint": "Ziehen Sie zum Buchen eine Zeit auf. Zeile voll? Wählen Sie den Namen, dann „Buchen“.",
   "app.equipment.all.none": "Es gibt noch keine Gegenstände.",
+  "app.equipment.all.gone": "Was passt, wird nicht mehr angeboten und ist an den angezeigten Tagen nicht gebucht.",
   "app.equipment.all.feed": "Kalender-Apps können die Buchungen aller Gegenstände über eine private Adresse anzeigen, auch die später hinzugefügter Gegenstände. Ohne Details erscheint jede Buchung als „Belegt“.",
   "app.equipment.all.feedTooMany": "Ein Feed kann höchstens {max, number} Gegenstände haben, angezeigt werden {count, number}. Grenzen Sie sie weiter ein, oder setzen Sie die Filter zurück, um alle Gegenstände zu abonnieren.",
   "app.equipment.all.feedShown": "Kalender-Apps können die Buchungen der gerade angezeigten Gegenstände über eine private Adresse anzeigen. Ohne Details erscheint jede Buchung als „Belegt“.",

@@ -192,12 +192,13 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Pla
 
   const narrowed = [category?.name, name].filter(Boolean).join(' · ');
   const narrows = narrowed !== '';
+  const allGone = found.every(({ id }) => notes.has(id));
   const names = useMemo(() => {
     const capacities = new Map(items.map((item) => [item.id, item.capacity]));
     const named = itemNames(t, capacities, data.maintenanceType, notes);
-    // What matches may all be retired, with no booking then: the server has no row for it, and the timeline says so.
-    return narrows ? { ...named, empty: t('app.equipment.find.none') } : named;
-  }, [t, items, data, notes, narrows]);
+    // What matches may all be retired, with no booking then: it has no row, and the timeline says why.
+    return narrows ? { ...named, empty: t(`app.equipment.${allGone ? 'all.gone' : 'find.none'}`) } : named;
+  }, [t, items, data, notes, narrows, allGone]);
   const feed: PlanFeed = narrowed
     ? {
         name: narrowed,

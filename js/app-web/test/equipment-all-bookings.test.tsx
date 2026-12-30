@@ -5,7 +5,7 @@
  * what is shown.
  */
 import type { BookingContext, DialogOptions, Registry, ResourceContext, Schemas } from '@open-scheduler/core';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forbiddenIn } from '../src/products/equipment/admin-words';
 import { bookingChanged } from '../src/reads/booking-changed';
@@ -257,7 +257,7 @@ describe('the rows', () => {
     expect(view.location()).toBe(`${PAGE}?view=week&date=2027-03-22`);
   });
 
-  it('are none too where all that matches is retired and not booked then: the timeline says the same', async () => {
+  it('are none too where all that matches is retired and not booked then: the timeline says why', async () => {
     /** What the timeline says in the rows' place, in the person's language: the text added last counts. */
     const empty = (locale = 'en') =>
       registryShown()
@@ -268,7 +268,7 @@ describe('the rows', () => {
     const view = renderApp(`${PAGE}?q=old`, world());
     await timeline();
     expect(seen.props.resources).toEqual(['r-old']); // the server may know of a booking of it
-    expect(empty()).toBe('No item matches.');
+    expect(empty()).toBe('What matches is no longer offered, and none of it is booked in the days shown.');
     const registry = registryShown();
     fireEvent.change(search(), { target: { value: 'old m' } });
     await waitFor(() => expect(view.location()).toBe(`${PAGE}?q=old+m`));
@@ -280,6 +280,10 @@ describe('the rows', () => {
     renderApp(`${PAGE}?category=rt-loan`, world({ language: 'de' }));
     await timeline();
     expect(empty('de')).toBe('Kein Gegenstand passt.');
+    cleanup();
+    renderApp(`${PAGE}?q=old`, world({ language: 'de' }));
+    await timeline();
+    expect(empty('de')).toBe('Was passt, wird nicht mehr angeboten und ist an den angezeigten Tagen nicht gebucht.');
   });
 
   it('leave out a category that isn’t there any more, as if none was picked', async () => {
