@@ -37,7 +37,7 @@ RUN --mount=type=cache,id=open-scheduler-pnpm,target=/root/.local/share/pnpm/sto
  && test -f /src/python/open-scheduler-app/src/open_scheduler_app/web_dist/THIRD_PARTY_NOTICES.md
 
 # --- the packages, installed under /install: the locked requirements of the extras asked for, and the four wheels ---
-FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS build
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS build
 SHELL ["/bin/bash", "-e", "-u", "-o", "pipefail", "-c"]
 # hadolint ignore=DL3008
 RUN apt-get update \
@@ -65,7 +65,7 @@ RUN set --; \
     find /install -name '*.so' -exec strip --strip-unneeded {} +
 
 # --- the app -----------------------------------------------------------------------------------------------------
-FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Open Scheduler" \
