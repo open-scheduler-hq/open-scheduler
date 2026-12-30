@@ -119,6 +119,8 @@ differently there too: see the end of Changed, and Fixed.
   host that takes visitors answers the new hooks.
 - **For plugins: `session.nodes.hold(workspace_ids)`** holds trees at the start of a write that changes them later. And
   a job's kind may change its payload without changing what is stored for its next attempt.
+- **Library: many rows at once.** `create_many` and `update_many` for resources, and `create_many` and `move_many` for a
+  tree's nodes, write many rows with a few queries.
 
 ### Changed
 
@@ -291,6 +293,9 @@ differently there too: see the end of Changed, and Fixed.
   installed they loaded all of it first, which took one to two seconds. For developers: `import open_scheduler_app`
   loads its parts when they're asked for, and `CliCommands.add` takes `load`, a function that imports what a command
   needs, called right before it runs, while Ctrl+C still ends the process at once.
+- **Importing people is about seven times as fast**, and moving many items to other places takes a second instead of
+  minutes. While a file of new people is imported, leave requests go through. Moving many rows of a tree in one import
+  makes one event per row that moved.
 
 ### Fixed
 
@@ -603,6 +608,12 @@ differently there too: see the end of Changed, and Fixed.
   no longer offered. They jumped back to the top.
 - **A stop ends the server with anyio 4.17 or newer too**, which a new installation with pip brings, when a request
   waits for good. A second Ctrl+C no longer waits up to half a minute when requests have all the threads.
+- **Changes at the same moment** no longer fail: moving a series while somebody deletes its category, "Delete my data"
+  while staff cancels another booking of the same visitor, and swapping a person in Resource planning beside a change of
+  what a quota counts.
+- **An email that has to be sent again keeps its `Message-ID`**, so mail programs can tell it's the same one.
+- **A command called in a process that took a stop earlier** no longer ends that whole process, and a request cancelled
+  by something other than a stop is logged with its traceback again.
 
 ## [0.1.1] - 2026-12-24
 
