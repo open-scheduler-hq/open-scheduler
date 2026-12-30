@@ -582,10 +582,15 @@ differently there too: see the end of Changed, and Fixed.
   only while something is booked in it.
 - **A message that something couldn't be loaded goes once it could be**, and a change refused twice is said twice.
 - **A booking link's dialog says why nobody can book through it**, as the list in Settings does.
-- **A quota's balances add up**: "Used" no longer includes what is only requested, which stands beside it, under
-  Advanced and in `<os-balances>`. The API's `used` still holds both.
-- **A stop ends the server with anyio 4.17 or newer too**, which a new installation with pip brings, when a request waits
-  for good. A second Ctrl+C no longer waits up to half a minute when requests have all the threads.
+- **A quota's balances add up**: "Used" no longer includes what is only requested, which stands beside it: under
+  Advanced, in `<os-balances>`, in the CSV file, and for a screen reader on My leave. The API's `used` still holds both,
+  and so does the CSV's with `headers=keys`.
+- Escape on a booking that was opened together with its item by the address leads to the item's dialog. On a slow line
+  the keyboard was left on the page behind it. A dialog opened with a double click closes at the first Escape.
+- **Going to other days and back while they load** keeps what is shown, in the timeline, the calendar and the list: the
+  slow answer took its place, or its failure was told.
+- **A stop ends the server with anyio 4.17 or newer too**, which a new installation with pip brings, when a request
+  waits for good. A second Ctrl+C no longer waits up to half a minute when requests have all the threads.
 
 ## [0.1.1] - 2026-12-24
 
