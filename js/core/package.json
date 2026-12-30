@@ -54,7 +54,7 @@
     }
   },
   "devDependencies": {
-    "@bryntum/scheduler-community": "8.0.3",
+    "@bryntum/scheduler-community": "8.0.4",
     "@types/node": "^24.19.4",
     "openapi-typescript": "^7.13.0",
     "typescript": "~5.9.3",

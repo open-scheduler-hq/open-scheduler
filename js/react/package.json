@@ -60,10 +60,10 @@
     }
   },
   "devDependencies": {
-    "@bryntum/calendar-community": "8.0.3",
-    "@bryntum/core-community": "8.0.3",
-    "@bryntum/grid-community": "8.0.3",
-    "@bryntum/scheduler-community": "8.0.3",
+    "@bryntum/calendar-community": "8.0.4",
+    "@bryntum/core-community": "8.0.4",
+    "@bryntum/grid-community": "8.0.4",
+    "@bryntum/scheduler-community": "8.0.4",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
