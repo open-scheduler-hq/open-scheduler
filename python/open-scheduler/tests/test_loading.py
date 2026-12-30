@@ -27,6 +27,7 @@ finally:
     print("loaded:", *sorted(loaded), file=sys.stderr)
 """
     env = {name: value for name, value in os.environ.items() if not name.startswith("OPEN_SCHEDULER_")}
+    env["PYTHON_COLORS"] = "0"  # Python 3.14 and newer color a usage error, in CI too (FORCE_COLOR)
     done = subprocess.run(
         [sys.executable, "-c", script, *command.split()],
         env=env,

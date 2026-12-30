@@ -1,6 +1,7 @@
 """What `open-scheduler` and the package itself load, and when, each in a process of its own: a command that says its
 help or its version must not wait for the whole app, about a second on a quiet machine."""
 
+import os
 import pkgutil
 import subprocess
 import sys
@@ -39,8 +40,9 @@ finally:
 
 
 def python(script: str, *args: str) -> tuple[int, str, str]:
+    env = os.environ | {"PYTHON_COLORS": "0"}  # Python 3.14 and newer color a usage error, in CI too (FORCE_COLOR)
     done = subprocess.run(
-        [sys.executable, "-c", script, *args], capture_output=True, text=True, timeout=120, check=False
+        [sys.executable, "-c", script, *args], env=env, capture_output=True, text=True, timeout=120, check=False
     )
     return done.returncode, done.stdout, done.stderr
 
