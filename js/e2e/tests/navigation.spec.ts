@@ -933,6 +933,7 @@ test('the month and the week that begin on screen are named where they begin', a
   await expect(names.filter({ hasText: /^January 2027$/ })).toBeInViewport({ ratio: 1 });
   await control(page, 'view').selectOption('week');
   await expect(names.filter({ hasText: /^Week 52 · Dec 2026$/ })).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(600); // the view is where it goes: a scroll on its way there is taken back
   await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
     node.scrollLeft += 200; // the next week begins on Sunday
   });
