@@ -81,7 +81,7 @@ export type TimelineProps = CommonProps &
     utilization?: Flag | 'percent' | 'left' | 'none';
     /** The resources whose rows show: an array of ids, or comma-separated; none means all. */
     resources?: string | readonly string[];
-    /** Those whose rows show only while something is booked in them in the days read: ids, or comma-separated. */
+    /** Those whose rows show only while something is booked in them in the days shown: ids, or comma-separated. */
     resourcesIfBooked?: string | readonly string[];
     /** Whether a resource's name can be pressed, which calls `onOpenResource`. */
     openResources?: Flag;

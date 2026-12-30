@@ -42,7 +42,7 @@ export interface TimelineOptions {
   viewGiven: boolean;
   /** The resources whose rows show, in the attribute's order without repeats; none: all of the workspace's. */
   resources: string[];
-  /** The resources whose rows show only while something is booked in them in the days read; none unless named. */
+  /** The resources whose rows show only while something is booked in them in the days shown; none unless named. */
   resourcesIfBooked: string[];
   /** Whether a resource's name is one to press, which tells the page (`os-open-resource`): off unless present. */
   openResources: boolean;

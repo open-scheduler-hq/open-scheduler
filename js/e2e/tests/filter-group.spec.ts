@@ -290,21 +290,43 @@ test('a row the page wants only while something is booked in it comes and goes w
   await expect(treeRows(page)).toHaveText(['Erlangen', 'Laptops']);
   await ifBooked([second]);
 
-  // Booked elsewhere, its row is there, also beside the week, in the days read with it.
+  // Booked in the week after, it has its row there, and not in this week, though its days are read with this one's.
+  const changed = page.evaluate(
+    () => new Promise<void>((resolve) => document.addEventListener('os-live-change', () => resolve(), { once: true })),
+  );
   const scan = await create(page, {
     workspace: 'Lab equipment',
     type: 'Booking',
     resource: 'Microscope 2',
-    start: '2027-07-13T08:00:00Z', // Tuesday of the week after
-    end: '2027-07-13T10:00:00Z',
+    start: '2027-07-16T08:00:00Z', // Friday of the week after: this week's screen goes on to its Wednesday
+    end: '2027-07-16T10:00:00Z',
     description: 'Before it goes',
   });
-  await expect(treeRows(page)).toHaveText(lab, { timeout: SOON });
-  // Two weeks before, nothing is booked in it.
+  await changed;
   const show = (date: string) =>
     page.locator('os-timeline').evaluate((element, day) => element.setAttribute('date', day), date);
+  const without = ['Erlangen', 'Lab A', 'Microscope 1', 'Laptops'];
+  await page.waitForTimeout(400); // a row that came would be there
+  await expect(treeRows(page)).toHaveText(without);
+  // The same on every way to a week: from beside it, from far away, by scrolling there, and opened anew.
+  await show('2027-07-12');
+  await expect(treeRows(page)).toHaveText(lab);
+  await show('2027-07-05');
+  await expect(treeRows(page)).toHaveText(without);
   await show('2027-06-21');
-  await expect(treeRows(page)).toHaveText(['Erlangen', 'Lab A', 'Microscope 1', 'Laptops']);
+  await expect(treeRows(page)).toHaveText(without);
+  await show('2027-07-05');
+  await expect(treeRows(page)).toHaveText(without);
+  const days = await box(page.locator('os-timeline .b-grid-body-container'));
+  await page.mouse.move(days.x + days.width / 2, days.y + 30);
+  await expect(async () => {
+    await page.mouse.wheel(300, 0);
+    await expect(treeRows(page)).toHaveText(lab, { timeout: 700 });
+  }).toPass();
+  await page.goto('/?locale=en&view=week&date=2027-07-05'); // still signed in
+  await expect(treeRows(page)).toHaveText(lab); // the page wants them all again
+  await ifBooked([second]);
+  await expect(treeRows(page)).toHaveText(without);
   await show('2027-07-12');
   await expect(await bar(page, scan, 'Microscope 2')).toBeVisible();
 

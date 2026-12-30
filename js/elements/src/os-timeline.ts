@@ -597,8 +597,7 @@ export class OsTimeline extends HTMLElement {
         return view.#options;
       },
       get visible() {
-        const [visible, anchor] = [view.#visible, view.#anchor()];
-        return visible && anchor && withPeriod(visible, visibleRange(view.#view, anchor, view.#weekStart()));
+        return view.#shownDays();
       },
       toast: (message, kind) => this.#messages.toast(message, kind),
       dialog: (options) => this.dialog(options),
@@ -1376,6 +1375,8 @@ export class OsTimeline extends HTMLElement {
     if (!options || !visible) return false;
     if (kind === 'range' && covers(this.#loaded, visible) && this.#letGo(visible)) {
       this.#syncUtilization(); // reads only if its step or week start changed
+      // Other days, without a read: other rows of those that show only while something is booked in them.
+      if (this.#options?.resourcesIfBooked.length) this.#applyFilter(true);
       this.#messages.back();
       return true;
     }
@@ -1525,6 +1526,12 @@ export class OsTimeline extends HTMLElement {
     if (this.#view === 'year') return visible.start;
     const half = (this.#view === 'day' ? HOUR_MS : DAY_MS) / 2;
     return new Date(Math.min(visible.start.getTime() + half, visible.end.getTime()));
+  }
+
+  /** The view's whole period, with what is on screen beyond it. */
+  #shownDays(): Range | undefined {
+    const [visible, anchor] = [this.#visible, this.#anchor()];
+    return visible && anchor && withPeriod(visible, visibleRange(this.#view, anchor, this.#weekStart()));
   }
 
   /** The scale of `view`, with the days of a week and a month as wide as the page wants them (`--os-day-width`). */
@@ -2186,6 +2193,7 @@ export class OsTimeline extends HTMLElement {
     const rows = scheduler.resourceStore;
     const limit = new Set(this.#options?.resources);
     const ifBooked = new Set(this.#options?.resourcesIfBooked);
+    const booked = ifBooked.size > 0 ? this.#bookedNow(scheduler) : new Set<string>();
     this.#keepPlace(scheduler, !this.#rowsAsked);
     if (filter.rowsActive || limit.size > 0 || ifBooked.size > 0) {
       // A group row shows while a row inside it does; it never matches by itself.
@@ -2194,7 +2202,7 @@ export class OsTimeline extends HTMLElement {
         const resourceId = String(record.get('resourceId') ?? record.id);
         if (limit.size > 0 && !limit.has(resourceId)) return false;
         const held = bookings.byResource.get(resourceId) ?? [];
-        if (ifBooked.has(resourceId) && held.length === 0) return false;
+        if (ifBooked.has(resourceId) && !booked.has(resourceId)) return false;
         return filter.rowShown(
           { name: String(record.get('name') ?? ''), fields: record.get('fields') ?? {}, bookable: true },
           held,
@@ -2289,6 +2297,22 @@ export class OsTimeline extends HTMLElement {
         .expandTo(hidden, false)
         .catch((error: unknown) => console.error(error));
     }
+  }
+
+  /**
+   * The resources with a bar in the days shown. Those read around them don't count: how far they reach depends on the
+   * way the reader came.
+   */
+  #bookedNow(scheduler: Scheduler): Set<string> {
+    const days = this.#shownDays();
+    const booked = new Set<string>();
+    for (const { eventId, resourceId } of scheduler.assignmentStore.allRecords as AssignmentModel[]) {
+      const bar = scheduler.eventStore.getById(eventId) as EventModel | undefined;
+      const [start, end] = [bar?.startDate, bar?.endDate];
+      if (!(start instanceof Date) || !(end instanceof Date)) continue;
+      if (!days || (start < days.end && end > days.start)) booked.add(String(resourceId));
+    }
+    return booked;
   }
 
   /** What the filter reads of every bar, by bar and by the resources it's on. */

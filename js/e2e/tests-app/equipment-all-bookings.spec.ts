@@ -72,11 +72,11 @@ for (const run of RUNS) {
       await expect(page.getByRole('heading', { level: 1, name: t('products.equipment.page.all') })).toBeVisible();
 
       // Every item under its site and group, on today, by the day; a week and a month too. The one retired yesterday has
-      // a row while it is booked around the period, and none in a year without a booking of it.
+      // a row on the day it is booked, and none today, though tomorrow is read with it, nor in a year.
       await page.goto(`/o/${organization}/equipment/all?date=${addDays(day, 365)}`);
       await expect(treeRows(page)).toHaveText(everything);
       await page.goto(`/o/${organization}/equipment/all`);
-      await expect(treeRows(page)).toHaveText([...everything, retired]);
+      await expect(treeRows(page)).toHaveText(everything);
       await expect(button('app.equipment.plan.day')).toHaveAttribute('aria-pressed', 'true');
       await fits(page);
       for (const view of ['week', 'month', 'day']) {
@@ -168,7 +168,7 @@ for (const run of RUNS) {
       // The retired item matches, but has no row in a year without a booking of it.
       await page.goto(`/o/${organization}/equipment/all?date=${addDays(day, 365)}&q=${RETIRED}`);
       const said = page.locator('os-timeline .os-empty [role="status"]');
-      await expect(said).toHaveText(t('app.equipment.find.none'));
+      await expect(said).toHaveText(t('app.equipment.all.gone'));
       await search.fill('');
       await expect(treeRows(page)).toHaveText(everything);
       await expect(said).toHaveText('');

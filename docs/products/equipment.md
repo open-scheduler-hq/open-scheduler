@@ -132,10 +132,10 @@ the item's name, then "Book". "Category" and "Search" narrow the rows. On a phon
 
 An item you retired, or whose category you archived, takes no new bookings, nor one dragged there from another row. It
 has a row only while something is booked in it, and says "No longer offered" or "Category archived" there. What counts
-is the period shown and the days read around it: two on each side of a day, a week on each side of a week, a month on
-each side of a month. An item with a last day to come has its row as any other until then. To sort out what is still
-booked in such an item, drag it to another item's row, make it shorter, or open it. You can drag it to another time too,
-but nothing that is booked ends later than it did once that is past the item's last day.
+is the period shown, the whole day, week or month, and any day on screen beside it. An item with a last day to come has
+its row as any other until then. To sort out what is still booked in such an item, drag it to another item's row, make
+it shorter, or open it. You can drag it to another time too, but nothing that is booked ends later than it did once that
+is past the item's last day.
 
 A **meeting room** is booked on Rooms: pick the room and draw a time on its day or week, or press "Book" and give the
 times. "Book" starts with the first hour the room is free, as an item's details do for their item. "Timeline" beside
