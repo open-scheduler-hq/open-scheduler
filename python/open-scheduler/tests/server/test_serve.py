@@ -333,6 +333,28 @@ def test_a_request_cancelled_by_anything_but_a_stop_is_logged(minimal: dict[str,
     assert log.filter(log.makeRecord(log.name, logging.ERROR, __file__, 1, "Exception in ASGI application", (), error))
 
 
+def test_a_host_that_awaits_the_server_keeps_its_loop(minimal: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The loop is stopped a moment after the server's end for a process that ends then. A host's own goes on."""
+    monkeypatch.setattr("open_scheduler.server.serve._CUT_OFF_S", 0.05)
+    app = engine(minimal)
+    log = logging.getLogger("uvicorn.error")
+
+    async def host() -> str:
+        server = uvicorn_server(settings_of(minimal, PORT=str(free_port())), app, server_state(app).scheduler)
+        serving = asyncio.create_task(server.serve())
+        while not server.started:
+            assert not serving.done()
+            await asyncio.sleep(0.01)
+        server.should_exit = True
+        await serving
+        await asyncio.sleep(0.2)
+        return "went on"
+
+    before = list(log.filters)
+    assert asyncio.run(host()) == "went on"
+    assert log.filters == before  # nor does the server leave its filter there, which `run` takes away
+
+
 def test_a_connection_a_proxy_keeps_is_still_there_after_a_pause(
     minimal: dict[str, str], engines: list[Engine]
 ) -> None:

@@ -165,6 +165,7 @@ def uvicorn_server(
     from uvicorn.lifespan.on import LifespanOn
 
     class Server(uvicorn.Server):
+        own_loop = False  # whether `run` made the loop, for a process that ends with it: a host's own goes on
         gave_up = False  # whether the loop was stopped with something left in it
 
         def run(self, sockets: list[socket.socket] | None = None) -> None:
@@ -177,6 +178,7 @@ def uvicorn_server(
                 self.handle_exit(signum, frame)
 
             before = {signum: signal.signal(signum, stop) for signum in (signal.SIGTERM, signal.SIGINT)}
+            self.own_loop = True
             try:
                 super().run(sockets)
             except RuntimeError:  # asyncio's, for a loop that is stopped
@@ -204,7 +206,8 @@ def uvicorn_server(
                 connection.transport.abort()
 
         async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
-            logging.getLogger("uvicorn.error").addFilter(_NOT_CUT_OFF)
+            if self.own_loop:  # `run` takes it away again
+                logging.getLogger("uvicorn.error").addFilter(_NOT_CUT_OFF)
             scheduler.hub.close()  # the streams end now, before uvicorn waits for connections to close
             hanging_up = asyncio.create_task(self.hang_up())
             await super().shutdown(sockets)
@@ -215,7 +218,8 @@ def uvicorn_server(
                     _log.warning("stopped without waiting: %d %s cut off", left, "request" if left == 1 else "requests")
                 scheduler.stop_worker(0)  # nor for its jobs, which the log names
                 await self.lifespan.shutdown()
-            asyncio.get_running_loop().call_later(_CUT_OFF_S, self.give_up)
+            if self.own_loop:
+                asyncio.get_running_loop().call_later(_CUT_OFF_S, self.give_up)
 
     return Server(
         uvicorn.Config(
