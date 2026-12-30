@@ -472,6 +472,10 @@ export class OsTimeline extends HTMLElement {
   #warnedGroup: string | undefined;
   /** The filter waits while a drag or resize holds a bar or an edit is open, so the row dropped on stays till then. */
   #refilterPending = false;
+  /** Other rows were asked for (a search, a grouping), and aren't drawn yet: they start with the first one. */
+  #rowsAsked = false;
+  /** The ids of the rows the filter shows; undefined without one. */
+  #rowsShown: string | undefined;
   #refilterQueued = false;
   /** `os-view-change`: its debounce, and the view the page last heard of (none before the first load). */
   #viewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -665,8 +669,10 @@ export class OsTimeline extends HTMLElement {
   }
 
   set filter(value: unknown) {
+    const before = JSON.stringify(this.#filter);
     this.#filter = cleanFilter(value);
     this.#panel.sync(this.#filter);
+    if (JSON.stringify(this.#filter) !== before) this.#rowsAsked = true; // not a page that only draws again
     this.#applyFilter();
     this.#renderControls();
   }
@@ -916,6 +922,7 @@ export class OsTimeline extends HTMLElement {
       }
     }
     if (options.viewGiven) this.#picked.view = true;
+    if (before && `${before.resources}` !== `${options.resources}`) this.#rowsAsked = true; // the page's own search
     const limits = ({ resources, resourcesIfBooked }: TimelineOptions) => `${resources};${resourcesIfBooked}`;
     if (before && limits(before) !== limits(options)) this.#applyFilter();
     if (before && before.openResources !== options.openResources) this.#repaintBars(); // the names with them
@@ -1425,7 +1432,10 @@ export class OsTimeline extends HTMLElement {
         this.#groupBy === asked ? data.resources : (controller.rows(this.#groupBy, this.#noValue) ?? data.resources);
       this.#ranges = data.ranges;
       this.#applyActions(scheduler, data.actions);
+      if (this.#loaded === undefined) this.#rowsAsked = true; // the first read, or another workspace's
+      this.#keepPlace(scheduler, !this.#rowsAsked);
       await (scheduler.project as ProjectModelCommunity).loadInlineData(this.#storeData(data, scheduler, resources));
+      this.#keepPlace(scheduler, false);
       this.#loaded = window;
       this.#plugins.syncTranslator(this.#plugins.translator.locale);
       this.#snapToFinest();
@@ -2033,6 +2043,7 @@ export class OsTimeline extends HTMLElement {
     const scheduler = this.#scheduler;
     const rows = controller?.rows(groupBy, this.#noValue);
     if (scheduler && rows) {
+      this.#rowsAsked = true;
       // Bars stay: the resource rows keep their resource ids (docs/bryntum.md).
       await scheduler.resourceStore.loadDataAsync(this.#keepCollapsed(scheduler, rows));
       this.#applyFilter();
@@ -2076,6 +2087,7 @@ export class OsTimeline extends HTMLElement {
 
   #userFilter(filter: Filter): void {
     this.#filter = filter;
+    this.#rowsAsked = true;
     this.#applyFilter();
     this.#renderControls();
     emit(this, 'os-filter-change', { filter: structuredClone(filter) as Filter });
@@ -2100,7 +2112,7 @@ export class OsTimeline extends HTMLElement {
     this.#refilterQueued = true;
     queueMicrotask(() => {
       this.#refilterQueued = false;
-      this.#applyFilter();
+      this.#applyFilter(true);
     });
   };
 
@@ -2109,8 +2121,10 @@ export class OsTimeline extends HTMLElement {
    * names, fields and the bars they hold. Bryntum keeps a group row while a row inside it shows (docs/bryntum.md). A bar
    * being drawn always shows; the form is open on it. The page's `resources` and `resources-if-booked` limit the rows
    * the same way, beside the reader's filter: they aren't counted on the button, and Clear leaves them.
+   *
+   * `sameRows`: the rows are the ones it was applied to before, so nothing is drawn again if it shows the same ones.
    */
-  #applyFilter(): void {
+  #applyFilter(sameRows = false): void {
     const scheduler = this.#scheduler;
     const read = this.#controller?.timeline;
     if (!scheduler || !read) return;
@@ -2134,30 +2148,56 @@ export class OsTimeline extends HTMLElement {
     const rows = scheduler.resourceStore;
     const limit = new Set(this.#options?.resources);
     const ifBooked = new Set(this.#options?.resourcesIfBooked);
+    this.#keepPlace(scheduler, !this.#rowsAsked);
     if (filter.rowsActive || limit.size > 0 || ifBooked.size > 0) {
-      rows.filter({
-        id: FILTER_ID,
-        // A group row shows while a row inside it does; it never matches by itself.
-        filterBy: (record: Model) => {
-          if (!isBookable(record)) return false;
-          const resourceId = String(record.get('resourceId') ?? record.id);
-          if (limit.size > 0 && !limit.has(resourceId)) return false;
-          const held = bookings.byResource.get(resourceId) ?? [];
-          if (ifBooked.has(resourceId) && held.length === 0) return false;
-          return filter.rowShown(
-            { name: String(record.get('name') ?? ''), fields: record.get('fields') ?? {}, bookable: true },
-            held,
-          );
+      // A group row shows while a row inside it does; it never matches by itself.
+      const shows = (record: Model) => {
+        if (!isBookable(record)) return false;
+        const resourceId = String(record.get('resourceId') ?? record.id);
+        if (limit.size > 0 && !limit.has(resourceId)) return false;
+        const held = bookings.byResource.get(resourceId) ?? [];
+        if (ifBooked.has(resourceId) && held.length === 0) return false;
+        return filter.rowShown(
+          { name: String(record.get('name') ?? ''), fields: record.get('fields') ?? {}, bookable: true },
+          held,
+        );
+      };
+      const shown: string[] = [];
+      rows.traverse(
+        (record: Model) => {
+          if (shows(record)) shown.push(String(record.id));
         },
-      });
+        undefined,
+        undefined,
+        { includeFilteredOutRecords: true },
+      );
+      const ids = shown.join();
+      if (!sameRows || this.#rowsAsked || ids !== this.#rowsShown) {
+        this.#rowsShown = ids;
+        rows.filter({ id: FILTER_ID, filterBy: shows });
+        // Bryntum stays where it is when the filter takes out one block of rows.
+        if (this.#rowsAsked) scheduler.scrollable.y = 0;
+      }
     } else if (rows.filters.getBy('id', FILTER_ID)) {
+      this.#rowsShown = undefined;
       rows.removeFilter(FILTER_ID);
     }
+    this.#keepPlace(scheduler, false);
+    this.#rowsAsked = false;
     if (filter.rowsActive) this.#openMatches(scheduler);
     else this.#openedFor = '';
     // A group's strip counts the members the filter shows: it changes without a read (§14).
     if (this.#utilizationAnswer) this.#repaintRanges();
     this.#sayEmpty();
+  }
+
+  /**
+   * Bryntum draws from the first row again after a read and after a filter. `keep`: not after the next, which nobody
+   * asked for: somebody's booking, a booking moved, other days.
+   */
+  #keepPlace(scheduler: Scheduler, keep: boolean): void {
+    // Its types have it only among the options.
+    (scheduler as unknown as { preserveScrollOnDatasetChange: boolean }).preserveScrollOnDatasetChange = keep;
   }
 
   /**

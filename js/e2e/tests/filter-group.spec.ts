@@ -315,6 +315,107 @@ test('a row the page wants only while something is booked in it comes and goes w
   await expect(treeRows(page)).toHaveText(lab);
 });
 
+/** How far the timeline's rows are scrolled down, in pixels. */
+const scrolledDown = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const { bryntum } = globalThis as unknown as { bryntum: { query(test: (widget: unknown) => boolean): unknown } };
+    const scheduler = bryntum.query((widget) => (widget as { isScheduler?: boolean }).isScheduler === true);
+    return Math.round((scheduler as { scrollable: { y: number } }).scrollable.y);
+  });
+
+for (const { whose, limit, monday, tuesday } of [
+  { whose: 'the page’s', limit: 'resources-if-booked', monday: '2027-08-02', tuesday: '2027-08-03' },
+  { whose: 'the reader’s own', limit: 'filter', monday: '2027-08-09', tuesday: '2027-08-10' },
+  { whose: 'a bars’', limit: 'bars', monday: '2027-08-16', tuesday: '2027-08-17' },
+  { whose: 'no', limit: undefined, monday: '2027-08-23', tuesday: '2027-08-24' },
+] as const) {
+  test(`with ${whose} filter the rows stay where they were scrolled to as bars come, move and go`, async ({ page }) => {
+    await open(page, `locale=en&view=week&date=${monday}`);
+    const four = ['Erlangen', 'Lab A', 'Microscope 1', 'Microscope 2'];
+    await expect(treeRows(page)).toHaveText([...four, 'Laptops']);
+    const laptops = await rowId(page, 'Laptops');
+    const timeline = page.locator('os-timeline');
+    const filter = (wanted: object) =>
+      timeline.evaluate((element, value) => void Object.assign(element, { filter: value }), wanted);
+    if (limit === 'filter') await filter({ text: 'scope' });
+    else if (limit === 'bars') await filter({ hideTentative: true });
+    else if (limit) await timeline.evaluate((element, id) => element.setAttribute('resources-if-booked', id), laptops);
+    await expect(treeRows(page)).toHaveText(limit && limit !== 'bars' ? four : [...four, 'Laptops']);
+    // Two rows and a bit of them.
+    const body = page.locator('os-timeline .b-grid-body-container');
+    const height = Math.round((await box(timeline)).height - (await box(body)).height + 130);
+    await timeline.evaluate((element, px) => {
+      (element as HTMLElement).style.cssText = `flex: none; min-height: 0; height: ${px}px`;
+    }, height);
+    await expect.poll(async () => (await box(body)).height).toBeLessThan(140);
+    const down = () => scrolledDown(page);
+    await page.mouse.move(700, (await box(body)).y + 60);
+    const settled = async () => {
+      await page.waitForTimeout(400);
+      return down();
+    };
+    // So far that the last microscope's row is whole.
+    await expect(async () => {
+      await page.mouse.wheel(0, 60);
+      expect(await settled()).toBeGreaterThan(100);
+    }).toPass();
+    const at = await settled();
+
+    // Somebody books, the reader moves it, and it is cancelled elsewhere.
+    const made = await create(page, {
+      workspace: 'Lab equipment',
+      type: 'Booking',
+      resource: 'Microscope 2',
+      start: `${tuesday}T08:00:00Z`,
+      end: `${tuesday}T13:00:00Z`,
+      description: 'Scrolled',
+    });
+    const itsBar = await bar(page, made, 'Microscope 2');
+    await expect(itsBar).toBeVisible({ timeout: SOON });
+    expect(await settled()).toBe(at);
+    const from = await center(itsBar);
+    const saved = nextWrite(page, 'PATCH');
+    await drag(page, from, { x: from.x + DAY, y: from.y });
+    expect((await saved).status()).toBe(200);
+    expect(await settled()).toBe(at);
+    const cancelled = await page.request.post(`/scheduler/v1/bookings/${made.id}/cancel`, { data: {} });
+    expect(cancelled.status(), await cancelled.text()).toBe(200);
+    await expect(itsBar).toHaveCount(0, { timeout: SOON });
+    expect(await settled()).toBe(at);
+
+    if (limit === 'resources-if-booked') {
+      // Another row comes with its first booking, and goes with it.
+      const first = await create(page, {
+        workspace: 'Lab equipment',
+        type: 'Booking',
+        resource: 'Laptops',
+        start: `${tuesday}T08:00:00Z`,
+        end: `${tuesday}T13:00:00Z`,
+        description: 'A row of its own',
+      });
+      await expect(treeRows(page)).toHaveText([...four, 'Laptops'], { timeout: SOON });
+      expect(await settled()).toBe(at);
+      expect((await page.request.post(`/scheduler/v1/bookings/${first.id}/cancel`, { data: {} })).status()).toBe(200);
+      await expect(treeRows(page)).toHaveText(four, { timeout: SOON });
+      expect(await settled()).toBe(at);
+    }
+
+    // Nor does a page that gives the same filter again, or a read: of it all, or of other days.
+    if (limit === 'filter') await filter({ text: 'scope' });
+    await timeline.evaluate((element) => (element as HTMLElement & { reload(): Promise<void> }).reload());
+    expect(await settled()).toBe(at);
+    const read = page.waitForResponse((response) => response.url().includes('/timeline?'));
+    await timeline.evaluate((element) => element.setAttribute('date', '2027-11-01'));
+    await read;
+    expect(await settled()).toBe(at);
+
+    // A search is the reader's, or the page's for them: it starts with the first row.
+    await filter({ text: 'micro' });
+    await expect.poll(down).toBe(0);
+    await expect(treeRows(page)).toHaveText(four);
+  });
+}
+
 test('done-when 9: grouping by department, with "No Department", collapsing on either grouping', async ({ page }) => {
   await open(page, THIS_WEEK);
   await showWorkspace(page, 'Projects', PROJECTS_ROWS);
