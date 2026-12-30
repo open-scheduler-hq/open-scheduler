@@ -86,6 +86,38 @@ except AttributeError as error:
     )
 
 
+def test_two_threads_that_ask_for_different_names_load_one_after_the_other() -> None:
+    """Two that load modules which need each other's wait for each other: Python 3.14 calls it a deadlock."""
+    script = """
+import importlib, threading
+import open_scheduler_app
+real, both, loading, together = importlib.import_module, threading.Barrier(2), [], threading.Event()
+def import_module(name, package=None):
+    if package != "open_scheduler_app":
+        return real(name, package)
+    loading.append(name)
+    if len(loading) == 2:
+        together.set()
+    together.wait(1)  # time for the other thread to come in
+    try:
+        return real(name, package)
+    finally:
+        loading.remove(name)
+importlib.import_module = import_module
+found = {}
+def ask(name):
+    both.wait()
+    found[name] = getattr(open_scheduler_app, name).__name__
+threads = [threading.Thread(target=ask, args=(name,)) for name in ("create_app", "AppHooks")]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+print(*sorted(found.values()), "together" if together.is_set() else "one by one")
+"""
+    assert python(script) == (0, "AppHooks create_app one by one\n", "")
+
+
 def test_each_module_of_the_app_can_be_the_first() -> None:
     """While the package loaded the whole app, that order alone kept several of them from asking for each other in a
     circle. In one process, which forgets the app in between: the libraries stay, so a module takes a moment."""
