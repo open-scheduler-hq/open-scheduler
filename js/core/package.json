@@ -42,7 +42,7 @@
     "postpack": "node ../pack-files.mjs --clean"
   },
   "dependencies": {
-    "intl-messageformat": "^12.2.1",
+    "intl-messageformat": "^13.0.0",
     "openapi-fetch": "^0.17.0"
   },
   "peerDependencies": {
