@@ -1895,18 +1895,39 @@ export class OsTimeline extends HTMLElement {
     this.#frame.classList.toggle('os-wrap-names', 2 * (this.#shortNames ? 1.2 * text : apart) + ROW_LINE <= row);
   }
 
-  /** Whether a name's second line fits over the words under it: as many lines of those as the column makes. */
+  /**
+   * Whether a name's second line fits over the words under it. In a short column those take two lines as well, but a
+   * name that needs its second comes first where the row can't hold all four: then the words keep to one.
+   */
   #wrapNoted(notes: readonly ResizeObserverEntry[]): void {
-    const found = notes.flatMap(({ target, contentRect }) => {
-      const [name, row] = [target.previousElementSibling, target.closest('.b-grid-row')];
-      if (!name || !row) {
-        this.#notes?.unobserve(target); // its row is gone
-        return [];
-      }
-      const lines = 2 * Number.parseFloat(getComputedStyle(name).lineHeight);
-      return [{ name, wraps: lines + contentRect.height + ROW_LINE <= row.clientHeight }];
+    const found = notes.flatMap(({ target: note, contentRect }) => {
+      const [name, row] = [note.previousElementSibling, note.closest('.b-grid-row')];
+      if (name && row) return [{ name, note, row, told: contentRect.height }];
+      this.#notes?.unobserve(note); // its row is gone
+      return [];
     });
-    for (const { name, wraps } of found) name.classList.toggle('os-wraps', wraps);
+    // First all as they are by themselves, then all are measured: the page is laid out once for that.
+    for (const { name, note } of found) {
+      name.classList.remove('os-wraps');
+      note.classList.remove('os-one-line');
+    }
+    const fits = found.map(({ name, note, row, told }) => {
+      const room = row.clientHeight - ROW_LINE - 2 * Number.parseFloat(getComputedStyle(name).lineHeight);
+      const [all, line] = [note.getBoundingClientRect().height, Number.parseFloat(getComputedStyle(note).lineHeight)];
+      const cut = all > room && line <= room && name.scrollWidth > name.clientWidth;
+      return { name, note, cut, wraps: cut || all <= room, moved: Math.abs((cut ? line : all) - told) > 0.5 };
+    });
+    for (const { name, note, cut, wraps, moved } of fits) {
+      name.classList.toggle('os-wraps', wraps);
+      note.classList.toggle('os-one-line', cut);
+      // Its new height is this very answer: told of it at once, the browser would report a loop to the page.
+      if (moved) this.#notes?.unobserve(note);
+    }
+    const again = fits.filter(({ moved }) => moved);
+    if (again.length === 0) return;
+    requestAnimationFrame(() => {
+      for (const { note } of again) if (note.isConnected) this.#notes?.observe(note);
+    });
   }
 
   /** A resource's name was pressed, or Enter on its cell: the page is told, the element itself does nothing. */

@@ -251,7 +251,8 @@
 }
 
 /* In a column that is short the words under a name take two lines as well, which the row has room for under one of the
-   name's. From the usual 16 px on they grow half as much as it, so that none of their words is broken for that. */
+   name's; where the name needs that room, they keep to one (`os-one-line`). From the usual 16 px on they grow half as
+   much as it, so that none of their words is broken for that. */
 .os-short-names .os-root .os-resource-note {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -261,6 +262,11 @@
   overflow-wrap: anywhere;
   font-size: min(0.8em, 6px + 0.43em);
   line-height: 1.2;
+}
+
+.os-short-names .os-root .os-resource-note.os-one-line {
+  display: block;
+  white-space: nowrap;
 }
 
 /* A resource's name that opens it (`open-resources`). */

@@ -795,11 +795,14 @@ const nameOf = (page: Page, name: string) =>
     }, name);
 
 /** A plugin says something under every name. */
-async function noted(page: Page): Promise<void> {
-  await page.evaluate(async (bundle) => {
-    const { defaultRegistry: registry } = await import(bundle);
-    registry.add('resourceNote', { id: 'ended', plugin: 'test', render: () => 'No longer offered' });
-  }, BUNDLE);
+async function noted(page: Page, words = 'No longer offered'): Promise<void> {
+  await page.evaluate(
+    async ([bundle, words]) => {
+      const { defaultRegistry: registry } = await import(bundle as string);
+      registry.add('resourceNote', { id: 'ended', plugin: 'test', render: () => words });
+    },
+    [BUNDLE, words],
+  );
   await expect(timeline(page, '.os-resource-note').first()).toBeVisible();
 }
 
@@ -859,10 +862,38 @@ test('with a plugin’s words under it a name keeps one line, unless the row hol
   await expect.poll(() => nameOf(page, room)).toMatchObject({ ...two, row: 80 });
   await dress(page, 'os-timeline', { '--os-row-height': '60px' });
   await expect.poll(() => nameOf(page, room)).toMatchObject(one);
-  // On a phone the words take two lines themselves.
+  // On a phone the words could take two lines themselves: the name, of three there, comes first.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => (await box(timeline(page, '.b-grid-sub-grid-locked'))).width).toBe(120);
-  await expect.poll(() => nameOf(page, room)).toMatchObject(one);
+  await expect.poll(async () => (await nameOf(page, room)).lines.length).toBe(2);
+  expect(await nameOf(page, room)).toMatchObject(one);
+});
+
+test('in a narrow column a long name takes its second line before the words under it do', async ({ page }) => {
+  const [long, short] = ['Messraum Nord', 'Ada'] as const;
+  await page.addInitScript(() => {
+    // Sizes that chase each other are told as an error of the window's.
+    const errors: string[] = [];
+    Object.assign(window, { errors });
+    window.addEventListener('error', (event) => errors.push(event.message));
+  });
+  await named(page, [long, short]);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await open(page, THIS_WEEK);
+  await noted(page, 'Nicht mehr angeboten');
+  await expect.poll(() => nameOf(page, long)).toMatchObject({ whole: true, inRow: true, under: true, row: 60 });
+  expect((await nameOf(page, long)).lines).toHaveLength(2);
+  const words = (name: string) =>
+    box(timeline(page, '.b-grid-row').filter({ hasText: name }).locator('.os-resource-note'));
+  // Under a name of one line there is room for both of theirs.
+  expect((await words(short)).height).toBeGreaterThan(1.8 * (await words(long)).height);
+  // So it stays when the column gets wide, and narrow again.
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await expect.poll(async () => (await nameOf(page, long)).lines.length).toBe(1);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect.poll(async () => (await nameOf(page, long)).lines.length).toBe(2);
+  expect(await nameOf(page, long)).toMatchObject({ whole: true, inRow: true, under: true });
+  expect(await page.evaluate(() => (window as unknown as { errors: string[] }).errors)).toEqual([]);
 });
 
 test('whatever the width and the text’s size, what a plugin says under a long name lies in the row', async ({
