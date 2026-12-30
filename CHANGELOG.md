@@ -599,6 +599,8 @@ differently there too: see the end of Changed, and Fixed.
   changed, and a link to a week's last day opens on that day at every width.
 - Ctrl and the wheel, or a pinch, zoom the page over a timeline as everywhere else.
 - "Make one under Groups" in a category's settings asks before it drops what you entered.
+- **A timeline's rows stay where they are scrolled to** when a booking changes, also with a filter or an item that is
+  no longer offered. They jumped back to the top.
 - **A stop ends the server with anyio 4.17 or newer too**, which a new installation with pip brings, when a request
   waits for good. A second Ctrl+C no longer waits up to half a minute when requests have all the threads.
 
