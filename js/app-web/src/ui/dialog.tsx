@@ -47,8 +47,9 @@ function Focus(props: { paper: RefObject<HTMLElement | null>; before: HTMLElemen
       // With a dialog left, what stands behind that one, where MUI hides it, isn't the way back: Escape isn't heard
       // there. So it is for two that the address opened, when the page behind both had the focus.
       const behind = under && !under.contains(opener) && opener?.closest('[aria-hidden="true"]');
-      if (opener?.isConnected && !behind) return opener.focus();
-      // One that closed with it has given the focus back already.
+      // One that is hidden by then (an action in a menu that closed) takes no focus.
+      if (opener?.isConnected && !behind) opener.focus();
+      // It took it, or one that closed with it has given the focus back already.
       if (document.activeElement && document.activeElement !== document.body) return;
       // What opened it can be gone (an entry of a menu), and an address opened by itself had no such thing: then the
       // dialog under it has the focus, where Escape is heard, or the page.

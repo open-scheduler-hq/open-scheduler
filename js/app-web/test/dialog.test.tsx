@@ -58,6 +58,26 @@ it('gives the focus back to what had it inside an element of its own, as a bar o
   }
 });
 
+it('gives the focus to the page’s heading when what opened it is hidden by then, and takes none', async () => {
+  const page = document.body.appendChild(document.createElement('main'));
+  page.innerHTML = '<h1 tabindex="-1">Behind</h1><button type="button">Hidden action</button>';
+  const opener = page.querySelector('button') as HTMLButtonElement;
+  try {
+    opener.focus();
+    const { unmount } = renderPart(
+      <Dialog title="Change it" onClose={vi.fn()}>
+        <Field name="note" label="Note" />
+      </Dialog>,
+    );
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Note')));
+    opener.focus = () => {}; // as a browser does with one that isn't shown
+    unmount();
+    expect(document.activeElement).toBe(page.querySelector('h1'));
+  } finally {
+    page.remove();
+  }
+});
+
 async function opened(children?: ReactNode) {
   renderPart(<Opens>{children}</Opens>);
   const opener = screen.getByRole('button', { name: 'Open' });

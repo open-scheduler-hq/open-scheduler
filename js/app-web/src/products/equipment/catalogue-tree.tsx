@@ -306,9 +306,15 @@ export function CatalogueTree(props: {
     ];
   };
 
-  const itemActions = (node: EquipmentNode) => [
+  /** An item's; so does its link, which opens one over the page. */
+  const itemActions = (node: EquipmentNode, close: () => void) => [
     node.resourceId !== null && (
-      <Button key="link" component={Link} {...props.link.link(targetKey({ kind: 'item', id: node.resourceId }))}>
+      <Button
+        key="link"
+        component={Link}
+        {...props.link.link(targetKey({ kind: 'item', id: node.resourceId }))}
+        onClick={close}
+      >
         {t('app.equipment.links.action')}
       </Button>
     ),
@@ -377,7 +383,7 @@ export function CatalogueTree(props: {
               )
             }
           >
-            {(close) => (group ? groupActions(node, close) : itemActions(node))}
+            {(close) => (group ? groupActions(node, close) : itemActions(node, close))}
           </RowMenu>
         </div>
         {refusal?.node === node.id && (

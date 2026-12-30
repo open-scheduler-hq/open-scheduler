@@ -348,8 +348,14 @@ describe('where it is opened', () => {
       return row;
     });
     fireEvent.click(within(laptop).getByRole('button', { name: 'Actions for Laptop' }));
-    fireEvent.click(await within(laptop).findByRole('link', { name: 'Booking link' }));
+    const link = await within(laptop).findByRole('link', { name: 'Booking link' });
+    link.focus();
+    fireEvent.click(link);
     expect(await dialog('Booking link: Laptop')).toBeTruthy();
+    // The link is hidden with the other actions by then: the way back is the button that shows them.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(within(laptop).getByRole('button', { name: 'Actions for Laptop' }));
     view.unmount();
     renderApp(OF_LOANS, world());
     const form = await dialog('Booking link: Loan items');
