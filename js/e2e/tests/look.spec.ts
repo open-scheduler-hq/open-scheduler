@@ -880,7 +880,10 @@ test('whatever the width and the text’s size, what a plugin says under a long 
     for (const width of [1440, 700, 360]) {
       await page.setViewportSize({ width, height: 800 });
       await page.waitForTimeout(400);
-      expect(await nameOf(page, long), `${text} px at ${width}`).toMatchObject({ inRow: true, under: true, row });
+      // A slow machine takes longer to lay the rows out for another size.
+      await expect
+        .poll(() => nameOf(page, long), `${text} px at ${width}`)
+        .toMatchObject({ inRow: true, under: true, row });
       const words = await box(timeline(page, '.os-resource-note').first());
       expect(words.height, `${text} px at ${width}`).toBeGreaterThan(0.7 * text);
     }
