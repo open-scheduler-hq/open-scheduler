@@ -36,7 +36,8 @@ async function opened(page: Page, { tag, path, query, names, entry }: (typeof VI
     for (const type of ['os-loaded', 'os-error']) document.addEventListener(type, () => told.push(type));
   });
   await openPage(page, path, `locale=en&${query}`, 'Alice', tag);
-  const entries = page.locator(`${tag} ${entry}`);
+  // Bryntum keeps the bars it let go of in the page, out of sight, with their texts.
+  const entries = page.locator(`${tag} ${entry}`).filter({ visible: true });
   await expect(entries.first()).toBeVisible();
   await page.waitForTimeout(600); // the view has settled
   /** What the view told of its reads since the last look. */
