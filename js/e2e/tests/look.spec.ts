@@ -880,7 +880,6 @@ test('whatever the width and the text’s size, what a plugin says under a long 
     for (const width of [1440, 700, 360]) {
       await page.setViewportSize({ width, height: 800 });
       await page.waitForTimeout(400);
-      // A slow machine takes longer to lay the rows out for another size.
       await expect
         .poll(() => nameOf(page, long), `${text} px at ${width}`)
         .toMatchObject({ inRow: true, under: true, row });
@@ -888,6 +887,26 @@ test('whatever the width and the text’s size, what a plugin says under a long 
       expect(words.height, `${text} px at ${width}`).toBeGreaterThan(0.7 * text);
     }
   }
+});
+
+test('rows hold a text that grows in the same moment as the element gets wide or narrow', async ({ page }) => {
+  await open(page, THIS_WEEK);
+  // As a page's own rule for a window's width does: both before the next frame.
+  const both = (width: string, text: string) =>
+    page.locator('os-timeline').evaluate(
+      (element, [width, text]) => {
+        element.style.width = width as string;
+        element.style.fontSize = text as string;
+      },
+      [width, text],
+    );
+  await both('360px', '16px');
+  await expect.poll(async () => (await box(timeline(page, '.b-grid-sub-grid-locked'))).width).toBe(120);
+  expect(await rowHeight(page)).toBe(60);
+  await both('', '32px');
+  await expect.poll(() => rowHeight(page)).toBe(120);
+  await both('360px', '16px');
+  await expect.poll(() => rowHeight(page)).toBe(60);
 });
 
 test('a text twice as large gets rows and a name column that hold it; at its usual size nothing moves', async ({

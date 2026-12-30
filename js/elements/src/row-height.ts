@@ -33,10 +33,18 @@ class Measured {
     this.#observer.observe(this.#measured);
   }
 
-  /** The length now, also for an element that is hidden still; `undefined` where it is none. */
+  /**
+   * The length now, for whoever applies it: `changed` doesn't tell it again. Also for an element that is hidden still;
+   * `undefined` where it is none.
+   */
   read(): number | undefined {
-    this.#pixels = whole(Number.parseFloat(getComputedStyle(this.#measured)[this.#side]));
+    this.#pixels = this.peek();
     return this.#pixels;
+  }
+
+  /** The length now, for whoever only looks: `changed` tells it still. */
+  peek(): number | undefined {
+    return whole(Number.parseFloat(getComputedStyle(this.#measured)[this.#side]));
   }
 
   disconnect(): void {

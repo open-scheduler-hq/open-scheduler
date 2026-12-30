@@ -1891,7 +1891,7 @@ export class OsTimeline extends HTMLElement {
     const { lineHeight } = getComputedStyle(this.#frame);
     const text = this.#textPixels();
     const apart = Math.min(Number.parseFloat(lineHeight) || 1.25 * text, Math.max(28, 1.75 * text));
-    const row = this.#pageRow?.read() ?? TIMELINE_ROW;
+    const row = this.#pageRow?.peek() ?? TIMELINE_ROW;
     this.#frame.classList.toggle('os-wrap-names', 2 * (this.#shortNames ? 1.2 * text : apart) + ROW_LINE <= row);
   }
 
@@ -2818,7 +2818,7 @@ export class OsTimeline extends HTMLElement {
    * never a larger part of the row than it has at 60 px.
    */
   #stripMargin(): { start: number; end: number } {
-    const row = this.#pageRow?.read() ?? TIMELINE_ROW;
+    const row = this.#pageRow?.peek() ?? TIMELINE_ROW;
     this.#stripPage = this.#textPixels();
     const most = Math.min(this.#stripPage / USUAL_TEXT, row / TIMELINE_ROW);
     this.#stripFits = Math.round(STRIP_HEIGHT * Math.max(1, most));
