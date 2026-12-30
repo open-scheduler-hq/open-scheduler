@@ -970,7 +970,10 @@ describe('a booking on Rooms', () => {
     const said = 'Gone room takes no bookings after Jun 30, 2026: it is no longer offered then.';
     await waitFor(() => expect(dialog.getByRole('status').textContent).toBe(said));
     fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
-    expect((await dialog.findByRole('alert')).textContent).toBe(said);
+    // Said there already, it isn't said twice: the focus goes to it.
+    await waitFor(() => expect(document.activeElement).toBe(dialog.getByText(said).closest('[role="status"]')));
+    expect(document.activeElement?.textContent).toBe(said);
+    expect(dialog.queryByRole('alert')).toBeNull();
     expect(api.requests.filter(({ method }) => method === 'PATCH')).toEqual([]);
     fireEvent.change(dialog.getByLabelText('To'), { target: { value: '10:30' } });
     await waitFor(() => expect(dialog.getByRole('status').textContent).not.toContain(said));
@@ -1213,7 +1216,10 @@ describe('booking a room', () => {
     expect(await dialog.findByText(said)).toBeTruthy();
     const before = bookings(api).length;
     fireEvent.click(dialog.getByRole('button', { name: 'Book' }));
-    expect((await dialog.findByRole('alert')).textContent).toBe(said);
+    // Said there already, it isn't said twice: the focus goes to it.
+    await waitFor(() => expect(document.activeElement).toBe(dialog.getByText(said).closest('[role="status"]')));
+    expect(document.activeElement?.textContent).toBe(said);
+    expect(dialog.queryByRole('alert')).toBeNull();
     expect(bookings(api)).toHaveLength(before); // neither checked nor sent
   });
 

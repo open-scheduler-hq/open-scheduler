@@ -44,7 +44,7 @@ import {
   type Problem,
   type SeriesWrite,
 } from '@open-scheduler/core';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { nextDay } from '../../admin/zoned';
 import type { ProductsClient } from '../../api/clients';
@@ -538,6 +538,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
     category && amountOk && timesOk ? bookingBody(category, item, firstSpan, amount, note, person?.id ?? null) : null;
   // Past the item's last day nothing is asked of the server, which would book it (not-offered.ts).
   const over = body && pastLastDay(item, repeats ? until : lastDayOf(firstSpan.end, data.zone), tag);
+  const said = useRef<HTMLDivElement>(null);
   const [round, setRound] = useState(0);
   const asked = over ? null : body && withoutNote(body);
   const seriesBody = body && repeats && rule !== null && !untilWrong ? { ...body, rule } : null;
@@ -588,7 +589,11 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
     if (wrong.length > 0) throw formProblem(wrong);
     if (forNeeded) throw formProblem([{ path: ['booked_for'], code: 'app.equipment.book.chooseFor' }]);
     if (!body) throw formProblem([{ path: ['amount'], code: 'app.equipment.book.amountNeeded' }]);
-    if (over) throw new ApiProblem(over);
+    if (over) {
+      // It says why already: the reader is led there, instead of hearing it twice.
+      said.current?.focus();
+      return false;
+    }
     if (repeats) return submitSeries();
     let made: Booking;
     try {
@@ -698,6 +703,7 @@ function BookForm(props: Parameters<typeof BookDialog>[0]) {
             <SeriesLines check={series} notBack={single.notBack} name={item.name} />
           ) : (
             <CheckLines
+              ref={said}
               check={over ? refusedBy(over) : single.check}
               requested={requested}
               notBack={single.notBack}
@@ -865,6 +871,8 @@ export function What(props: {
  * form opens with nothing to check, `hint` keeps the room of the answer, so its first one moves nothing either.
  */
 export function CheckLines(props: {
+  /** What says it, for the focus: why the button did nothing. */
+  ref?: Ref<HTMLDivElement>;
   check: Check;
   requested: boolean;
   /** What it says when it needs approval. */
@@ -886,7 +894,7 @@ export function CheckLines(props: {
   if (checking && problem === null && lines.length === 0) {
     lines.push({ text: t('app.equipment.book.checking'), kind: 'info' });
   }
-  return <Lines checking={checking} free={free} lines={lines} hint={props.hint} />;
+  return <Lines ref={props.ref} checking={checking} free={free} lines={lines} hint={props.hint} />;
 }
 
 /** The same of a booking that repeats. What it says of other times is wrong at once, so "Checking…" takes its place. */
@@ -902,12 +910,24 @@ function SeriesLines(props: { check: DryRun<SeriesWrite>; notBack: boolean; name
 }
 
 /** `free`: that it's free, when there is nothing else to say; `hint`: what stands there while there is nothing at all. */
-function Lines(props: { checking: boolean; free: string | null; lines: readonly Line[]; hint?: string | undefined }) {
+function Lines(props: {
+  ref?: Ref<HTMLDivElement> | undefined;
+  checking: boolean;
+  free: string | null;
+  lines: readonly Line[];
+  hint?: string | undefined;
+}) {
   const { checking, free, lines } = props;
   const kind = (['error', 'warning'] as const).find((one) => lines.some((line) => line.kind === one)) ?? 'info';
   return (
     // There from the start, for who listens; empty it's out of the form's grid: no track, so no gap around it.
-    <Box role="status" aria-busy={checking || undefined} sx={{ '&:empty': { position: 'absolute' } }}>
+    <Box
+      ref={props.ref}
+      role="status"
+      tabIndex={-1}
+      aria-busy={checking || undefined}
+      sx={{ '&:empty': { position: 'absolute' } }}
+    >
       {(free || lines.length > 0) && (
         // MUI's Alert is an alert whatever it says: the status around it is what is read out.
         <Alert role="none" severity={free ? 'success' : kind} sx={{ opacity: checking ? 0.75 : 1 }}>

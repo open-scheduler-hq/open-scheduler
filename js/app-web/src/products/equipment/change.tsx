@@ -11,7 +11,7 @@
  */
 import Button from '@mui/material/Button';
 import { type Booking, changedPatch, storedDraft, type Translator } from '@open-scheduler/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { formProblem } from '../../admin/refusal';
 import { ApiProblem, unwrap } from '../../api/problems';
 import { useApi } from '../../api/use-api';
@@ -131,6 +131,7 @@ function ChangeForm(props: ChangeProps) {
   // One that is there stays as long as it was, past the item's last day too, but ends no later (not-offered.ts).
   const later = end !== null && Date.parse(end) > Date.parse(booking.end);
   const over = patch && later ? pastLastDay(item, lastDayOf(end, zone), tag) : null;
+  const said = useRef<HTMLDivElement>(null);
   const asked = over ? null : patch && withoutNote(patch);
   const asks = asked !== null && Object.keys(asked).length > 0;
   const need = item.capacity > 1 ? amount : item.capacity;
@@ -146,7 +147,11 @@ function ChangeForm(props: ChangeProps) {
       throw formProblem([{ path: ['amount'], code: 'app.equipment.book.amountNeeded' }]);
     }
     if (!differs) return;
-    if (over) throw new ApiProblem(over);
+    if (over) {
+      // It says why already: the reader is led there, instead of hearing it twice.
+      said.current?.focus();
+      return false;
+    }
     let made: Booking;
     try {
       made = await unwrap(
@@ -223,6 +228,7 @@ function ChangeForm(props: ChangeProps) {
         onChange={(event) => setNote(event.target.value)}
       />
       <CheckLines
+        ref={said}
         check={over ? refusedBy(over) : check}
         // One that waited before still does: nothing new to say.
         requested={requested && booking.status !== 'requested'}

@@ -33,7 +33,12 @@ const NOW = new Date('2027-03-15T09:07:00Z');
 const START = '2027-03-22T09:00:00.000Z';
 const END = '2027-03-22T10:00:00.000Z';
 
-const MICROSCOPE = { id: 'r-microscope', name: 'Microscope', category: 'rt-instrument', capacity: 1 };
+const MICROSCOPE: { id: string; name: string; category: string; capacity: number; activeUntil?: string } = {
+  id: 'r-microscope',
+  name: 'Microscope',
+  category: 'rt-instrument',
+  capacity: 1,
+};
 const LAPTOP = { id: 'r-laptop', name: 'Laptop', category: 'rt-loan', capacity: 5 };
 
 const booked = vi.fn();
@@ -573,6 +578,22 @@ describe('with the times to pick', () => {
     fireEvent.change(day, { target: { value: '2027-03-23' } });
     await waitFor(() => expect(posts()).toHaveLength(4));
     expect(posts()[3]?.body).toMatchObject({ start: '2027-03-23T10:00:00.000Z', end: '2027-03-23T12:30:00.000Z' });
+  });
+
+  it('says once that the day is past the item’s last, and leads there from “Book”, which sends nothing', async () => {
+    const { form, sent } = await open({ editTimes: true, item: { ...MICROSCOPE, activeUntil: '2027-03-22' } });
+    const day = form.getByLabelText('Day');
+    const past = /takes no bookings after/;
+    expect(form.queryByText(past)).toBeNull();
+    fireEvent.change(day, { target: { value: '2027-03-23' } });
+    expect(form.getAllByText(past)).toHaveLength(1);
+    await act(async () => fireEvent.click(form.getByRole('button', { name: 'Book' })));
+    expect(form.getAllByText(past)).toHaveLength(1);
+    expect(document.activeElement?.textContent).toMatch(past);
+    fireEvent.change(day, { target: { value: '2027-03-22' } });
+    expect(form.queryByText(past)).toBeNull();
+    expect(sent()).toHaveLength(0);
+    expect(booked).not.toHaveBeenCalled();
   });
 
   it('takes 00:00 as the end of the day', async () => {

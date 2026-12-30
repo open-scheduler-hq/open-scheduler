@@ -17,7 +17,12 @@ import { ALL_WAYS, expectAsks, expectInFoot, leaveBy } from './ways-out';
 const ZONE = process.env.TZ;
 const NOW = new Date('2027-03-15T09:07:00Z');
 
-const ROOM = { id: 'r-ada', name: 'Room Ada', category: 'rt-room', capacity: 1 };
+const ROOM: { id: string; name: string; category: string; capacity: number; activeUntil?: string } = {
+  id: 'r-ada',
+  name: 'Room Ada',
+  category: 'rt-room',
+  capacity: 1,
+};
 const LAPTOP = { id: 'r-laptop', name: 'Laptop', category: 'rt-loan', capacity: 5 };
 
 const MEETING = equipmentBooking({
@@ -223,6 +228,21 @@ describe('changing a booking', () => {
     expect(sent()[0]?.body).toEqual({ end: '2027-03-22T10:30:00.000Z' });
     fireEvent.change(form.getByLabelText('From'), { target: { value: '09:00' } });
     expect(form.getByText('This time is over. Pick a later one.')).toBeTruthy();
+  });
+
+  it('says once that the day is past the item’s last, and leads there from the button, which sends nothing', async () => {
+    const { form, sent } = await open(MEETING, { item: { ...ROOM, activeUntil: '2027-03-22' } });
+    const day = form.getByLabelText('Day');
+    const past = /takes no bookings after/;
+    fireEvent.change(day, { target: { value: '2027-03-23' } });
+    expect(form.getAllByText(past)).toHaveLength(1);
+    await save(form);
+    expect(form.getAllByText(past)).toHaveLength(1);
+    expect(document.activeElement?.textContent).toMatch(past);
+    fireEvent.change(day, { target: { value: '2027-03-22' } });
+    expect(form.queryByText(past)).toBeNull();
+    expect(sent()).toHaveLength(0);
+    expect(closed).not.toHaveBeenCalled();
   });
 
   it('draws in German', async () => {
