@@ -70,3 +70,27 @@ it('tells the page that a read worked, so that what it said of a failed one can 
   messages.back();
   expect(told).toHaveLength(5);
 });
+
+it('keeps the utilization’s failure apart: a read of the bookings doesn’t end it, only its own answer or its end', () => {
+  const root = document.createElement('div').attachShadow({ mode: 'open' });
+  const element = document.createElement('div');
+  const messages = new ViewMessages(element, root, () => createTranslator('en', { timeZone: 'UTC' }));
+  const told: string[] = [];
+  for (const type of ['os-loaded', 'os-error']) element.addEventListener(type, () => told.push(type));
+  const network = { status: 0, code: 'network' } as unknown as Problem;
+  messages.stripOver(); // nothing had failed
+  expect(told).toEqual([]);
+  messages.stripFailed(network);
+  messages.loaded();
+  expect(told.splice(0)).toEqual(['os-error']);
+  messages.stripOver();
+  messages.stripOver();
+  expect(told.splice(0)).toEqual(['os-loaded']);
+  // With the bookings out of date, the strip's answer doesn't end what was said of those.
+  messages.stripFailed(network);
+  messages.failed(network);
+  messages.stripOver();
+  expect(told.splice(0)).toEqual(['os-error', 'os-error']);
+  messages.loaded();
+  expect(told.splice(0)).toEqual(['os-loaded']);
+});

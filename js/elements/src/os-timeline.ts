@@ -507,8 +507,14 @@ export class OsTimeline extends HTMLElement {
   #utilizationSource: { controller: TimelineController; kind: string } | undefined;
   readonly #utilizationFeed = new UtilizationFeed(
     (window, signal) => this.#readUtilization(window, signal),
-    (data) => this.#paintUtilization(data),
-    { failed: (error) => this.#messages.failed(error instanceof ProblemError ? error.problem : networkProblem(error)) },
+    (data) => {
+      this.#paintUtilization(data);
+      if (data) this.#messages.stripOver();
+    },
+    {
+      failed: (error) =>
+        this.#messages.stripFailed(error instanceof ProblemError ? error.problem : networkProblem(error)),
+    },
   );
   /** The answer's buckets' starts, as instants, for the bucket under the pointer. */
   #utilizationStarts: number[] = [];
@@ -2853,7 +2859,7 @@ export class OsTimeline extends HTMLElement {
     // Bars lose or get back the strip's band; `null` would keep the old margin (docs/bryntum.md).
     if (scheduler && on !== was) scheduler.resourceMargin = on ? this.#stripMargin() : PLAIN_MARGIN;
     if (on && !was) this.#syncUtilization();
-    else if (!on) this.#stopUtilization();
+    else if (!on) this.#endUtilization();
     else this.#repaintRanges(); // another text in the same cells
     if (moved) this.#viewMoved = true;
     this.#renderControls();
@@ -2887,7 +2893,7 @@ export class OsTimeline extends HTMLElement {
     const controller = this.#controller;
     const loaded = this.#loaded;
     if (this.#utilization === 'off' || !this.#scheduler || !controller || loaded === undefined) {
-      if (this.#utilization === 'off') this.#stopUtilization();
+      if (this.#utilization === 'off') this.#endUtilization();
       return;
     }
     const window = this.#utilizationWindow(controller, loaded);
@@ -2910,6 +2916,12 @@ export class OsTimeline extends HTMLElement {
     const source = this.#utilizationSource;
     if (!source || source.kind === this.#utilizationKind()) return;
     this.#stopUtilization();
+  }
+
+  /** The strip is off: that it couldn't be read is over too. */
+  #endUtilization(): void {
+    this.#stopUtilization();
+    this.#messages.stripOver();
   }
 
   /** No reads and no strip until it's shown again. */

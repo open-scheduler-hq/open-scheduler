@@ -89,3 +89,36 @@ for (const { tag, path, read } of VIEWS.slice(0, 2)) {
     await look('2027-04-19');
   });
 }
+
+test('<os-timeline> doesn’t take back that the utilization couldn’t be read before it can, or its strip is off', async ({
+  page,
+}) => {
+  const tag = 'os-timeline';
+  await listen(page);
+  await openPage(page, '/', 'locale=en&view=week&date=2027-04-19', 'Alice', tag);
+  await expect.poll(() => news(page, tag)).toContain('os-loaded');
+  const reads = (url: URL) => url.pathname.endsWith('/utilization');
+  const refuse = (route: Route) => route.abort();
+  await page.route(reads, refuse);
+  const strip = (mode: string) =>
+    page.locator(tag).evaluate((element, value) => element.setAttribute('utilization', value), mode);
+  const all: string[] = [];
+  const told = async () => all.push(...(await news(page, tag))) && all.at(-1);
+  await strip('percent');
+  await expect.poll(told, { timeout: 10_000 }).toBe('os-error');
+  // The bookings are read again, which works, and the utilization again, which doesn't.
+  all.length = 0;
+  await readAgain(page, tag);
+  await expect.poll(told, { timeout: 10_000 }).toBe('os-error');
+  expect(all).toEqual(['os-error']);
+  await strip('off');
+  await expect.poll(told).toBe('os-loaded');
+
+  await strip('percent');
+  await expect.poll(told, { timeout: 10_000 }).toBe('os-error');
+  await page.unroute(reads, refuse);
+  all.length = 0;
+  await readAgain(page, tag);
+  await expect.poll(told).toBe('os-loaded');
+  expect(all).toEqual(['os-loaded']);
+});

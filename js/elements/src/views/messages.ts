@@ -15,6 +15,8 @@ export class ViewMessages {
   #elsewhere = false;
   /** What the view has couldn't be read again: it may be out of date, until a read works. */
   #stale = false;
+  /** The utilization's strip couldn't be read: over once it can be, or it is off. A read of the bookings says nothing. */
+  #strip = false;
 
   /**
    * Puts the offline mark and the toasts into `root`, after what it holds; `element` sends the events. `translator`:
@@ -75,7 +77,20 @@ export class ViewMessages {
   /** The view has read what it shows: `os-loaded`, for a page that says a failed load itself. */
   loaded(): void {
     this.#elsewhere = this.#stale = false;
-    emit(this.#element, 'os-loaded', {});
+    this.#tellLoaded();
+  }
+
+  /** The utilization, which the view reads apart from the bookings, couldn't be read: `os-error` as well. */
+  stripFailed(problem: Problem): void {
+    this.#strip = true;
+    this.#fail('os-error', problem);
+  }
+
+  /** The utilization was read, or its strip is off: `os-loaded` if it had failed, and nothing else has. */
+  stripOver(): void {
+    if (!this.#strip) return;
+    this.#strip = false;
+    this.#tellLoaded();
   }
 
   /** The reader is at what the view has, so it reads nothing: a failed load of anything else is over. */
@@ -97,6 +112,11 @@ export class ViewMessages {
 
   clear(): void {
     this.#toasts.clear();
+  }
+
+  /** Once nothing that failed is left: the page takes back all it said with it. */
+  #tellLoaded(): void {
+    if (!this.#strip && !this.#stale && !this.#elsewhere) emit(this.#element, 'os-loaded', {});
   }
 
   #fail(event: 'os-booking-rejected' | 'os-error', problem: Problem, type?: string): void {
