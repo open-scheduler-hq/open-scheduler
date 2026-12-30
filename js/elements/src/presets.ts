@@ -21,16 +21,21 @@ const MONTH_DAY = 40;
  */
 const LEAST_DAY = 0.75;
 
-/** What a day's name over it takes ("Mo 28"), and the ground beside it, for each pixel of the text's size. */
-const DAY_NAME = 3;
+/**
+ * What a day's name over it takes ("We 23"), and the ground beside it, for each pixel of the text's size. Letters are
+ * wider on some systems than on others: Verdana's and DejaVu's, about the widest, take 3.2 of it, a Mac's own 2.7.
+ */
+const DAY_NAME = 3.6;
 
 /**
- * How wide a week's days are on an axis of `axis` pixels: `width`, or a seventh of it where the seven nearly fit, and
- * each still holds its name in a text of `text` pixels.
+ * How wide a week's days are on an axis of `axis` pixels: `width`, or a seventh of it where the seven nearly fit. Never
+ * narrower than their names in a text of `text` pixels.
  */
 export function weekDay(axis: number, width: number, text: number): number {
   const seventh = axis / 7;
-  return seventh < width && seventh >= Math.max(width * LEAST_DAY, DAY_NAME * text) ? seventh : width;
+  const name = DAY_NAME * text;
+  const own = Math.max(width, name);
+  return seventh < own && seventh >= Math.max(width * LEAST_DAY, name) ? seventh : own;
 }
 
 /**

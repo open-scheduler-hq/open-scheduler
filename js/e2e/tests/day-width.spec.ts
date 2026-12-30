@@ -386,6 +386,7 @@ test('a week’s first and last day are told whole, whichever width its days sha
 });
 
 test('in a text twice as large a week’s days share the axis only where each still holds its name', async ({ page }) => {
+  test.setTimeout(60_000); // eighteen new widths, each until the days stand still
   await page.clock.setFixedTime(new Date('2026-12-18T10:00:00Z'));
   await page.setViewportSize({ width: 930, height: 800 });
   await open(page, 'locale=en&view=week&date=2026-12-24');
@@ -404,12 +405,23 @@ test('in a text twice as large a week’s days share the axis only where each st
         return words.getBoundingClientRect().width > cell.getBoundingClientRect().width - 6;
       }),
     );
-  await text('32px'); // while it’s open
-  // The name column takes more of the element in this text, and the days what is left of it.
-  for (const width of [930, 890, 910, 950, 970, 990, 1050, 1150]) {
-    await resized(page, width);
-    expect(await cramped(), String(width)).toBe(false);
+  // Letters are wider on some systems than on others: Verdana's are as wide as any there.
+  const letters = (font: string) =>
+    page.locator('os-timeline').evaluate((element, to) => {
+      (element as HTMLElement).style.fontFamily = to;
+    }, font);
+  for (const font of ['', 'Verdana, "DejaVu Sans"']) {
+    await letters(font);
+    for (const size of ['24px', '32px', '40px']) {
+      await text(size); // while it’s open
+      // The name column takes more of the element in this text, and the days what is left of it.
+      for (const width of [930, 1050, 1150]) {
+        await resized(page, width);
+        expect(await cramped(), `${size} at ${width}, ${font}`).toBe(false);
+      }
+    }
   }
+  await letters('');
   await text('');
   await resized(page, 930);
   expect((await days(page)).slice(0, 2)).toEqual(['2026-12-20', '2026-12-27']);

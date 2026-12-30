@@ -64,11 +64,12 @@ describe('how wide a day of a week is', () => {
     for (const axis of [1511, 880, 246, 0]) expect(weekDay(axis, 288, 16), String(axis)).toBe(288);
   });
 
-  it('holds a day’s name in a larger text: three times its size, unless the days are narrower anyway', () => {
+  it('holds a day’s name in a larger text, in wide letters too: 3.6 times its size', () => {
     expect(weekDay(539, 100, 16)).toBe(77);
-    expect(weekDay(539, 100, 28)).toBe(100); // 84 px for the name
-    expect(weekDay(595, 100, 28)).toBe(85);
-    expect(weekDay(690, 100, 40)).toBe(100); // 120 px, which a day never had
+    expect(weekDay(539, 100, 25)).toBe(100); // 90 px for the name
+    expect(weekDay(637, 100, 25)).toBe(91);
+    // More than the days have by themselves: they get it, and share the axis from there on.
+    for (const axis of [539, 750, 1000, 1008, 2000]) expect(weekDay(axis, 100, 40), String(axis)).toBe(144);
     expect(weekDay(1512, 288, 40)).toBe(216);
   });
 });

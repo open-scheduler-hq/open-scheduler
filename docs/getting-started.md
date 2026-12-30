@@ -3182,8 +3182,8 @@ by", and the Filter button. The plugins' buttons follow (section 13). A page wit
   opens for the same day, or for the first day on screen once the user has scrolled. Until then, the period is placed
   again as the element's width changes.
 - **A week's seven days** share the width where they would nearly fit, down to three quarters of a day's usual width, so
-  that none is just off the screen, as long as each holds its name in the page's text size. In less room they keep that
-  width, and the rest of the week is a scroll away.
+  that none is just off the screen, but never narrower than their names in the page's text size. In less room they keep
+  their usual width, and the rest of the week is a scroll away.
 - **A year wider than the element** opens on 1 January; "Today" shows today in it.
 - **The title** names the period: "Wednesday, December 16, 2026", "Week 50, 2026", "December 2026", "2026". A week
   is numbered as the time axis's header numbers it: it starts on the locale's first day, belongs to the year of its
