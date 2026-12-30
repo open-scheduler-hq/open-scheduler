@@ -128,7 +128,9 @@ test('a question goes once somebody else moves or deletes the booking, says why,
   await expect(lines(asked).nth(2)).toHaveText(/^Before: Jun 18, 2027, 2:00 – 4:00 PM$/);
   expect((await his.request.delete(`/scheduler/v1/bookings/${made.id}`)).status()).toBe(204);
   await expect(asked).toHaveCount(0);
-  await expect(said.filter({ hasText: 'This item doesn’t exist (any more).' })).toBeVisible();
+  await expect(
+    said.filter({ hasText: 'Someone else cancelled, declined or deleted this booking in the meantime.' }),
+  ).toBeVisible();
   await expect(mine).toHaveCount(0);
   expect(sent).toEqual([]);
 });
