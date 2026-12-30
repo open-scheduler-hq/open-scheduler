@@ -794,6 +794,15 @@ const nameOf = (page: Page, name: string) =>
       };
     }, name);
 
+/** A plugin says something under every name. */
+async function noted(page: Page): Promise<void> {
+  await page.evaluate(async (bundle) => {
+    const { defaultRegistry: registry } = await import(bundle);
+    registry.add('resourceNote', { id: 'ended', plugin: 'test', render: () => 'No longer offered' });
+  }, BUNDLE);
+  await expect(timeline(page, '.os-resource-note').first()).toBeVisible();
+}
+
 const LONG_NAMES = ['Conference room on the third floor', 'Rasterelektronenmikroskopvorbereitung', 'Ada'];
 
 test('a long name takes two lines at the usual text size too, and one that fits stays where it was', async ({
@@ -839,11 +848,7 @@ test('with a plugin’s words under it a name keeps one line, unless the row hol
   const [room = '', , short = ''] = LONG_NAMES;
   await named(page, LONG_NAMES);
   await open(page, THIS_WEEK);
-  await page.evaluate(async (bundle) => {
-    const { defaultRegistry: registry } = await import(bundle);
-    registry.add('resourceNote', { id: 'ended', plugin: 'test', render: () => 'No longer offered' });
-  }, BUNDLE);
-  await expect(timeline(page, '.os-resource-note').first()).toBeVisible();
+  await noted(page);
   const one = { whole: false, inRow: true, under: true, row: 60 };
   const two = { whole: true, inRow: true, under: true };
   // Lines as far apart as many pages set them: two of them and the words are more than 60 px.
@@ -858,6 +863,28 @@ test('with a plugin’s words under it a name keeps one line, unless the row hol
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => (await box(timeline(page, '.b-grid-sub-grid-locked'))).width).toBe(120);
   await expect.poll(() => nameOf(page, room)).toMatchObject(one);
+});
+
+test('whatever the width and the text’s size, what a plugin says under a long name lies in the row', async ({
+  page,
+}) => {
+  const long = 'Seminar room in the old east wing';
+  await named(page, [long]);
+  await open(page, THIS_WEEK);
+  await noted(page);
+  for (const [text, row] of [
+    [16, 60],
+    [32, 120],
+  ] as const) {
+    await dress(page, 'os-timeline', { 'font-size': `${text}px` });
+    for (const width of [1440, 700, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(400);
+      expect(await nameOf(page, long), `${text} px at ${width}`).toMatchObject({ inRow: true, under: true, row });
+      const words = await box(timeline(page, '.os-resource-note').first());
+      expect(words.height, `${text} px at ${width}`).toBeGreaterThan(0.7 * text);
+    }
+  }
 });
 
 test('a text twice as large gets rows and a name column that hold it; at its usual size nothing moves', async ({
