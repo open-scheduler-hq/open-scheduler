@@ -22,6 +22,10 @@ const visiting = (visit = visitShown(), routes: Record<string, Handler> = {}) =>
 
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
+/** A page gives its heading the focus just after it is drawn: on a slow machine that came after a test's own `focus()`. */
+const pageHasFocus = () =>
+  waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 })));
+
 describe('a visitor’s page', () => {
   it('changes nothing by being opened, and confirms with its button', async () => {
     const api = visiting(unconfirmed, { [ROUTES.confirm]: () => json(visitShown()) });
@@ -30,6 +34,7 @@ describe('a visitor’s page', () => {
     expect(screen.getByText('Nothing is booked yet. Confirm by Mar 16, 2027, 9:00 AM.')).toBeTruthy();
     expect(screen.queryByText(/only way back/)).toBeNull();
     expect(sentTo(api.requests, ROUTES.confirm)).toEqual([]);
+    await pageHasFocus();
     screen.getByRole('button', { name: 'Confirm' }).focus();
     press('Confirm');
     const said = await screen.findByText('Acme decides. You’ll get an email.');
@@ -68,6 +73,7 @@ describe('a visitor’s page', () => {
     });
     renderApp(PAGE, api);
     const confirm = await screen.findByRole('button', { name: 'Confirm' });
+    await pageHasFocus();
     confirm.focus();
     press('Confirm');
     const said = await screen.findByText(/^This can’t be confirmed any more/);
@@ -89,6 +95,7 @@ describe('a visitor’s page', () => {
     const busy = () => refused(503, 'database.busy');
     renderApp(PAGE, visiting(unconfirmed, { [ROUTES.confirm]: busy, [ROUTES.forget]: busy }));
     await screen.findByRole('heading', { level: 1, name: 'Camera' });
+    await pageHasFocus();
     screen.getByRole('button', { name: 'Confirm' }).focus();
     press('Confirm');
     const said = await screen.findByRole('alert');
