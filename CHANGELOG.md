@@ -589,6 +589,16 @@ differently there too: see the end of Changed, and Fixed.
   the keyboard was left on the page behind it. A dialog opened with a double click closes at the first Escape.
 - **Going to other days and back while they load** keeps what is shown, in the timeline, the calendar and the list: the
   slow answer took its place, or its failure was told.
+- **A booking that arrives while the page is open shows whose it is**, also in the question before it is moved. If it
+  was cancelled, declined or deleted while you were moving it, the message says so. For developers: a live `booking` change
+  carries `users`, the names of its people.
+- **More of a timeline holds larger text**: a long name takes two lines before it is cut, what is said under it, such as
+  "No longer offered", stays in sight, and the utilization percentages grow. On a phone the period has room of its own,
+  and the bar at the bottom breaks no word.
+- **A week's days share the timeline only while each holds its name**, also after a bar was held while the window
+  changed, and a link to a week's last day opens on that day at every width.
+- Ctrl and the wheel, or a pinch, zoom the page over a timeline as everywhere else.
+- "Make one under Groups" in a category's settings asks before it drops what you entered.
 - **A stop ends the server with anyio 4.17 or newer too**, which a new installation with pip brings, when a request
   waits for good. A second Ctrl+C no longer waits up to half a minute when requests have all the threads.
 
