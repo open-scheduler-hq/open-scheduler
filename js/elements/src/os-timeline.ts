@@ -430,8 +430,8 @@ export class OsTimeline extends HTMLElement {
   #axisWas: number | undefined;
   /** The time axis when the user took hold of a bar (`#daysMoved`). */
   #heldAt: AxisPlace | undefined;
-  /** The axis got another width while a bar was held: the period is opened for it once it's let go. */
-  #refitLater = false;
+  /** The axis got another width while a bar was held: a week's days share it once the bar is let go. */
+  #shareLater = false;
   /** How wide the rows' scrollbar was when it last showed. */
   #scrollbar: number | undefined;
   #rangeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1668,8 +1668,23 @@ export class OsTimeline extends HTMLElement {
   /** A drag, a resize or a drawing ended, also one that was taken back. */
   #barLetGo = (): void => {
     // Once Bryntum, which says so in the midst of it, is done with the bar.
-    if (this.#refitLater) setTimeout(() => this.#refit());
+    if (this.#shareLater) setTimeout(() => this.#shareAgain());
   };
+
+  /**
+   * After a gesture, for a width the axis got during it: a week's days share it, from the first one on screen. No other
+   * view moves: the bar just let go stays in sight, and only the next new width opens the period again.
+   */
+  #shareAgain(): void {
+    const scheduler = this.#scheduler;
+    if (!scheduler || !this.#roomy(scheduler) || gestureOn(scheduler)) return;
+    this.#shareLater = false;
+    const opened = this.#unmoved();
+    const first = opened?.start ?? (this.#moving ? this.#heading : this.#visible?.start);
+    if (!first || !this.#shareWeek(scheduler)) return;
+    if (!opened) this.#opened = undefined;
+    void this.#scrollTo(first);
+  }
 
   #pointerMoved = (): void => {
     if (this.#scheduler && gestureOn(this.#scheduler)) this.#checkHeld(this.#scheduler);
@@ -1678,13 +1693,13 @@ export class OsTimeline extends HTMLElement {
 
   /**
    * Opens the period again for the axis's width now, unless the user scrolled on: then a week whose days get another
-   * width keeps the first one on screen. While the user holds a bar over the days, only once they let go of it.
+   * width keeps the first one on screen. Not while the user holds a bar over the days (`#shareAgain`).
    */
   #refit(): void {
     const scheduler = this.#scheduler;
     if (!scheduler || !this.#roomy(scheduler)) return;
-    this.#refitLater = gestureOn(scheduler) !== undefined;
-    if (this.#refitLater) return;
+    this.#shareLater = gestureOn(scheduler) !== undefined;
+    if (this.#shareLater) return;
     const opened = this.#unmoved();
     // The width may change again on the way there: a window dragged by its edge does with every step.
     const first = this.#moving ? this.#heading : this.#visible?.start;
