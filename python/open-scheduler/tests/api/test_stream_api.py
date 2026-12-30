@@ -6,6 +6,7 @@ so that the test client, which reads an answer whole, can read it."""
 import json
 import time
 import uuid
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
 import httpx2 as httpx
@@ -17,7 +18,7 @@ from starlette.requests import Request
 from open_scheduler.api import create_app, scheduler_of
 from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.service import Scheduler
-from open_scheduler.service.stream import Hub
+from open_scheduler.service.stream import Hub, LiveStream, StreamMessage
 from open_scheduler.storage import Database
 
 from .build import at, book, call, lab, problem
@@ -61,12 +62,25 @@ def test_the_stream_is_server_sent_events(client: TestClient, hub: Hub) -> None:
     assert sent[1] == {"event": "restart", "data": '{"reason":"max_age"}'}
 
 
-def test_a_ping_names_the_last_seq_looked_at(client: TestClient, hub: Hub) -> None:
+def test_a_ping_names_the_last_seq_looked_at(client: TestClient, hub: Hub, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stream ends after its second ping, not after a time: on a slow machine that could come before the first."""
     hub.ping_every = 0.05
+    hub.max_age = timedelta(minutes=1)  # only a failing test takes that long
+    messages = LiveStream.messages
+
+    async def until_two_pings(stream: LiveStream) -> AsyncGenerator[StreamMessage]:
+        pings = 0
+        async for message in messages(stream):
+            yield message
+            pings += message.kind == "ping"
+            if pings == 2:
+                hub.close()
+
+    monkeypatch.setattr(LiveStream, "messages", until_two_pings)
     room = lab(client)
     response = client.get(f"/v1/workspaces/{room.workspace}/stream")
     pings = [frame for frame in frames(response) if frame.get("event") == "ping"]
-    assert pings
+    assert len(pings) == 2
     assert all(frame == {"event": "ping", "id": str(now(client)), "data": "{}"} for frame in pings)
 
 
