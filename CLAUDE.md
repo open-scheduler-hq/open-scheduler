@@ -204,6 +204,19 @@ Minimal dependencies; nothing cloud-specific is ever required.
     link must carry something, and a fragment never reaches a server, a log or a `Referer`. The codes are single-use,
     short-lived and hashed ([M7 spec decision 4](docs/specs/2026-12-06-m7-app.md#15-decisions)). The owner can
     overturn this; the alternative is typing a code from the email.
+  - **The third exception: booking links, in a link's fragment** (the owner's choice, 2026-12-31; `…/book#link=…`,
+    `…/visit#visit=…`). People without an account book from a link or a printed QR code, so the address must carry
+    something. Unlike the second's, these codes aren't single-use, and stay in histories, bookmarks, posters and
+    forwarded emails. They are stored hashed, with a sealed copy. At worst
+    ([M10 spec §6.5](docs/specs/2026-12-18-m10-products.md#65-booking-links)):
+    - **a link's code**, until an admin renews, switches off or deletes the link: see its items (description, picture,
+      place, how many there are and are free); ask under a false name, 30 an hour per link, which emails our own words
+      to any address, 3 an hour per address; hold times until an approver declines, 20 at once; really book where no
+      approval is needed, only with an email server; and so keep others out.
+    - **a visitor's code**, until 30 days after the booking or until the data is deleted: confirm the request; read
+      the booking, the approver's comment and, once confirmed or without an email server, the name, email and note;
+      cancel; once confirmed, delete all of that address's data, which cancels its bookings ahead; and reach the
+      link's address while it's the one asked through.
 
 ### 4.10 Repository layout and tooling
 
