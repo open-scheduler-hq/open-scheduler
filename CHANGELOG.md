@@ -593,10 +593,10 @@ differently there too: see the end of Changed, and Fixed.
   was cancelled, declined or deleted while you were moving it, the message says so. For developers: a live `booking` change
   carries `users`, the names of its people.
 - **More of a timeline holds larger text**: a long name takes two lines before it is cut, what is said under it, such as
-  "No longer offered", stays in sight, and the utilization percentages grow. On a phone the period has room of its own,
-  and the bar at the bottom breaks no word.
-- **A week's days share the timeline only while each holds its name**, also after a bar was held while the window
-  changed, and a link to a week's last day opens on that day at every width.
+  "No longer offered", stays in sight, and the utilization percentages grow. On a phone the bar at the bottom breaks no
+  word, and the toolbar keeps its height from month to month.
+- **A week's days share the timeline's width** also after a bar was held while the window changed, and are never
+  narrower than their names. A link to a week's last day opens on that day at every width.
 - Ctrl and the wheel, or a pinch, zoom the page over a timeline as everywhere else.
 - "Make one under Groups" in a category's settings asks before it drops what you entered.
 - **A timeline's rows stay where they are scrolled to** when a booking changes, also with a filter or an item that is
