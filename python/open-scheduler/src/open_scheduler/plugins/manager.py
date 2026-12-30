@@ -12,7 +12,6 @@ Every hook but `validate_booking` is called once, here, and what it returns is c
 startup with a `PluginError` that names the plugin.
 """
 
-import contextlib
 import hashlib
 import json
 import logging
@@ -22,7 +21,7 @@ import sys
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from importlib.metadata import entry_points
+from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Final, NoReturn, Protocol, TypeVar, cast
@@ -481,13 +480,21 @@ def _check_hearing(plugin: str, handler: EventHandler) -> None:
         )
 
 
+# What `load_installed` couldn't import, with its error. A second import could meet what the first left behind (a table
+# defined twice, say), and its error would hide the real one.
+_failed: dict[EntryPoint, Exception] = {}
+
+
 def load_installed(disabled: Sequence[str] = ()) -> None:
     """Import the installed plugins that aren't in `disabled`, for a command that hasn't begun: `Plugins` then has them
-    at once. One that can't be imported is left to it, to say so."""
+    at once. One that can't be imported is left to it, to say so: it raises the error met here."""
+    _failed.clear()
     for entry_point in entry_points(group=ENTRY_POINT_GROUP):
         if entry_point.name not in disabled:
-            with contextlib.suppress(Exception):
+            try:
                 entry_point.load()
+            except Exception as error:
+                _failed[entry_point] = error
 
 
 class Plugins:
@@ -566,6 +573,8 @@ class Plugins:
             for entry_point in installed:
                 if entry_point.name in switched_off:
                     continue  # never imported, so a broken one can't stop startup
+                if (error := _failed.get(entry_point)) is not None:
+                    raise error
                 plugin = entry_point.load()
                 name = _name(plugin, f"{_label(plugin)!r} (entry point {entry_point.name!r})")
                 if name != entry_point.name:

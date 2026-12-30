@@ -221,6 +221,29 @@ def test_a_command_loads_the_installed_plugins_ahead_but_for_the_switched_off(in
         Plugins(disabled=("off",))
 
 
+def test_a_plugin_that_failed_ahead_is_not_imported_again(installed: Callable[..., None]) -> None:
+    """A second import meets what the first left behind, a table say, and its error would hide what is wrong."""
+
+    class Broken(FakeEntryPoint):
+        def load(self) -> object:
+            if self.loaded:
+                raise ImportError("the table 'notes' is already defined")
+            self.loaded = True
+            raise ImportError("the setting NOTES_KEY is missing")
+
+    broken = Broken("broken", None)
+    installed(broken)
+    load_installed()
+    for _ in range(2):  # whoever makes the plugins again in this process is told the same
+        with pytest.raises(ImportError, match="NOTES_KEY is missing"):
+            Plugins()
+    broken.loaded = False
+    load_installed()  # another command in this process looks again
+    with pytest.raises(ImportError, match="NOTES_KEY is missing"):
+        Plugins()
+    assert broken.loaded
+
+
 def test_a_plugin_given_in_code_can_be_switched_off() -> None:
     assert load(plugin("notes"), plugin("other"), disabled=("notes",)).names == ["other"]
 
