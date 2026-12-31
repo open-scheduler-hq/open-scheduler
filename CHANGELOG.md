@@ -640,7 +640,12 @@ differently there too: see the end of Changed, and Fixed.
   people's pages too.
 - **A row that comes or goes with a booking**, above the place where you are reading, no longer shifts a timeline's
   rows.
-- **Deleting an organization** no longer fails while the daily reminders about its qualifications are written.
+- **Deleting an organization** no longer fails on PostgreSQL because something else in it ends at the same moment: the
+  deletion of an account or a category, a reminder of a qualification, a booking, an import or a carry-over.
+- **Deleting an account** no longer fails on PostgreSQL because one of its organizations is deleted at the same moment.
+- **Two people changing the same data at the same moment**: if PostgreSQL has to refuse one of them, that person reads
+  that nothing was saved and to try again, instead of "Something went wrong on the server". The API answers 503
+  `database.conflict` with `Retry-After`.
 
 ## [0.1.1] - 2026-12-24
 
