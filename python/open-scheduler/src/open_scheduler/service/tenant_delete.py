@@ -46,7 +46,8 @@ def delete_tenant(scheduler: "Scheduler", tenant_id: str) -> TenantDeleteReport:
 
     On PostgreSQL other writes of the tenant may run meanwhile. It can wait for one that waits for it (a deadlock), and
     one that ends after its table was passed leaves rows that point at those it deletes next. The whole write then runs
-    again, and finds what the other one left."""
+    again, and finds what the other one left; but not for a row that is there to stay, such as a host's own that points
+    at the tenant's: the host deletes those first."""
     ctx = Context(scheduler.db, tenant_id, User(id=SYSTEM_USER_ID), None, scheduler.plugins, scheduler.clock)
 
     def gone(s: OSSession) -> tuple[set[uuid.UUID], dict[str, int], dict[str, int]]:

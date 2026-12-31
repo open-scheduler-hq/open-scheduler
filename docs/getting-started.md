@@ -4518,7 +4518,8 @@ the bytes of the tenant's files. A file the store fails to delete gets a `files.
 no hook: deciding who may is yours (the Open Scheduler app lets an instance admin or the organization's owner, who
 types its name to confirm). It answers a `TenantDeleteReport`: per table how many `rows` went, `files` and
 `files_failed`, each plugin's count in `plugins`, and in `skipped` the plugins that would purge but are switched off,
-whose rows stay. A plugin that raises rolls the whole delete back. On PostgreSQL, a write of the tenant at the same
+whose rows stay. Rows of your own tables with a foreign key to the tenant's must go first: the database refuses the
+delete otherwise, and nothing of it is done. A plugin that raises rolls the whole delete back. On PostgreSQL, a write of the tenant at the same
 moment can get in its way: the delete is then rolled back and runs again by itself, so a plugin's `purge_tenant` changes
 nothing but the database, and so does its `purge_user`. Running it again finds nothing; a job of the tenant that was
 running meanwhile finishes without writing its outcome back. What another write that ends after the delete adds stays,

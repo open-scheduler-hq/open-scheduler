@@ -34,6 +34,7 @@ __all__ = [
     "lowercase",
     "read_notice",
     "sqlstate",
+    "violated",
     "write_conflict",
 ]
 
@@ -115,6 +116,13 @@ def sqlstate(error: BaseException) -> str | None:
 
 DEADLOCK: Final = "40P01"
 _ENDED: Final = frozenset({DEADLOCK, "40001"})  # 40001: at a stricter isolation level than ours, which a host may set
+
+
+def violated(error: BaseException) -> str | None:
+    """The name of the constraint a statement broke, as PostgreSQL gives it; None where it names none."""
+    cause = error.orig if isinstance(error, DBAPIError) else error
+    name: object = getattr(getattr(cause, "diag", None), "constraint_name", None)
+    return name if isinstance(name, str) else None
 
 
 def write_conflict(error: BaseException) -> bool:

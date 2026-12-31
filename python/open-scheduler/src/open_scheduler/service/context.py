@@ -34,7 +34,7 @@ from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
-from ..storage.db import DEADLOCK, sqlstate
+from ..storage.db import DEADLOCK, sqlstate, violated
 from ..storage.models import Booking, BookingSeries, Quota, QuotaGrant, Workspace
 from . import access, events, jobs, stages
 from .batches import in_batches
@@ -300,11 +300,13 @@ class Context:
         codes `on`: for a write that takes so much of a tenant that it can't keep to every other write's order. A try
         that failed is rolled back whole, its events and jobs were told to nobody (`write` does that after its commit),
         and it holds no lock while the other write goes on. So `work` changes nothing but the database, and keeps
-        nothing of a try outside it.
+        nothing of a try outside it. With `FOREIGN_KEY` among them, a second try that breaks the same constraint as the
+        one before is the last: that row isn't another write's that just came, but there to stay.
 
         Inside a write of this context it runs once: that write's other rows would be lost with it, and only the one
         who began it can begin it again."""
         tries = 1 if self._own(write=True) is not None else _TRIES
+        broken: str | None = None  # the constraint of the try before
         while True:
             try:
                 with self.write() as s:
@@ -313,6 +315,10 @@ class Context:
                 tries -= 1
                 if not tries or sqlstate(error) not in on:
                     raise
+                name = violated(error)
+                if name is not None and name == broken:
+                    raise
+                broken = name
                 _log.info("a write met another one (SQLSTATE %s): it kept nothing and runs again", sqlstate(error))
 
     @contextmanager
