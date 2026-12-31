@@ -30,7 +30,14 @@ from ..models import (
     EquipmentReminderRow,
     QualificationRow,
 )
-from .categories import EQUIPMENT, MAINTENANCE_ID, add_category, adopt_categories, category_external_id
+from .categories import (
+    EQUIPMENT,
+    MAINTENANCE_ID,
+    add_category,
+    adopt_categories,
+    category_external_id,
+    lock_qualifications,
+)
 from .hours import HOURS_ID
 from .presets import PRESET_NAMES, Preset, booking_type, category_names, match_categories, resource_type
 from .visitors.links import drop_all
@@ -282,5 +289,7 @@ def teardown(session: SchedulerSession, workspace: WorkspaceOut) -> None:
     del workspace
     drop_all(session)
     with session.write() as s:
-        for model in (EquipmentCategoryRow, EquipmentItemRow, EquipmentReminderRow, QualificationRow):
+        for model in (EquipmentCategoryRow, EquipmentItemRow, EquipmentReminderRow):
             s.execute(delete(model))
+        lock_qualifications(s)  # after the categories, as a category's deletion does
+        s.execute(delete(QualificationRow))

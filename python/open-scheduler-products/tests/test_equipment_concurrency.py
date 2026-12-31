@@ -4,9 +4,12 @@ form take turns, so no category and no place is ever made twice (M10 spec §6.3)
 import threading
 import uuid
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import text
 
 import open_scheduler.data_out.csv_import as csv_import
 from open_scheduler.data_out.csv_import import import_resources
@@ -16,6 +19,7 @@ from open_scheduler.schemas import BookingIn
 from open_scheduler.service.nodes import Nodes
 from open_scheduler.service.quota_usage import lock_booking_quotas
 from open_scheduler.service.quotas import Quotas
+from open_scheduler.service.workspaces import Workspaces
 from open_scheduler.storage import Database
 from open_scheduler_products.equipment import catalogue_import
 from open_scheduler_products.equipment.catalogue_import import (
@@ -25,9 +29,11 @@ from open_scheduler_products.equipment.catalogue_import import (
     import_items,
 )
 from open_scheduler_products.equipment.categories import CategoryInUse, category_row, delete_category
+from open_scheduler_products.equipment.reminders import remind_expiring
 from open_scheduler_products.equipment.routes import CATALOGUE
 
 from .equipment_helpers import API, Shop, activate_equipment
+from .helpers import NOW
 from .people_helpers import place_at
 from .test_planning_capacity_concurrency import holds_up
 
@@ -351,6 +357,50 @@ def test_a_category_deleted_while_a_series_of_it_moves(
 
     moved, refused = _one_after_the_other(shop, moving, deleting, waits=False)
     assert (moved[0], refused[0], refused[1]["code"]) == (200, 409, "products.category_in_use")
+
+
+@pytest.mark.parametrize("gone", ["their category", "their account"])
+def test_qualifications_that_go_while_they_are_reminded_of(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    """The daily reminders write one qualification after another, the one that ends first before the others. A deletion
+    of several of them takes them in the same order, or each would wait for a row the other has."""
+    today = NOW.date()
+    kinds = [shop.call("POST", f"{API}/categories", {"name": n}, status=201)["resource_type_id"] for n in ("A", "B")]
+    of_one = gone == "their category"
+    for days, user, kind in ((20, "mia", kinds[0]), (10, "max", kinds[0]) if of_one else (10, "mia", kinds[1])):
+        held = {"user_id": user, "target_kind": "category", "target_id": kind}
+        until = str(today + timedelta(days=days))
+        shop.call("POST", f"{API}/qualifications", {**held, "valid_until": until}, status=201, user="ada")
+    with shop.place.scheduler.db.engine.begin() as connection:  # as autovacuum does: a small table is read as it lies
+        connection.execute(text("ANALYZE osp_products_qualification"))
+
+    def reminding(stay: Callable[[Any], None]) -> None:
+        real, reminded = Workspaces.remind, list[str]()
+
+        def gated(workspaces: Workspaces, id: uuid.UUID, about: str) -> None:
+            real(workspaces, id, about)
+            reminded.append(about)
+            if len(reminded) == 2:  # the first one's row is written, the second's isn't
+                with session.write() as s:
+                    stay(s)
+
+        monkeypatch.setattr(Workspaces, "remind", gated)
+        with shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session, session.write():
+            session.authorize(CATALOGUE)
+            with session.as_plugin():  # which the job's session is
+                remind_expiring(session, uuid.UUID(shop.workspace), ZoneInfo("Europe/Berlin"))
+        assert len(reminded) == 3  # both, and the summary
+
+    def deleting() -> None:
+        if of_one:
+            path, headers = f"/v1{API}/categories/{kinds[0]}", {"X-User": "ada", "X-Tenant": "acme"}
+            assert shop.place.client.delete(path, headers=headers).status_code == 204
+        else:
+            shop.place.scheduler.purge_user("acme", "mia")
+
+    assert _one_after_the_other(shop, reminding, deleting) == [None, None]
+    assert shop.call("GET", f"{API}/qualifications", status=200, user="ada")["items"] == []
 
 
 @pytest.mark.parametrize("deleted_first", [True, False])

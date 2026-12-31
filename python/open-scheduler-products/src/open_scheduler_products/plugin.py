@@ -38,6 +38,7 @@ from .equipment import (
 from .equipment import product_template as equipment_template
 from .equipment import reminders as equipment_reminders
 from .equipment import samples_template as equipment_samples
+from .equipment.categories import lock_qualifications
 from .equipment.rules import rule_kinds
 from .equipment.visitors import cleaning as visitors_cleaning
 from .equipment.visitors import emails as visitors_emails
@@ -227,10 +228,10 @@ class ProductsPlugin:
             .where(LinkConflictRow.tenant_id == context.tenant_id, LinkConflictRow.user_id == user_id)
             .execution_options(synchronize_session=False)
         )
+        theirs = QualificationRow.tenant_id == context.tenant_id, QualificationRow.user_id == user_id
+        lock_qualifications(context.session, *theirs)
         qualified = context.session.execute(
-            delete(QualificationRow)
-            .where(QualificationRow.tenant_id == context.tenant_id, QualificationRow.user_id == user_id)
-            .execution_options(synchronize_session=False)
+            delete(QualificationRow).where(*theirs).execution_options(synchronize_session=False)
         )
         held = select(DirectoryRow.tenant_id).where(DirectoryRow.tenant_id == context.tenant_id)
         if context.session.scalars(held).first() is not None:

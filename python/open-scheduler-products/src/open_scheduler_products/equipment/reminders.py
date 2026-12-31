@@ -17,7 +17,7 @@ from open_scheduler.storage.models import Booking
 
 from ..daily import MOST, own_reminder, resource_names, tenants_with, working_days_between
 from ..models import EquipmentReminderRow, QualificationRow
-from .categories import EQUIPMENT
+from .categories import EQUIPMENT, lock_qualifications
 
 __all__ = ["REMIND", "job_kinds", "notice_kinds", "schedules"]
 
@@ -128,21 +128,17 @@ def remind_returns(session: SchedulerSession, workspace_id: uuid.UUID, zone: Zon
 def remind_expiring(session: SchedulerSession, workspace_id: uuid.UUID, zone: ZoneInfo) -> None:
     """In one write, so the summary counts exactly those reminded."""
     today = session.now().astimezone(zone).date()
+    due = (
+        QualificationRow.valid_until.between(today, today + AHEAD),
+        or_(
+            QualificationRow.reminded_until.is_(None),
+            QualificationRow.reminded_until != QualificationRow.valid_until,
+        ),
+    )
     with session.write() as s:
-        rows = list(
-            s.scalars(
-                select(QualificationRow)
-                .where(
-                    QualificationRow.valid_until.between(today, today + AHEAD),
-                    or_(
-                        QualificationRow.reminded_until.is_(None),
-                        QualificationRow.reminded_until != QualificationRow.valid_until,
-                    ),
-                )
-                .order_by(QualificationRow.valid_until, QualificationRow.id)
-                .limit(MOST)
-            )
-        )
+        lock_qualifications(s, *due)
+        first = select(QualificationRow).where(*due).order_by(QualificationRow.valid_until, QualificationRow.id)
+        rows = list(s.scalars(first.limit(MOST)))
         for row in rows:
             session.workspaces.remind(workspace_id, about=str(row.id))
             row.reminded_until = row.valid_until

@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import delete, select, text
+from sqlalchemy import ColumnElement, delete, select, text
 from sqlalchemy.orm import Session
 
 from open_scheduler.errors import InUse, NotFound, SchedulerError
@@ -54,6 +54,7 @@ __all__ = [
     "item_of",
     "lock_catalogue",
     "lock_imports",
+    "lock_qualifications",
     "maintenance_type",
     "mark_item",
     "name_free",
@@ -369,6 +370,12 @@ def mark_item(session: SchedulerSession, resource_id: uuid.UUID, required: bool)
         restore_rule(session, category)
 
 
+def lock_qualifications(s: Session, *which: ColumnElement[bool]) -> None:
+    """Whoever writes several qualifications in one write holds them first, by their ids, or two of them could each wait
+    for one the other has: the daily reminders and a deletion of a category, say."""
+    s.scalars(select(QualificationRow.id).where(*which).order_by(QualificationRow.id).with_for_update()).all()
+
+
 def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> None:
     """Delete the category's row, then both its types, its own hours, its qualifications and the quotas that count its
     booking type alone, in the write that is running; refused while it has items, or bookings of items since moved to
@@ -390,6 +397,7 @@ def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> Non
     maintenance = maintenance_type(session, workspace_id)
     with session.write() as s:
         s.delete(row)  # first: the plugin's own guard keeps the types of a category
+        lock_qualifications(s, QualificationRow.target_id == kind)
         s.execute(delete(QualificationRow).where(QualificationRow.target_id == kind))
         s.flush()
         others = set(s.scalars(select(BookingType.id).where(BookingType.workspace_id == workspace_id))) - {booked}
@@ -441,4 +449,5 @@ def delete_item_rows(session: SchedulerSession, resource_id: uuid.UUID) -> None:
     """What the plugin keeps of an item that is gone."""
     with session.write() as s:
         s.execute(delete(EquipmentItemRow).where(EquipmentItemRow.resource_id == resource_id))
+        lock_qualifications(s, QualificationRow.target_id == resource_id)
         s.execute(delete(QualificationRow).where(QualificationRow.target_id == resource_id))
