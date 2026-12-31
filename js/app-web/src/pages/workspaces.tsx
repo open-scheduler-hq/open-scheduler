@@ -70,12 +70,7 @@ export function WorkspacesPage() {
             title={t('app.workspaces.noProducts')}
             text={t('app.workspaces.noProductsText')}
             action={
-              <Button
-                component={Link}
-                to={`/o/${encodeURIComponent(org)}/admin/products`}
-                variant="contained"
-                color="primary"
-              >
+              <Button component={Link} to={`/o/${encodeURIComponent(org)}/start`} variant="contained" color="primary">
                 {t('app.workspaces.chooseProduct')}
               </Button>
             }

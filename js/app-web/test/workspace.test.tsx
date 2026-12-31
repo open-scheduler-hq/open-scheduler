@@ -107,9 +107,9 @@ describe('the workspaces page', () => {
     expect(screen.queryByRole('link', { name: 'Choose a product' })).toBeNull();
     other.unmount();
     renderApp('/o/a', world({ ...none, tenantAdmin: true }));
-    expect((await screen.findByRole('link', { name: 'Choose a product' })).getAttribute('href')).toBe(
-      '/o/a/admin/products',
-    );
+    // The start page asks first what wasn't answered yet (the country, the time zone), then for the products: a first
+    // run that was left goes on there, not past its questions.
+    expect((await screen.findByRole('link', { name: 'Choose a product' })).getAttribute('href')).toBe('/o/a/start');
     expect(screen.queryByText(/An administrator of the organization creates them/)).toBeNull();
   });
 });
