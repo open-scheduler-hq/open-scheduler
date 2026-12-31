@@ -24,6 +24,7 @@ from open_scheduler.engine.localtime import to_utc
 from open_scheduler.errors import Forbidden, InvalidState, NotFound, SchedulerError, ValidationFailed
 from open_scheduler.schemas import BookingOut, BookingTypeOut, ResourceOut, ResourceTypeOut, RuleIn, WorkspaceOut
 from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.validation import pydantic_issue
 
 from ..booking.check import CheckOut, check_draft
 from ..booking.context import booking_context
@@ -845,10 +846,11 @@ def _failure(code: str, message: str, params: Mapping[str, Any]) -> dict[str, An
 
 
 def _arguments_error(error: ValidationError) -> dict[str, Any]:
-    items = [
-        {"code": "value.invalid", "path": [str(p) for p in item["loc"]], "params": {"reason": item["type"]}}
+    issues = [
+        pydantic_issue(item, [str(part) for part in item["loc"]])
         for item in error.errors(include_url=False, include_input=False)
     ]
+    items = [{"code": issue.code, "path": list(issue.path), "params": dict(issue.params)} for issue in issues]
     return _failure("validation_failed", "The arguments aren't valid.", {"errors": items})
 
 

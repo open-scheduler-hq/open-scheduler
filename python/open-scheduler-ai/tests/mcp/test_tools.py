@@ -249,6 +249,15 @@ def test_arguments_and_windows(db: Database) -> None:
         wrong = failed(w, "describe_workspace", {"workspace_id": vacation, "extra": 1})
         assert wrong["code"] == "validation_failed"
         assert failed(w, "describe_workspace", {})["code"] == "validation_failed"
+        dates = {"workspace_id": vacation, "from": "2026-12-01", "to": "2026-12-02"}
+        many = failed(w, "get_schedule", {**dates, "resource_ids": [vacation] * 101})
+        assert many["params"]["errors"] == [
+            {
+                "code": "value.invalid",
+                "path": ["resource_ids"],
+                "params": {"reason": "too_long", "field_type": "List", "max_length": 100, "actual_length": 101},
+            }
+        ]
         long = failed(w, "get_schedule", {"workspace_id": vacation, "from": "2026-12-01", "to": "2027-02-02"})
         assert long["code"] == "validation_failed"
         assert long["params"]["errors"][0]["params"]["reason"] == "window_too_long"

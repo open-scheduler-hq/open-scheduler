@@ -172,13 +172,19 @@ def test_a_group_named_with_the_separator_is_split_into_two(shop: Shop) -> None:
 
 
 @pytest.mark.parametrize(
-    ("where", "reason"),
-    [(f"Lab / {'x' * 201}", "string_too_long"), ("Lab /  / Shelf", "string_too_short")],
+    ("where", "params"),
+    [
+        (f"Lab / {'x' * 201}", {"reason": "string_too_long", "max_length": 200}),
+        ("Lab /  / Shelf", {"reason": "string_too_short", "min_length": 1}),
+    ],
 )
-def test_a_place_with_a_name_it_cant_hold_is_refused_without_a_column(shop: Shop, where: str, reason: str) -> None:
-    """The page names the Place for these: no other cell answers `value.invalid` without a column."""
+def test_a_place_with_a_name_it_cant_hold_is_refused_without_a_column(
+    shop: Shop, where: str, params: dict[str, object]
+) -> None:
+    """The page names the Place for these: no other cell answers `value.invalid` without a column. The length it may
+    have comes along, as from every other route: the message says it."""
     answer = _import(shop, f"{HEADER}eq-new,New,{where},1\r\n")
-    assert answer["rows"][0]["errors"] == [{"code": "value.invalid", "column": None, "params": {"reason": reason}}]
+    assert answer["rows"][0]["errors"] == [{"code": "value.invalid", "column": None, "params": params}]
 
 
 @pytest.mark.parametrize(("count", "outcome"), [("0", "error"), ("-1", "error"), ("2,5", "create"), ("3,0", "create")])
@@ -188,7 +194,7 @@ def test_how_many_below_one_is_refused_and_a_fraction_taken(shop: Shop, count: s
     assert _outcomes(answer) == [outcome]
     if outcome == "error":
         assert answer["rows"][0]["errors"] == [
-            {"code": "value.invalid", "column": "capacity", "params": {"reason": "greater_than"}}
+            {"code": "value.invalid", "column": "capacity", "params": {"reason": "greater_than", "gt": 0}}
         ]
 
 

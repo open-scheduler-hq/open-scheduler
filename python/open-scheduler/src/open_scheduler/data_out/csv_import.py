@@ -58,6 +58,7 @@ from ..schemas import (
     ResourcePatch,
     ResourceTypeOut,
 )
+from ..validation import pydantic_issue
 from .csv_format import FORMULA_STARTS, parse_csv
 
 __all__ = ["MAX_CHARS", "MAX_NEW_GROUPS", "MAX_PATH", "MAX_ROWS", "ImportTree", "hold_for_import", "import_resources"]
@@ -778,10 +779,8 @@ def _issues(error: SchedulerError) -> list[ImportIssueOut]:
 
 
 def _pydantic_issues(error: pydantic.ValidationError) -> list[ImportIssueOut]:
-    return [
-        _issue("value.invalid", _column([str(part) for part in item["loc"]]), reason=item["type"])
-        for item in error.errors()
-    ]
+    issues = [pydantic_issue(item, [str(part) for part in item["loc"]]) for item in error.errors()]
+    return [_issue(issue.code, _column(issue.path), **dict(issue.params)) for issue in issues]
 
 
 # --- the tree --------------------------------------------------------------------------------------------------------
