@@ -3,7 +3,7 @@
  * card's own width (the side bar may be folded): where there is room the three stand beside each other, the buttons at
  * the right edge and at the same place in every card, so one can go down the list with the mouse; with less room the
  * facts go under the title, and on a phone all is one under the other. In the page they are always in that order, for
- * Tab and a screen reader. Beside the rest, the comment's field opens under it all, over the card's width: nothing
+ * Tab and a screen reader. Beside the rest, the comment's field opens under it all, at the buttons' edge: nothing
  * moves from under the mouse.
  */
 import Card from '@mui/material/Card';
@@ -27,7 +27,7 @@ const Parts = styled('div')({
     paddingBlock: 12,
     '& > .decision-about': { gridRow: '1 / span 2' },
     // The parts of the decision are parts of the card: what unfolds the comment, its field, the buttons, a refusal.
-    '& > .decision-actions, & > .decision-actions > .MuiAccordion-root': { display: 'contents' },
+    '& > .decision-parts, & > .decision-parts > .MuiAccordion-root': { display: 'contents' },
     // Its text in the title's line.
     '& .MuiAccordion-root:has(.decision-comment) > .MuiAccordion-heading': {
       gridColumn: 2,
@@ -35,9 +35,9 @@ const Parts = styled('div')({
       marginTop: -6,
     },
     '& .MuiCollapse-root:has(.decision-comment)': { gridColumn: '1 / -1', gridRow: 3 },
-    '& .decision-comment': { maxWidth: 'none', paddingTop: 12 },
-    '& > .decision-actions > .actions': { gridColumn: 2, gridRow: 2, alignSelf: 'start', marginTop: 4 },
-    '& > .decision-actions > .actions ~ *': { gridColumn: '1 / -1', gridRow: 4, marginTop: 12 },
+    '& .decision-comment': { marginInlineStart: 'auto', paddingTop: 12 }, // under the buttons, as wide as elsewhere
+    '& > .decision-parts > .actions': { gridColumn: 2, gridRow: 2, alignSelf: 'start', marginTop: 4 },
+    '& > .decision-parts > .actions ~ *': { gridColumn: '1 / -1', gridRow: 4, marginTop: 12 },
   },
 });
 

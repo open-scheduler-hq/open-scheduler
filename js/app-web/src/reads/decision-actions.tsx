@@ -50,7 +50,7 @@ export function DecisionActions(props: {
   };
   if (!props.canDecide && !props.canCancel && !props.change) return null;
   return (
-    <Box className="decision-actions" sx={{ display: 'grid', gap: 1, mt: 0.5 }}>
+    <Box className="decision-parts" sx={{ display: 'grid', gap: 1, mt: 0.5 }}>
       {props.canDecide && <Comment value={comment} onChange={setComment} />}
       <Actions>
         {props.canDecide && (

@@ -129,7 +129,13 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
     await decision.getByRole('button', { name: t('app.approvals.addComment'), exact: true }).click();
     const comment = decision.getByRole('textbox', { name: t('app.approvals.comment') });
     await expect(comment).toBeVisible();
-    await expect.poll(async () => (await comment.boundingBox())?.width).toBeGreaterThan(card.width / 2);
+    // The field opens under the buttons, not at the other end of a wide card.
+    const field = async () => {
+      const box = await comment.boundingBox();
+      return box ? { width: box.width, right: box.x + box.width } : { width: 0, right: 0 };
+    };
+    await expect.poll(async () => (await field()).width).toBeGreaterThan(400);
+    expect((await field()).right).toBeGreaterThan(before.x);
     expect(await approve.boundingBox()).toEqual(before);
   }
   await decision.getByRole('button', { name: t('app.approvals.approve'), exact: true }).click();

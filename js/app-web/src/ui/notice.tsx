@@ -29,6 +29,7 @@ export function Notice(props: {
       action={props.action}
       className={props.className}
       sx={{
+        maxWidth: '71rem', // a line is read well no wider than on a laptop
         // The action goes under the text where both have no room: "Noch einmal versuchen" on a small phone.
         flexWrap: 'wrap',
         '& .MuiAlert-message': { flex: '1 1 min(12rem, 100% - 3rem)', minWidth: 0, overflowWrap: 'anywhere' },
