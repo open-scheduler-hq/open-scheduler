@@ -6,6 +6,7 @@ left (the resource type stays with its items when the product is removed)."""
 import secrets
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
@@ -370,10 +371,12 @@ def mark_item(session: SchedulerSession, resource_id: uuid.UUID, required: bool)
         restore_rule(session, category)
 
 
-def lock_qualifications(s: Session, *which: ColumnElement[bool]) -> None:
+def lock_qualifications(s: Session, *which: ColumnElement[bool]) -> list[tuple[uuid.UUID, date | None]]:
     """Whoever writes several qualifications in one write holds them first, by their ids, or two of them could each wait
-    for one the other has: the daily reminders and a deletion of a category, say."""
-    s.scalars(select(QualificationRow.id).where(*which).order_by(QualificationRow.id).with_for_update()).all()
+    for one the other has: the daily reminders and a deletion of a category, say. Those it holds, with their last
+    day."""
+    wanted = select(QualificationRow.id, QualificationRow.valid_until).where(*which)
+    return [(id, until) for id, until in s.execute(wanted.order_by(QualificationRow.id).with_for_update())]
 
 
 def delete_category(session: SchedulerSession, row: EquipmentCategoryRow) -> None:

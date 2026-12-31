@@ -208,6 +208,8 @@ class ProductsPlugin:
         """Every row of the tenant in the plugin's tables (M10 spec §3.14)."""
         gone = 0
         for model in TABLES:
+            if model is QualificationRow:
+                lock_qualifications(context.session, QualificationRow.tenant_id == tenant_id)
             result = context.session.execute(
                 delete(model).where(model.tenant_id == tenant_id).execution_options(synchronize_session=False)
             )

@@ -136,9 +136,10 @@ def remind_expiring(session: SchedulerSession, workspace_id: uuid.UUID, zone: Zo
         ),
     )
     with session.write() as s:
-        lock_qualifications(s, *due)
-        first = select(QualificationRow).where(*due).order_by(QualificationRow.valid_until, QualificationRow.id)
-        rows = list(s.scalars(first.limit(MOST)))
+        # Only those it holds, or one that becomes due meanwhile would be written without being held.
+        held = sorted((until, id) for id, until in lock_qualifications(s, *due) if until is not None)
+        first = select(QualificationRow).where(QualificationRow.id.in_([id for _, id in held[:MOST]]))
+        rows = list(s.scalars(first.order_by(QualificationRow.valid_until, QualificationRow.id)))
         for row in rows:
             session.workspaces.remind(workspace_id, about=str(row.id))
             row.reminded_until = row.valid_until

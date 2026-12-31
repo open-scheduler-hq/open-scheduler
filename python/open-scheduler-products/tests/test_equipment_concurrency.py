@@ -21,16 +21,24 @@ from open_scheduler.service.quota_usage import lock_booking_quotas
 from open_scheduler.service.quotas import Quotas
 from open_scheduler.service.workspaces import Workspaces
 from open_scheduler.storage import Database
-from open_scheduler_products.equipment import catalogue_import
+from open_scheduler_products.equipment import catalogue_import, reminders
 from open_scheduler_products.equipment.catalogue_import import (
     CatalogueImportIn,
     ItemsImportIn,
     import_catalogue,
     import_items,
 )
-from open_scheduler_products.equipment.categories import CategoryInUse, category_row, delete_category
+from open_scheduler_products.equipment.categories import (
+    CategoryInUse,
+    category_row,
+    delete_category,
+    delete_item_rows,
+    lock_qualifications,
+)
+from open_scheduler_products.equipment.product import teardown
 from open_scheduler_products.equipment.reminders import remind_expiring
 from open_scheduler_products.equipment.routes import CATALOGUE
+from open_scheduler_products.models import QualificationRow
 
 from .equipment_helpers import API, Shop, activate_equipment
 from .helpers import NOW
@@ -359,7 +367,7 @@ def test_a_category_deleted_while_a_series_of_it_moves(
     assert (moved[0], refused[0], refused[1]["code"]) == (200, 409, "products.category_in_use")
 
 
-@pytest.mark.parametrize("gone", ["their category", "their account"])
+@pytest.mark.parametrize("gone", ["their category", "their account", "their item", "Equipment", "their tenant"])
 def test_qualifications_that_go_while_they_are_reminded_of(
     shop: Shop, monkeypatch: pytest.MonkeyPatch, gone: str
 ) -> None:
@@ -367,9 +375,13 @@ def test_qualifications_that_go_while_they_are_reminded_of(
     of several of them takes them in the same order, or each would wait for a row the other has."""
     today = NOW.date()
     kinds = [shop.call("POST", f"{API}/categories", {"name": n}, status=201)["resource_type_id"] for n in ("A", "B")]
-    of_one = gone == "their category"
-    for days, user, kind in ((20, "mia", kinds[0]), (10, "max", kinds[0]) if of_one else (10, "mia", kinds[1])):
-        held = {"user_id": user, "target_kind": "category", "target_id": kind}
+    of_one, item = gone == "their category", shop.item("Laptop 1", "loan")
+    target_kind, targets = ("item", [item, item]) if gone == "their item" else ("category", kinds)
+    for days, user, target in (
+        (20, "mia", targets[0]),
+        (10, "max", targets[0]) if of_one or gone == "their item" else (10, "mia", targets[1]),
+    ):
+        held = {"user_id": user, "target_kind": target_kind, "target_id": target}
         until = str(today + timedelta(days=days))
         shop.call("POST", f"{API}/qualifications", {**held, "valid_until": until}, status=201, user="ada")
     with shop.place.scheduler.db.engine.begin() as connection:  # as autovacuum does: a small table is read as it lies
@@ -396,11 +408,87 @@ def test_qualifications_that_go_while_they_are_reminded_of(
         if of_one:
             path, headers = f"/v1{API}/categories/{kinds[0]}", {"X-User": "ada", "X-Tenant": "acme"}
             assert shop.place.client.delete(path, headers=headers).status_code == 204
-        else:
+        elif gone == "their account":
             shop.place.scheduler.purge_user("acme", "mia")
+        elif gone == "their tenant":
+            shop.place.scheduler.delete_tenant("acme")
+        else:
+            with shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session, session.write():
+                session.authorize(CATALOGUE)
+                with session.as_plugin():
+                    if gone == "Equipment":
+                        teardown(session, session.workspaces.get(uuid.UUID(shop.workspace)))
+                    else:
+                        delete_item_rows(session, uuid.UUID(item))  # as the job of a deleted item does
 
     assert _one_after_the_other(shop, reminding, deleting) == [None, None]
-    assert shop.call("GET", f"{API}/qualifications", status=200, user="ada")["items"] == []
+    assert _qualifications(shop) == []
+
+
+def _qualifications(shop: Shop) -> list[Any]:
+    """The id of each in the order they lie in the table, and until when it was reminded of."""
+    with shop.place.scheduler.db.engine.begin() as connection:
+        rows = connection.execute(text("SELECT id, reminded_until FROM osp_products_qualification ORDER BY ctid"))
+        return [(row.id, row.reminded_until) for row in rows]
+
+
+def _qualified(shop: Shop, *days: int) -> None:
+    for user, until in zip(("mia", "max", "ben"), days, strict=False):
+        body = {"user_id": user, "target_kind": "category", "target_id": shop.types["loan"]}
+        body["valid_until"] = str(NOW.date() + timedelta(days=until))
+        shop.call("POST", f"{API}/qualifications", body, status=201, user="ada")
+
+
+def _remind(shop: Shop) -> None:
+    with shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session, session.write():
+        session.authorize(CATALOGUE)
+        with session.as_plugin():
+            remind_expiring(session, uuid.UUID(shop.workspace), ZoneInfo("Europe/Berlin"))
+
+
+def test_a_tenants_deletion_takes_its_qualifications_by_their_ids(shop: Shop) -> None:
+    """Being reminded of puts a row behind the others, so they no longer lie in the order of their ids. A deletion in
+    the order they lie in would have the later id and wait for the earlier one, and an account's deletion the other
+    way round."""
+    _qualified(shop, 20, 10)
+    _remind(shop)
+    lie = [id for id, _ in _qualifications(shop)]
+    ids = sorted(lie)
+    assert lie != ids
+    with shop.place.scheduler.db.engine.begin() as connection:  # as autovacuum does: a small table is read as it lies
+        connection.execute(text("ANALYZE osp_products_qualification"))
+
+    def by_their_ids(stay: Callable[[Any], None]) -> None:
+        """What `purge_user` does in one statement, slowly."""
+        with shop.place.scheduler.session("acme", User(id="ada"), plugin="products") as session, session.write() as s:
+            lock_qualifications(s, QualificationRow.id == ids[0])
+            stay(s)
+            lock_qualifications(s, QualificationRow.id == ids[1])
+
+    def deleting() -> None:
+        shop.place.scheduler.delete_tenant("acme")
+
+    assert _one_after_the_other(shop, by_their_ids, deleting) == [None, None]
+    assert _qualifications(shop) == []
+
+
+def test_only_qualifications_that_are_held_are_reminded_of(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One that becomes due once the due ones are held is left for the next day: written now, it would be one that
+    nobody holds, and could close a circle with a deletion."""
+    _qualified(shop, 10, 300)
+    ids = sorted(id for id, _ in _qualifications(shop))
+    real = lock_qualifications
+
+    def then_one_more(s: Any, *which: Any) -> Any:
+        held = real(s, *which)
+        with shop.place.scheduler.db.engine.begin() as connection:
+            soon = {"until": NOW.date() + timedelta(days=5), "id": ids[1]}
+            connection.execute(text("UPDATE osp_products_qualification SET valid_until = :until WHERE id = :id"), soon)
+        return held
+
+    monkeypatch.setattr(reminders, "lock_qualifications", then_one_more)
+    _remind(shop)
+    assert {id: until is not None for id, until in _qualifications(shop)} == {ids[0]: True, ids[1]: False}
 
 
 @pytest.mark.parametrize("deleted_first", [True, False])
