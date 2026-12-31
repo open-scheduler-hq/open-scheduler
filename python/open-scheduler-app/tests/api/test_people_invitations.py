@@ -278,6 +278,41 @@ def test_a_link_passed_on_leaves_a_person_who_has_an_account(acme: Place) -> Non
     assert acme.user_of(person) == str(other.id)
 
 
+def accept_handed(acme: Place, person: Any) -> UserRow:
+    """The person joins with the link passed on, their email unverified; the job that links them hasn't run."""
+    code = handed_code(acme, person)
+    pia = acme.world.user("pia@x.example", verified=False)
+    session = acme.world.sign_in(pia)
+    answer = acme.world.call("POST", f"{APP}/invitations/accept", {"code": code}, session=session)
+    assert answer.status_code == 200, answer.text
+    return pia
+
+
+@pytest.mark.parametrize("gone", ["removed", "disabled"])
+def test_a_link_passed_on_links_nobody_who_is_gone_when_the_job_runs(acme: Place, gone: str) -> None:
+    """The row alone is taken here, not the removal's own purge, which would unlink them in any case."""
+    person = acme.person("Pia", "pia@x.example")
+    pia = accept_handed(acme, person)
+    with writing(acme.world.database) as s:
+        if gone == "removed":
+            s.delete(s.get_one(MembershipRow, (acme.id, pia.id)))
+        else:
+            s.get_one(UserRow, pia.id).disabled_at = acme.world.clock.now()
+    assert acme.user_of(person) is None
+
+
+def test_a_link_passed_on_links_in_its_own_organization_only(world: World, acme: Place) -> None:
+    """The same Email in another organization, which they're a member of too: nobody there made the link for them."""
+    other = Org(world, "Other", "olga@x.example")
+    there = other.person("Pia", "pia@x.example")
+    person = acme.person("Pia", "pia@x.example")
+    pia = accept_handed(acme, person)
+    with writing(world.database) as s:
+        s.add(MembershipRow(organization_id=other.id, user_id=pia.id, joined_at=world.clock.now()))
+    assert acme.user_of(person) == str(pia.id)
+    assert other.user_of(there) is None
+
+
 def remove(acme: Place, person: Any) -> None:
     acme.lib("POST", f"/plugins/products/people/{person['id']}/remove", expect=200)
 
