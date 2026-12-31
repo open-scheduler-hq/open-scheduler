@@ -2278,7 +2278,7 @@
   "app.leave.home.left": "{unit, select, days {{amount, plural, one {Tag} other {Tage}}} hours {{amount, plural, one {Stunde} other {Stunden}}} working_hours {{amount, plural, one {Arbeitsstunde} other {Arbeitsstunden}}} other {Mal}} übrig",
   "app.leave.home.taken": "Genommen",
   "app.leave.home.planned": "Geplant",
-  "app.leave.home.waiting": "Offen",
+  "app.leave.home.waiting": "Beantragt",
   "app.leave.home.next": "Nächste Auszeit",
   "app.leave.home.away": "Sie sind gerade abwesend",
   "app.leave.home.nextNone": "Noch nichts geplant",

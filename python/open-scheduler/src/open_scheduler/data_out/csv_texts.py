@@ -152,7 +152,7 @@ TEXTS: Mapping[str, Mapping[str, str]] = {
         "balances.granted": "Gewährt",
         "balances.deducted": "Abgezogen",
         "balances.used": "Verbraucht",
-        "balances.requested": "Angefragt",
+        "balances.requested": "Beantragt",
         "balances.carried_over": "Übertrag",
         "balances.used_past": "Genommen (vergangen)",
         "balances.used_future": "Geplant (künftig)",

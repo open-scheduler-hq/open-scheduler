@@ -111,7 +111,7 @@ BALANCE_GERMAN = [
     "Gewährt",
     "Abgezogen",
     "Verbraucht",
-    "Angefragt",
+    "Beantragt",
     "Übertrag",
     "Genommen (vergangen)",
     "Geplant (künftig)",

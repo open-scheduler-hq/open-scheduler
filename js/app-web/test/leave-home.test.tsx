@@ -220,11 +220,13 @@ describe('the allowances', () => {
     );
   });
 
-  it('are read out in German in the words that the table of balances has', async () => {
+  it('are read out and shown in German in the words that the table of balances has', async () => {
     const balance = balanceOut('p-alice', { ...YEAR, allowance: 30, used: 5, requested: 2, remaining: 25 });
     const more = { 'GET /api/v1/quotas/{quota_id}/balances': () => onePage([balance]) };
     renderApp('/o/a/leave', world({ language: 'de', more }));
-    const read = (await screen.findByRole('progressbar')).getAttribute('aria-valuetext');
+    const line = await screen.findByRole('progressbar');
+    expect(screen.getAllByText('Beantragt').some((label) => label.closest('div')?.nextElementSibling)).toBe(true);
+    const read = line.getAttribute('aria-valuetext');
     expect(read).toBe('Verbraucht: 3 Tage, Beantragt: 2 Tage, 25 Tage übrig');
     const { 'app.quotas.balance.used': used, 'app.quotas.balance.requested': requested } = appMessages.de;
     expect([used, requested]).toEqual(['Verbraucht', 'Beantragt']);
