@@ -22,7 +22,7 @@ That serves the app on `http://localhost:8080`, with a SQLite database and a sec
 mode 0700, in the folder you run it from), and logs the code for the [first-run setup](#first-run). It migrates the
 database first; `open-scheduler app migrate` does only that, for deployments that migrate as a separate step.
 
-Port 8080 taken? Then it says `address already in use` and stops: start it with
+Port 8080 taken? Then it says so in one line and stops, before it makes anything: start it with
 `OPEN_SCHEDULER_PORT=8090 open-scheduler app serve` and open port 8090 instead.
 
 **From a checkout** you need [uv](https://docs.astral.sh/uv/), and to build the web app once, Node 24 or newer,

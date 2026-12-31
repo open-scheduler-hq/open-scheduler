@@ -731,6 +731,24 @@ def free_port() -> int:
         return int(probe.getsockname()[1])
 
 
+def test_a_taken_port_is_one_line_with_the_setting_to_change(tmp_path: Path) -> None:
+    """Said before anything is made: no database, no setup code for an app that doesn't run."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("OPEN_SCHEDULER_")}
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = int(other.getsockname()[1])
+        env |= {"OPEN_SCHEDULER_DATA_DIR": str(tmp_path / "data"), "OPEN_SCHEDULER_PORT": str(port)}
+        command = Path(sys.executable).parent / "open-scheduler"
+        done = subprocess.run([str(command), "app", "serve"], env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 1
+    assert done.stderr.splitlines() == [
+        f"error: port {port} on 127.0.0.1 is taken by another program: stop that one, or start this one on another "
+        "port, with OPEN_SCHEDULER_PORT"
+    ]
+    assert not (tmp_path / "data" / "open-scheduler.db").exists()
+
+
 def test_serve_logs_the_setup_code_keeps_a_proxys_connection_and_stops_on_sigterm(tmp_path: Path) -> None:
     port = free_port()
     command = Path(sys.executable).parent / "open-scheduler"

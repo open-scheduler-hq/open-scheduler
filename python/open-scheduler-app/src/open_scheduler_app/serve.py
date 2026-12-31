@@ -7,7 +7,10 @@ requests and the worker's jobs. `worker` runs the jobs with the app's hooks, and
 whose web processes run with `RUN_JOBS=false`."""
 
 import contextlib
+import errno
 import logging
+import os
+import socket
 import sys
 from typing import TYPE_CHECKING, Final
 
@@ -37,6 +40,30 @@ _FORMAT: Final = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 def _error(message: str) -> None:
     print(f"error: {message}", file=sys.stderr, flush=True)
+
+
+def _port_taken(host: str, port: int) -> str | None:
+    """What to do when another program listens on the port; None when it's free or something else is in the way, which
+    uvicorn says when it can't listen. Asked as uvicorn's loop does: a port that was just left counts as free."""
+    try:
+        found = socket.getaddrinfo(host or None, port, type=socket.SOCK_STREAM, flags=socket.AI_PASSIVE)
+    except OSError:
+        return None
+    for family, kind, protocol, _, address in found:
+        try:
+            with socket.socket(family, kind, protocol) as probe:
+                if os.name == "posix":
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if family == socket.AF_INET6:
+                    probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                probe.bind(address)
+        except OSError as error:
+            if error.errno == errno.EADDRINUSE:
+                return (
+                    f"port {port} on {host} is taken by another program: stop that one, or start this one on another "
+                    "port, with OPEN_SCHEDULER_PORT"
+                )
+    return None
 
 
 def _announce(state: AppState) -> None:
@@ -76,6 +103,10 @@ def serve(settings: AppSettings) -> int:
     """Run the app until stopped; the exit code: 0 after a stop, 1 when it can't start (the reason on stderr) or a stop
     left work unfinished. For a process that ends then: after a stop, SIGTERM and SIGINT do nothing any more."""
     logging.basicConfig(level=settings.engine.log_level.upper(), format=_FORMAT)
+    taken = _port_taken(settings.engine.host, settings.engine.port)
+    if taken is not None:
+        _error(taken)
+        return 1
     state: AppState | None = None
     server: uvicorn.Server | None = None
     ready = False
