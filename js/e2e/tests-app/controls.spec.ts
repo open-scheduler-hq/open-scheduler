@@ -373,3 +373,47 @@ test('in a dialog, what stands over the answer stays under the pointer when it c
   await page.mouse.up();
   await expect(page.getByRole('dialog').filter({ has: page.getByRole('grid') })).toBeVisible();
 });
+
+test('an answer that comes while text goes into a search box leaves the text there, and it is searched for', async ({
+  page,
+}, info) => {
+  const t = textsOf('en');
+  const { organization } = await withLeave(`${info.project.name}${info.retry}`);
+  await signIn(page, PEOPLE.alice, t);
+  // Safari can let an answer wait until the page next runs a script, which may be the first listener that hears of the
+  // text: what waited runs as soon as that one is done, before the others. Here the list's answer always waits so.
+  await page.addInitScript(() => {
+    const waiting: (() => void)[] = [];
+    const real = window.fetch.bind(window);
+    window.fetch = async (...asked) => {
+      const answer = await real(...asked);
+      const url = asked[0] instanceof Request ? asked[0].url : String(asked[0]);
+      if (!url.includes('/products/people?') || url.includes('q=')) return answer;
+      const body = await answer.text();
+      Object.assign(answer, { text: async () => body, json: async () => JSON.parse(body) });
+      await new Promise<void>((resolve) => {
+        waiting.push(resolve);
+        document.documentElement.dataset.waiting = 'yes';
+      });
+      return answer;
+    };
+    const add = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (type, listener, options) {
+      if (!listener || (type !== 'beforeinput' && type !== 'input')) return add.call(this, type, listener, options);
+      const heard = function (this: unknown, event: Event) {
+        if (typeof listener === 'function') listener.call(this as EventTarget, event);
+        else listener.handleEvent(event);
+        for (const go of waiting.splice(0)) go();
+      };
+      return add.call(this, type, heard, options);
+    };
+  });
+  await page.goto(`/o/${organization}/people`);
+  await expect(page.locator('html[data-waiting]')).toBeAttached();
+  const box = page.getByRole('searchbox', { name: t('app.people.search') });
+  const searched = page.waitForRequest((request) => new URL(request.url()).searchParams.get('q') === 'Alice');
+  await box.fill('Alice');
+  await expect(box).toHaveValue('Alice');
+  await searched;
+  await expect(page.getByRole('table', { name: t('app.people.title') }).getByRole('link')).toHaveText(['Alice']);
+});
