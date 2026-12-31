@@ -430,6 +430,9 @@ describe('inviting from the list', () => {
     const box = await screen.findByRole('checkbox', { name: 'Select Ana' });
     const button = () => screen.getByRole('button', { name: /^Invite/ });
     const told = () => document.getElementById(button().getAttribute('aria-describedby') ?? '')?.textContent;
+    // While the invitations are still being read nothing is said yet, so the button names nothing either.
+    expect(button().hasAttribute('aria-describedby')).toBe(told() !== undefined);
+    await screen.findByText('Select the people to invite.');
     expect(told()).toBe('Select the people to invite.');
     fireEvent.click(box);
     expect(button().hasAttribute('aria-describedby')).toBe(false);
@@ -437,7 +440,7 @@ describe('inviting from the list', () => {
     unmount();
     // The first admin, alone in People: there is nobody to select.
     renderApp('/o/a/people', peopleWorld({ people: [{ ...ANA, user_id: 'u-alice' }], can: MANAGER }));
-    await screen.findByRole('checkbox', { name: 'Select Ana' });
+    await screen.findByText(/^Everyone shown here/);
     expect(told()).toBe('Everyone shown here has an account or an invitation. To invite a colleague, add them first.');
   });
 

@@ -243,6 +243,7 @@ export function PeoplePage() {
   // A selection is of the rows shown: another search or filter starts a new one, so no one is sent unseen.
   const shownBy = `${query}\n${team}\n${jobRole}\n${location}\n${former}`;
   const whomId = useId();
+  const hinted = selected.size === 0 && !pending.loading; // who has an invitation is known
   const [selectedFor, setSelectedFor] = useState(shownBy);
   if (selectedFor !== shownBy) {
     setSelectedFor(shownBy);
@@ -387,10 +388,10 @@ export function PeoplePage() {
             }
             label={t('app.people.selectAll')}
           />
-          {selected.size === 0 && !pending.loading && <Hint id={whomId}>{whom}</Hint>}
+          {hinted && <Hint id={whomId}>{whom}</Hint>}
           <Button
             disabled={selected.size === 0 || sending}
-            aria-describedby={selected.size === 0 ? whomId : undefined}
+            aria-describedby={hinted ? whomId : undefined}
             onClick={() => void invite(people.filter((person) => selected.has(person.id)).map((person) => person.id))}
           >
             {t('app.people.invite', { count: selected.size })}
