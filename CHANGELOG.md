@@ -649,6 +649,15 @@ differently there too: see the end of Changed, and Fixed.
 - **Deleting an account or removing a member** also finishes when the person's roles and calendar feeds in an
   organization can't be deleted at that moment: those in their other organizations go all the same, and the rest is
   tried again every hour until it has worked.
+- **A colleague invited from their entry in People** who joins with a link that an admin passed on is linked to that
+  entry, also on a server that sends no email. Before, they read "You're not in People yet" until HR linked them by
+  hand. Whoever joined like this before is linked under "Link to an account" on their page.
+- **An empty field** says that it has to be filled in, instead of naming the request's field, and a text that is too
+  short or too long says how many characters are allowed.
+- **Inviting from People** says whom to select while "Invite" can't be pressed, and on a server without email it leads
+  admins to the invitation's link.
+- **A new item** starts in the organization's site when there is only one, so looking for that site finds it.
+- **The README and the self-hosting guide** show how to start without Docker, and what a checkout needs first.
 - **For hosts:** `Scheduler.purge_user` takes `only_if`, for purges that are repeated; `purge_group` runs again after a
   deadlock; `delete_tenant` stops at the second try when a row of your own still points at the tenant.
 

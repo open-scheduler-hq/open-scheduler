@@ -94,8 +94,8 @@ the sidebar.
 
 This happens by itself, whichever comes first. Someone you invited from their entry in People is also linked when an
 admin passes the invitation's link on to them and they join with it, as on a server that sends no email: their email
-stays unverified, but the link was made for this person. Until someone is linked, they can't request leave themselves: My leave
-tells them to ask HR. HR and the organization's admins can link or unlink by hand on the person's page, under
+stays unverified, but the link was made for this person. Until someone is linked, they can't request leave themselves:
+My leave tells them to ask HR. HR and the organization's admins can link or unlink by hand on the person's page, under
 Account ("Link to an account", "Unlink"). Unlinking doesn't sign anyone out: an organization admin takes the account out
 of the organization in Members.
 
