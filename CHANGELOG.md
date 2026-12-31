@@ -636,6 +636,10 @@ differently there too: see the end of Changed, and Fixed.
 - **An import's events** name new rows in the file's order, and tell each new one its place after the moves written
   with it.
 - **In Safari, text typed into a field** of the app while the page was still loading something could be lost.
+- **A list's filter** keeps the text typed while the list is still being read; in Safari it could be lost, on other
+  people's pages too.
+- **A row that comes or goes above the place where you are reading** no longer shifts a timeline's rows.
+- **Deleting an organization** no longer fails because one of its accounts or categories is deleted at the same moment.
 
 ## [0.1.1] - 2026-12-24
 
