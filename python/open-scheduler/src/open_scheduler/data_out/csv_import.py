@@ -801,9 +801,10 @@ class ImportTree:
             self.add(node)
         ids = [n.resource_id for n in nodes if n.resource_id is not None]
         self.names = {id: resource.name for id, resource in session.resources.get_many(ids).items()}
-        # What `make` writes: by parent, the resources that get a node, with their names; the nodes that move, each to
-        # its new parent, and those parents.
-        self.new: dict[uuid.UUID | None, list[tuple[uuid.UUID, str]]] = {}
+        # What `make` writes: the resources that get a node, each with its parent and its name, in the file's order, and
+        # those parents; the nodes that move, each to its new parent, and those parents.
+        self.new: list[tuple[uuid.UUID, uuid.UUID | None, str]] = []
+        self.growing: set[uuid.UUID | None] = set()
         self.moving: dict[uuid.UUID, uuid.UUID | None] = {}
         self.targets: set[uuid.UUID | None] = set()
 
@@ -812,14 +813,15 @@ class ImportTree:
         found = copy(self)
         found.by_parent = {parent: list(nodes) for parent, nodes in self.by_parent.items()}
         found.by_resource, found.names = dict(self.by_resource), dict(self.names)
-        found.new = {parent: list(nodes) for parent, nodes in self.new.items()}
+        found.new, found.growing = list(self.new), set(self.growing)
         found.moving, found.targets = dict(self.moving), set(self.targets)
         return found
 
     def become(self, other: "ImportTree") -> None:
         """What `other` is: after a part of the import that kept nothing, the tree as it was before it."""
         self.made, self.by_parent, self.by_resource = other.made, other.by_parent, other.by_resource
-        self.names, self.new, self.moving, self.targets = other.names, other.new, other.moving, other.targets
+        self.names, self.new, self.growing = other.names, other.new, other.growing
+        self.moving, self.targets = other.moving, other.targets
 
     def add(self, node: NodeOut) -> None:
         """Keep `node` (new, or moved to the end of its new parent's children) in the indexes."""
@@ -872,7 +874,7 @@ class ImportTree:
             self.make()  # one of them may be what the path names
         parent, covered = self.find(segments)
         for segment in segments[covered:]:
-            if parent in self.new or parent in self.targets:
+            if parent in self.growing or parent in self.targets:
                 self.make()
             group = self.session.nodes.create(self.workspace_id, NodeIn(parent_id=parent, label=segment))
             self.add(group)
@@ -881,9 +883,10 @@ class ImportTree:
         if node is None:
             if parent in self.targets:
                 self.make()
-            self.new.setdefault(parent, []).append((resource_id, name))
+            self.new.append((resource_id, parent, name))
+            self.growing.add(parent)
         elif node.parent_id != parent:
-            if parent in self.new or node.id in self.moving:
+            if parent in self.growing or node.id in self.moving:
                 self.make()
             self.moving[node.id] = parent
             self.targets.add(parent)
@@ -893,16 +896,16 @@ class ImportTree:
             self.make()
 
     def make(self) -> None:
-        """Write the nodes that wait: the new ones, then those that move."""
-        new, self.new = self.new, {}
-        moving, self.moving = self.moving, {}
-        self.targets = set()
+        """Write the nodes that wait: those that move, then the new ones, so that each new one is told where it stays,
+        not at a place it leaves again as others move away before it."""
+        new, self.new, self.growing = self.new, [], set()
+        moving, self.moving, self.targets = self.moving, {}, set()
+        if moving:
+            self.session.nodes.move_many(self.workspace_id, moving)
         if new:
-            names = {id: name for nodes in new.values() for id, name in nodes}
-            nodes = [NodeIn(parent_id=parent, resource_id=id) for parent, nodes in new.items() for id, _ in nodes]
+            names = {id: name for id, _, name in new}
+            nodes = [NodeIn(parent_id=parent, resource_id=id) for id, parent, _ in new]
             for node in self.session.nodes.create_many(self.workspace_id, nodes):
                 self.add(node)
                 if node.resource_id is not None and names[node.resource_id]:
                     self.names[node.resource_id] = names[node.resource_id]
-        if moving:
-            self.session.nodes.move_many(self.workspace_id, moving)
