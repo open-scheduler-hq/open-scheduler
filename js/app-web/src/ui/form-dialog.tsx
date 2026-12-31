@@ -147,13 +147,17 @@ export function FormDialog(
   const here = ready || Boolean(instead);
   const nothing = form.submit === null;
   const started = useRef(here);
+  /** Something stands in the form's place: the button there that led on had the focus, and goes with it. */
+  const replaced = useRef(Boolean(instead));
   useEffect(() => {
     if (!ready || nothing) {
       // Without its form (what it edits is gone), or once it is sent, nothing entered is left to ask about.
       changed.current = false;
       withdraw();
     }
-    if (!here || started.current) return;
+    const arrives = ready && replaced.current;
+    replaced.current = here && !ready;
+    if (!here || (started.current && !arrives)) return;
     started.current = true;
     if (body.current && !body.current.contains(document.activeElement)) firstControl(body.current)?.focus();
   }, [ready, here, nothing, withdraw]);

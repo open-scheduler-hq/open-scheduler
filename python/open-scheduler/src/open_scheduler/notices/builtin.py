@@ -14,7 +14,7 @@ Each kind is decided from its event and the other events of the same write:
 - **Approval in stages** (M8 spec §3.4): a request goes to its current stage's approvers (the core resolves the
   audience `approvers` per stage), and again when it moves to another stage while requested; a stage approval is a
   `<subject>.requested` to the next stage's approvers, whom it now waits for, and a `<subject>.stage_approved` to the
-  people.
+  people, which names that stage (`{stage}`).
 - The core leaves out the actor, so "by someone else" needs no rule here.
 - **Whose:** every kind offers `{resource}`, the names of the booking's (series') resources, so a text can say whose
   leave or which room it is (M10 spec §5.4): the actor may be someone else, such as the approver of an earlier stage.
@@ -25,6 +25,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from typing import Final
 
+from ..errors import NotFound
 from ..plugins.declarations import NoticeContext, NoticeDraft, NoticeKind
 from ..plugins.spec import hookimpl
 from ..schemas import EventOut
@@ -161,6 +162,30 @@ def _whose(context: NoticeContext) -> dict[str, str]:
     return {"resource": ", ".join(names)} if names else {}
 
 
+WAITS: Final[tuple[str, ...]] = ("stage",)
+"""The value of the stage approvals: the name of the stage the request waits at now."""
+
+
+def _waits(context: NoticeContext) -> dict[str, str]:
+    """`stage`: the label of the stage a stage approval moved its booking (a series' dates) to. A type or a stage
+    deleted since the write gives no value."""
+    event = context.event
+    moved = (
+        [event]
+        if event.subject_kind == "booking"
+        else _occurrences(context.write, event.subject_id, "booking.stage_approved")
+    )
+    if not moved:
+        return {}
+    try:
+        booking_type = context.session.booking_types.get(uuid.UUID(str(moved[0].data["booking_type_id"])))
+    except NotFound:
+        return {}
+    key = moved[0].data.get("approval_stage")
+    labels = [stage.label for stage in booking_type.approval_stages if stage.key == key]
+    return {"stage": labels[0]} if labels else {}
+
+
 def _kind(name: str, events: tuple[str, ...], *, email: bool) -> NoticeKind:
     subject = "series" if name.startswith("series.") else "booking"
     decide: Callable[[EventOut, Sequence[EventOut]], dict[str, tuple[str, ...]]] = (
@@ -172,10 +197,14 @@ def _kind(name: str, events: tuple[str, ...], *, email: bool) -> NoticeKind:
         if audiences is None:
             return []
         event = context.event
-        return [NoticeDraft(subject, event.subject_id, audiences, comment=event.comment, values=_whose(context))]  # pyright: ignore[reportArgumentType]
+        values = _whose(context) | (_waits(context) if what == "stage_approved" else {})
+        return [NoticeDraft(subject, event.subject_id, audiences, comment=event.comment, values=values)]  # pyright: ignore[reportArgumentType]
 
-    acted = name.rsplit(".", 1)[1] in ("approved", "declined", "stage_approved")
-    return NoticeKind(name, events, make, email_default=email, values=(*ACTED_FOR, *WHOSE) if acted else WHOSE)
+    what = name.rsplit(".", 1)[1]
+    values = (*ACTED_FOR, *WHOSE) if what in ("approved", "declined", "stage_approved") else WHOSE
+    return NoticeKind(
+        name, events, make, email_default=email, values=(*values, *WAITS) if what == "stage_approved" else values
+    )
 
 
 def _overdue() -> NoticeKind:

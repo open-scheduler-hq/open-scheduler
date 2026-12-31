@@ -207,7 +207,7 @@ def test_a_substitutes_approval_says_for_whom(db: Database, scheduler: Scheduler
     act(scheduler, "ed", "approve", id)
     nb.make_notices(scheduler)
     notice = next(notice for notice in nb.notices(db) if notice.kind == "booking.stage_approved")
-    assert notice_ref(notice).values == {"on_behalf_of": "carol", "resource": "Bob"}
+    assert notice_ref(notice).values == {"on_behalf_of": "carol", "resource": "Bob", "stage": "HR"}
     for locale, said in (("en", "Acting for: Carol Example"), ("de", "In Vertretung für: Carol Example")):
         with as_user(scheduler, "bob") as bob:
             (item,) = bob.notices.list(locale=locale).items
@@ -226,6 +226,33 @@ def test_a_series_stage_approval_is_one_notice(db: Database, scheduler: Schedule
     with as_user(scheduler, "carol") as carol:
         carol.series.approve(made.id)
     assert told(db, scheduler) == [("series.requested", HR_APPROVERS), ("series.stage_approved", {"bob"})]
+
+
+@pytest.mark.parametrize("repeating", [False, True])
+def test_a_stage_approval_says_who_it_waits_for_now(
+    db: Database, scheduler: Scheduler, team: Team, repeating: bool
+) -> None:
+    """The stage's name, as it was at that moment: a later one doesn't change what was said."""
+    if repeating:
+        with as_user(scheduler, "bob") as bob:
+            weekly = series_in(
+                team.leave, at(9, day=1), at(10, day=1), team.bob, rule="FREQ=WEEKLY;COUNT=3", booked_for="bob"
+            )
+            made = bob.series.create(weekly)
+        with as_user(scheduler, "carol") as carol:
+            carol.series.approve(made.id)
+    else:
+        act(scheduler, "carol", "approve", request(scheduler, team))
+    nb.make_notices(scheduler)
+    with as_user(scheduler, "alice") as alice:
+        alice.booking_types.update(
+            team.leave.id, BookingTypePatch(approval_stages=[LEAD, HR.model_copy(update={"label": "People team"})])
+        )
+    for locale, said in (("en", "Waiting for: HR"), ("de", "Wartet auf: HR")):
+        with as_user(scheduler, "bob") as bob:
+            (item,) = bob.notices.list(locale=locale).items
+        assert item.kind.endswith(".stage_approved")
+        assert said in item.lines, (locale, item.lines)
 
 
 def test_a_moved_request_goes_back_to_the_lead(db: Database, scheduler: Scheduler, team: Team) -> None:

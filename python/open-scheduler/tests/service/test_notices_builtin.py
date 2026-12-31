@@ -257,10 +257,15 @@ def test_the_kinds_a_substitute_acts_in_offer_whom_they_acted_for() -> None:
     kinds = {kind.name: set(kind.values) for kind in NoticesPlugin().notice_kinds()}
     acted = {name for name, values in kinds.items() if "on_behalf_of" in values}
     assert acted == {f"{s}.{w}" for s in ("booking", "series") for w in ("approved", "declined", "stage_approved")}
-    assert all(values == {"on_behalf_of", "resource"} for name, values in kinds.items() if name in acted)
+    staged = {"booking.stage_approved", "series.stage_approved"}  # they also say who it waits for now
+    assert all(values == {"on_behalf_of", "resource"} for name, values in kinds.items() if name in acted - staged)
+    assert all(kinds[name] == {"on_behalf_of", "resource", "stage"} for name in staged)
     assert all(values == {"resource"} for name, values in kinds.items() if name not in acted)  # overdue's too
     assert MESSAGES["en"]["notices.booking.stage_approved.line.4"] == "Acting for: {on_behalf_of}"
     assert MESSAGES["de"]["notices.series.declined.line.4"] == "In Vertretung für: {on_behalf_of}"
+    assert MESSAGES["en"]["notices.booking.stage_approved.line.5"] == "Waiting for: {stage}"
+    assert MESSAGES["de"]["notices.series.stage_approved.line.5"] == "Wartet auf: {stage}"
+    assert not any("{stage}" in text for key, text in MESSAGES["en"].items() if ".stage_approved." not in key)
     assert MESSAGES["en"]["notices.booking.requested.line.4"] == "Where: {workspace}"
 
 

@@ -401,7 +401,7 @@ describe('sending', () => {
     expect(last.getByRole('button', { name: 'To midday' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Moving house' } });
     expect(await form.findByText('3 working days')).toBeTruthy();
-    fireEvent.click(form.getByRole('button', { name: 'Record leave' }));
+    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(isDryRun(posts().at(-1) as FakeRequest)).toBe(false);
     expect(posts().at(-1)?.body).toEqual({
@@ -436,12 +436,30 @@ describe('whom it is for', () => {
 
   it.each([
     ['en', EMPLOYEE, 'Request leave'],
-    ['en', HR, 'Record leave'],
+    ['en', HR, 'Request leave'],
     ['de', EMPLOYEE, 'Urlaub beantragen'],
-    ['de', HR, 'Abwesenheit eintragen'],
-  ] as const)('is sent with the same words (%s, %#)', async (language, held, words) => {
+    ['de', HR, 'Urlaub beantragen'],
+  ] as const)('asks for one’s own that waits for approval, HR’s too (%s, %#)', async (language, held, words) => {
     const { dialog } = await open({ language, held: [...held] });
     expect(within(dialog).getByRole('button', { name: words }).getAttribute('type')).toBe('submit');
+  });
+
+  it.each([
+    ['en', 'Record leave'],
+    ['de', 'Abwesenheit eintragen'],
+  ] as const)('records it for somebody else, whoever approves it then (%s)', async (language, words) => {
+    const { form } = await open({ language, held: HR, initial: { personId: 'p-cleo' } });
+    await form.findByRole('option', { name: 'Cleo' });
+    expect(form.getByRole('button', { name: words }).getAttribute('type')).toBe('submit');
+  });
+
+  it('records HR’s own that nobody has to approve', async () => {
+    const { form } = await open({
+      held: HR,
+      initial: { days: WEEK },
+      answers: () => json(answer({ status: 'confirmed' }), 201),
+    });
+    expect(await form.findByRole('button', { name: 'Record leave' })).toBeTruthy();
   });
 
   it('is only the person themself without the right to book for others', async () => {

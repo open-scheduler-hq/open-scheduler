@@ -294,17 +294,13 @@ function RequestForm(props: RequestProps & { change?: Change }) {
   const title = changing
     ? t('app.leave.change.title')
     : (named ?? t(data.can.bookOthers ? 'app.leave.home.record' : 'app.leave.request.title'));
+  // Who enters it for others records it, whoever approves it then. One's own, HR's too, is asked for where it waits for
+  // approval, and else just saved (sick leave).
+  const records = data.can.bookOthers && !(status === 'requested' && person !== null && person.id === data.own?.id);
   const submitLabel = changing
     ? t('app.leave.change.submit')
     : (named ??
-      // Who enters it for others records it, whoever approves it then; one's own is requested, or just saved (sick leave).
-      t(
-        data.can.bookOthers
-          ? 'app.leave.home.record'
-          : status === 'requested'
-            ? 'app.leave.request.submit'
-            : 'app.save',
-      ));
+      t(records ? 'app.leave.home.record' : status === 'requested' ? 'app.leave.request.submit' : 'app.save'));
   return (
     <FormDialog
       title={title}

@@ -141,9 +141,10 @@ an organization admin. If your organization already had a role named HR, Leave's
    waits for.
 4. **Someone is ill.** "Report sick" on My leave, beside "Request leave", opens the same form with sick leave for
    today. The button is there as long as the leave type the product made for it isn't archived, whatever its name is.
-5. **HR records leave for others.** HR's button reads "Record leave": its form, sent with the same words, has a "For"
-   field, so HR can enter sick leave or leave for someone without an account. The person's name on the Team calendar
-   opens their details, with "Record leave" for them. Someone who is leaving stays in the list until their last day.
+5. **HR records leave for others.** HR's button reads "Record leave": its form has a "For" field, so HR can enter sick
+   leave or leave for someone without an account. It's sent with the same words, or with "Request leave" where it's
+   HR's own and waits for approval. The person's name on the Team calendar opens their details, with "Record leave" for
+   them. Someone who is leaving stays in the list until their last day.
 
 Leave that counts against an allowance is taken off what is left as soon as it's requested. The allowance's card on
 My leave shows its working days under "Waiting", then under "Planned" once it's approved, and under "Taken" when the
@@ -283,7 +284,7 @@ whether email is wanted: Notification settings, in the menu behind their initial
 | When | Who hears | What it says |
 |---|---|---|
 | leave is requested | the first stage's approvers; after the first stage, HR | "Anna asked for Vacation" |
-| the manager approved the first stage | the person, and who asked for them | "Max approved the first stage of a Vacation request for Anna" |
+| the manager approved the first stage | the person, and who asked for them | "Max approved the first stage of a Vacation request for Anna", "Waiting for: HR" |
 | leave is approved or declined | the person, and who asked for them | "Vacation for Anna approved", "Vacation for Anna declined", with the approver's comment when there is one |
 | leave is withdrawn or cancelled | the person, and the approvers while it waited | "Vacation for Anna withdrawn" |
 | a request has waited more than three working days | its stage's approvers, once per stage | "A Vacation request from Anna is still waiting for you" |

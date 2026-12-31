@@ -168,6 +168,7 @@ describe('the projects', () => {
     const back = within(await screen.findByRole('dialog', { name: 'New allocation' }));
     const chosen = (await back.findByLabelText('Project')) as HTMLSelectElement;
     expect(chosen.selectedOptions[0]?.textContent).toBe('Website');
+    await waitFor(() => expect(document.activeElement).toBe(chosen)); // the button that had the focus is gone
     expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull();
     expect(back.getByText(/^For Alice/)).toBeTruthy(); // whom and when it was drawn for
     fireEvent.click(back.getByRole('button', { name: 'Allocate' }));

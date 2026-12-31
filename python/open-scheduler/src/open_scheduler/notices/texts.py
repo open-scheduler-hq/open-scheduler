@@ -35,6 +35,9 @@ _LINES: Final = {
 _ACTED_FOR: Final = {"en": "Acting for: {on_behalf_of}", "de": "In Vertretung für: {on_behalf_of}"}
 """The line after "By:" of the kinds a substitute's action makes (M8 spec §3.3): whom they acted for."""
 
+_WAITS: Final = {"en": "Waiting for: {stage}", "de": "Wartet auf: {stage}"}
+"""The line after that of a stage approval: the stage whose approvers are asked now."""
+
 _ACTED: Final = frozenset({"approved", "declined", "stage_approved"})
 
 _TITLES: Final = {
@@ -110,6 +113,8 @@ def _built_in() -> dict[str, dict[str, str]]:
             lines = list(_LINES[locale])
             if kind.split(".", 1)[1] in _ACTED:
                 lines.insert(3, _ACTED_FOR[locale])  # after "By:"
+            if kind.endswith(".stage_approved"):
+                lines.insert(4, _WAITS[locale])
             for n, line in enumerate(lines, 1):
                 texts[f"notices.{kind}.line.{n}"] = line
     return messages

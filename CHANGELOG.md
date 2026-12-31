@@ -7,8 +7,14 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 ## [Unreleased]
 
+### Changed
+
+- The email and the notice that a request was approved at one stage say who it waits for now: "Waiting for: HR".
+- HR's own leave that waits for approval is sent with "Request leave", not "Record leave".
+
 ### Fixed
 
+- After a first project made from a new allocation, the keyboard goes on in the allocation's form.
 - In a recent test build of WebKit, the engine of Safari, a resource's name of two lines lost its last syllable where
   it fits: "Personal-abtei…" for "Personal-abteilung".
 

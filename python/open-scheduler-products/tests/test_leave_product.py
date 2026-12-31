@@ -288,6 +288,10 @@ def test_leave_notices_use_the_products_words(place: Place) -> None:
     office.approve(asked, "u-ben")
     assert "Anna asked for Vacation" in office.titles("hr")  # whose it is, not the manager who approved before
     assert "U-Ben approved the first stage of a Vacation request for Anna" in office.titles("u-anna")
+    for locale, said in (("en", "Waiting for: HR"), ("de", "Wartet auf: HR")):
+        notices = place.call("GET", f"/notices?locale={locale}", status=200, user="u-anna")["items"]
+        (stage,) = [notice for notice in notices if notice["kind"] == "booking.stage_approved"]
+        assert said in stage["lines"], (locale, stage["lines"])
 
 
 def test_leave_notices_name_whose_leave_it_is(place: Place) -> None:

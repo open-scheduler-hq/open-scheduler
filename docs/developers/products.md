@@ -257,7 +257,8 @@ it: `<key>.title`, and `<key>.line.1`, `<key>.line.2`, … with the same `{place
 `{actor}`, `{workspace}`, `{type}`, `{start}`, `{end}` and `{comment}`, every built-in booking and series kind offers
 `{resource}`, the names of the booking's resources: whose leave it is, which item. The actor isn't always that person;
 at a second approval stage it's the first stage's approver. Approvals, declines and stage approvals also offer
-`{on_behalf_of}`, whom a substitute acted for. Like every value, they show only to a reader who may view the booking.
+`{on_behalf_of}`, whom a substitute acted for, and stage approvals `{stage}`, the name of the stage it waits at now.
+Like every value, they show only to a reader who may view the booking.
 A title never shows a gap for a value it lacks (the person deleted, a reader who no longer sees the booking): it says
 the word `<key>.missing.<name>` gives, or the same under a key its key starts with (`products.leave.notice.missing.type`
 for all of Leave's kinds), the nearest first; else the core's: "someone" for a person, "booking" for a type.
