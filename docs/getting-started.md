@@ -4396,6 +4396,9 @@ that builds its own server. None of it needs uvicorn.
 SQLite lets one write in at a time: a write that waited half a minute for a longer one, such as a large import, or a
 few seconds while twenty others wait already, is refused with 503 `database.busy` and `Retry-After: 60`. The refused
 write kept nothing, so a client can send it again.
+On PostgreSQL two writes can each wait for a row the other one holds, and the database then ends one of them: it's
+refused with 503 `database.conflict` and `Retry-After: 1`. It kept nothing either, so a client can send it again;
+nothing sends it again by itself.
 An app that adds routes of its own can answer the same way with `open_scheduler.api.problems`:
 `problem_response(status, code, detail, params=None, *, errors=None, headers=None)` builds one (it also takes the
 `conflicts` and `occurrences` of the library's own 409s),

@@ -5,8 +5,8 @@ errors from FastAPI and Pydantic become 422 `validation_failed`, one item per pr
 (`time.missing_offset`, `time.unknown_zone`, `value.invalid`) stay, every other Pydantic error becomes `value.invalid`
 with the Pydantic type as `params.reason`. An item's `path` points into the JSON that was sent: parts Pydantic adds
 that aren't in it, such as a union's tag (`rules/0/duration/min`), are left out (`rules/0/min`). A write that waited
-too long for another one on SQLite becomes 503 `database.busy`, whatever the route. Any other error becomes 500
-`internal_error`.
+too long for another one on SQLite becomes 503 `database.busy`, and one that PostgreSQL ended for the sake of another
+one (a deadlock) 503 `database.conflict`, whatever the route. Any other error becomes 500 `internal_error`.
 """
 
 import logging
@@ -26,7 +26,7 @@ from starlette.requests import ClientDisconnect
 from ..engine.fields import Issue
 from ..errors import Conflict, SchedulerError, SeriesRejected, ValidationFailed
 from ..schemas import RejectedOccurrence, to_json_value
-from ..storage.db import database_busy
+from ..storage.db import database_busy, sqlstate, write_conflict
 from ..validation import body_path, pydantic_issue
 
 __all__ = [
@@ -42,6 +42,7 @@ _log = logging.getLogger(__name__)
 
 PROBLEM_JSON = "application/problem+json"
 BUSY_RETRY_SECONDS = 60  # a large import takes a minute or two, and who is refused has waited half a minute already
+CONFLICT_RETRY_SECONDS = 1  # the other write went on at once, and an ordinary one takes some milliseconds
 
 _SOURCES = frozenset({"body", "query", "path", "header", "cookie"})
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
@@ -168,7 +169,15 @@ async def _http_error(request: Request, error: Exception) -> JSONResponse:
 
 async def _database_error(request: Request, error: Exception) -> JSONResponse:
     """SQLite lets one write in at a time. A write that waited half a minute for a longer one, such as a large import,
-    kept nothing, so it can simply be sent again: 503 with `Retry-After`. Any other error of the database is ours."""
+    kept nothing, so it can simply be sent again: 503 with `Retry-After`. So can one that PostgreSQL ended for the sake
+    of another one; we don't send it again ourselves, as a request may do more than its write (an email taken back).
+    Any other error of the database is ours."""
+    if write_conflict(error):
+        said = "a %s request was ended for another write of the same data (SQLSTATE %s)"
+        _log.warning(said, request.method, sqlstate(error))
+        detail = "somebody else was changing the same data at that moment: nothing was saved, try again"
+        headers = {"Retry-After": str(CONFLICT_RETRY_SECONDS)}
+        return problem_response(503, "database.conflict", detail, headers=headers)
     if not database_busy(error):
         raise error
     _log.warning("a %s request kept nothing: another write held the database too long", request.method)

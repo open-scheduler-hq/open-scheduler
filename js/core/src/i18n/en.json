@@ -9,6 +9,7 @@
   "internal_error": "Something went wrong on the server. Try again later.",
   "identity.keys_unavailable": "Sign-in can’t be checked right now. Try again in a moment.",
   "database.busy": "The server is busy with a large import or change, so this wasn’t saved. Try again in a minute.",
+  "database.conflict": "Someone else was changing the same data at that moment, so nothing was saved. Try again.",
   "user.not_found": "No user with this id is known.",
   "schedule.not_found": "No periodic schedule “{name}” exists.",
   "booking.conflict": "{beyondCapacity, select, yes {You asked for {amount, number}, but {resource_name} has only {capacity, number} in all.} other {{resource_name} is already booked ({when}).}}",

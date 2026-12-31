@@ -126,7 +126,8 @@ nothing is saved until the person saves it. Resource planning has no such field.
 - **Limits:** a text of 1 to 2,000 characters; a request is one call of at most 8,000 output tokens with a 30-second
   deadline, counted under `booking` (20 per person in 10 minutes by default) and in the organization's daily ceiling.
 - **A busy database:** while a large import holds a SQLite database, the draft still comes back. Its `check` then has
-  one error, `database.busy`, and the form checks the booking again.
+  one error, `database.busy`, and the form checks the booking again. On PostgreSQL it can be `database.conflict`:
+  somebody else was changing the same data at that moment.
 - **Smoke:** `just ai-smoke booking` runs ten texts against the three template packs with the provider in the
   environment, and prints each draft or question and its check for a person to judge.
 
@@ -189,7 +190,8 @@ switch on is the organization admin's decision to allow that.
 
 **Limits:** 60 tool calls a minute per person, then a tool error `ai.throttled`; a request body of at most 1 MiB.
 While a large import holds a SQLite database, the tools that read go on, and a proposal that waited half a minute is
-refused with a tool error `database.busy`. Both errors say in `retry_after` how many seconds to wait.
+refused with a tool error `database.busy`. On PostgreSQL, one that met another change of the same data is refused with
+`database.conflict`. Each of these errors says in `retry_after` how many seconds to wait.
 
 ## Providers
 

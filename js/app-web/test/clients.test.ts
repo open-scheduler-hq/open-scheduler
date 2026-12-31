@@ -86,6 +86,17 @@ describe('the clients', () => {
     expect(isHandled(response)).toBe(false);
   });
 
+  it.each(['database.busy', 'database.conflict'])(
+    'leave a write refused with %s to the caller, sent once',
+    async (code) => {
+      const { clients, requests } = setup(() => json(problem(503, code), 503));
+      const workspace = await clients.library.POST('/v1/workspaces', { body: { name: 'Lab' } });
+      const me = await clients.app.PATCH('/v1/me', { body: { display_name: 'Ada' } });
+      expect([workspace.error, me.error]).toEqual([problem(503, code), problem(503, code)]);
+      expect(requests.map((request) => request.method)).toEqual(['POST', 'PATCH']);
+    },
+  );
+
   it('mark an answer the connection acted on, so a page shows nothing for it', async () => {
     const { clients, events } = setup(() => json(problem(401, 'auth.required'), 401));
     const { response } = await clients.app.GET('/v1/session');

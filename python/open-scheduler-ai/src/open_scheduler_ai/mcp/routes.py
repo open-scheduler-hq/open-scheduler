@@ -11,11 +11,11 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from open_scheduler.api.problems import BUSY_RETRY_SECONDS
+from open_scheduler.api.problems import BUSY_RETRY_SECONDS, CONFLICT_RETRY_SECONDS
 from open_scheduler.errors import TooManyRequests
 from open_scheduler.plugins import RAW_BODY, Public, Session, credential_of, router
 from open_scheduler.service import Scheduler, SchedulerSession
-from open_scheduler.storage import database_busy
+from open_scheduler.storage import database_busy, write_conflict
 
 from ..limits import check_throttle
 from ..messages import MESSAGES
@@ -33,6 +33,7 @@ MAX_BODY: Final = 1024 * 1024
 PER_MINUTE: Final = 60
 A_MOMENT: Final = 0.25  # seconds a call waits to be counted: an ordinary write takes some milliseconds
 _BUSY: Final = "The server is busy with a large import or change, so nothing was saved; try again in a minute."
+_CONFLICT: Final = "Somebody else was changing the same data at that moment, so nothing was saved; try again."
 _JSON_RPC = {"schema": {"type": "object", "additionalProperties": True}}
 _OPENAPI: dict[str, Any] = {
     RAW_BODY: True,
@@ -65,7 +66,8 @@ def _later(code: str, message: str, seconds: int) -> dict[str, Any]:
 
 def _throttled(session: SchedulerSession, scheduler: Scheduler, caller: ToolCaller) -> ToolCaller:
     """`caller`, each tool call counted first; past the limit, a tool error with `retry_after` (decision 9), and so for
-    a tool that writes while another write holds SQLite's one write lock. One that only reads isn't held up by it."""
+    a tool that writes while another write holds SQLite's one write lock (one that only reads isn't held up by it), or
+    that PostgreSQL ended for the sake of another write."""
 
     def call(name: str, arguments: dict[str, Any]) -> dict[str, Any] | None:
         try:
@@ -77,6 +79,9 @@ def _throttled(session: SchedulerSession, scheduler: Scheduler, caller: ToolCall
             wait = int(refused.headers.get("Retry-After", "60"))
             return _later("ai.throttled", MESSAGES["en"]["ai.throttled"], wait)
         except Exception as error:
+            if write_conflict(error):
+                _log.warning("the MCP tool %.100s was ended for another write of the same data", name)
+                return _later("database.conflict", _CONFLICT, CONFLICT_RETRY_SECONDS)
             if not database_busy(error):
                 raise
             _log.warning("the MCP tool %.100s kept nothing: another write held the database too long", name)

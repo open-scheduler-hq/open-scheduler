@@ -24,6 +24,7 @@ from .models import Booking, BookingSeries, BookingType, Calendar, Quota, Resour
 from .tenant import TENANT_KEY, OSSession
 
 __all__ = [
+    "DEADLOCK",
     "EVENTS_CHANNEL",
     "Database",
     "database_busy",
@@ -32,6 +33,8 @@ __all__ = [
     "keep_sqlite_file_private",
     "lowercase",
     "read_notice",
+    "sqlstate",
+    "write_conflict",
 ]
 
 # PostgreSQL's channel for new events. Each notice is JSON: {"tenant": <the tenant id>, "seq": <its log's last seq>}.
@@ -108,6 +111,16 @@ def sqlstate(error: BaseException) -> str | None:
     cause = error.orig if isinstance(error, DBAPIError) else error
     code: object = getattr(cause, "sqlstate", None)
     return code if isinstance(code, str) else None
+
+
+DEADLOCK: Final = "40P01"
+_ENDED: Final = frozenset({DEADLOCK, "40001"})  # 40001: at a stricter isolation level than ours, which a host may set
+
+
+def write_conflict(error: BaseException) -> bool:
+    """Whether PostgreSQL ended a write for the sake of another one that ran at the same moment: each waited for the
+    other (a deadlock), or they can't be put one after the other. The write kept nothing and can be tried again."""
+    return sqlstate(error) in _ENDED
 
 
 def _busy() -> sqlite3.OperationalError:

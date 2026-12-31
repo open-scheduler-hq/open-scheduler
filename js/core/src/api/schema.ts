@@ -6866,7 +6866,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -6941,7 +6941,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7023,7 +7023,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7098,7 +7098,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7185,7 +7185,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7252,7 +7252,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7317,7 +7317,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7406,7 +7406,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7477,7 +7477,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7564,7 +7564,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7631,7 +7631,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7705,7 +7705,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7794,7 +7794,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7872,7 +7872,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -7959,7 +7959,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8026,7 +8026,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8100,7 +8100,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8189,7 +8189,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8256,7 +8256,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8327,7 +8327,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8414,7 +8414,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8481,7 +8481,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8555,7 +8555,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8644,7 +8644,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8718,7 +8718,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8783,7 +8783,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8851,7 +8851,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8918,7 +8918,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8998,7 +8998,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9072,7 +9072,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9152,7 +9152,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9224,7 +9224,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9311,7 +9311,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9381,7 +9381,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9448,7 +9448,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9522,7 +9522,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9611,7 +9611,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9700,7 +9700,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9776,7 +9776,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9863,7 +9863,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9930,7 +9930,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -9995,7 +9995,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10084,7 +10084,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10175,7 +10175,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10274,7 +10274,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10341,7 +10341,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10418,7 +10418,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10522,7 +10522,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10623,7 +10623,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10724,7 +10724,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10825,7 +10825,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10926,7 +10926,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11027,7 +11027,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11101,7 +11101,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11178,7 +11178,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11277,7 +11277,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11347,7 +11347,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11424,7 +11424,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11528,7 +11528,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11620,7 +11620,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11712,7 +11712,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11804,7 +11804,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11879,7 +11879,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -11953,7 +11953,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12033,7 +12033,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12105,7 +12105,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12192,7 +12192,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12281,7 +12281,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12348,7 +12348,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12413,7 +12413,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12502,7 +12502,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12578,7 +12578,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12658,7 +12658,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12747,7 +12747,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12821,7 +12821,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12910,7 +12910,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12977,7 +12977,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13042,7 +13042,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13131,7 +13131,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13205,7 +13205,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13285,7 +13285,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13352,7 +13352,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13417,7 +13417,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13497,7 +13497,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13569,7 +13569,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13656,7 +13656,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13730,7 +13730,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13795,7 +13795,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13862,7 +13862,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -13936,7 +13936,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14025,7 +14025,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14100,7 +14100,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14187,7 +14187,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14254,7 +14254,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14328,7 +14328,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14400,7 +14400,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14478,7 +14478,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14543,7 +14543,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14608,7 +14608,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14687,7 +14687,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14760,7 +14760,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14831,7 +14831,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14918,7 +14918,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -14985,7 +14985,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15050,7 +15050,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15139,7 +15139,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15206,7 +15206,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15273,7 +15273,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15345,7 +15345,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15421,7 +15421,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15486,7 +15486,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15553,7 +15553,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15661,7 +15661,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15746,7 +15746,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15814,7 +15814,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15879,7 +15879,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -15944,7 +15944,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16012,7 +16012,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16082,7 +16082,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16160,7 +16160,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16256,7 +16256,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16330,7 +16330,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16398,7 +16398,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16476,7 +16476,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16565,7 +16565,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16656,7 +16656,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16736,7 +16736,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16819,7 +16819,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16888,7 +16888,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -16960,7 +16960,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -17029,7 +17029,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -17096,7 +17096,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -17161,7 +17161,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -17232,7 +17232,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -17299,7 +17299,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -17364,7 +17364,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -17429,7 +17429,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), and `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite) */
+            /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -34,7 +34,7 @@ from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
-from ..storage.db import sqlstate
+from ..storage.db import DEADLOCK, sqlstate
 from ..storage.models import Booking, BookingSeries, Quota, QuotaGrant, Workspace
 from . import access, events, jobs, stages
 from .batches import in_batches
@@ -56,9 +56,8 @@ __all__ = [
     "system_clock",
 ]
 
-DEADLOCK: Final = "40P01"
 FOREIGN_KEY: Final = "23503"
-"""PostgreSQL's codes for a deadlock and for a row that others still point at."""
+"""PostgreSQL's code for a row that others still point at."""
 _TRIES: Final = 5  # of a write that may run again: each time another write was in the way, which has ended by then
 
 MAX_LIMIT = 1000

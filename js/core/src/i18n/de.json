@@ -9,6 +9,7 @@
   "internal_error": "Auf dem Server ist ein Fehler aufgetreten. Versuchen Sie es später noch einmal.",
   "identity.keys_unavailable": "Die Anmeldung kann gerade nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
   "database.busy": "Der Server ist gerade mit einem großen Import oder einer großen Änderung beschäftigt, daher wurde dies nicht gespeichert. Versuchen Sie es in einer Minute noch einmal.",
+  "database.conflict": "Jemand anderes hat in diesem Moment dieselben Daten geändert, daher wurde nichts gespeichert. Versuchen Sie es noch einmal.",
   "user.not_found": "Kein Benutzer mit dieser Kennung ist bekannt.",
   "schedule.not_found": "Einen regelmäßigen Ablauf „{name}“ gibt es nicht.",
   "booking.conflict": "{beyondCapacity, select, yes {Angefragt sind {amount, number}, {resource_name} hat aber insgesamt nur {capacity, number}.} other {{resource_name} ist bereits belegt ({when}).}}",

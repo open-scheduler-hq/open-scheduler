@@ -9,12 +9,12 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from open_scheduler.api.problems import BUSY_RETRY_SECONDS
+from open_scheduler.api.problems import BUSY_RETRY_SECONDS, CONFLICT_RETRY_SECONDS
 from open_scheduler.errors import InvalidState, Unprocessable
 from open_scheduler.plugins import Public, Session, router
 from open_scheduler.schemas import LocaleTag
 from open_scheduler.service import SchedulerSession
-from open_scheduler.storage import database_busy
+from open_scheduler.storage import database_busy, write_conflict
 
 from ..calls import call
 from ..messages import MESSAGES
@@ -155,12 +155,16 @@ def propose_booking(body: ProposeIn, session: Session, scheduler: Public) -> Pro
 
 
 def _checked(session: SchedulerSession, draft: Draft) -> CheckOut:
-    """The draft's check. The model's answer is paid for, so while the database is too busy for the dry run the draft
-    comes back all the same, with that as its check's error: saving it checks it anyway."""
+    """The draft's check. The model's answer is paid for, so when the database is too busy for the dry run, or ended it
+    for another write, the draft comes back all the same, with that as its check's error: saving it checks it anyway."""
     try:
         return check_draft(session, draft)
     except Exception as error:
-        if not database_busy(error):
+        if database_busy(error):
+            code, wait = "database.busy", BUSY_RETRY_SECONDS
+        elif write_conflict(error):
+            code, wait = "database.conflict", CONFLICT_RETRY_SECONDS
+        else:
             raise
-        busy = CheckItem(code="database.busy", path=[], params={"retry_after": BUSY_RETRY_SECONDS})
-        return CheckOut(ok=False, warnings=[], usage=[], errors=[busy])
+        later = CheckItem(code=code, path=[], params={"retry_after": wait})
+        return CheckOut(ok=False, warnings=[], usage=[], errors=[later])
