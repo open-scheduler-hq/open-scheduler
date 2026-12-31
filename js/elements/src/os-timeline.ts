@@ -2274,7 +2274,8 @@ export class OsTimeline extends HTMLElement {
       .map(({ id, top }) => ({ id, top }))
       .sort((a, b) => Number(a.top < y) - Number(b.top < y) || a.top - b.top);
     return () => {
-      const first = seen.find(({ id }) => scheduler.resourceStore.includes(id));
+      // `includes` counts rows the filter has taken out, too.
+      const first = seen.find(({ id }) => scheduler.resourceStore.indexOf(id) > -1);
       const now = first && rowManager.getRecordCoords(first.id, true);
       if (now && now.top !== first.top) scheduler.scrollable.y = y + now.top - first.top;
     };

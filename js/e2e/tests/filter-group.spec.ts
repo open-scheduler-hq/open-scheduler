@@ -482,6 +482,36 @@ test('a row that comes or goes above the place where one reads leaves what is on
   expect(Math.round((await box(read)).y)).toBe(at);
 });
 
+test('the first whole row on screen, when it goes, leaves the next one where it is', async ({ page }) => {
+  await open(page, 'locale=en&view=week&date=2027-08-30');
+  await showWorkspace(page, 'Projects', PROJECTS_ROWS);
+  const bob = await rowId(page, 'Bob');
+  const timeline = page.locator('os-timeline');
+  const body = page.locator('os-timeline .b-grid-body-container');
+  const height = Math.round((await box(timeline)).height - (await box(body)).height + 100);
+  await timeline.evaluate((element, px) => {
+    (element as HTMLElement).style.cssText = `flex: none; min-height: 0; height: ${px}px`;
+  }, height);
+  await expect.poll(async () => (await box(body)).height).toBeLessThan(110);
+  const [bobs, design] = [treeRows(page).filter({ hasText: 'Bob' }), treeRows(page).filter({ hasText: /^Design$/ })];
+  await page.evaluate(() => {
+    const { bryntum } = globalThis as unknown as { bryntum: { query(test: (widget: unknown) => boolean): unknown } };
+    const scheduler = bryntum.query((widget) => (widget as { isScheduler?: boolean }).isScheduler === true);
+    (scheduler as { scrollable: { y: number } }).scrollable.y = 100;
+  });
+  await expect.poll(() => scrolledDown(page)).toBe(100);
+  // Bob's is the first whole row on screen, and the group after it shows too.
+  const top = (await box(body)).y;
+  expect((await box(bobs)).y).toBeGreaterThanOrEqual(top - 1);
+  const at = Math.round((await box(design)).y);
+  expect(at).toBeLessThan(top + 100);
+  // He isn't booked in this week.
+  await timeline.evaluate((element, ids) => element.setAttribute('resources-if-booked', ids), bob);
+  await expect(bobs).toHaveCount(0, { timeout: SOON });
+  await page.waitForTimeout(400);
+  expect(Math.round((await box(design)).y)).toBe(at);
+});
+
 test('done-when 9: grouping by department, with "No Department", collapsing on either grouping', async ({ page }) => {
   await open(page, THIS_WEEK);
   await showWorkspace(page, 'Projects', PROJECTS_ROWS);
