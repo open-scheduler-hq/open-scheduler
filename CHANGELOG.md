@@ -197,6 +197,11 @@ differently there too: see the end of Changed, and Fixed.
 - **Adding a product asks its questions in a dialog** that can be left without adding it.
 - **Lists are much shorter on a phone**: a card begins with the row's name, short values share a line, and what is
   empty takes no room.
+- **Lists and tables use the width of a wide window.** Bookings, items and people's details stand beside each other
+  where there is room, so a line's buttons stay near its name; the Catalogue shows its items beside its categories, and
+  a workspace's settings stand in columns. On a phone they are as they were.
+- **A request under Approvals is a low card over the page's width**: whom it waits for, its facts, and Approve and
+  Decline at the right edge, in the same place in every card, so you can go down the list with the mouse.
 - **Settings and long forms use the width of a wide window**: the settings of all three products, and the forms of
   calendars, resource types and booking types, stand in columns there. Public holidays take less room.
 - **Opening hours and working weeks show a day in one line**, on a phone in two; opening hours call a day without hours
