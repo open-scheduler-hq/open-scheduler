@@ -119,8 +119,10 @@ differently there too: see the end of Changed, and Fixed.
   host that takes visitors answers the new hooks.
 - **For plugins: `session.nodes.hold(workspace_ids)`** holds trees at the start of a write that changes them later. And
   a job's kind may change its payload without changing what is stored for its next attempt.
-- **Library: many rows at once.** `create_many` and `update_many` for resources, and `create_many` and `move_many` for a
-  tree's nodes, write many rows with a few queries.
+- **Library: many rows at once.** `create_many` and `update_many` for resources and for calendars, `create_many` and
+  `move_many` for a tree's nodes, and `create_many` for quota allowances write many rows with a few queries;
+  `calendars.of_external_ids` reads many. `quotas.hold_counting(exclusive=False)`, for a write that only changes
+  bookings, lets others change theirs meanwhile, and `import_resources` takes `before`, called once before it writes.
 
 ### Changed
 
@@ -293,9 +295,9 @@ differently there too: see the end of Changed, and Fixed.
   installed they loaded all of it first, which took one to two seconds. For developers: `import open_scheduler_app`
   loads its parts when they're asked for, and `CliCommands.add` takes `load`, a function that imports what a command
   needs, called right before it runs, while Ctrl+C still ends the process at once.
-- **Importing people is about seven times as fast**, and moving many items to other places takes a second instead of
-  minutes. While a file of new people is imported, leave requests go through. Moving many rows of a tree in one import
-  makes one event per row that moved.
+- **Importing people is about seven times as fast**, and moving 500 items to other places takes under a second
+  instead of about twenty. While a file of new people is imported, leave requests go through. Moving many rows of a
+  tree in one import makes one event per row that moved.
 
 ### Fixed
 

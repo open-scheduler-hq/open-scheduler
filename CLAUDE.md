@@ -215,8 +215,8 @@ Minimal dependencies; nothing cloud-specific is ever required.
       approval is needed, only with an email server; and so keep others out.
     - **a visitor's code**, until 30 days after the booking or until the data is deleted: confirm the request; read
       the booking, the approver's comment and, once confirmed or without an email server, the name, email and note;
-      cancel; once confirmed, delete all of that address's data, which cancels its bookings ahead; and reach the
-      link's address while it's the one asked through.
+      see how many other requests and bookings a confirmed address has; cancel; once confirmed, delete all of that
+      address's data, which cancels its bookings ahead; and reach the link's address while it's the one asked through.
 
 ### 4.10 Repository layout and tooling
 
