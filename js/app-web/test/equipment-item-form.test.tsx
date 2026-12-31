@@ -267,6 +267,19 @@ describe('a new item', () => {
     });
   });
 
+  it('goes in the only site there is, so that choosing the site finds it', async () => {
+    const oneSite = ADMIN_NODES.filter((node) => node.id === 'n-main' || node.id === 'n-lab');
+    const api = world({ more: { 'GET /api/v1/workspaces/{workspace_id}/nodes': () => json(oneSite) } });
+    await open('?item=new', api);
+    expect(select('Place').value).toBe('n-main');
+    fireEvent.change(input('Name'), { target: { value: 'Projector' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add the item' }));
+    await waitFor(() => expect(sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/items')).toHaveLength(1));
+    expect(sent(api.requests, 'POST', '/api/v1/plugins/products/equipment/items')[0]?.body).toMatchObject({
+      parent_id: 'n-main',
+    });
+  });
+
   it.each(['0', '1.5', '', 'zwei'])('refuses %j pieces at their field, sending nothing', async (value) => {
     const api = world();
     await open('?item=new', api);

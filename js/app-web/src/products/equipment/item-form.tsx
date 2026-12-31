@@ -100,10 +100,15 @@ function pathOf(tree: EquipmentTree, node: EquipmentNode, unnamed: string): stri
 const nodeOf = (tree: EquipmentTree, id: string | null) =>
   id === null ? undefined : tree.nodes.find((node) => node.id === id);
 
-/** Where an item is now: its node's parent (the top), or no place; a new one in the group it was asked to go in. */
+/**
+ * Where an item is now: its node's parent (the top), or no place; a new one in the group it was asked to go in, else in
+ * the only site there is.
+ */
 function placeNow(tree: EquipmentTree, item: EquipmentItem | undefined, asked: string | null): string {
   if (item) return item.node === null ? NONE : (nodeOf(tree, item.node)?.parentId ?? TOP);
-  return asked && nodeOf(tree, asked)?.resourceId === null ? asked : TOP;
+  if (asked && nodeOf(tree, asked)?.resourceId === null) return asked;
+  const sites = tree.nodes.filter((node) => node.parentId === null && node.resourceId === null);
+  return sites.length === 1 && sites[0] ? sites[0].id : TOP;
 }
 
 /** The categories that take items: an archived one only for an item already in it; the one just added too. */
