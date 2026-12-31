@@ -295,9 +295,13 @@ def test_a_link_passed_on_links_nobody_who_is_gone_when_the_job_runs(acme: Place
     pia = accept_handed(acme, person)
     with writing(acme.world.database) as s:
         if gone == "removed":
-            s.delete(s.get_one(MembershipRow, (acme.id, pia.id)))
+            membership = s.get(MembershipRow, (acme.id, pia.id))
+            assert membership is not None
+            s.delete(membership)
         else:
-            s.get_one(UserRow, pia.id).disabled_at = acme.world.clock.now()
+            user = s.get(UserRow, pia.id)
+            assert user is not None
+            user.disabled_at = acme.world.clock.now()
     assert acme.user_of(person) is None
 
 
