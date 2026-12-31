@@ -17,6 +17,7 @@ from open_scheduler.hooks import (
     CredentialHook,
     CredentialsExpiry,
     Hooks,
+    MemberEmailCheck,
     User,
     UserBatchLookup,
     UserDirectory,
@@ -255,6 +256,13 @@ def test_a_verified_member_is_found_by_email(database: Database, clock: FakeCloc
     assert hooks.verified_member_by_email(INSTANCE_TENANT, "alice@x.example") is None
     assert hooks.verified_member_by_email(str(acme), "not an email") is None
     assert isinstance(hooks, VerifiedMemberLookup)
+    # Verified or not, but of a member of this organization whose account is enabled.
+    assert hooks.member_has_email(str(acme), str(unverified.id), "Uma@x.example") is True
+    assert hooks.member_has_email(str(acme), str(alice.id), "alice@x.example") is True
+    assert hooks.member_has_email(str(acme), str(alice.id), "uma@x.example") is False
+    assert hooks.member_has_email(str(acme), str(disabled.id), "dan@x.example") is False
+    assert hooks.member_has_email(str(acme), str(elsewhere.id), "eve@x.example") is False
+    assert isinstance(hooks, MemberEmailCheck)
 
 
 def test_a_member_is_found_only_at_the_very_domain(database: Database, clock: FakeClock) -> None:

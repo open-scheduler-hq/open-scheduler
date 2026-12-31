@@ -37,6 +37,7 @@ class PeopleHooks(Hooks):
     def __init__(self) -> None:
         self.known: set[str] = {OWNER, "hr", "planner", "member", "u-anna", "u-ben", "u-cara"}
         self.verified: dict[str, str] = {}
+        self.unverified: dict[str, str] = {}
         self.asked: list[str] = []
         self.language: str | None = None
 
@@ -56,6 +57,10 @@ class PeopleHooks(Hooks):
     def verified_member_by_email(self, tenant_id: str, email: str) -> str | None:
         self.asked.append(email)
         return self.verified.get(email.strip().lower())
+
+    def member_has_email(self, tenant_id: str, user_id: str, email: str) -> bool:
+        address = email.strip().lower()
+        return user_id in (self.verified.get(address), self.unverified.get(address))
 
 
 def _setup(session: SchedulerSession, workspace: WorkspaceOut, answers: Mapping[str, Any]) -> None:

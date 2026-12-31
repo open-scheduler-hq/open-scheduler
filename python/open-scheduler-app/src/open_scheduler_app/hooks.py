@@ -47,8 +47,8 @@ def _organization(tenant_id: str) -> uuid.UUID | None:
 
 class AppHooks:
     """Hooks, UserLookup, UserBatchLookup, UserDirectory, Challenge, CredentialsExpiry, NotificationPreferences,
-    PrincipalSearch, TenantLocale, VerifiedMemberLookup and VisitorHost, for the app's accounts. `attach` gives it the
-    app's state, which is made after it."""
+    PrincipalSearch, TenantLocale, VerifiedMemberLookup, MemberEmailCheck and VisitorHost, for the app's accounts.
+    `attach` gives it the app's state, which is made after it."""
 
     def __init__(self, database: Database) -> None:
         self._database = database
@@ -139,6 +139,17 @@ class AppHooks:
         domain under IDNA 2008: the key casefolds, so `straße.de` and `strasse.de` share one) and verified, for
         People's linking (M10 spec §4.2); None otherwise, also for what can't be an email. An unverified email never
         answers: anyone could register with a colleague's address."""
+        found = self._member_at(tenant_id, email)
+        return str(found[0]) if found is not None and found[1] else None
+
+    def member_has_email(self, tenant_id: str, user_id: str, email: str) -> bool:
+        """Whether `email` is the enabled member's, compared as above, verified or not: for what People tells its
+        managers, never for linking."""
+        found = self._member_at(tenant_id, email)
+        return found is not None and str(found[0]) == user_id
+
+    def _member_at(self, tenant_id: str, email: str) -> tuple[uuid.UUID, bool] | None:
+        """The organization's enabled member at this address, and whether it's verified."""
         organization = _organization(tenant_id)
         if organization is None:
             return None
@@ -148,18 +159,17 @@ class AppHooks:
             return None
         with reading(self._database) as s:
             found = s.execute(
-                select(UserRow.id, UserRow.email)
+                select(UserRow.id, UserRow.email, UserRow.email_verified_at)
                 .join(MembershipRow, MembershipRow.user_id == UserRow.id)
                 .where(
                     MembershipRow.organization_id == organization,
                     UserRow.email_key == email_key(address),
-                    UserRow.email_verified_at.is_not(None),
                     UserRow.disabled_at.is_(None),
                 )
             ).first()
         if found is None or not same_domain(found.email, address):
             return None
-        return str(found.id)
+        return found.id, found.email_verified_at is not None
 
     def group_members(self, tenant_id: str, group: str) -> Iterable[str]:
         organization, group_id = _organization(tenant_id), _uuid(group)

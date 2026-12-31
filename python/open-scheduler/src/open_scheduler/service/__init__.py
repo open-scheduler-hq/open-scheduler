@@ -29,6 +29,7 @@ from ..hooks import (
     SYSTEM_USER_ID,
     Claims,
     Hooks,
+    MemberEmailCheck,
     User,
     UserLookup,
     UserRecords,
@@ -341,6 +342,21 @@ class SchedulerSession:
                 _log.error("the host's verified_member_by_email() answered %.100r; taken as no account", answer)
             return None
         return answer
+
+    def member_has_email(self, user_id: str, email: str) -> bool | None:
+        """Whether `email` is the email of the host's member `user_id`, verified or not (`hooks.MemberEmailCheck`),
+        asked with this session's tenant; None when the host lacks the method, it fails (logged) or it answers anything
+        but a bool. `RuntimeError` inside a read or write: hosts are asked outside operations."""
+        self._outside("member_has_email")
+        hooks = self._lookups()
+        if not isinstance(hooks, MemberEmailCheck):
+            return None
+        try:
+            answer = cast(object, hooks.member_has_email(self._ctx.tenant_id, user_id, email))
+        except Exception:
+            _log.exception("the host's member_has_email() failed; taken as no answer")
+            return None
+        return answer if isinstance(answer, bool) else None
 
     def finds_members(self) -> bool:
         """Whether the host answers `verified_member_by_email` at all (`hooks.VerifiedMemberLookup`), so a None from it

@@ -270,6 +270,42 @@ def test_a_manager_sees_when_the_emails_differ(place: Place) -> None:
     assert [item["email_differs"] for item in listed] == [None]
 
 
+def test_an_unverified_email_differs_only_when_the_addresses_do(place: Place) -> None:
+    """Whoever joined by a link passed on is linked unverified: it's their address all the same (review of batch 12)."""
+    place.hooks.unverified["anna@x.example"] = "u-anna"
+    anna = place.person("Anna", email="Anna@x.example")
+    page = f"{PEOPLE}/{anna['id']}"
+    place.call("POST", f"{page}/link", {"user_id": "u-anna"}, status=200, user="hr")
+
+    def said() -> tuple[object, object]:
+        found = place.call("GET", page, status=200, user="hr")
+        return found["email_differs"], found["email_unverified"]
+
+    assert said() == (False, True)
+    place.call("PATCH", page, {"fields": {"email": "anna@y.example"}}, status=200, user="hr")
+    assert said() == (True, False)
+    place.hooks.verified["anna@y.example"] = "u-anna"
+    assert said() == (False, False)
+    assert place.call("GET", page, status=200, user="u-anna")["email_unverified"] is None
+
+
+@pytest.mark.parametrize("answer", [None, "raises"])
+def test_a_host_that_cant_compare_emails_says_that_they_differ(
+    place: Place, monkeypatch: pytest.MonkeyPatch, answer: str | None
+) -> None:
+    def compare(tenant_id: str, user_id: str, email: str) -> object:
+        if answer == "raises":
+            raise RuntimeError("the host's table is gone")
+        return answer
+
+    monkeypatch.setattr(place.hooks, "member_has_email", compare)
+    anna = place.person("Anna", email="anna@x.example")
+    page = f"{PEOPLE}/{anna['id']}"
+    place.call("POST", f"{page}/link", {"user_id": "u-anna"}, status=200, user="hr")
+    found = place.call("GET", page, status=200, user="hr")
+    assert (found["email_differs"], found["email_unverified"]) == (True, None)
+
+
 def test_others_see_no_email_difference(place: Place) -> None:
     place.grant("planner", "products.people_manage_planning")
     place.hooks.verified["anna@x.example"] = "u-anna"

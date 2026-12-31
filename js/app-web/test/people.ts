@@ -59,6 +59,7 @@ export function personOut(id: string, name: string, overrides: Partial<Person> =
     former: false,
     link_conflict_user_id: null,
     email_differs: null,
+    email_unverified: null,
     ...overrides,
   };
 }

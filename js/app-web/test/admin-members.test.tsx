@@ -629,6 +629,21 @@ describe('the invitations', () => {
     await waitFor(() => expect(within(row).getByLabelText('Role').getAttribute('aria-invalid')).toBe('true'));
   });
 
+  it.each([true, false])('say whom the new link is for when it was sent from People (%s)', async (fromPeople) => {
+    const app = api({
+      'GET /api/app/v1/organization/invitations': () =>
+        json({ items: [invitationOut({ id: 'i-pia', email: 'pia@x.example', from_people: fromPeople })] }),
+      'POST /api/app/v1/organization/invitations/{invitation_id}/link': () =>
+        json({ link: 'https://x.example/invitation#code=new' }),
+    });
+    renderApp('/o/a/admin/members', app);
+    await openRowMenu(invitationRow(await invitationsTable(), 'pia@x.example'));
+    await pressInMenu('New link');
+    expect(await screen.findByText(/^This link is shown only now/)).toBeTruthy();
+    const note = 'Give it only to this person: it connects their account to their entry in People.';
+    expect(Boolean(screen.queryByText(note, { exact: false }))).toBe(fromPeople);
+  });
+
   it('make a new link for an ended invitation, shown once', async () => {
     const app = api({
       'POST /api/app/v1/organization/invitations/{invitation_id}/link': () =>

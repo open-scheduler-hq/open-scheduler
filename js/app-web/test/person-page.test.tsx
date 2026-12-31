@@ -428,11 +428,20 @@ describe('a person’s account', () => {
 
   it('warns when the emails differ', async () => {
     renderApp('/o/a/people/p-ana', world({ ...ANA, user_id: 'u-ana', email_differs: true }, MANAGER));
-    expect(
-      await screen.findByText(
-        'This person’s Email isn’t the email of their account, or their account’s email isn’t verified.',
-      ),
-    ).toBeTruthy();
+    const said = await screen.findByText('This person’s Email isn’t the email of their account.');
+    expect(said.closest('.MuiAlert-root')?.className).toContain('Warning');
+  });
+
+  it.each([
+    [false, /isn’t verified\. This server sends no email: an instance admin can verify it/],
+    [true, /isn’t verified\. They can verify it in their account settings/],
+  ])('says without alarm that the same email isn’t verified, and who can (email sent: %s)', async (smtp, text) => {
+    const person = { ...ANA, user_id: 'u-ana', email_differs: false, email_unverified: true };
+    const api = world(person, MANAGER, { 'GET /api/app/v1/status': () => json(statusOut({ smtp })) });
+    renderApp('/o/a/people/p-ana', api);
+    const said = await screen.findByText(text);
+    expect(said.closest('.MuiAlert-root')?.className).toContain('Info');
+    expect(screen.queryByText(/isn’t the email of their account/)).toBeNull();
   });
 
   it('names an account a second match found', async () => {

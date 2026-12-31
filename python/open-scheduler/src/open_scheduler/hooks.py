@@ -31,6 +31,7 @@ __all__ = [
     "FoundPrincipal",
     "Hooks",
     "LastKnownGroups",
+    "MemberEmailCheck",
     "NotificationPreferences",
     "PermissionHolders",
     "PrincipalSearch",
@@ -336,6 +337,16 @@ class VerifiedMemberLookup(Protocol):
     nothing is linked automatically. Asked outside operations, so it may read the host's own tables."""
 
     def verified_member_by_email(self, tenant_id: str, email: str) -> str | None: ...
+
+
+@runtime_checkable
+class MemberEmailCheck(Protocol):
+    """An optional host method, beside `verified_member_by_email`: whether `email` is the email of the tenant's member
+    `user_id`, verified or not; False for someone who isn't a member. It gives no rights: People tells its managers with
+    it whether a person's Email is another than their account's, or the same and not verified. Without it, they hear
+    only that it isn't the account's verified email. Asked outside operations."""
+
+    def member_has_email(self, tenant_id: str, user_id: str, email: str) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

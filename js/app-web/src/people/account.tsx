@@ -179,6 +179,9 @@ export function AccountSection(props: {
               : t('app.people.linkedToAn')}
         </Stands>
         {person.email_differs === true && <Notice kind="warning">{t('app.people.emailDiffers')}</Notice>}
+        {person.email_unverified === true && (
+          <Notice kind="info">{t('app.people.emailUnverified', { sends: status.smtp ? 'yes' : 'no' })}</Notice>
+        )}
         {person.link_conflict_user_id && (
           <Notice kind="warning">
             {t('app.people.linkConflict', { name: conflictName ?? t('app.people.anAccount') })}

@@ -75,8 +75,10 @@ class PersonOut(BaseModel):
     (`[]`: their location's; null when their calendar can't be read), which aren't private: the timeline shades a
     person's hours off for everyone who sees their row; `link_conflict_user_id`: an account their Email matches that
     is already someone else, shown only to people managers and the person. `email_differs`, on one person's answer
-    for people managers (M10 spec §4.2): whether their Email isn't their linked account's verified email; null when
-    they aren't linked, have no Email, or the host can't tell. `hours_per_day`, where Planning is added: their
+    for people managers (M10 spec §4.2): whether their Email isn't their linked account's; where the host can't compare
+    them, whether it isn't the account's verified email; null when they aren't linked, have no Email, or the host can't
+    tell. `email_unverified`, there too: whether it's their account's, but not verified (they joined by a link passed
+    on, say); null also where the host can't compare them. `hours_per_day`, where Planning is added: their
     capacity, the hours a day the plan counts for them, which follows their own working day (spec §7.2); null without
     Planning and for former staff."""
 
@@ -91,6 +93,7 @@ class PersonOut(BaseModel):
     former: bool
     link_conflict_user_id: str | None
     email_differs: bool | None = None
+    email_unverified: bool | None = None
     hours_per_day: Number | None = None
 
 
@@ -187,14 +190,18 @@ class _Reader:
 
 def get_person(session: SchedulerSession, person_id: uuid.UUID) -> PersonOut:
     """One person as the caller may see them; for a people manager, whether a linked person's Email is still their
-    account's verified email, asked of the host after the read (hooks are asked outside operations)."""
+    account's, and verified, asked of the host after the read (hooks are asked outside operations)."""
     with session.read() as s:
         row = directory(s)
         reader = _Reader(session, s)
         found = reader.out(person_of(session, row, person_id))
     email = found.fields.get("email")
     if reader.manager and found.user_id is not None and isinstance(email, str) and email and session.finds_members():
-        found.email_differs = session.verified_member_by_email(email) != found.user_id
+        if session.verified_member_by_email(email) == found.user_id:
+            found.email_differs = found.email_unverified = False
+        else:
+            same = session.member_has_email(found.user_id, email)
+            found.email_differs, found.email_unverified = same is not True, same
     return found
 
 
