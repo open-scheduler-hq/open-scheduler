@@ -23,7 +23,7 @@ from ..engine.quota_helpers import quota
 
 class CustomRule:
     OPEN_SCHEDULER_NAME = "customrule"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def validate_booking(self, check: BookingCheck) -> list[Finding]:

@@ -52,7 +52,7 @@ def desk(**changes: Any) -> Product:
 
 class Shelf:
     OPEN_SCHEDULER_NAME = "shelf"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     def __init__(self, *products: Product) -> None:
         self.offered = list(products) or [desk()]

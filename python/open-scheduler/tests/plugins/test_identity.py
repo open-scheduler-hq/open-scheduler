@@ -35,7 +35,7 @@ from open_scheduler.schemas import EVENT_ACTIONS
 from open_scheduler.service import Scheduler, jobs
 from open_scheduler.storage import Database
 
-REQUIRES = ">=0.1.0.dev0,<0.2"
+REQUIRES = ">=0.2.0.dev0,<0.3"
 I18N = Path(__file__).resolve().parents[4] / "js" / "core" / "src" / "i18n" / "en.json"
 
 

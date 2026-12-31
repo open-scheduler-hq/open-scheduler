@@ -47,7 +47,7 @@ class AiHost(Protocol):
 
 class AiPlugin:
     OPEN_SCHEDULER_NAME = NAME
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # the core versions it works with
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"  # the core versions it works with
 
     def __init__(
         self,

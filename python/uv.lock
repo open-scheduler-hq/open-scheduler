@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten'",
@@ -12,8 +12,8 @@ resolution-markers = [
     "python_full_version == '3.14.*' and platform_python_implementation == 'PyPy' and sys_platform != 'emscripten'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and platform_python_implementation == 'PyPy' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.12' and python_full_version < '3.14' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten') or (python_full_version < '3.12' and platform_python_implementation != 'PyPy')",
-    "(python_full_version >= '3.12' and python_full_version < '3.14' and platform_python_implementation == 'PyPy' and sys_platform != 'emscripten') or (python_full_version < '3.12' and platform_python_implementation == 'PyPy')",
+    "(python_full_version < '3.14' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten') or (python_full_version < '3.12' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten')",
+    "(python_full_version < '3.14' and platform_python_implementation == 'PyPy' and sys_platform != 'emscripten') or (python_full_version < '3.12' and platform_python_implementation == 'PyPy' and sys_platform == 'emscripten')",
 ]
 
 [manifest]
@@ -474,8 +474,8 @@ name = "httpcore2"
 version = "2.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11" },
-    { name = "truststore" },
+    { name = "h11", marker = "python_full_version < '3.12' or sys_platform != 'emscripten'" },
+    { name = "truststore", marker = "python_full_version < '3.12' or sys_platform != 'emscripten'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/5b/0a/1876043c01e3b70e99f7191e7ee27d7814ce78c53bbd45192fe49b4b1f1d/httpcore2-2.18.1.tar.gz", hash = "sha256:102fedc5041ea203b7776445c5a3a41566d8225b030a4bb33cd9c7486645cd5e", size = 72736, upload-time = "2026-12-07T12:51:55.224Z" }
 wheels = [
@@ -1041,7 +1041,7 @@ wheels = [
 
 [[package]]
 name = "open-scheduler"
-version = "0.1.2.dev0"
+version = "0.2.0"
 source = { editable = "open-scheduler" }
 dependencies = [
     { name = "alembic" },
@@ -1087,7 +1087,7 @@ provides-extras = ["postgres", "jwt", "server", "secrets"]
 
 [[package]]
 name = "open-scheduler-ai"
-version = "0.1.2.dev0"
+version = "0.2.0"
 source = { editable = "open-scheduler-ai" }
 dependencies = [
     { name = "httpx2" },
@@ -1113,7 +1113,7 @@ provides-extras = ["anthropic", "openai"]
 
 [[package]]
 name = "open-scheduler-app"
-version = "0.1.2.dev0"
+version = "0.2.0"
 source = { editable = "open-scheduler-app" }
 dependencies = [
     { name = "argon2-cffi" },
@@ -1147,7 +1147,7 @@ provides-extras = ["postgres"]
 
 [[package]]
 name = "open-scheduler-products"
-version = "0.1.2.dev0"
+version = "0.2.0"
 source = { editable = "open-scheduler-products" }
 dependencies = [
     { name = "idna" },

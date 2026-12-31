@@ -65,7 +65,7 @@ def make_plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Plu
 
                 class Shelf:
                     OPEN_SCHEDULER_NAME = {name!r}
-                    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+                    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
                     @hookimpl
                     def ui_module(self):
@@ -235,7 +235,7 @@ SHELF_IN_A_MODULE = textwrap.dedent(
 
     class Shelf:
         OPEN_SCHEDULER_NAME = "shelf"
-        OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+        OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
         @hookimpl
         def ui_module(self):
@@ -307,7 +307,7 @@ def test_a_plugin_that_is_a_module_finds_its_package(
             from open_scheduler.plugins import hookimpl
 
             OPEN_SCHEDULER_NAME = "shelf"
-            OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+            OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
             @hookimpl
             def ui_module():
@@ -331,7 +331,7 @@ def test_a_plugins_own_route_at_ui_js_is_refused(db: Database, hooks: HeaderHook
 
     class Own:
         OPEN_SCHEDULER_NAME = "own"
-        OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+        OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
         @hookimpl
         def api_routes(self) -> PluginRoutes:

@@ -175,7 +175,7 @@ def _check_compatible(plugin: object, name: str) -> None:
     requires = getattr(plugin, REQUIRES_ATTRIBUTE, None)
     if not isinstance(requires, str):
         raise IncompatiblePluginError(
-            f"plugin {name!r} must declare {REQUIRES_ATTRIBUTE}, the core versions it supports (e.g. '>=0.1,<0.2')"
+            f"plugin {name!r} must declare {REQUIRES_ATTRIBUTE}, the core versions it supports (e.g. '>=0.2,<0.3')"
         )
     try:
         specifier = SpecifierSet(requires)

@@ -22,7 +22,7 @@ class IcsPlugin:
     than 400 days, and for limits below 1. Without the host's `get_user`, it leaves itself out."""
 
     OPEN_SCHEDULER_NAME = "ics"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # it ships with the core: a new minor version updates both
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"  # it ships with the core: a new minor version updates both
 
     def __init__(
         self,

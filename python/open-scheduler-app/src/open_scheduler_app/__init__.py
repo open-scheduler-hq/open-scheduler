@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 __all__ = ["AppHooks", "AppSettings", "__version__", "create_app", "read_app_settings"]
 
-__version__ = "0.1.2.dev0"  # moves with the library's (CLAUDE.md §4.10)
+__version__ = "0.2.0"  # moves with the library's (CLAUDE.md §4.10)
 
 _MODULES: Final = {
     "AppHooks": ".hooks",

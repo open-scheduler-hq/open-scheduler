@@ -53,7 +53,7 @@ def refused_without_pass(check: RefusalCheck) -> Collection[str]:
 
 class PassRules:
     OPEN_SCHEDULER_NAME = "passes"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def rule_kinds(self) -> list[RuleKind]:
@@ -133,7 +133,7 @@ def test_a_refusal_check_knows_the_time_and_the_workspaces_zone(db: Database) ->
 
     class Noting:
         OPEN_SCHEDULER_NAME = "noting"
-        OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+        OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
         @hookimpl
         def rule_kinds(self) -> list[RuleKind]:

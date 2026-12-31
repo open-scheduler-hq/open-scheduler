@@ -32,7 +32,7 @@ def rooms(**default: object) -> dict[str, Any]:
 
 class Pack:
     OPEN_SCHEDULER_NAME = "pack"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     def __init__(self, document: dict[str, Any]) -> None:
         self.document = document

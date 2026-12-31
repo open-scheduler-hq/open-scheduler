@@ -124,7 +124,7 @@ class BlobsPlugin:
     """A field type whose check takes any value: only the core's cap limits it."""
 
     OPEN_SCHEDULER_NAME = "blobs"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def field_types(self) -> list[CustomFieldType]:

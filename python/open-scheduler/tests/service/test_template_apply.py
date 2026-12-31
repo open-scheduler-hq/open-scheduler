@@ -348,7 +348,7 @@ class Notes:
     """A plugin installed after the tenant's presets were made: its permission is in the member preset."""
 
     OPEN_SCHEDULER_NAME = "notes"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def permissions(self) -> list[Permission]:

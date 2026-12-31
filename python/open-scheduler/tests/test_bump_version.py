@@ -124,7 +124,7 @@ def test_the_bump_moves_every_place_together(copy: Path, capsys: pytest.CaptureF
     for example in ("fastapi", "django", "flask"):
         assert f'\nversion = "{NEW}"\n' in (copy / f"examples/{example}/pyproject.toml").read_text("utf-8")
     out = capsys.readouterr()
-    assert "OPEN_SCHEDULER_REQUIRES" in out.err  # the built-in plugins' ranges (<0.2) exclude 9.8.7rc6: it says so
+    assert "OPEN_SCHEDULER_REQUIRES" in out.err  # the built-in plugins' ranges (<0.3) exclude 9.8.7rc6: it says so
 
 
 def test_a_dry_run_changes_nothing(copy: Path, capsys: pytest.CaptureFixture[str]) -> None:

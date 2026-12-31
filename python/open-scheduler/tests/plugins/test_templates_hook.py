@@ -27,7 +27,7 @@ class Packs:
     """A plugin named `rooms` whose `templates()` returns what it was given."""
 
     OPEN_SCHEDULER_NAME = "rooms"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     def __init__(self, templates: object) -> None:
         self._templates = templates

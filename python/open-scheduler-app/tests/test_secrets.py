@@ -403,7 +403,7 @@ def test_an_app_database_from_before_the_move_keeps_its_fingerprint(tmp_path: Pa
 
 class _Vault:
     OPEN_SCHEDULER_NAME = "vault"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def sealed_columns(self) -> list[EncryptedColumn]:

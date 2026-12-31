@@ -108,7 +108,7 @@ class Shelf:
     """The plugin `shelf`: its template, its messages and one product, with `changes` applied to the product."""
 
     OPEN_SCHEDULER_NAME = "shelf"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     def __init__(self, **changes: Any) -> None:
         self.product = dataclasses.replace(PRODUCT, **changes)

@@ -98,7 +98,7 @@ class GatePlugin:
     """A rule kind that refuses everyone every resource it covers, and says so through `refused_resources`."""
 
     OPEN_SCHEDULER_NAME = "gate"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def rule_kinds(self) -> list[RuleKind]:

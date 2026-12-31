@@ -117,7 +117,7 @@ TABLES: Final = (
 
 class ProductsPlugin:
     OPEN_SCHEDULER_NAME = "products"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # the core versions it works with
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"  # the core versions it works with
 
     @hookimpl
     def templates(self) -> list[Template]:

@@ -209,7 +209,7 @@ def note(rule: RuleCheck) -> list[RuleViolation]:
 
 class ShapesPlugin:
     OPEN_SCHEDULER_NAME = "shapes"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def rule_kinds(self) -> list[RuleKind]:
@@ -241,7 +241,7 @@ def name_a_booking(rule: RuleCheck) -> list[RuleViolation]:  # pyright: ignore[r
 
 class NamesPlugin:
     OPEN_SCHEDULER_NAME = "names"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def rule_kinds(self) -> list[RuleKind]:

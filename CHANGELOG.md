@@ -5,13 +5,16 @@ All notable changes to Open Scheduler are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0, a minor version may change APIs. The Python
 packages, the npm packages, the container images and the Helm chart share one version.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-31
 
 The app has a new look, in light and dark, on a desktop and on a phone. The pages do what they did, at the same
 addresses, and are easier to read and to use. The settings stay as they are when you update from 0.1.1. The database
-gets a few new columns, which the app adds as it starts; 0.1.1 refuses the database afterwards, so back it up before you
-update. In a page of your own, the elements look as before, unless you set their new CSS properties. They work a little
-differently there too: see the end of Changed, and Fixed.
+gets a few new columns and tables, which the app adds as it starts; 0.1.1 refuses the database afterwards, so back it up
+before you update. In a page of your own, the elements look as before, unless you set their new CSS properties. They
+work a little differently there too: see Changed and Fixed.
+
+Two things need a change on your side, both at the end of Changed: a plugin of your own has to say that it supports 0.2,
+or the server doesn't start, and an integration that sets what a leave type counts against sends another request.
 
 ### Added
 
@@ -305,6 +308,9 @@ differently there too: see the end of Changed, and Fixed.
 - **Importing people is about seven times as fast**, and moving 500 items to other places takes under a second
   instead of about twenty. While a file of new people is imported, leave requests go through. Moving many rows of a
   tree in one import makes one event per row that moved.
+- **For plugins: raise `OPEN_SCHEDULER_REQUIRES`.** A plugin that allows only versions below 0.2, as the guide's
+  examples did, stops the server from starting, with a line that names the plugin. Set `">=0.2,<0.3"`, then try the
+  plugin with 0.2.0.
 
 ### Fixed
 
@@ -1059,7 +1065,7 @@ MCP, the web app, and deployment. What it changed:
 
 The release candidate of 0.1.0, with everything above but "Changed since 0.1.0-rc.1".
 
-[Unreleased]: https://github.com/open-scheduler-hq/open-scheduler/compare/v0.1.1...HEAD
+[0.2.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.2.0
 [0.1.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.1
 [0.1.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0
 [0.1.0-rc.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0-rc.1

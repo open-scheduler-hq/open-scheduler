@@ -26,7 +26,7 @@ def setup(session, workspace, answers):
 
 class Board:
     OPEN_SCHEDULER_NAME = "board"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2,<0.3"
 
     @hookimpl
     def templates(self):

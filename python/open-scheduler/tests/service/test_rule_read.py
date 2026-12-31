@@ -53,7 +53,7 @@ class Peek:
 
 class PeekPlugin:
     OPEN_SCHEDULER_NAME = "peek"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     def __init__(self, peek: Peek) -> None:
         self.peek = peek

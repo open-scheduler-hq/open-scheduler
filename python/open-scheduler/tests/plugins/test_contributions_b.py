@@ -22,7 +22,7 @@ class Contributes:
     """A plugin named `kit` whose part B hooks return what it was given."""
 
     OPEN_SCHEDULER_NAME = "kit"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     def __init__(self, field_types: object = (), rule_kinds: object = (), messages: object = None) -> None:
         self._field_types = field_types

@@ -197,7 +197,7 @@ CORE_COLUMN = EncryptedColumn("os_test_sealed", "value")
 
 class Vault:
     OPEN_SCHEDULER_NAME = "vault"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def sealed_columns(self) -> list[EncryptedColumn]:
@@ -235,7 +235,7 @@ def test_plugins_declare_their_sealed_columns() -> None:
 def test_a_plugin_may_seal_only_its_own_tables() -> None:
     class Thief:
         OPEN_SCHEDULER_NAME = "thief"
-        OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+        OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
         @hookimpl
         def sealed_columns(self) -> list[EncryptedColumn]:

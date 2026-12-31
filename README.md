@@ -42,20 +42,18 @@ the project plan, with their capacity that week already reduced.
 ## Quick start
 
 > [!NOTE]
-> **0.1.0 is the first release.** It's complete enough to use; before 1.0, a minor version may still change APIs
+> **0.2.0 is the latest release.** It's complete enough to use; before 1.0, a minor version may still change APIs
 > ([changelog](CHANGELOG.md)). Each release publishes the packages to PyPI and npm, and the images and the Helm chart
 > to GHCR.
 
 You need Docker with Compose 2.24 or later:
 
 ```sh
-git clone --branch v0.1.1 https://github.com/open-scheduler-hq/open-scheduler.git
+git clone --branch v0.2.0 https://github.com/open-scheduler-hq/open-scheduler.git
 cd open-scheduler/deploy/compose
 docker compose up -d --build
 docker compose logs app | grep "setup code"    # the address and your one-time setup code
 ```
-
-The pictures here show the next release's look, which `main` already has: for that, leave out `--branch v0.1.1`.
 
 Open <http://localhost:8080/setup>, enter the setup code and create your admin account. Then set up your organization:
 where it is, the products it uses (each asks a few questions) and its people. "Try it with sample data" makes a

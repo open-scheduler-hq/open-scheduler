@@ -31,7 +31,7 @@ def check_pass(value: object, settings: object, read: OSSession) -> tuple[str, M
 
 class PassesPlugin:
     OPEN_SCHEDULER_NAME = "passes"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def field_types(self) -> list[CustomFieldType]:

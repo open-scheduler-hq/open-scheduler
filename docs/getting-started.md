@@ -5,7 +5,7 @@ next to your own routes, and web components for your pages (a timeline, a calend
 as React components. This guide shows the three ways to use the library, how to say when resources work and what
 bookings may do, how to put the elements on a page, and how plugins add to them.
 
-> **Status:** the v1 roadmap (M1–M10) is done, and 0.1.0 is its first release. The library v1 (M1–M6) covers:
+> **Status:** the v1 roadmap (M1–M11) is done; 0.2.0 is the latest release. The library v1 (M1–M6) covers:
 >
 > - the walking skeleton and the rules engine: calendars, time zones, booking rules, approvals, quotas and series;
 > - permissions and privacy;
@@ -1935,7 +1935,7 @@ def tell_the_chat(handling: Handling) -> None:
 
 class ChatPlugin:
     OPEN_SCHEDULER_NAME = "chat"  # its namespace
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"  # the core versions it supports
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"  # the core versions it supports
 
     @hookimpl
     def api_routes(self) -> PluginRoutes:
@@ -2050,7 +2050,7 @@ from open_scheduler.schemas import ResourceIn, ResourceOut, ResourcePatch
 
 class RoomManagers:
     OPEN_SCHEDULER_NAME = "rooms"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     def __init__(self, resource_type_id: uuid.UUID) -> None:
         self.resource_type_id = resource_type_id
@@ -2248,7 +2248,7 @@ def starts_on(rule: RuleCheck) -> list[RuleViolation]:
 
 class TicketsPlugin:
     OPEN_SCHEDULER_NAME = "tickets"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def field_types(self) -> list[CustomFieldType]:
@@ -2869,7 +2869,7 @@ MEETING_ROOMS = {
 
 class RoomsPlugin:
     OPEN_SCHEDULER_NAME = "rooms"
-    OPEN_SCHEDULER_REQUIRES = ">=0.1.0.dev0,<0.2"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
 
     @hookimpl
     def templates(self) -> list[Template]:
