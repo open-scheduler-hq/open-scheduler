@@ -612,3 +612,44 @@ for (const [element, button, path, query] of [
     await expect(search).toBeFocused();
   });
 }
+
+for (const [element, path, query] of [
+  ['os-timeline', '/', THIS_WEEK],
+  ['os-calendar', '/demo/calendar', 'locale=en&view=week&date=2026-12-16'],
+  ['os-list', '/demo/list', 'locale=en&from=2026-12-14&to=2026-12-27'],
+] as const) {
+  test(`${element}: text typed into the filter while the first read is drawn stays there, and is searched for`, async ({
+    page,
+  }) => {
+    // Safari can draw an answer that waited between a text going in and the filter hearing of it: as soon as the
+    // page's own first listener has run. Here the element's first answer always comes just then.
+    await page.addInitScript((element) => {
+      let draw = () => {};
+      const real = window.fetch.bind(window);
+      window.fetch = async (...asked) => {
+        const answer = await real(...asked);
+        const url = asked[0] instanceof Request ? asked[0].url : String(asked[0]);
+        // The demo page reads the workspace too, before it shows the element.
+        const its = document.querySelector(element) && new URL(url, location.href).pathname.endsWith('/timeline');
+        if (!its) return answer;
+        const body = await answer.text();
+        Object.assign(answer, { text: async () => body, json: async () => JSON.parse(body) });
+        await new Promise<void>((resolve) => {
+          draw = resolve;
+          document.documentElement.dataset.waiting = 'yes';
+        });
+        return answer;
+      };
+      window.addEventListener('input', () => draw(), { capture: true });
+    }, element);
+    await page.goto(`${path}?${query}`);
+    await page.getByRole('button', { name: 'Alice', exact: true }).click();
+    await expect(page.locator('html[data-waiting]')).toBeAttached();
+    await page.locator(`${element} [name="filter"]`).click();
+    const box = page.locator(`${element} [name="filter-text"]`);
+    await box.fill('Microscope 1');
+    await expect(page.locator(`${element} [name="filter-type"]`).first()).toBeAttached(); // the read is drawn
+    await expect(box).toHaveValue('Microscope 1');
+    await expect(page.locator(`${element} [name="filter"]`)).toHaveText('Filter (1)');
+  });
+}

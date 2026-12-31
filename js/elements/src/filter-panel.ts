@@ -33,6 +33,8 @@ export class FilterPanel {
   #left: ReadonlySet<string> = new Set();
   /** The filter the panel last showed: its `fields` keys the panel has no list for are kept as they are. */
   #shown: Filter = {};
+  /** The text the search box was given, or reported last. It holds another one while the page is yet to hear of it. */
+  #text = '';
   readonly #id = `os-filter-${++panels}`;
 
   constructor(onChange: (filter: Filter) => void, t: Translate) {
@@ -71,6 +73,7 @@ export class FilterPanel {
     });
     this.#left = this.#leftOut(filter);
     this.#panel = panel;
+    this.#text = '';
     this.#build(panel, filter);
     this.sync(filter);
     anchor.after(panel);
@@ -102,8 +105,7 @@ export class FilterPanel {
     this.#choices = choices;
     this.#left = this.#leftOut(filter);
     panel.setAttribute('aria-label', this.#t('ui.filter.title'));
-    panel.replaceChildren();
-    this.#build(panel, filter);
+    this.#rebuild(panel, filter);
     this.sync(filter);
     this.#letGo?.();
     this.#letGo = placeUnder(anchor, panel); // as wide as its lists now
@@ -119,11 +121,14 @@ export class FilterPanel {
     if (!sameSet(left, this.#left)) {
       // Another set of archived types to offer: the type boxes change.
       this.#left = left;
-      panel.replaceChildren();
-      this.#build(panel, filter);
+      this.#rebuild(panel, filter);
     }
     const text = panel.querySelector<HTMLInputElement>('[name="filter-text"]');
-    if (text) text.value = filter.text ?? '';
+    // Safari can draw an answer between a text going in and its `input`: that text stays, and is reported next.
+    if (text && text.value === this.#text) {
+      text.value = filter.text ?? '';
+      this.#text = text.value;
+    }
     for (const field of this.#choices.fields) {
       const chosen = filter.fields?.[field.key] ?? [];
       for (const input of this.#inputs(`filter-field-${field.key}`)) input.checked = chosen.includes(input.value);
@@ -160,8 +165,7 @@ export class FilterPanel {
     const filter = this.#read();
     this.#showArchived = on;
     this.#left = this.#leftOut(filter);
-    panel.replaceChildren();
-    this.#build(panel, filter);
+    this.#rebuild(panel, filter);
     this.sync(filter);
     // Built again: the focus goes back to the box the user ticked, not to the page.
     panel.querySelector<HTMLInputElement>('[name="filter-archived"]')?.focus();
@@ -169,6 +173,15 @@ export class FilterPanel {
 
   #inputs(name: string): HTMLInputElement[] {
     return [...(this.#panel?.querySelectorAll<HTMLInputElement>(`[name="${name}"]`) ?? [])];
+  }
+
+  /** The controls made anew, with what is typed in the search box. */
+  #rebuild(panel: HTMLElement, filter: Filter): void {
+    const typed = panel.querySelector<HTMLInputElement>('[name="filter-text"]')?.value ?? '';
+    panel.replaceChildren();
+    this.#build(panel, filter);
+    const text = panel.querySelector<HTMLInputElement>('[name="filter-text"]');
+    if (text) text.value = typed;
   }
 
   #build(panel: HTMLElement, filter: Filter = {}): void {
@@ -302,7 +315,9 @@ export class FilterPanel {
   }
 
   #report = (): void => {
-    this.#onChange(this.#read());
+    const filter = this.#read();
+    this.#text = filter.text ?? '';
+    this.#onChange(filter);
   };
 
   #onKey = (event: KeyboardEvent): void => {

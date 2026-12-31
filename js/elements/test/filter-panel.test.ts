@@ -227,4 +227,23 @@ describe('FilterPanel (M5 spec §8.2)', () => {
     box.dispatchEvent(new Event('change', { bubbles: true }));
     expect(changes.at(-1)?.fields).toEqual({ who: ['user:u1'] });
   });
+
+  // The browser puts the text in, then tells the page. Safari can draw an answer that waited between the two, as soon as
+  // the page's own first listener has run.
+  it.each([
+    ['other choices', () => panel.offer({ text: 'old' }, { fields: [], types: TYPES })],
+    ['its texts', () => panel.offer({ text: 'old' }, { fields: FIELDS, types: TYPES }, true)],
+    ['a filter without a field', () => panel.sync({ text: 'old' })],
+  ])('keeps and reports what is typed when it is drawn anew before it hears of it: %s', (_, draw) => {
+    open({ text: 'old' });
+    const typed = named<HTMLInputElement>('filter-text');
+    typed.value = 'new';
+    document.addEventListener('input', draw, { capture: true, once: true });
+    typed.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(named<HTMLInputElement>('filter-text').value).toBe('new');
+    expect(changes.map((filter) => filter.text)).toEqual(['new']);
+    // Told of, it's like any other text: the page may set another.
+    panel.sync({ text: 'set by the page' });
+    expect(named<HTMLInputElement>('filter-text').value).toBe('set by the page');
+  });
 });
