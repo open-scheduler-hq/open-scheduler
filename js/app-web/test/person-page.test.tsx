@@ -12,7 +12,7 @@ import type { Person } from '../src/api/types';
 import { choose, mouse, setDay, setTime } from './controls';
 import { type Handler, json, refused } from './fake-api';
 import { BERLIN, MUNICH, PEOPLE, peopleWorld, personOut, personType } from './people';
-import { renderApp, sessionOut } from './render';
+import { renderApp, sessionOut, statusOut } from './render';
 
 const ANA = personOut('p-ana', 'Ana', {
   fields: { email: 'ana@x.example', team: 'design', location: 'loc-berlin', joined: '2024-01-01' },
@@ -451,6 +451,19 @@ describe('a person’s account', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Invite' }));
     expect(await screen.findByText('Ana: already invited, or a member.')).toBeTruthy();
     expect(sentTo(api, 'POST', '/people-invitations')[0]?.body).toEqual({ person_ids: ['p-ana'] });
+  });
+
+  it('says after inviting, on a server that sends no email, where the link to pass on is', async () => {
+    const api = world(ANA, MANAGER, {
+      'GET /api/app/v1/status': () => json(statusOut({ smtp: false })),
+      'GET /api/v1/me': () => json({ user: { id: 'u-alice', display_name: 'Alice', groups: [] }, tenant_admin: true }),
+      'POST /api/app/v1/organization/people-invitations': () =>
+        json({ invited: [{ person_id: 'p-ana', invitation_id: 'i-1' }], skipped: [] }),
+    });
+    renderApp('/o/a/people/p-ana', api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Invite' }));
+    expect(await screen.findByText(/^Invited\. This server sends no email: .*“New link”/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Members' }).getAttribute('href')).toBe('/o/a/admin/members');
   });
 
   it('reads out why one was skipped, and says it no longer once the form is saved', async () => {

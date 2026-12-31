@@ -20,7 +20,7 @@ import type { PeopleInvitationOut, Person } from '../api/types';
 import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
-import { useClients } from '../session/session';
+import { useClients, useSession } from '../session/session';
 import { Actions } from '../ui/actions';
 import { FormDialog } from '../ui/form-dialog';
 import { Notice } from '../ui/notice';
@@ -54,6 +54,7 @@ export function AccountSection(props: {
 }) {
   const { t, tag, translator } = useI18n();
   const { library, app, products } = useClients();
+  const { status } = useSession();
   const { person } = props;
   const [problem, setProblem] = useState<Problem | null>(null);
   const [note, setNote] = useState<{ text: string; done: boolean; members?: boolean } | null>(null);
@@ -126,7 +127,11 @@ export function AccountSection(props: {
     act(async () => {
       const answer: Invited = await invitePeople(app, [person.id]);
       if (answer.problem) setProblem(answer.problem);
-      else if (answer.invited.length > 0) setNote({ text: t('app.people.invitedOne'), done: true });
+      else if (answer.invited.length > 0) {
+        const byHand = status.smtp === false;
+        const text = [t('app.people.invitedOne'), ...(byHand ? [t('app.people.noEmail')] : [])].join(' ');
+        setNote({ text, done: true, ...(byHand ? { members: true } : {}) });
+      }
       for (const skipped of answer.skipped) {
         const text =
           skipped.reason === 'limit'

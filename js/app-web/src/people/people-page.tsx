@@ -14,7 +14,7 @@ import MuiLink from '@mui/material/Link';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import type { Problem } from '@open-scheduler/core';
-import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { SearchBox } from '../admin/search';
 import { StatusLine } from '../admin/status-line';
@@ -37,6 +37,7 @@ import { Empty } from '../ui/empty';
 import { CheckboxField, type Choice, SelectField } from '../ui/field';
 import { Filters } from '../ui/filters';
 import { useFocusRow } from '../ui/focus-row';
+import { Hint } from '../ui/hint';
 import { Loaded, ShowMore } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
@@ -241,6 +242,7 @@ export function PeoplePage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   // A selection is of the rows shown: another search or filter starts a new one, so no one is sent unseen.
   const shownBy = `${query}\n${team}\n${jobRole}\n${location}\n${former}`;
+  const whomId = useId();
   const [selectedFor, setSelectedFor] = useState(shownBy);
   if (selectedFor !== shownBy) {
     setSelectedFor(shownBy);
@@ -323,6 +325,9 @@ export function PeoplePage() {
     if (person.former) return t('app.people.former');
     return hasLeft(person, zoneOf) ? t('app.people.left') : null;
   };
+  const whom = people.some((person) => account(person) === null && mark(person) === null)
+    ? t('app.people.selectWhom')
+    : t('app.people.nobodyToInvite');
   const pageOf = (person: Person) => `${base}/people/${encodeURIComponent(person.id)}`;
   const add = <AddButton {...dialog.link('new')}>{t('app.people.add')}</AddButton>;
 
@@ -382,8 +387,10 @@ export function PeoplePage() {
             }
             label={t('app.people.selectAll')}
           />
+          {selected.size === 0 && !pending.loading && <Hint id={whomId}>{whom}</Hint>}
           <Button
             disabled={selected.size === 0 || sending}
+            aria-describedby={selected.size === 0 ? whomId : undefined}
             onClick={() => void invite(people.filter((person) => selected.has(person.id)).map((person) => person.id))}
           >
             {t('app.people.invite', { count: selected.size })}
@@ -497,7 +504,9 @@ function InviteSummary(props: {
 }) {
   const { t, translator } = useI18n();
   const { status } = useSession();
+  const admin = useShell()?.tenantAdmin === true;
   const { result } = props;
+  const unsent = result.invited.length > 0 && status.smtp === false;
   const name = (id: string) => props.names.get(id) ?? t('app.people.someone');
   const limited = result.skipped.filter((item) => item.reason === 'limit').map((item) => item.person_id);
   const others = result.skipped.filter((item) => (REASONS as readonly string[]).includes(item.reason));
@@ -507,9 +516,12 @@ function InviteSummary(props: {
         <div role="status">
           <Spoken>
             <p>{t('app.people.invitedCount', { count: result.invited.length })}</p>
-            {result.invited.length > 0 && status.smtp === false && <p>{t('app.people.noEmail')}</p>}
+            {unsent && <p>{t('app.people.noEmail')}</p>}
           </Spoken>
         </div>
+        {unsent && admin && (
+          <Link to={`/o/${encodeURIComponent(props.organization)}/admin/members`}>{t('app.people.openMembers')}</Link>
+        )}
         {others.length > 0 && (
           <Lines>
             {others.map((item) => (

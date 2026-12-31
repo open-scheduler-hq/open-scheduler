@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { choose, mouse } from './controls';
 import { json, refused } from './fake-api';
 import { MUNICH, PEOPLE, peopleWorld, personOut } from './people';
-import { renderApp } from './render';
+import { renderApp, statusOut } from './render';
 
 const ANA = personOut('p-ana', 'Ana', {
   fields: { email: 'ana@x.example', team: 'design', job_role: 'engineer', location: 'loc-berlin' },
@@ -423,6 +423,43 @@ describe('inviting from the list', () => {
     );
     const sent = api.requests.find((request) => request.method === 'POST');
     expect(sent?.body).toEqual({ person_ids: ['p-ana', 'p-bo'] });
+  });
+
+  it('says beside the button that is off whom to select, and when everyone shown has an account', async () => {
+    const { unmount } = renderApp('/o/a/people', peopleWorld({ people: [ANA, BO], can: MANAGER }));
+    const box = await screen.findByRole('checkbox', { name: 'Select Ana' });
+    const button = () => screen.getByRole('button', { name: /^Invite/ });
+    const told = () => document.getElementById(button().getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(told()).toBe('Select the people to invite.');
+    fireEvent.click(box);
+    expect(button().hasAttribute('aria-describedby')).toBe(false);
+    expect(screen.queryByText('Select the people to invite.')).toBeNull();
+    unmount();
+    // The first admin, alone in People: there is nobody to select.
+    renderApp('/o/a/people', peopleWorld({ people: [{ ...ANA, user_id: 'u-alice' }], can: MANAGER }));
+    await screen.findByRole('checkbox', { name: 'Select Ana' });
+    expect(told()).toBe('Everyone shown here has an account or an invitation. To invite a colleague, add them first.');
+  });
+
+  it.each([
+    [true, '/o/a/admin/members'],
+    [false, undefined],
+  ])('says where the link is when no email is sent, with the way there for an admin (%s)', async (tenantAdmin, to) => {
+    const api = peopleWorld({
+      people: [ANA],
+      can: MANAGER,
+      tenantAdmin,
+      more: {
+        'GET /api/app/v1/status': () => json(statusOut({ smtp: false })),
+        'POST /api/app/v1/organization/people-invitations': () =>
+          json({ invited: [{ person_id: 'p-ana', invitation_id: 'i-1' }], skipped: [] }),
+      },
+    });
+    renderApp('/o/a/people', api);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Ana' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Invite 1 person' }));
+    expect(await screen.findByText(/^This server sends no email: .*“New link”/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open Members' })?.getAttribute('href')).toBe(to);
   });
 
   it('forgets the selection when the search or a filter changes', async () => {
