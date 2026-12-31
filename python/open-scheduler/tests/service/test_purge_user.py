@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import func, insert, select, update
+from sqlalchemy.exc import OperationalError
 
 from open_scheduler.data_out.ics_feeds import IcsFeed, IcsSecret
 from open_scheduler.engine.fields import PURGED_PRINCIPAL, FieldDef, FieldType
@@ -20,7 +21,7 @@ from open_scheduler.hooks import SYSTEM_USER_ID, User
 from open_scheduler.ids import uuid7
 from open_scheduler.plugins import PurgeContext, hookimpl
 from open_scheduler.schemas import Principal, PurgeReport, RoleAssignmentIn, RoleIn, RoleOut, WorkspaceOut
-from open_scheduler.service import Scheduler, SchedulerSession
+from open_scheduler.service import Scheduler, SchedulerSession, purge
 from open_scheduler.storage import Database, OSSession
 from open_scheduler.storage.models import Event, Notice, NoticeRecipient, Resource, Role, RoleAssignment
 
@@ -482,3 +483,27 @@ def test_a_purge_the_host_repeats_asks_first_in_its_own_write(db: Database, setu
     assert not noted()
     assert scheduler(db).purge_user(TENANT, "bob", only_if=due).role_assignments == 1
     assert noted() and asked == [None] * 2
+
+
+class Deadlocked(Exception):
+    """The driver's error, as far as we look at it."""
+
+    sqlstate = "40P01"
+
+
+def test_a_groups_purge_runs_again_after_a_deadlock(
+    db: Database, setup: SchedulerSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kind = resource_type(setup, "Microscope", field_defs=[QUALIFIED])
+    resource(setup, "Scope", type_=kind, fields={"qualified": [{"kind": "group", "id": "lab"}]})
+    real, tries = purge._remove_from_principal_fields, list[int]()  # pyright: ignore[reportPrivateUsage]
+
+    def once(s: OSSession, entry: dict[str, str]) -> int:
+        tries.append(real(s, entry))
+        if len(tries) == 1:
+            raise OperationalError("UPDATE os_resource", {}, Deadlocked())
+        return tries[-1]
+
+    monkeypatch.setattr(purge, "_remove_from_principal_fields", once)
+    assert scheduler(db).purge_group(TENANT, "lab") == 1
+    assert tries == [1, 1]  # the first try's change was rolled back

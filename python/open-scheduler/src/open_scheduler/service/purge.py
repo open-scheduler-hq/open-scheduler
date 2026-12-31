@@ -133,9 +133,13 @@ def purge_group(ctx: Context, group_id: str) -> int:
     """Take the group `group_id`, which the host deleted, out of every resource's `principals` fields of `ctx`'s
     tenant, as `purge_user` does a user: a field stage then falls back to the holders of
     `booking.approve` (M8 spec §3.2) instead of waiting for a group nobody is in. And out of every quota that counts
-    per group, with what the quota holds of it (M8 spec §14.9). How many resources changed."""
-    with ctx.write() as s:
+    per group, with what the quota holds of it (M8 spec §14.9). It runs again after a deadlock,
+    as `purge_user` does. How many resources changed."""
+
+    def purged(s: OSSession) -> int:
         remove_group(ctx, s, group_id)  # quotas before resources, as every write locks them (M2 spec §8.3)
         changed = _remove_from_principal_fields(s, {"kind": "group", "id": group_id})
         s.flush()
-    return changed
+        return changed
+
+    return ctx.write_again(purged)
