@@ -691,7 +691,7 @@ describe('asking for leave', () => {
       fireEvent.change(dialog.getByLabelText('For'), { target: { value: person } });
     }
     fireEvent.change(dialog.getByLabelText('First day'), { target: { value: '2027-03-01' } });
-    fireEvent.click(dialog.getByRole('button', { name: /Request leave|Save/ }));
+    fireEvent.click(dialog.getByRole('button', { name: button }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   }
 

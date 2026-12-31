@@ -141,8 +141,8 @@ an organization admin. If your organization already had a role named HR, Leave's
    waits for.
 4. **Someone is ill.** "Report sick" on My leave, beside "Request leave", opens the same form with sick leave for
    today. The button is there as long as the leave type the product made for it isn't archived, whatever its name is.
-5. **HR records leave for others.** HR's button reads "Record leave": its form has a "For" field, so HR can enter sick
-   leave or leave for someone without an account. The person's name on the Team calendar opens their details, with
+5. **HR records leave for others.** HR's button reads "Record leave": its form, sent with the same words, has a "For"
+   field, so HR can enter sick leave or leave for someone without an account. The person's name on the Team calendar opens their details, with
    "Record leave" for them. Someone who is leaving stays in the list until their last day.
 
 Leave that counts against an allowance is taken off what is left as soon as it's requested. The allowance's card on

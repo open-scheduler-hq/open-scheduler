@@ -298,7 +298,7 @@ describe('the timeline', () => {
     expect((dialog.getByLabelText('For') as HTMLSelectElement).value).toBe('p-cleo');
     expect((dialog.getByLabelText('First day') as HTMLInputElement).value).toBe('2027-01-19');
     expect((dialog.getByLabelText('Last day') as HTMLInputElement).value).toBe('2027-01-20');
-    fireEvent.click(dialog.getByRole('button', { name: 'Request leave' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Record leave' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const sent = api.requests.filter((r) => r.method === 'POST' && r.path === '/api/v1/bookings' && !isDryRun(r));
     expect(sent).toHaveLength(1);

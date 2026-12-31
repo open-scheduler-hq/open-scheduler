@@ -121,7 +121,7 @@ test('Leave: asked for, approved by the manager and HR, reported; sick leave a c
   await choose(dialog.getByLabel(t('app.leave.request.for')), 'Nils');
   await choose(dialog.getByLabel(t('app.leave.request.type')), words.vacation);
   await setDay(dialog.getByLabel(t('app.leave.request.first'), { exact: true }), addDays(monday, 1));
-  await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();
+  await dialog.getByRole('button', { name: t('app.leave.home.record'), exact: true }).click();
   await expect(status(page, t('app.leave.home.requestedFor', { name: 'Nils' }))).toBeVisible();
   await page.goto(`${base}/leave/approvals`);
   const nils = approvalOf(page, 'Nils');
@@ -200,7 +200,7 @@ test('Leave: asked for, approved by the manager and HR, reported; sick leave a c
   await choose(dialog.getByLabel(t('app.leave.request.type')), words.sick);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
   await setDay(dialog.getByLabel(t('app.leave.request.first'), { exact: true }), today);
-  await dialog.getByRole('button', { name: t('app.save'), exact: true }).click();
+  await dialog.getByRole('button', { name: t('app.leave.home.record'), exact: true }).click();
   await expect(status(page, t('app.leave.home.recordedFor', { name: 'Nils' }))).toBeVisible();
   const off = (at: Page) => at.getByRole('list', { name: t('app.leave.calendar.today') });
   await expect(off(page)).toContainText(`Nils, ${words.sick}`);

@@ -83,7 +83,7 @@ describe('Leave, in a person’s details', () => {
     await waitFor(() => expect(within(form).getByRole('combobox', { name: 'For' }).textContent).toContain('Ben'));
     const read = api.requests.filter((request) => request.path.endsWith('/timeline')).length;
     fireEvent.change(within(form).getByLabelText('First day'), { target: { value: '2027-02-08' } });
-    fireEvent.click(await within(form).findByRole('button', { name: 'Save' }));
+    fireEvent.click(await within(form).findByRole('button', { name: 'Record leave' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record leave' })).toBeNull());
     expect((sent as FakeRequest | null)?.body).toMatchObject({ resources: [{ resource_id: 'p-ben' }] });
     // Said there, and what they have next is read again.

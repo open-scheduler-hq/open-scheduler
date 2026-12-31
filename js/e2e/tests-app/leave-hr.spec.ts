@@ -132,7 +132,7 @@ for (const run of RUNS) {
       await choose(dialog.getByLabel(t('app.leave.request.for')), 'Nils');
       await choose(dialog.getByLabel(t('app.leave.request.type')), words.vacation);
       await setDay(dialog.getByLabel(t('app.leave.request.first')), addDays(monday, 1));
-      await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();
+      await dialog.getByRole('button', { name: t('app.leave.home.record'), exact: true }).click();
       await expect(said(hanna, t('app.leave.home.requestedFor', { name: 'Nils' }))).toBeVisible();
       await hanna.goto(`${base}/leave/approvals`);
       const nils = approvalOf(hanna, 'Nils');
@@ -261,7 +261,7 @@ for (const run of RUNS) {
       await choose(who, 'Nora Vogt');
       expect(await high()).toBe(empty);
       await setDay(dialog.getByLabel(t('app.leave.request.first')), mondayIn(5));
-      await dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true }).click();
+      await dialog.getByRole('button', { name: t('app.leave.home.record'), exact: true }).click();
       await expect(said(page, t('app.leave.home.requestedFor', { name: 'Nora Vogt' }))).toBeVisible();
     });
   });

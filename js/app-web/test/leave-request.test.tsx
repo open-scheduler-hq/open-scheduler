@@ -401,7 +401,7 @@ describe('sending', () => {
     expect(last.getByRole('button', { name: 'To midday' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.change(form.getByLabelText('Note'), { target: { value: 'Moving house' } });
     expect(await form.findByText('3 working days')).toBeTruthy();
-    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    fireEvent.click(form.getByRole('button', { name: 'Record leave' }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(isDryRun(posts().at(-1) as FakeRequest)).toBe(false);
     expect(posts().at(-1)?.body).toEqual({
@@ -432,6 +432,16 @@ describe('whom it is for', () => {
   ] as const)('is called what the button that opens it says (%s, %#)', async (language, held, title) => {
     const { dialog } = await open({ language, held: [...held] });
     expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toBe(title);
+  });
+
+  it.each([
+    ['en', EMPLOYEE, 'Request leave'],
+    ['en', HR, 'Record leave'],
+    ['de', EMPLOYEE, 'Urlaub beantragen'],
+    ['de', HR, 'Abwesenheit eintragen'],
+  ] as const)('is sent with the same words (%s, %#)', async (language, held, words) => {
+    const { dialog } = await open({ language, held: [...held] });
+    expect(within(dialog).getByRole('button', { name: words }).getAttribute('type')).toBe('submit');
   });
 
   it('is only the person themself without the right to book for others', async () => {
@@ -511,7 +521,7 @@ describe('whom it is for', () => {
     // Their days are there: it's the person that is asked for.
     const hint = () => form.getByRole('status').textContent;
     expect(hint()).toBe('Choose the person to see how much leave that is and what’s left.');
-    fireEvent.click(form.getByRole('button', { name: 'Request leave' }));
+    fireEvent.click(form.getByRole('button', { name: 'Record leave' }));
     expect(await form.findByText('Choose a person.')).toBeTruthy();
     fireEvent.change(form.getByLabelText('First day'), { target: { value: '' } });
     expect(hint()).toBe('Choose the person and the days to see how much leave that is and what’s left.');
