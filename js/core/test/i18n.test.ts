@@ -1015,6 +1015,18 @@ describe('a text that is too short or too long', () => {
     expect(t('value.invalid', { reason: 'string_too_short', min_length: 10 }, path)).toBe(short);
     expect(t('value.invalid', { reason: 'string_too_long', max_length: 5 }, path)).toBe(long);
   });
+
+  it.each([
+    ['en', 'Fill this in.', 'Give at least 2 entries.', 'Enter at most 1 character.'],
+    ['de', 'Füllen Sie dies aus.', 'Geben Sie mindestens 2 Einträge an.', 'Geben Sie höchstens 1 Zeichen ein.'],
+  ] as const)('says in %s the same of a value or a list that isn’t there', (language, empty, few, one) => {
+    const { t } = createTranslator(language);
+    const path = ['body', 'groups'];
+    expect(t('value.invalid', { reason: 'missing' }, path)).toBe(empty);
+    expect(t('value.invalid', { reason: 'too_short', min_length: 1, actual_length: 0 }, path)).toBe(empty);
+    expect(t('value.invalid', { reason: 'too_short', min_length: 2, actual_length: 1 }, path)).toBe(few);
+    expect(t('value.invalid', { reason: 'string_too_long', max_length: 1 }, path)).toBe(one);
+  });
 });
 
 describe('plugins’ texts', () => {
