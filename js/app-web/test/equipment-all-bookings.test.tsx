@@ -286,6 +286,26 @@ describe('the rows', () => {
     expect(empty('de')).toBe('Was passt, wird nicht mehr angeboten und ist an den angezeigten Tagen nicht gebucht.');
   });
 
+  it('say so too in the days after the last one of an item that is still offered today', async () => {
+    const until = ADMIN_RESOURCES.map((item) =>
+      item.id === 'r-laptop' ? { ...item, active_until: '2027-04-30' } : item,
+    );
+    const empty = () =>
+      registryShown()
+        .list('messages')
+        .filter((item) => item.locale === 'en')
+        .flatMap(({ entries }) => entries['ui.timeline.empty'] ?? [])
+        .at(-1);
+    const more = { 'GET /api/v1/resources': resourcesAnswer(until) };
+    const view = renderApp(`${PAGE}?view=week&date=2027-05-05&q=laptop`, world({ more }));
+    await timeline();
+    expect(empty()).toBe('What matches is no longer offered, and none of it is booked in the days shown.');
+    view.unmount();
+    renderApp(`${PAGE}?view=week&date=2027-04-30&q=laptop`, world({ more }));
+    await timeline();
+    expect(empty()).toBe('No item matches.');
+  });
+
   it('leave out a category that isn’t there any more, as if none was picked', async () => {
     renderApp(`${PAGE}?category=rt-gone`, world());
     await timeline();

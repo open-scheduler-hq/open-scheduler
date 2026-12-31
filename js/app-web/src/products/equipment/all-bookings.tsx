@@ -191,7 +191,8 @@ function AllBookings(props: BuiltinPageProps & { data: EquipmentData; items: Pla
 
   const narrowed = [category?.name, name].filter(Boolean).join(' · ');
   const narrows = narrowed !== '';
-  const allGone = found.every(({ id }) => notes.has(id));
+  // By the days shown: one that is offered today may have its last day before them.
+  const allGone = found.every((item) => notes.has(item.id) || (item.activeUntil !== null && item.activeUntil < date));
   const names = useMemo(() => {
     const capacities = new Map(items.map((item) => [item.id, item.capacity]));
     const named = itemNames(t, capacities, data.maintenanceType, notes);
