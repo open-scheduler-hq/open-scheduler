@@ -209,6 +209,8 @@ def test_leaves_emails_say_what_happened_in_leaves_words(office: Office, smtp: S
             f"{vacation} für Anna genehmigt",
             f"{vacation} für Anna abgelehnt",
         ]
+    waits = "Waiting for: HR" if language == "en" else "Wartet auf: Personalabteilung"
+    assert [waits in email.text for email in sent["anna@x.example"]] == [True, False, False]  # the first stage's alone
     dates = [words["march"], words["april"]]
     assert [said(e, *dates) for e in sent["ben@x.example"]] == dates
     assert [said(e, *dates) for e in (*sent["hana@x.example"], *sent["anna@x.example"])] == [words["march"]] * 3 + [

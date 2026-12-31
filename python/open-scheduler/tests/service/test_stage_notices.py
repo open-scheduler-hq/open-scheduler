@@ -232,7 +232,7 @@ def test_a_series_stage_approval_is_one_notice(db: Database, scheduler: Schedule
 def test_a_stage_approval_says_who_it_waits_for_now(
     db: Database, scheduler: Scheduler, team: Team, repeating: bool
 ) -> None:
-    """The stage's name, as it was at that moment: a later one doesn't change what was said."""
+    """The stage's name, as it was when the notice was made: renamed later, what was said stays."""
     if repeating:
         with as_user(scheduler, "bob") as bob:
             weekly = series_in(
