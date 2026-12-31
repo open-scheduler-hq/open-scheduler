@@ -65,6 +65,10 @@ PostgreSQL, email, HTTPS behind a proxy, Kubernetes, backups and upgrades.
 Port 8080 taken? Start it with `APP_PORT=8090 docker compose up -d --build` (or set `APP_PORT` in `.env`) and open
 port 8090 instead.
 
+**Without Docker** you need Python 3.11 or later. `pip install open-scheduler-app`, then `open-scheduler app serve`: it
+serves the same app on <http://localhost:8080>, logs the setup code and keeps its data in the folder `data`
+([more about it](docs/self-hosting.md#installing-with-pip)).
+
 ## Three products
 
 Add the ones your organization needs, at setup or later. Leave and Resource planning share one list of people and

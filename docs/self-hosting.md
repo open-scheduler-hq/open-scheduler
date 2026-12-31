@@ -22,9 +22,21 @@ That serves the app on `http://localhost:8080`, with a SQLite database and a sec
 mode 0700, in the folder you run it from), and logs the code for the [first-run setup](#first-run). It migrates the
 database first; `open-scheduler app migrate` does only that, for deployments that migrate as a separate step.
 
-**From a checkout** you need [uv](https://docs.astral.sh/uv/) instead: in the repository's `python` folder, `uv sync`,
-then `uv run open-scheduler app serve`. Build the web app once first (`just app-web`, see [The web app](#the-web-app));
-without it the API works and every page says the web app isn't built.
+Port 8080 taken? Then it says `address already in use` and stops: start it with
+`OPEN_SCHEDULER_PORT=8090 open-scheduler app serve` and open port 8090 instead.
+
+**From a checkout** you need [uv](https://docs.astral.sh/uv/), and to build the web app once, Node 24 or newer,
+[pnpm](https://pnpm.io/) 10 and [just](https://just.systems/). In the repository's root:
+
+```sh
+(cd js && pnpm install)
+just app-web                 # the web app; again after changing js/
+cd python
+uv sync
+uv run open-scheduler app serve
+```
+
+Without the web app the API works, and every page says that it isn't built.
 
 `open-scheduler app serve --check` prints every setting (secrets as `(set)`) and every problem, and exits; it creates
 nothing. Every other command refuses to run when the database or the secret key isn't there, naming the absolute path
