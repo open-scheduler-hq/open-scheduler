@@ -599,7 +599,7 @@ differently there too: see the end of Changed, and Fixed.
   carries `users`, the names of its people.
 - **More of a timeline holds larger text**: a long name takes two lines before it is cut, what is said under it, such as
   "No longer offered", stays in sight, and the utilization percentages grow. On a phone the bar at the bottom breaks no
-  word, and in a text half as large again or more the toolbar keeps its height from month to month.
+  word, and the toolbar keeps its height from month to month.
 - **A week's days share the timeline's width** also after a bar was held while the window changed, and are never
   narrower than their names. A link to a week's last day opens on that day at every width.
 - Ctrl and the wheel, or a pinch, zoom the page over a timeline as everywhere else.
@@ -620,6 +620,16 @@ differently there too: see the end of Changed, and Fixed.
 - **A host that runs the server in its own event loop** (`await uvicorn_server(...).serve()`) keeps that loop when the
   server ends, and threads that first ask `open_scheduler_app` for different names at once no longer block each other on
   Python 3.14.
+- **An item that is no longer offered** shows on All bookings and on Rooms only where it is booked in the days shown,
+  whichever way you came to them, and All bookings says when that is why nothing is listed. In a page of your own, the
+  timeline's `resources-if-booked` goes by the days shown too. A booking form says once that a day is past an item's
+  last, and "Book" leads to that sentence.
+- **A message that the utilization couldn't be read** stays until it can be, and `os-loaded` waits for that.
+- **The keyboard's focus** is back on an item's "Actions" after "Booking link" in the Catalogue, and a page that is slow
+  to load no longer takes it from a button you already chose. Looking for a group that isn't there no longer brings up
+  "Discard your changes?".
+- **In a narrow timeline** a long name gets its second line before the note under it.
+- **German:** the balances' CSV and the leave card say „Beantragt“, as the lists do.
 
 ## [0.1.1] - 2026-12-24
 
