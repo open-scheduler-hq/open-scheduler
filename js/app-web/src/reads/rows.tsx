@@ -1,6 +1,7 @@
 /**
  * A list of bookings or requests: one frame, a line for each, a hairline between two. A line has its title, what
- * stands under it, a chip with its state and its actions at the right, which wrap under the title on a phone.
+ * stands under it, a chip with its state and its actions at the right, which wrap under the title on a phone. A frame
+ * with room for it has two lines beside each other, or three: the eye finds a title's actions, and more shows at once.
  */
 import Box from '@mui/material/Box';
 import MuiLink from '@mui/material/Link';
@@ -13,9 +14,13 @@ import { Tag } from '../ui/tag';
 export const Rows = styled('ul')(({ theme }) => {
   const { palette } = theme.vars ?? theme;
   return {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(40rem, 100%), 1fr))',
+    rowGap: 1,
     margin: 0,
     padding: 0,
     listStyle: 'none',
+    overflow: 'clip', // the hairlines of the first ones, over and beside them
     border: `1px solid ${palette.divider}`,
     borderRadius: 10,
     backgroundColor: palette.background.paper,
@@ -24,12 +29,14 @@ export const Rows = styled('ul')(({ theme }) => {
       flexFlow: 'row wrap',
       alignItems: 'center',
       gap: '8px 16px',
+      minWidth: 0,
+      margin: '-1px 0 0 -1px',
       padding: '12px 16px',
-      border: 0,
+      border: `0 solid ${palette.divider}`,
+      borderWidth: '1px 0 0 1px',
       borderRadius: 0,
       background: 'none',
     },
-    '& > li + li': { borderTop: `1px solid ${palette.divider}` },
   };
 });
 

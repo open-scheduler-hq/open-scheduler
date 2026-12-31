@@ -1,10 +1,10 @@
 /**
  * A page: its title in the tab (or `documentTitle`, when the tab should say more than the heading), and its main
  * heading, which gets the focus after a navigation. `subtitle` stands under the heading, `actions` (the page's main
- * button) beside it, under it on a phone. A product's page is `wide`: it has the whole window, which on a wide one
- * means more cards beside each other and more days of a calendar. What is only a list or a form stays readable by
- * itself. A page that shows a timeline or a calendar is a `plan`, wide too: its head is one line, and the plan has the
- * rest of the window (plan-page.tsx). A page before signing in is a `card` in the middle of the window, which says whose
+ * button) beside it, under it on a phone. A page has the whole window, which on a wide one means more cards, rows and
+ * columns beside each other and more days of a calendar; a form, a card of facts and running text stay readable by
+ * themselves. A page that shows a timeline or a calendar is a `plan`: its head is one line, and the plan has the rest of
+ * the window (plan-page.tsx). A page before signing in is a `card` in the middle of the window, which says whose
  * installation this is.
  */
 import Box from '@mui/material/Box';
@@ -33,28 +33,22 @@ const Head = styled('div')(({ theme }) => ({
   '@media print': { 'body:has(.qr-sheet) &': { display: 'none' } },
 }));
 
-/** Where a wide page begins and ends; what stands over it (the checklist) has the same edges. */
-export const wideEdges = (theme: Theme) => ({
+/** Where a page begins and ends; what stands over it (the checklist) has the same edges. */
+export const pageEdges = (theme: Theme) => ({
   maxWidth: 'none',
   [theme.breakpoints.up('md')]: { paddingInline: 32 },
   [theme.breakpoints.up('xl')]: { paddingInline: 40 },
 });
 
-/**
- * What holds a page: from the side bar on, where the wide ones begin too, so a title stays in its place from page to
- * page; no wider than a list is read well.
- */
+/** What holds a page: from the side bar on, so a title stays in its place from page to page, to the window's edge. */
 export const Main = styled('main')(({ theme }) => ({
   margin: 0,
   padding: '20px 16px',
   [theme.breakpoints.down('sm')]: { padding: 12 },
-  ...wideEdges(theme),
-  maxWidth: '76rem', // `Readable` between the edges
+  ...pageEdges(theme),
 }));
 
-export const WideMain = styled(Main)({ maxWidth: 'none' });
-
-const PlanMain = styled(WideMain)(({ theme }) => ({
+const PlanMain = styled(Main)(({ theme }) => ({
   paddingBlock: `${EDGES.top}px ${EDGES.bottom}px`,
   [theme.breakpoints.down('sm')]: { paddingBlock: `${EDGES.top}px ${EDGES.phoneBottom}px` },
 }));
@@ -63,8 +57,8 @@ const PlanMain = styled(WideMain)(({ theme }) => ({
 export const PageTop = createContext<ReactNode>(null);
 
 /**
- * A list or a form on a wide page, no wider than its lines are read well. In a window of 1440 px that is all the room
- * beside the side bar, so it ends where the title's buttons and the other pages do.
+ * Steps of a form, no wider than their lines are read well. In a window of 1440 px that is all the room beside the side
+ * bar, so it ends where the title's buttons and the other pages do. A list isn't in one: it takes the page's width.
  */
 export const Readable = styled('div')({ maxWidth: '71rem' });
 
@@ -116,7 +110,6 @@ export function Page(props: {
   actions?: ReactNode;
   children?: ReactNode;
   className?: string;
-  wide?: boolean;
   plan?: boolean;
   card?: boolean;
 }) {
@@ -157,7 +150,7 @@ export function Page(props: {
       </PlanMain>
     );
   }
-  const Room = props.card ? CardMain : props.wide ? WideMain : Main;
+  const Room = props.card ? CardMain : Main;
   return (
     <Room className={props.className}>
       {props.card && cardGround}

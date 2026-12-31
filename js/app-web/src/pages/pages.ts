@@ -11,7 +11,6 @@ import type { WorkspacePageProps } from './workspace';
 export const PAGES = areaOf(() => import('./shared'));
 
 const pages = pagesOf(PAGES);
-const wide = pagesOf(PAGES, { wide: true });
 
 export const ApprovalsPage = pages((all) => all.ApprovalsPage);
 export const BookingPage = pages((all) => all.BookingPage);
@@ -20,4 +19,4 @@ export const InboxPage = pages((all) => all.InboxPage);
 export const MyBookingsPage = pages((all) => all.MyBookingsPage);
 export const ResourcePermalinkPage = pages((all) => all.ResourcePermalinkPage);
 export const SeriesPage = pages((all) => all.SeriesPage);
-export const WorkspacePage = wide<WorkspacePageProps>((all) => all.WorkspacePage);
+export const WorkspacePage = pages<WorkspacePageProps>((all) => all.WorkspacePage);

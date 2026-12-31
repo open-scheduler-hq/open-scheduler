@@ -25,12 +25,12 @@ export interface SectionLinks {
 /** Where the names stand over the open page, in one line. */
 export const LINE = '@container (max-width: 639.98px)';
 
-/** From the window's left edge on, as the other pages beside the side bar; the open page no wider than those' lists. */
+/** From the window's left edge on, as the other pages beside the side bar; the open page has the rest, as they have. */
 const Room = styled('div')({ containerType: 'inline-size' });
 
 const Columns = styled('div')({
   display: 'grid',
-  gridTemplateColumns: '14rem minmax(0, 70rem)',
+  gridTemplateColumns: '14rem minmax(0, 1fr)',
   gap: 24,
   paddingInline: 16,
   [LINE]: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 0, paddingInline: 0 },

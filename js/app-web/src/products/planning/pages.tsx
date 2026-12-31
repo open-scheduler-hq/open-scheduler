@@ -12,9 +12,9 @@ import { PlanningWords } from './words';
 /** The script of everyone's pages: it comes when one is opened, or ahead of that (../ahead.ts). */
 export const PLANNING = areaOf(() => import('./everyone'));
 
-const everyone = pagesOf(PLANNING, { wide: true });
+const everyone = pagesOf(PLANNING);
 /** The planners'. */
-const manage = pagesOf(() => import('./manage'), { wide: true });
+const manage = pagesOf(() => import('./manage'));
 
 /** `Body` under Planning's words, so the library's texts it shows speak as Planning does. */
 export const inPlanningWords = (Body: ComponentType<BuiltinPageProps>) =>

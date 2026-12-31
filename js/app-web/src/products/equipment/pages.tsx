@@ -13,9 +13,9 @@ import { EquipmentWords } from './words';
 /** The script of everyone's pages: it comes when one is opened, or ahead of that (../ahead.ts). */
 export const EQUIPMENT = areaOf(() => import('./everyone'));
 
-const everyone = pagesOf(EQUIPMENT, { wide: true });
+const everyone = pagesOf(EQUIPMENT);
 /** The desk's and the admin's. */
-const manage = pagesOf(() => import('./manage'), { wide: true });
+const manage = pagesOf(() => import('./manage'));
 
 const inEquipmentWords = (Body: ComponentType<BuiltinPageProps>) =>
   function EquipmentPage(props: BuiltinPageProps) {

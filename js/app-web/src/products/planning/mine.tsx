@@ -10,6 +10,7 @@
  * "Earlier" and "Later" go on by two weeks. When the two shown hold nothing, a line says what comes next, up to a year
  * on. "Subscribe" makes a calendar feed of the same allocations.
  */
+
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
@@ -24,10 +25,11 @@ import { readAll } from '../../reads/pages';
 import { Rows, StatusChip } from '../../reads/rows';
 import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
+import { Beside } from '../../ui/beside';
 import { Coloured } from '../../ui/coloured';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
-import { Page, Readable } from '../../ui/page';
+import { Page } from '../../ui/page';
 import { Tag } from '../../ui/tag';
 import type { BuiltinPageProps } from '../builtin';
 import { Subscribe } from '../parts/subscribe';
@@ -69,7 +71,6 @@ export function MySchedulePage(props: BuiltinPageProps) {
   const plan = usePlanning(props.organization, props.workspace);
   return (
     <Page
-      wide
       title={props.title}
       actions={
         // Nobody in People is planned for nothing: their feed would stay empty.
@@ -88,9 +89,7 @@ export function MySchedulePage(props: BuiltinPageProps) {
           (plan.data.ownPerson === null ? (
             <NotInPeople organization={props.organization} text={t('app.planning.mine.notInPeople')} />
           ) : (
-            <Readable>
-              <Weeks workspace={props.workspace} data={plan.data} own={plan.data.ownPerson} />
-            </Readable>
+            <Weeks workspace={props.workspace} data={plan.data} own={plan.data.ownPerson} />
           ))}
       </Loaded>
     </Page>
@@ -215,9 +214,11 @@ function Weeks(props: { workspace: string; data: PlanningData; own: string }) {
                 })}
               </Typography>
             )}
-            {[found.first, addDays(found.first, 7)].map((week) => (
-              <Week key={week} title={titleOf(week)} first={week} today={today} data={data} own={own} found={found} />
-            ))}
+            <Beside sx={{ rowGap: 4 }}>
+              {[found.first, addDays(found.first, 7)].map((week) => (
+                <Week key={week} title={titleOf(week)} first={week} today={today} data={data} own={own} found={found} />
+              ))}
+            </Beside>
           </>
         )}
       </Loaded>
@@ -270,7 +271,7 @@ function Week(props: {
   });
   const any = days.some((day) => day.state !== 'off' && day.planned.length > 0);
   return (
-    <Box component="section" aria-labelledby={id} sx={{ mb: 4 }}>
+    <section aria-labelledby={id}>
       <Typography variant="h2" id={id} sx={{ mb: 1.5 }}>
         {props.title}
       </Typography>
@@ -347,6 +348,6 @@ function Week(props: {
       ) : (
         <Empty title={t('app.planning.mine.nothing')} />
       )}
-    </Box>
+    </section>
   );
 }

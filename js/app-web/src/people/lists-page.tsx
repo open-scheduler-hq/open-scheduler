@@ -116,7 +116,7 @@ export function ListsPage() {
 
   if (directory && !canWritePeople(directory)) {
     return (
-      <Page title={t('app.people.lists.title')} wide>
+      <Page title={t('app.people.lists.title')}>
         <BackToPeople />
         <Notice kind="info">{t('app.people.lists.managersOnly')}</Notice>
       </Page>
@@ -171,7 +171,7 @@ export function ListsPage() {
   };
 
   return (
-    <Page title={t('app.people.lists.title')} subtitle={t('app.people.lists.hint')} wide>
+    <Page title={t('app.people.lists.title')} subtitle={t('app.people.lists.hint')}>
       <BackToPeople />
       <Loaded loading={type.loading && !lists} problem={type.problem} reload={type.reload}>
         {lists && (

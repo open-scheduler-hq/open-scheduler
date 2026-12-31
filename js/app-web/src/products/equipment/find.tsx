@@ -420,7 +420,7 @@ export function FindPage(props: BuiltinPageProps) {
   const hours = useOpeningHours(equipment.data, linked);
   const waits = (equipment.loading && !equipment.data) || (equipment.data !== undefined && hours === undefined);
   return (
-    <Page wide title={props.title}>
+    <Page title={props.title}>
       {waits && !equipment.problem ? (
         <>
           <Skeleton variant="rounded" height={138} sx={{ mb: 3 }} />

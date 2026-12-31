@@ -7,7 +7,7 @@
 import { useSearchParams } from 'react-router';
 import { useI18n } from '../../i18n/provider';
 import { Loaded } from '../../ui/loaded';
-import { Page, Readable } from '../../ui/page';
+import { Page } from '../../ui/page';
 import type { BuiltinPageProps } from '../builtin';
 import { InEquipmentZone } from './book';
 import { CatalogueHome } from './catalogue-home';
@@ -32,26 +32,24 @@ export function CataloguePage(props: BuiltinPageProps) {
   const titles = { home: props.title, import: t('app.equipment.admin.import'), qr: t('app.equipment.admin.qr') };
   return (
     // Its own page for each view: the focus goes to its heading.
-    <Page key={view} wide title={titles[view]}>
-      <Readable>
-        <Loaded
-          loading={equipment.loading}
-          problem={equipment.problem}
-          reload={equipment.reload}
-          kept={equipment.data !== undefined}
-        >
-          {equipment.data && (
-            <InEquipmentZone zone={equipment.data.zone}>
-              <CatalogueView
-                organization={props.organization}
-                workspace={props.workspace}
-                data={equipment.data}
-                reload={equipment.reload}
-              />
-            </InEquipmentZone>
-          )}
-        </Loaded>
-      </Readable>
+    <Page key={view} title={titles[view]}>
+      <Loaded
+        loading={equipment.loading}
+        problem={equipment.problem}
+        reload={equipment.reload}
+        kept={equipment.data !== undefined}
+      >
+        {equipment.data && (
+          <InEquipmentZone zone={equipment.data.zone}>
+            <CatalogueView
+              organization={props.organization}
+              workspace={props.workspace}
+              data={equipment.data}
+              reload={equipment.reload}
+            />
+          </InEquipmentZone>
+        )}
+      </Loaded>
     </Page>
   );
 }

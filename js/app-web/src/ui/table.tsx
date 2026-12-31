@@ -23,6 +23,11 @@ const MANY = 8;
 /** A table beside the administration's navigation on a laptop: its columns stand closer together. */
 const CLOSE = `@container (min-width: ${NARROW_PX}px) and (max-width: 799.98px)`;
 
+const LINES = `@container (min-width: ${NARROW_PX}px)`;
+
+/** At most this much for a column, so that a few of them don't stand far apart; but as wide as on a laptop's page. */
+const widthOf = (columns: number) => `max(71rem, ${columns * 28}rem)`;
+
 /** Cards beside the administration's navigation on a small laptop: a row's buttons fit on the title's line. */
 const WIDE_CARDS = `@container (min-width: 440px) and (max-width: ${NARROW_PX - 0.02}px)`;
 
@@ -46,6 +51,8 @@ const Frame = styled('div')(({ theme }) => ({
   borderRadius: 10,
   overflowX: 'auto',
   '& tbody tr:last-of-type > :is(td, th)': { borderBottom: 0 },
+  // Across a wide window, the line under the pointer from its name to its actions.
+  [LINES]: { '@media (hover: hover)': { '& tbody tr:hover': { backgroundColor: 'var(--mui-palette-action-hover)' } } },
   // A row's name looks like the look's own link (theme.ts, `MuiLink`): a line under the pointer only. A link in a
   // sentence is MUI's with `underline="always"`: its color alone doesn't tell it from the words around it.
   '& tbody a:not([class*="Mui"], :hover)': { textDecoration: 'none' },
@@ -116,7 +123,11 @@ export function ListTable(props: {
   children: ReactNode;
 }) {
   return (
-    <Frame className={props.className} data-many={props.columns.length >= MANY || undefined}>
+    <Frame
+      className={props.className}
+      data-many={props.columns.length >= MANY || undefined}
+      sx={{ maxWidth: widthOf(props.columns.length) }}
+    >
       <Table role="table" aria-label={props.label}>
         <TableHead role="rowgroup">
           <TableRow role="row">

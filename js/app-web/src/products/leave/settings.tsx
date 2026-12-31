@@ -21,7 +21,7 @@ export function SettingsPage(props: BuiltinPageProps) {
   const leave = useLeave(props.workspace);
   const { data } = leave;
   return (
-    <Page wide title={props.title}>
+    <Page title={props.title}>
       <Loaded loading={leave.loading && !data} problem={data ? null : leave.problem} reload={leave.reload}>
         {data && (
           <SettingsColumns>

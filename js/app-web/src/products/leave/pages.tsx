@@ -10,9 +10,9 @@ export type { BuiltinPageProps } from '../builtin';
 /** The script of everyone's pages: it comes when one is opened, or ahead of that (../ahead.ts). */
 export const LEAVE = areaOf(() => import('./everyone'));
 
-const everyone = pagesOf(LEAVE, { wide: true });
+const everyone = pagesOf(LEAVE);
 /** For those who approve and look after it. */
-const manage = pagesOf(() => import('./manage'), { wide: true });
+const manage = pagesOf(() => import('./manage'));
 
 const inLeaveWords = (Body: ComponentType<BuiltinPageProps>) =>
   function LeavePage(props: BuiltinPageProps) {

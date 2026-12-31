@@ -292,7 +292,7 @@ export function PeoplePage() {
   const notReady = directory?.ready === false || paged.problem?.code === 'products.people_not_ready';
   if (notReady) {
     return (
-      <Page title={t('app.people.title')} wide>
+      <Page title={t('app.people.title')}>
         <NotSetUp organization={org} />
       </Page>
     );
@@ -335,7 +335,6 @@ export function PeoplePage() {
   return (
     <Page
       title={t('app.people.title')}
-      wide
       actions={
         managing &&
         read && (

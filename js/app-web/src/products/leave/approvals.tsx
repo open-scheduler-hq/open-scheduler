@@ -11,7 +11,7 @@ import { useI18n } from '../../i18n/provider';
 import { readWaiting, WaitingList } from '../../pages/approvals';
 import type { Names } from '../../reads/names';
 import { useClients } from '../../session/session';
-import { Page, Readable } from '../../ui/page';
+import { Page } from '../../ui/page';
 import { awayIn, readTimeline, type Span, type TimelineOut } from './away';
 import { type LeaveData, useLeave } from './data';
 import { LeaveDays } from './days';
@@ -79,10 +79,8 @@ export function LeaveApprovalsPage(props: BuiltinPageProps) {
     };
   };
   return (
-    <Page wide title={props.title}>
-      <Readable>
-        <WaitingList organization={organization} state={state} none={t('app.approvals.none')} describe={describe} />
-      </Readable>
+    <Page title={props.title}>
+      <WaitingList organization={organization} state={state} none={t('app.approvals.none')} describe={describe} />
     </Page>
   );
 }

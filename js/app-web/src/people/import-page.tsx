@@ -189,7 +189,7 @@ export function ImportPage() {
 
   if (directory && !canWritePeople(directory)) {
     return (
-      <Page title={t('app.people.import.title')} wide>
+      <Page title={t('app.people.import.title')}>
         <BackToPeople />
         <Notice kind="info">{t('app.people.import.managersOnly')}</Notice>
       </Page>
@@ -365,7 +365,7 @@ export function ImportPage() {
   const clean = !!answer && answer.rows.length > 0 && answer.rows.every((item) => item.outcome !== 'error');
 
   return (
-    <Page title={t('app.people.import.title')} wide>
+    <Page title={t('app.people.import.title')}>
       {/* Once it's done, its last step leads there: to the whole list, with everyone who was added. */}
       {step !== 'done' && <BackToPeople />}
       <Loaded loading={type.loading} problem={type.problem} reload={type.reload}>

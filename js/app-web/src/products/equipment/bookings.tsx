@@ -27,7 +27,7 @@ import { useClients, useSignedIn } from '../../session/session';
 import { Empty } from '../../ui/empty';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
-import { Page, Readable } from '../../ui/page';
+import { Page } from '../../ui/page';
 import { Tag } from '../../ui/tag';
 import { formatWhen } from '../../ui/when';
 import { productBase } from '../addresses';
@@ -129,7 +129,6 @@ export function MyBookingsPage(props: BuiltinPageProps) {
   };
   return (
     <Page
-      wide
       title={props.title}
       actions={
         <Subscribe
@@ -140,49 +139,42 @@ export function MyBookingsPage(props: BuiltinPageProps) {
         />
       }
     >
-      <Readable>
-        <Loaded loading={state.loading} problem={state.problem} reload={state.reload} kept={state.data !== undefined}>
-          {data && state.data && (
-            <>
-              {said && <ChangeSaid said={said} />}
-              {state.data.out.length > 0 && (
-                <Section title={t('app.equipment.bookings.out')}>
-                  <BookingRows
-                    rows={state.data.out}
-                    data={data}
-                    organization={props.organization}
-                    onChanged={changed}
-                  />
-                </Section>
-              )}
-              <Section title={t('app.equipment.bookings.coming')}>
-                {state.data.coming.length === 0 ? (
-                  <Empty
-                    title={t('app.equipment.bookings.none')}
-                    action={
-                      <Button component={Link} to={productBase(props.organization, 'products.equipment')}>
-                        {t('app.equipment.bookings.toFind')}
-                      </Button>
-                    }
-                  />
-                ) : (
-                  <BookingRows
-                    rows={state.data.coming}
-                    data={data}
-                    organization={props.organization}
-                    onChanged={changed}
-                  />
-                )}
+      <Loaded loading={state.loading} problem={state.problem} reload={state.reload} kept={state.data !== undefined}>
+        {data && state.data && (
+          <>
+            {said && <ChangeSaid said={said} />}
+            {state.data.out.length > 0 && (
+              <Section title={t('app.equipment.bookings.out')}>
+                <BookingRows rows={state.data.out} data={data} organization={props.organization} onChanged={changed} />
               </Section>
-              {state.data.qualifications.length > 0 && (
-                <Section title={t('app.equipment.bookings.qualifications')}>
-                  <Qualifications items={state.data.qualifications} data={data} names={state.data.names} />
-                </Section>
+            )}
+            <Section title={t('app.equipment.bookings.coming')}>
+              {state.data.coming.length === 0 ? (
+                <Empty
+                  title={t('app.equipment.bookings.none')}
+                  action={
+                    <Button component={Link} to={productBase(props.organization, 'products.equipment')}>
+                      {t('app.equipment.bookings.toFind')}
+                    </Button>
+                  }
+                />
+              ) : (
+                <BookingRows
+                  rows={state.data.coming}
+                  data={data}
+                  organization={props.organization}
+                  onChanged={changed}
+                />
               )}
-            </>
-          )}
-        </Loaded>
-      </Readable>
+            </Section>
+            {state.data.qualifications.length > 0 && (
+              <Section title={t('app.equipment.bookings.qualifications')}>
+                <Qualifications items={state.data.qualifications} data={data} names={state.data.names} />
+              </Section>
+            )}
+          </>
+        )}
+      </Loaded>
     </Page>
   );
 }

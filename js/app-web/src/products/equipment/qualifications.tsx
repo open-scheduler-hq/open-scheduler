@@ -37,7 +37,7 @@ import { useFocusRow } from '../../ui/focus-row';
 import { FormDialog } from '../../ui/form-dialog';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
-import { Page, Readable } from '../../ui/page';
+import { Page } from '../../ui/page';
 import { Tag } from '../../ui/tag';
 import type { BuiltinPageProps } from '../builtin';
 import { type SectionStatus, useStatus } from '../parts/section';
@@ -70,27 +70,24 @@ export function QualificationsPage(props: BuiltinPageProps) {
   };
   return (
     <Page
-      wide
       title={props.title}
       actions={ready && <AddButton onClick={give}>{t('app.equipment.qualifications.give')}</AddButton>}
     >
-      <Readable>
-        <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
-          {equipment.data && (
-            <InEquipmentZone zone={equipment.data.zone}>
-              <WithItems
-                workspace={props.workspace}
-                data={equipment.data}
-                status={status}
-                giving={giving}
-                onGive={give}
-                onGiveClose={() => setGiving(false)}
-                onReady={setReady}
-              />
-            </InEquipmentZone>
-          )}
-        </Loaded>
-      </Readable>
+      <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
+        {equipment.data && (
+          <InEquipmentZone zone={equipment.data.zone}>
+            <WithItems
+              workspace={props.workspace}
+              data={equipment.data}
+              status={status}
+              giving={giving}
+              onGive={give}
+              onGiveClose={() => setGiving(false)}
+              onReady={setReady}
+            />
+          </InEquipmentZone>
+        )}
+      </Loaded>
     </Page>
   );
 }

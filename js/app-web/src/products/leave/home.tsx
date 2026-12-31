@@ -174,7 +174,6 @@ export function HomePage(props: BuiltinPageProps) {
 
   return (
     <Page
-      wide
       title={props.title}
       actions={
         mayAsk && (

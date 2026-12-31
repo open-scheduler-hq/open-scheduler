@@ -34,14 +34,19 @@ import { PersonDialog, usePersonName } from './person-form';
 import { fieldLabel, usePersonType } from './person-type';
 import { WorkingWeek } from './working-week';
 
-/** Who they are, and beside it, where there is room, what follows from it: their week, their leave, their account. */
+/**
+ * Who they are, and beside it, where there is room, what follows from it: their week, their leave, their account, in as
+ * many columns as fit, read one after the other.
+ */
 const Columns = styled('div')(({ theme }) => ({
   display: 'grid',
   gridTemplateColumns: 'minmax(0, 1fr)',
   [theme.breakpoints.up('lg')]: {
-    gridTemplateColumns: 'minmax(0, 28rem) minmax(0, 40rem)',
+    gridTemplateColumns: 'minmax(0, 28rem) minmax(0, 1fr)',
     columnGap: 56,
     alignItems: 'start',
+    '& > :last-child': { columns: '32rem', columnGap: 40 },
+    '& > :last-child > *': { breakInside: 'avoid' },
     '& > :last-child > :not(* + *)': { marginTop: 0 },
   },
 }));
@@ -82,7 +87,7 @@ export function PersonPage() {
 
   if (read.problem?.code === 'products.not_a_person' || read.problem?.status === 404) {
     return (
-      <Page title={t('app.people.title')} wide>
+      <Page title={t('app.people.title')}>
         <Empty
           title={t('app.people.notAPerson')}
           action={
@@ -144,7 +149,6 @@ export function PersonPage() {
       title={person?.name ?? t('app.people.title')}
       subtitle={person?.former && <Tag>{t('app.people.former')}</Tag>}
       actions={person && (manage || plan) && <Button onClick={() => setEditing(true)}>{t('app.people.edit')}</Button>}
-      wide
     >
       <BackToPeople />
       <Loaded loading={read.loading && !person} problem={read.problem} reload={read.reload}>

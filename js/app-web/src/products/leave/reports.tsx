@@ -141,7 +141,7 @@ export function ReportsPage(props: BuiltinPageProps) {
   const { t } = useI18n();
   const leave = useLeave(props.workspace);
   return (
-    <Page wide title={props.title}>
+    <Page title={props.title}>
       <Loaded loading={leave.loading && !leave.data} problem={leave.problem} reload={leave.reload}>
         {leave.data &&
           (leave.data.quotas.length === 0 ? (

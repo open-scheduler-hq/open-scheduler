@@ -38,7 +38,7 @@ const BUILTIN_PAGES = new Map(Object.entries({ ...LEAVE_PAGES, ...EQUIPMENT_PAGE
 const GENERIC_VIEWS: readonly WorkspaceView[] = ['timeline', 'calendar', 'list'];
 
 /** With the edges of the page that comes. */
-const Loading = () => <LoadingPage wide />;
+const Loading = () => <LoadingPage />;
 
 /** `base`: a built-in product's first segment (`leave`); without, the product is the address's `:product`. */
 export function ProductRoute(props: { base?: string }) {
@@ -100,7 +100,7 @@ function ElementPage(props: { organization: string; workspace: string; tag: stri
   const plugins = usePlugins(props.organization);
   if (plugins.failed) {
     return (
-      <Page title={props.title} wide>
+      <Page title={props.title}>
         <PluginsFailed text={t('app.plugins.pageFailed')} onRetry={plugins.retry} />
       </Page>
     );
@@ -108,7 +108,7 @@ function ElementPage(props: { organization: string; workspace: string; tag: stri
   if (!plugins.ready) return <Loading />;
   if (customElements.get(props.tag) === undefined) return <NotFound />;
   return (
-    <Page title={props.title} wide>
+    <Page title={props.title}>
       {createElement(props.tag, { organization: props.organization, workspace: props.workspace })}
     </Page>
   );

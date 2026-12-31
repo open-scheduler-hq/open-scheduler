@@ -51,7 +51,6 @@ export function SettingsPage(props: BuiltinPageProps) {
     // Its own page for each view: the focus goes to its heading.
     <Page
       key={`${item}|${category}`}
-      wide
       title={name === undefined ? props.title : t('app.equipment.settings.of', { name })}
     >
       <Loaded loading={equipment.loading && !data} problem={data ? null : equipment.problem} reload={equipment.reload}>

@@ -56,7 +56,7 @@ export function ProjectsPage(props: BuiltinPageProps) {
   // Beside the title of the list alone; while the list is empty, the button stands in its place.
   const adds = listed && plan.data !== undefined && plan.data.projects.size > 0;
   return (
-    <Page wide title={props.title} actions={adds ? add : undefined}>
+    <Page title={props.title} actions={adds ? add : undefined}>
       <Loaded loading={plan.loading} problem={plan.problem} reload={plan.reload} kept={plan.data !== undefined}>
         {plan.data &&
           (listed ? (

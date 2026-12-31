@@ -105,7 +105,6 @@ export function ProjectView(props: {
 
   return (
     <Page
-      wide
       title={project.name}
       color={project.color}
       actions={

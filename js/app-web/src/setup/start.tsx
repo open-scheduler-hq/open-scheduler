@@ -61,7 +61,7 @@ export function StartPage() {
     organization.data && organization.data.time_zone === null ? 'company' : asked === 'people' ? 'people' : 'products';
   const go = (next: Step) => setSearch({ step: next });
   return (
-    <Page title={t('app.start.title')} wide>
+    <Page title={t('app.start.title')}>
       <Readable>
         <Steps
           label={t('app.start.steps')}

@@ -135,7 +135,6 @@ export function LocationsPage() {
     <Page
       title={t('app.locations.title')}
       subtitle={t('app.locations.intro')}
-      wide
       actions={
         writing &&
         read.data &&
@@ -145,7 +144,8 @@ export function LocationsPage() {
       <Loaded loading={read.loading} problem={read.problem} reload={read.reload} kept={read.data !== undefined}>
         <StatusLine ref={status.line}>{status.note}</StatusLine>
         {locations.length > 0 && (
-          <Rows ref={list}>
+          // One under the other however wide the page is: they are put in order, up and down.
+          <Rows ref={list} sx={{ gridTemplateColumns: 'minmax(0, 1fr)' }}>
             {locations.map((location, index) => {
               const refusal = problems[location.id];
               return (

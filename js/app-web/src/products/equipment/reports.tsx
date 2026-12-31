@@ -293,7 +293,7 @@ export function reportCsv(lines: readonly ReportLine[], language: string, t: (co
 export function ReportsPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   return (
-    <Page wide title={props.title}>
+    <Page title={props.title}>
       <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
         {equipment.data && (
           <InEquipmentZone zone={equipment.data.zone}>

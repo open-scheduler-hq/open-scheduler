@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 
 /** Where the settings have room for two columns, and for three. */
 export const TWO = '@container settings (min-width: 60rem)';
-export const THREE = '@container settings (min-width: 105rem)';
+export const THREE = '@container settings (min-width: 96rem)';
 
 const Room = styled('div')({ container: 'settings / inline-size' });
 

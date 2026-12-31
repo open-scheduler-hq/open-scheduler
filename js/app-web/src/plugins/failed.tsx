@@ -10,7 +10,7 @@ import { useI18n } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
 import { NOT_ON_THE_SHEET } from '../shell/paper';
 import { Notice } from '../ui/notice';
-import { wideEdges } from '../ui/page';
+import { pageEdges } from '../ui/page';
 import { type Plugins, pluginText, useFailureIsSaid, usePlugins, useSaysFailed } from './load';
 
 /**
@@ -38,7 +38,7 @@ export function PluginsFailed(props: { text?: string; onRetry(): void }) {
 const Place = styled('div')(({ theme }) => ({
   padding: '16px 16px 0',
   [theme.breakpoints.down('sm')]: { padding: '12px 12px 0' },
-  ...wideEdges(theme),
+  ...pageEdges(theme),
   ...NOT_ON_THE_SHEET,
 }));
 

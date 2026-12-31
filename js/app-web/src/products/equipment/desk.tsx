@@ -29,7 +29,7 @@ import { useClients } from '../../session/session';
 import { ConfirmButton } from '../../ui/confirm-button';
 import { Loaded } from '../../ui/loaded';
 import { Notice } from '../../ui/notice';
-import { Page, Readable } from '../../ui/page';
+import { Page } from '../../ui/page';
 import { formatWhen } from '../../ui/when';
 import { personOf, useVisitors, type Visitors } from '../../visitors/people';
 import type { BuiltinPageProps } from '../builtin';
@@ -154,16 +154,14 @@ export function DeskPage(props: BuiltinPageProps) {
   const equipment = useEquipment(props.workspace);
   const today = useWorkspaceToday(equipment.data?.zone ?? null);
   return (
-    <Page wide title={props.title}>
-      <Readable>
-        <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
-          {equipment.data && today && (
-            <InEquipmentZone zone={equipment.data.zone}>
-              <Desk organization={props.organization} workspace={props.workspace} data={equipment.data} today={today} />
-            </InEquipmentZone>
-          )}
-        </Loaded>
-      </Readable>
+    <Page title={props.title}>
+      <Loaded loading={equipment.loading && !equipment.data} problem={equipment.problem} reload={equipment.reload}>
+        {equipment.data && today && (
+          <InEquipmentZone zone={equipment.data.zone}>
+            <Desk organization={props.organization} workspace={props.workspace} data={equipment.data} today={today} />
+          </InEquipmentZone>
+        )}
+      </Loaded>
     </Page>
   );
 }

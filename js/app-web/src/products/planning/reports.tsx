@@ -384,7 +384,7 @@ export function ReportsPage(props: BuiltinPageProps) {
   const plan = usePlanning(props.organization, props.workspace);
   const { data } = plan;
   return (
-    <Page wide title={props.title}>
+    <Page title={props.title}>
       <Loaded loading={plan.loading && !data} problem={data ? null : plan.problem} reload={plan.reload}>
         {data &&
           (data.can.reports ? (

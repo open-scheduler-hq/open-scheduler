@@ -18,39 +18,33 @@ import { useArea } from './use-area';
 
 /**
  * The area `load` imports (or `load` itself, where others need it too): a function that gives one of its pages, as a
- * component for a route or a product's page. `wide`: its pages have the whole window, and so has what stands there while
- * they come.
+ * component for a route or a product's page.
  */
-export function pagesOf<Pages extends object>(
-  load: Area<Pages> | (() => Promise<Pages | undefined>),
-  options: { wide?: boolean } = {},
-) {
+export function pagesOf<Pages extends object>(load: Area<Pages> | (() => Promise<Pages | undefined>)) {
   const area = typeof load === 'function' ? areaOf(load) : load;
-  const wide = options.wide ?? false;
   return <Props extends object = object>(pick: (pages: Pages) => ComponentType<Props>): ComponentType<Props> =>
-    (page) => <OnDemand area={area} pick={pick} page={page} wide={wide} />;
+    (page) => <OnDemand area={area} pick={pick} page={page} />;
 }
 
 function OnDemand<Pages extends object, Props extends object>(props: {
   area: Area<Pages>;
   pick(pages: Pages): ComponentType<Props>;
   page: Props;
-  wide: boolean;
 }) {
   const { here, failed, retry } = useArea(props.area);
   if (here) {
     const Shown = props.pick(here);
     return <Shown {...props.page} />;
   }
-  if (failed) return <NotLoaded onRetry={retry} wide={props.wide} />;
-  return <LoadingPage wide={props.wide} />;
+  if (failed) return <NotLoaded onRetry={retry} />;
+  return <LoadingPage />;
 }
 
 /** What stands in the place of a page that couldn't come. */
-export function NotLoaded(props: { onRetry(): void; wide?: boolean }) {
+export function NotLoaded(props: { onRetry(): void }) {
   const { t } = useI18n();
   return (
-    <Page title={t('app.notLoaded.title')} wide={props.wide ?? false}>
+    <Page title={t('app.notLoaded.title')}>
       <Again onRetry={props.onRetry}>{t('app.notLoaded.text')}</Again>
     </Page>
   );
