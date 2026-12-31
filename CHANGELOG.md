@@ -653,7 +653,7 @@ differently there too: see the end of Changed, and Fixed.
   entry, also on a server that sends no email. Before, they read "You're not in People yet" until HR linked them by
   hand. Whoever joined like this before is linked under "Link to an account" on their page. Give such a link only to
   that person, as "New link" now says: whoever joins with it sees their leave.
-- **A person's page** warns only when their Email isn't their account's; one that is the same but not verified is said
+- **A person's page** tells an Email that is only not verified from one that isn't their account's: the first is said
   calmly, with who can verify it.
 - **After an approval that isn't the last**, Approvals and the request's own page say whom it waits for now.
 - **A project made from a new allocation** leads back to it, with the project chosen.
@@ -661,7 +661,8 @@ differently there too: see the end of Changed, and Fixed.
 - **HR's leave form** is sent with "Record leave", the words that open it.
 - **Searches for people, accounts and items** say to type a name.
 - **`open-scheduler app serve`** says in one line that its port is taken, and which setting changes it.
-- **An owner invitation** withdrawn while it is being accepted leaves no owner role behind.
+- **An owner invitation** withdrawn while it is being accepted no longer leaves the role it gave, unless nobody else is
+  an admin.
 - **An empty field** says that it has to be filled in, instead of naming the request's field, and a text that is too
   short or too long says how many characters are allowed. What was said of a field goes when the field changes.
 - **Inviting from People** says whom to select while "Invite" can't be pressed, and on a server without email it leads
