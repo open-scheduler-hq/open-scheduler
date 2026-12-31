@@ -10,11 +10,11 @@ The Python packages bundle no third-party code: each dependency is installed as 
 |---|---|---|
 | @babel/runtime | 7.29.17 | MIT |
 | @base-ui/utils | 0.5.0 | MIT |
-| @bryntum/calendar-community | 8.0.3 | MIT |
-| @bryntum/core-community | 8.0.3 | MIT |
-| @bryntum/engine-community | 8.0.3 | MIT |
-| @bryntum/grid-community | 8.0.3 | MIT |
-| @bryntum/scheduler-community | 8.0.3 | MIT |
+| @bryntum/calendar-community | 8.0.4 | MIT |
+| @bryntum/core-community | 8.0.4 | MIT |
+| @bryntum/engine-community | 8.0.4 | MIT |
+| @bryntum/grid-community | 8.0.4 | MIT |
+| @bryntum/scheduler-community | 8.0.4 | MIT |
 | @emotion/cache | 11.14.0 | MIT |
 | @emotion/hash | 0.9.2 | MIT |
 | @emotion/is-prop-valid | 1.4.0 | MIT |
@@ -46,7 +46,7 @@ The Python packages bundle no third-party code: each dependency is installed as 
 | dayjs | 1.11.23 | MIT |
 | dom-helpers | 5.2.1 | MIT |
 | hoist-non-react-statics | 3.3.2 | BSD-3-Clause |
-| intl-messageformat | 12.2.1 | BSD-3-Clause |
+| intl-messageformat | 13.0.0 | BSD-3-Clause |
 | openapi-fetch | 0.17.0 | MIT |
 | prop-types | 15.8.1 | MIT |
 | react | 19.3.1 | MIT |
@@ -133,7 +133,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @bryntum/calendar-community 8.0.3, @bryntum/core-community 8.0.3, @bryntum/engine-community 8.0.3, @bryntum/grid-community 8.0.3, @bryntum/scheduler-community 8.0.3
+## @bryntum/calendar-community 8.0.4, @bryntum/core-community 8.0.4, @bryntum/engine-community 8.0.4, @bryntum/grid-community 8.0.4, @bryntum/scheduler-community 8.0.4
 
 - @bryntum/calendar-community: MIT, https://bryntum.com/products/calendar/
 - @bryntum/core-community: MIT, https://bryntum.com/products/core/
@@ -822,7 +822,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## intl-messageformat 12.2.1
+## intl-messageformat 13.0.0
 
 - intl-messageformat: BSD-3-Clause, https://github.com/formatjs/formatjs
 
