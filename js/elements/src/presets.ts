@@ -4,11 +4,13 @@
  */
 import type { View } from './options';
 
-/**
- * The narrowest a year's day tick may be. Bryntum widens narrower ticks to fill the time axis, and fits them again
- * as the element's width changes; when they'd be narrower, the view scrolls.
- */
+/** The narrowest a year's day may be, in pixels: where twelve months need more than the axis, a part of them shows. */
 export const MIN_YEAR_TICK = 3;
+
+/** How wide the days of a year of `days` are on an axis of `axis` pixels: they fill it, or it shows a part of them. */
+export function yearDay(axis: number, days: number): number {
+  return Math.max(MIN_YEAR_TICK, axis / days);
+}
 
 /** How wide a day of a week and of a month is, in pixels: a week's is Bryntum's own. */
 const WEEK_DAY = 100;

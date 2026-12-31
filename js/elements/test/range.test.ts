@@ -4,6 +4,7 @@ import {
   afterYear,
   covers,
   dayOpensAt,
+  daysOfYear,
   isoDate,
   loadWindow,
   longestTitle,
@@ -358,5 +359,11 @@ describe('withPeriod', () => {
       start: december.start,
       end: wide.end,
     });
+  });
+});
+
+describe('daysOfYear', () => {
+  it('knows leap years', () => {
+    expect([2026, 2028, 2100, 2000].map((year) => daysOfYear(new Date(year, 5, 1)))).toEqual([365, 366, 365, 366]);
   });
 });

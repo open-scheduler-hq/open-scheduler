@@ -492,9 +492,9 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
   main, a year from January 1 starts on the Sunday before. With the month row main it's January 1 to January 1,
   365 ticks.
 - **Ticks narrower than the view stretch** to fill it (3 px asked, 3.09 px drawn on a 1,145 px axis); wider ones
-  scroll (`tickSize = 10` gave a 3,710 px scroll width). Bryntum fits them again when the element's width changes, so
-  the year asks for 3 px and lets Bryntum widen them: a width computed when the view opens doesn't follow a resize.
-  A week's days that share the axis (`weekDay`) are given their width instead, by `scheduler.tickSize`, on every resize.
+  scroll (`tickSize = 10` gave a 3,710 px scroll width). With `infiniteScroll` nothing is stretched, so a year's days
+  (`yearDay`), and a week's that share the axis (`weekDay`), are given their width by `scheduler.tickSize`, on every
+  resize.
 - **A scroll to a day lands up to 1.4 px beside it**, and `visibleDateRange` says so: a few minutes before midnight.
   `os-view-change` takes an edge within 2 px of a midnight for that midnight (`midnightNear`), so a page can ask whether
   a day is on screen.
@@ -502,10 +502,9 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
   the axis change the tick's width and the preset, while our toolbar still names the view. Both are off
   (`zoomOnMouseWheel`, `zoomOnTimeAxisDoubleClick`). The first also kept the wheel from the browser's own zoom.
 - **Fitting also gives each step of `timeResolution` a pixel** (`TimeAxisViewModel.calculateTickSize`): with a
-  resolution of a minute, a day is 1,440 px at the next layout. `suppressFit` switches all fitting off, which a week and
-  a month want; the year needs its days fitted, so the timeline replaces the model's `calculateTickSize` for it. A drag
-  sets the resolution to its type's: with a type booked by the minute, a year of 1,205 px was 525,600 px wide for a
-  moment when the window's width changed while the bar was held.
+  resolution of a minute, a day is 1,440 px at the next layout. `suppressFit` switches all fitting off, which every
+  view wants: a drag sets the resolution to its type's, and with a type booked by the minute, a fitted year of 1,205 px
+  was 525,600 px wide for a moment when the window's width changed while the bar was held.
 - **`infiniteScroll` builds its span from the width** (about five times it on either side of the date): made 1 px wide,
   as in a tab in the background, it holds a few days, and the axis stands somewhere else once the element gets its
   width. `checkTimeAxisScroll` moves the span once less than one width is left on a side (`bufferCoef` ×
@@ -514,7 +513,9 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
   answers both settings by the screen's size, which stays as a window is dragged, so another width never moves the span.
   A window moved to another screen changes that size too, so every screen counts as at least 3,840 px wide. Beyond
   10,000 ticks Bryntum logs "Configured date range will result in a too long time axis…": five such screens of the
-  year's 3 px days, on leaving the year, are more, so the screens ready are cut to what 9,000 ticks take. As a class
+  year's 3 px days are more, so the screens ready are cut to what 9,000 ticks take. It says so only on the next change,
+  as it counts the ticks it has before it makes new ones; and `calculateInfiniteScrollingDateRange` runs for a new
+  preset while the scheduler still has the old one, so ours counts by the preset it's given. As a class
   of its own it isn't found by `bryntum.query('scheduler')`; `bryntum.query('scheduler', true)` takes subclasses too.
 - **A scheduler made while its element is hidden** (`display: none`) has one tick, stretched to the axis's width once
   it's shown (`tickSize` 1,105 px where the preset asks for 40), until the first `scrollToDate`.
@@ -522,6 +523,11 @@ removal; it isn't in the TypeScript types), remove the stale rows, add the serve
   still draws the place it computed at position 0: the header is empty, `visibleDateRange` is weeks off, and another
   `scrollToDate` to the same day does nothing, since the position is right. A pixel's scroll before it helps. We scroll
   again whenever the axis gets its width back before the view was placed.
+- **Its scrollbar under the days doesn't follow the system's in a shadow root.** Where scrollbars take no room (a Mac
+  with a trackpad, or a tab opened in the background, where nothing can be measured), Bryntum lays its own over the
+  rows (`b-overlay-scrollbar`), out of the pointer's reach but for 1.5 s after a scroll. When that changes, it looks for
+  that class with `document.querySelectorAll`, which doesn't find ours: the bar was there and couldn't be pressed.
+  `styles.css` gives it a look and a place of its own instead (`tests/scrollbar.spec.ts`).
 - **`infiniteScroll` can change on a live scheduler.** With it on, `setTimeSpan` widens the span to a buffer of
   years (4,207 days asked for one year); off, the span is the one set. Switching back on and to `dayAndWeek` works.
 

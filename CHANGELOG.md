@@ -197,6 +197,8 @@ differently there too: see the end of Changed, and Fixed.
 - **Adding a product asks its questions in a dialog** that can be left without adding it.
 - **Lists are much shorter on a phone**: a card begins with the row's name, short values share a line, and what is
   empty takes no room.
+- **A year in the timeline scrolls on**, into the next year and back into the one before, as a week and a month do. It
+  still opens with its twelve months fitted to the width.
 - **Lists and tables use the width of a wide window.** Bookings, items and people's details stand beside each other
   where there is room, so a line's buttons stay near its name; the Catalogue shows its items beside its categories, and
   a workspace's settings stand in columns. On a phone they are as they were.
@@ -325,6 +327,8 @@ differently there too: see the end of Changed, and Fixed.
   longer loses the booking types the page had picked.
 - **A timeline made much wider keeps its days.** A month or a week opened in a phone-wide window that was then made as
   wide as a screen, at once, by dragging it or while the timeline was hidden, went to another month and stayed there.
+- **The scrollbar under a timeline is always there and can be dragged.** On a Mac that hides scrollbars, as with a
+  trackpad, it vanished 1.5 seconds after scrolling, and after a mouse was plugged in it showed but couldn't be pressed.
 - **A year wider than its element opens on January 1.** After another view it opened days or months into the year.
 - **The timeline's header names a month or a week where it begins.** The name stood in the middle of it, so the next
   month's was out of sight while its first days were on screen. A week is named in the page's language, "KW 1 · Jan.

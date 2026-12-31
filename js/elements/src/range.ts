@@ -29,6 +29,11 @@ function addDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
+/** How many days the year of `date` has. */
+export function daysOfYear(date: Date): number {
+  return new Date(date.getFullYear(), 1, 29).getMonth() === 1 ? 366 : 365;
+}
+
 /** The period of `view` that holds `date`: its day, its week starting on `weekStartDay` (0 = Sunday), month or year. */
 export function visibleRange(view: View, date: Date, weekStartDay: number): Range {
   if (view === 'day') {

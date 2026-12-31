@@ -139,11 +139,12 @@ import {
   VIEWS,
   type View,
 } from './options';
-import { viewPreset, weekDay } from './presets';
+import { viewPreset, weekDay, yearDay } from './presets';
 import {
   afterYear,
   covers,
   dayOpensAt,
+  daysOfYear,
   isoDate,
   loadWindow,
   longestTitle,
@@ -243,18 +244,13 @@ const spanOf = (event: Pick<EventModel, 'startDate' | 'endDate'>): Span => ({
 });
 
 /** What we use of Bryntum's time axis model that its typings leave out. */
-interface AxisModel {
-  availableSpace: number;
-  timeAxis: { visibleTickTimeSpan: number };
-  /** How wide a tick is, for the preset's width. */
-  calculateTickSize(size: number): number;
-}
-
 /** The period a view opened on or moved to last, the day it was taken around, and the day (or hour) it put first. */
 interface Opened {
   range: Range;
   around: Date | undefined;
   start: Date;
+  /** The day a year narrower than its months has on screen: today, after Today. */
+  shows?: Date | undefined;
   /** Whether a read said when a day's rows open (`#hourOf`): it moves the day there once, not with each read after. */
   read?: boolean;
   /** Whether the element has shown since (`#roomy`): a scroll while it's hidden lands anywhere. */
@@ -1045,14 +1041,13 @@ export class OsTimeline extends HTMLElement {
       ...(rowHeight === undefined ? {} : { rowHeight }),
       // Bryntum's CSS check would load Font Awesome and its CSS from CDNs; everything is bundled instead.
       detectCSSCompatibilityIssues: false,
-      // A year shows its twelve months and moves by Back and Forward; the rest scroll on (M5 spec §10).
-      infiniteScroll: view !== 'year',
+      infiniteScroll: true, // every view scrolls on into the days before and after (M5 spec §10)
       // Bryntum's own zoom leaves the view the toolbar names; the wheel with Ctrl, and a pinch, are the browser's zoom.
       zoomOnMouseWheel: false,
       zoomOnTimeAxisDoubleClick: false,
-      // Only a year's days fit the width. Bryntum's fitting also gives the finest snap a pixel: in a workspace that
-      // books by the minute, a week's days got 1440 px as soon as the axis was laid out again.
-      suppressFit: view !== 'year',
+      // A week's and a year's days get their width from us (`#shareAxis`). Bryntum's fitting also gives the finest snap
+      // a pixel: in a workspace that books by the minute, a day got 1440 px as soon as the axis was laid out again.
+      suppressFit: true,
       // Drags and resizes snap while they move, to the booking type's grid (M2 spec §10.4).
       snap: true,
       ...(this.#utilization !== 'off' ? { resourceMargin: this.#stripMargin() } : {}),
@@ -1156,14 +1151,6 @@ export class OsTimeline extends HTMLElement {
     scheduler.element.addEventListener('click', this.#openResource);
     scheduler.element.addEventListener('keydown', this.#openResource);
     (scheduler.timeAxisColumn as unknown as AxisColumn).updateHeaderAriaLabel = this.#nameAxis;
-    // A year's days share its width. Bryntum gives them at least a pixel for each step of what a drag snaps to: 1440 px
-    // for a day while a bar booked by the minute is held, as soon as the element gets another width, and from then on.
-    const model = scheduler.timeAxisViewModel as unknown as AxisModel;
-    const tickSize = model.calculateTickSize.bind(model);
-    model.calculateTickSize = (size) =>
-      this.#view === 'year'
-        ? Math.max(size, model.availableSpace / model.timeAxis.visibleTickTimeSpan || 0) // nothing to share out yet
-        : tickSize(size);
     // Live changes to a bar wait while the user drags or resizes it (M3 spec §6.6). A drag that started ends in a drop
     // (valid or not, after its finalize), an abort or a reset; every resize ends in `eventResizeEnd` (docs/bryntum.md).
     scheduler.on({
@@ -1355,12 +1342,7 @@ export class OsTimeline extends HTMLElement {
   // --- Loading -------------------------------------------------------------------------------------------------
 
   #onRange = ({ new: range }: { new: { startDate: Date; endDate: Date } }): void => {
-    const scheduler = this.#scheduler;
-    // A year is loaded whole, whatever part of it a narrow element shows.
-    this.#visible =
-      this.#view === 'year' && scheduler
-        ? { start: scheduler.startDate, end: scheduler.endDate }
-        : { start: range.startDate, end: range.endDate };
+    this.#visible = { start: range.startDate, end: range.endDate };
     this.#renderControls(); // the title follows what's visible
     this.#viewSoon();
     clearTimeout(this.#rangeTimer);
@@ -1523,13 +1505,12 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * The moment the view's period is taken from: the year's start, else half a tick into the visible range, so a tick
-   * scrolled partly out of view doesn't count.
+   * The moment the view's period is taken from: half a tick into the visible range, so a tick scrolled partly out of
+   * view doesn't count.
    */
   #anchor(): Date | undefined {
     const visible = this.#visible;
     if (!visible) return undefined;
-    if (this.#view === 'year') return visible.start;
     const half = (this.#view === 'day' ? HOUR_MS : DAY_MS) / 2;
     return new Date(Math.min(visible.start.getTime() + half, visible.end.getTime()));
   }
@@ -1553,13 +1534,15 @@ export class OsTimeline extends HTMLElement {
    * or three days fit, or the rows have less room than one. A day opens on its first hour, or as far on as it takes for
    * the hour that matters (`#hourOf`) and what follows it.
    */
-  #opensAt(range: Range, around: Date | undefined): Date {
+  #opensAt(range: Range, around: Date | undefined, shows?: Date): Date {
     const scheduler = this.#scheduler;
-    if (!scheduler || this.#view === 'year' || (!around && this.#view !== 'day')) return range.start;
+    const wanted = this.#view === 'year' ? shows : around;
+    if (!scheduler || (!wanted && this.#view !== 'day')) return range.start;
     // Made while the element was hidden, the scheduler has one day as wide as the axis until its first move.
     const tick = Math.min(scheduler.tickSize, (scheduler.viewPreset as ViewPreset).tickWidth);
     // Seven that share the axis are seven, whatever a division leaves of the last one.
     const fits = Math.floor(this.#axisWidth(scheduler) / tick + SAME_TICK);
+    if (this.#view === 'year') return shows ? yearShows(range, shows, fits) : range.start;
     if (this.#view === 'day') return dayOpensAt(range, this.#hourOf(range), fits);
     return around ? opensAt(range, [this.#now(), around], this.#roomy(scheduler) ? Math.max(fits, 1) : 0) : range.start;
   }
@@ -1695,7 +1678,7 @@ export class OsTimeline extends HTMLElement {
     this.#shareLater = false;
     const opened = this.#unmoved();
     const first = opened?.start ?? (this.#moving ? this.#heading : this.#visible?.start);
-    if (!first || !this.#shareWeek(scheduler)) return;
+    if (!first || !this.#shareAxis(scheduler)) return;
     if (!opened) this.#opened = undefined;
     void this.#scrollTo(first);
   }
@@ -1717,14 +1700,14 @@ export class OsTimeline extends HTMLElement {
     const opened = this.#unmoved();
     // The width may change again on the way there: a window dragged by its edge does with every step.
     const first = this.#moving ? this.#heading : this.#visible?.start;
-    const shared = this.#shareWeek(scheduler);
+    const shared = this.#shareAxis(scheduler);
     if (!opened) {
       if (!shared || !first) return;
       this.#opened = undefined; // on its way back to where the user went, the view isn't on its way to where it opened
       void this.#scrollTo(first);
       return;
     }
-    const start = this.#opensAt(opened.range, opened.around);
+    const start = this.#opensAt(opened.range, opened.around, opened.shows);
     if (opened.placed && !shared && start.getTime() === opened.start.getTime()) return;
     this.#opened = { ...opened, start, placed: true };
     this.#visible = { start, end: opened.range.end };
@@ -1732,13 +1715,17 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * The seven days of a week share the axis where they nearly fit (`weekDay`); answers whether their width changed.
+   * The seven days of a week share the axis where they nearly fit (`weekDay`), and a year's days always, down to the
+   * least they may be (`yearDay`); answers whether their width changed.
    * Bryntum's own fitting would also change what a drag snaps to (`suppressFit`), so the width is set.
    */
-  #shareWeek(scheduler: Scheduler): boolean {
-    const axis = this.#view === 'week' ? this.#axisWidth(scheduler) : 0;
+  #shareAxis(scheduler: Scheduler, range = this.#opened?.range ?? this.#visible): boolean {
+    const yearly = this.#view === 'year';
+    const axis = yearly || this.#view === 'week' ? this.#axisWidth(scheduler) : 0;
     if (axis <= 0) return false;
-    const width = weekDay(axis, (scheduler.viewPreset as ViewPreset).tickWidth, this.#textPixels());
+    const width = yearly
+      ? yearDay(axis, range ? daysOfYear(range.start) : 365)
+      : weekDay(axis, (scheduler.viewPreset as ViewPreset).tickWidth, this.#textPixels());
     if (Math.abs(scheduler.tickSize - width) <= SAME_TICK) return false;
     scheduler.tickSize = width;
     return true;
@@ -1746,8 +1733,8 @@ export class OsTimeline extends HTMLElement {
 
   /**
    * Shows `range` in `view`, scrolled to its start, or on to `around` (`#opensAt`): the day the range was taken around,
-   * which a year, opening on its first day, keeps for the view after it. A year spans its twelve months without infinite
-   * scrolling; one wider than the axis opens as far on as `shows` needs, if that's given.
+   * which a year, opening on its first day, keeps for the view after it. A year wider than the axis opens as far on as
+   * `shows` needs, if that's given.
    */
   #go(view: View, range: Range, around?: Date, shows?: Date): void {
     const scheduler = this.#scheduler;
@@ -1755,22 +1742,16 @@ export class OsTimeline extends HTMLElement {
     if (view === 'year' && around) this.#yearAround = around;
     const changed = view !== this.#view;
     this.#view = view;
-    const yearly = view === 'year';
-    if (scheduler.infiniteScroll === yearly) scheduler.infiniteScroll = !yearly;
-    if (scheduler.suppressFit === yearly) scheduler.suppressFit = !yearly;
     if (changed) scheduler.viewPreset = { ...this.#preset(view), options: {} };
     this.#move++; // an earlier move's second scroll is off
     this.#moving = false;
-    this.#shareWeek(scheduler);
-    const start = this.#opensAt(range, around);
-    if (yearly) scheduler.setTimeSpan(range.start, range.end);
-    // A year wider than the axis too: it would stand where the view before was scrolled to.
-    const days = scheduler.timeAxisSubGrid.element.clientWidth / scheduler.tickSize;
-    void this.#scrollTo(yearly && shows ? yearShows(range, shows, days) : start);
+    this.#shareAxis(scheduler, range);
+    const start = this.#opensAt(range, around, shows);
+    void this.#scrollTo(start);
     this.#visible = { start, end: range.end };
     const inside = around && around >= range.start && around < range.end; // not after another first day of the week
     const read = covers(this.#loaded, range); // its opening hours are known already
-    this.#opened = { range, around: inside ? around : undefined, start, read, placed: this.#roomy(scheduler) };
+    this.#opened = { range, around: inside ? around : undefined, start, shows, read, placed: this.#roomy(scheduler) };
     this.#viewMoved = true;
     this.#snapToFinest();
     this.#dropOtherKind();
@@ -1779,10 +1760,10 @@ export class OsTimeline extends HTMLElement {
   }
 
   /**
-   * Scrolls to `start`, again while that lands elsewhere: leaving the year turns infinite scroll on, and Bryntum then
-   * shifts its time axis over the next frames. A scroll worked out before a shift can end a month early, and one asked
-   * for during a shift may not move at all, so where it landed counts only once it stayed for a frame. Hidden in the
-   * middle of a scroll and shown again, the axis may stand where it should while Bryntum draws another place: a scroll
+   * Scrolls to `start`, again while that lands elsewhere: after another view, Bryntum may still shift its time axis
+   * over the next frames. A scroll worked out before a shift can end a month early, and one asked for during a shift may
+   * not move at all, so where it landed counts only once it stayed for a frame. Hidden in the middle of a scroll and
+   * shown again, the axis may stand where it should while Bryntum draws another place: a scroll
    * to where it stands tells Bryntum nothing, so each further try starts a pixel off.
    */
   async #scrollTo(start: Date): Promise<void> {
@@ -1827,13 +1808,16 @@ export class OsTimeline extends HTMLElement {
 
   /**
    * Another view, around the day the one shown was opened on, or once the user scrolled on, the first on screen; from
-   * the year view, around the day `afterYear` says.
+   * a year still where it opened, around the day `afterYear` says.
    */
   #pickView(view: View): void {
     const anchor = this.#anchor();
     if (!anchor || view === this.#view) return;
+    const opened = this.#unmoved();
     const from =
-      this.#view === 'year' ? afterYear(anchor, this.#yearAround, this.#now()) : (this.#unmoved()?.around ?? anchor);
+      this.#view === 'year' && opened
+        ? afterYear(opened.range.start, this.#yearAround, this.#now())
+        : (opened?.around ?? anchor);
     this.#go(view, visibleRange(view, from, this.#weekStart()), from);
     void this.#session.requestLoad('range');
   }
@@ -2016,8 +2000,10 @@ export class OsTimeline extends HTMLElement {
     const shown = scheduler?.visibleDateRange as { startDate: Date; endDate: Date } | undefined;
     const column = scheduler?.timeAxisColumn as unknown as AxisColumn | undefined;
     if (!shown || !column?.element) return;
-    const { startDate: start, endDate: end } = shown;
     const hours = this.#view === 'day';
+    // A day of a year is a few pixels wide, and a scroll lands beside its midnight.
+    const near = (date: Date) => (this.#view === 'year' ? midnightNear(date, DAY_MS / 2) : date);
+    const [start, end] = [near(shown.startDate), near(shown.endDate)];
     const { format } = osDateFormat(this.#plugins.translator.locale, {
       dateStyle: 'medium',
       ...(hours ? { timeStyle: 'short' } : {}),

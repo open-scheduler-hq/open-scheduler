@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { MIN_YEAR_TICK, viewPreset, weekDay } from '../src/presets';
+import { MIN_YEAR_TICK, viewPreset, weekDay, yearDay } from '../src/presets';
 
 describe('the views’ presets (M5 spec §10, docs/bryntum.md)', () => {
   it('gives the year day ticks under a month row that rounds the span, and the day hours', () => {
@@ -71,5 +71,13 @@ describe('how wide a day of a week is', () => {
     // More than the days have by themselves: they get it, and share the axis from there on.
     for (const axis of [539, 750, 1000, 1008, 2000]) expect(weekDay(axis, 100, 40), String(axis)).toBe(144);
     expect(weekDay(1512, 288, 40)).toBe(216);
+  });
+});
+
+describe('yearDay', () => {
+  it('fits the year to the axis, down to the least a day may be', () => {
+    expect(yearDay(1941, 365) * 365).toBeCloseTo(1941, 6);
+    expect(yearDay(1941, 366) * 366).toBeCloseTo(1941, 6);
+    expect(yearDay(1000, 365)).toBe(MIN_YEAR_TICK);
   });
 });

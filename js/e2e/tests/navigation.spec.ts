@@ -178,8 +178,8 @@ test('in a narrow year view, the period is the year and the visible range the mo
     .poll(async () => (await lastView(page))?.visibleStart.getTime() ?? 0)
     .toBeGreaterThan(Date.parse('2026-02-01T00:00:00Z'));
   const change = await lastView(page);
-  expect([change?.date, change?.start.toISOString(), change?.end.toISOString()]).toEqual([
-    '2026-01-01',
+  expect(change?.date).toMatch(/^2026-05-/); // the first day on screen, as in a month
+  expect([change?.start.toISOString(), change?.end.toISOString()]).toEqual([
     '2025-12-31T23:00:00.000Z',
     '2026-12-31T23:00:00.000Z',
   ]);
@@ -301,9 +301,12 @@ test('done-when 10: Vacation’s year view shows twelve months in days, and no r
   await expect(title(page)).toHaveText('2026');
   const cells = page.locator('os-timeline .b-sch-header-time-axis-cell');
   await expect(cells.filter({ hasText: /^[A-Z][a-z]{2} 2026$/ })).toHaveCount(12);
-  // Day ticks: the lowest header row has one cell a day.
-  const lowest = page.locator('os-timeline .b-sch-header-row').last().locator('.b-sch-header-time-axis-cell');
-  await expect(lowest).toHaveCount(365);
+  // Day ticks, twelve months of them on screen.
+  await yearOpensOn(page, '2026-01-01');
+  const [from, to] = await onScreen(page);
+  const shown = (Date.parse(to) - Date.parse(from)) / DAY_MS;
+  expect(shown).toBeGreaterThan(364.5);
+  expect(shown).toBeLessThan(372); // what the rows' scrollbar would take
   await control(page, 'back').click();
   await expect(title(page)).toHaveText('2025');
   await expect(cells.filter({ hasText: /^[A-Z][a-z]{2} 2025$/ })).toHaveCount(12);
@@ -319,14 +322,13 @@ test('done-when 10: Vacation’s year view shows twelve months in days, and no r
   }
 });
 
-test('the year view fits its element as it widens and narrows, and below 3 px a day it scrolls, without scrolling on', async ({
-  page,
-}) => {
+test('the year view fits its element at any width, and below 3 px a day it shows a part of it', async ({ page }) => {
   await open(page, 'locale=en&view=month&date=2026-12-16');
   const element = page.locator('os-timeline');
-  const days = page.locator('os-timeline .b-sch-header-row').last().locator('.b-sch-header-time-axis-cell');
-  const axis = page.locator('os-timeline .b-grid-sub-grid-normal');
-  const overflow = () => axis.evaluate((node) => node.scrollWidth - node.clientWidth);
+  const shown = async () => {
+    const [from, to] = await onScreen(page);
+    return (Date.parse(to) - Date.parse(from)) / DAY_MS;
+  };
   const width = async (pixels: number | null) => {
     if (pixels) await page.setViewportSize({ width: Math.max(1400, pixels + 200), height: 800 });
     await element.evaluate(
@@ -341,21 +343,17 @@ test('the year view fits its element as it widens and narrows, and below 3 px a 
   await width(4000);
   await control(page, 'view').selectOption('year');
   await expect(title(page)).toHaveText('2026');
-  await expect.poll(overflow).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.round(await shown())).toBeLessThan(372);
+  await yearOpensOn(page, '2026-01-01');
   await width(null);
-  await expect.poll(overflow).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.round(await shown())).toBeGreaterThanOrEqual(365);
+  await yearOpensOn(page, '2026-01-01');
+  expect(await shown()).toBeLessThan(372);
 
-  // In 300 px, the days stay at least 3 px wide and the view scrolls; at its end it's still the one year.
+  // In 300 px, the days stay at least 3 px wide, so only some of them show.
   await width(300);
-  await expect.poll(async () => (await days.first().boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(3);
-  expect(await overflow()).toBeGreaterThan(1);
-  await axis.evaluate((node) => {
-    node.scrollLeft = node.scrollWidth;
-  });
-  await expect(page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: /^Dec 2026$/ })).toHaveCount(
-    1,
-  );
-  await expect(page.locator('os-timeline .b-sch-header-time-axis-cell').filter({ hasText: /2027$/ })).toHaveCount(0);
+  await expect.poll(shown).toBeLessThan(101);
+  await yearOpensOn(page, '2026-01-01');
   await expect(title(page)).toHaveText('2026');
   // 300 px is narrow (M5 spec §16.1): the controls are in the "⋯" menu, and the year view stays.
   await page.locator('os-timeline .os-toolbar-more').click();
@@ -363,6 +361,54 @@ test('the year view fits its element as it widens and narrows, and below 3 px a 
   await control(page, 'back').click();
   await expect(title(page)).toHaveText('2025');
 });
+
+test('a year scrolls on into the next and back into the one before, by its scrollbar too', async ({ page }) => {
+  const reads = requestsTo(page.context(), '/timeline');
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await open(page, 'locale=en&view=year&date=2026-12-16');
+  await yearOpensOn(page, '2026-01-01');
+  const axis = page.locator('os-timeline .b-grid-sub-grid-normal');
+  const bar = page.locator('os-timeline .b-virtual-scroller').last();
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeGreaterThan(1000);
+  await listen(page);
+  // Half a year on, then more than a year: the title names the year on screen first, and the page hears its first day.
+  const scroll = (days: number) =>
+    axis.evaluate((node, by) => {
+      node.scrollLeft += (by * node.clientWidth) / 366;
+    }, days);
+  await scroll(181);
+  await expect.poll(async () => (await onScreen(page))[1] > '2027-06-01').toBe(true);
+  await expect(title(page)).toHaveText('2026');
+  await expect.poll(async () => (await lastView(page))?.visibleEnd.toISOString() ?? '').toMatch(/^2027-0[67]/);
+  await scroll(250);
+  await expect(title(page)).toHaveText('2027');
+  await expect.poll(async () => (await lastView(page))?.date).toMatch(/^2027-03-/);
+  // What came on screen was read, never more than the server gives at once.
+  await expect.poll(() => reads.open).toBe(0);
+  await expect.poll(async () => reads.urls.at(-1)?.searchParams.get('to')?.slice(0, 10) ?? '').toMatch(/^2028-0/);
+  for (const url of reads.urls) {
+    const days =
+      (Date.parse(url.searchParams.get('to') ?? '') - Date.parse(url.searchParams.get('from') ?? '')) / DAY_MS;
+    expect(days, String(url)).toBeLessThanOrEqual(400);
+  }
+  // Back opens the year before on its first day; from there, back over New Year.
+  await control(page, 'back').click();
+  await yearOpensOn(page, '2026-01-01');
+  await scroll(-60);
+  await expect(title(page)).toHaveText('2025');
+  // Another view opens where the user scrolled to.
+  await control(page, 'view').selectOption('month');
+  await expect(title(page)).toHaveText('November 2025');
+});
+
+/** A year whose days share the axis opens on `first`: to half a day, as one is about 4 px wide, and stays there. */
+async function yearOpensOn(page: Page, first: string): Promise<void> {
+  const off = async () => Math.abs(Date.parse(`${(await onScreen(page))[0]}Z`) - Date.parse(`${first}T00:00:00Z`));
+  await expect.poll(off).toBeLessThan(DAY_MS / 2);
+  await page.waitForTimeout(600);
+  expect(await off()).toBeLessThan(DAY_MS / 2);
+}
 
 /** Waits until the view opens on `first` (`YYYY-MM-DD`) and stays there. */
 async function opensOn(page: Page, first: string): Promise<void> {
@@ -566,9 +612,10 @@ test('Today in a year wider than its element shows today, wherever the year was 
   await listen(page);
   await control(page, 'today').click();
   await showsAllOf(page, '2026-12-30');
-  // The page hears the year's first day, as ever, and what is on screen.
+  // The page hears the first day on screen, as in a month, and the year's end.
   const change = await lastView(page);
-  expect([change?.date, change?.end.toISOString()]).toEqual(['2026-01-01', '2026-12-31T23:00:00.000Z']);
+  expect(change?.date).toMatch(/^2026-0[2-9]-/);
+  expect(change?.end.toISOString()).toBe('2026-12-31T23:00:00.000Z');
   expect(change?.visibleEnd.getTime()).toBeGreaterThan(Date.parse('2026-12-30T12:00:00Z'));
   // Again where it stands already, and from a year before.
   await control(page, 'today').click();
@@ -593,7 +640,21 @@ for (const width of [390, 1000, 1600]) {
     await page.setViewportSize({ width, height: 800 });
     await open(page, 'locale=en&view=year');
     const element = page.locator('os-timeline');
-    const views = ['day', 'year', 'week', 'year', 'month', 'day', 'week', 'month', 'week', 'day', 'month', 'year'];
+    const views = [
+      'day',
+      'year',
+      'week',
+      'year',
+      'month',
+      'day',
+      'week',
+      'month',
+      'week',
+      'day',
+      'month',
+      'year',
+      'day',
+    ];
     for (const view of views) {
       await element.evaluate((node, value) => node.setAttribute('view', value), view);
       await page.waitForTimeout(400);
