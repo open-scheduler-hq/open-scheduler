@@ -53,11 +53,12 @@ describe("a timeline's names", () => {
       display: '-webkit-box',
       '-webkit-box-orient': 'vertical',
       '-webkit-line-clamp': '2',
-      'line-clamp': '2',
       'white-space': 'normal',
       // Only a word without a place to break breaks anywhere, rather than run out of the column.
       'overflow-wrap': 'anywhere',
     });
+    // With the standard property a WebKit cut names that fit (styles.css); phone.spec.ts looks at one there.
+    expect(ALL.filter((rule) => rule.declarations.has('line-clamp'))).toEqual([]);
     // Nothing else is ever on several lines but what a plugin says, in a column that is short.
     expect(others.map((rule) => rule.selectors)).toEqual([[`${SHORT} .os-resource-note`]]);
   });

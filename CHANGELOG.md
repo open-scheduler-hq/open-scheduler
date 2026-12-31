@@ -7,6 +7,11 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 ## [Unreleased]
 
+### Fixed
+
+- In a recent test build of WebKit, the engine of Safari, a resource's name of two lines lost its last syllable where
+  it fits: "Personal-abtei…" for "Personal-abteilung".
+
 ## [0.2.0] - 2026-12-31
 
 The app has a new look, in light and dark, on a desktop and on a phone. The pages do what they did, at the same

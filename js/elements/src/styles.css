@@ -214,13 +214,13 @@
 /* A name takes two lines before its ellipsis, wherever its row has room for them (`os-wrap-names`, os-timeline.ts); one
    with a plugin's words under it where the row has room for those as well (`os-wraps`). It breaks between words, and a
    word longer than the line at the element's own marks ("Entwick-lung"); only a word without any is broken anywhere
-   rather than run out of the column. */
+   rather than run out of the column. Only `-webkit-line-clamp`, here and below: with the standard `line-clamp` beside
+   it, Playwright 1.66.1's WebKit (build 2413; 2405 didn't) cut names that fit ("Personal-abtei…"). */
 .os-wrap-names .os-root .b-tree-cell-value:not(:has(> .os-noted-name)),
 .os-noted-name.os-wraps {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  line-clamp: 2;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -257,7 +257,6 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  line-clamp: 2;
   white-space: normal;
   overflow-wrap: anywhere;
   font-size: min(0.8em, 6px + 0.43em);
