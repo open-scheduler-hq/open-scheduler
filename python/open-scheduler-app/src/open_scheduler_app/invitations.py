@@ -336,15 +336,22 @@ def check_grants(state: "AppState", grants: Grants) -> None:
 def forget_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
     """Take back the owner role the library gave an account the app then didn't make. The library keeps
     the last admin's: an organization whose only owner is nobody gets one through the instance admin's `/owner`, and
-    housekeeping takes the role back after that. Never an error: the caller has one of its own to tell."""
+    housekeeping takes the role back after that. Or that of an account that was made, whose owner invitation was
+    withdrawn meanwhile: when it's a member all the same, through its provider, this is tried now only, as a repeat
+    would take what they are given from here on. Never an error: the caller goes on, or has one of its own to tell."""
     try:
         with writing(state.database) as s:
-            note_to_forget(s, [organization_id], user_id)
+            joined = member(s, organization_id, user_id) is not None
+            if not joined:
+                note_to_forget(s, [organization_id], user_id)
+        if joined:
+            state.scheduler.purge_user(str(organization_id), str(user_id))
     except Exception as error:
-        said = "account %s, which wasn't made, keeps its owner role in organization %s (%s)"
+        said = "account %s keeps an owner role in organization %s that its invitation no longer gives (%s)"
         _log.warning(said, user_id, organization_id, type(error).__name__)
         return
-    forget_account(state, organization_id, user_id)
+    if not joined:
+        forget_account(state, organization_id, user_id)
 
 
 def accept(s: Session, code: str, user: UserRow, *, clock: Clock) -> MembershipRow:

@@ -300,3 +300,21 @@ def test_a_purge_that_takes_long_holds_up_nobody_elses_removal(
     assert place.held(place.acme) == 0
     place.an_hour_later()
     assert place.pending() == set()
+
+
+def test_an_owner_role_not_taken_back_from_a_member_is_never_repeated(place: Place) -> None:
+    """The provider's own organization can take in an account whose owner invitation to it was withdrawn meanwhile. The
+    library keeps its last admin's role, and a repeat would take what the member was given since."""
+    state, initech = place.world.state, uuid.uuid4()
+    with writing(place.world.database) as s:
+        s.add(OrganizationRow(id=initech, name="Initech", created_at=place.world.clock.now()))
+        s.flush()
+        s.add(MembershipRow(organization_id=initech, user_id=place.bob.id, joined_at=place.world.clock.now()))
+    state.scheduler.bootstrap_owner(str(initech), str(place.bob.id))
+    forget_owner(state, initech, place.bob.id)
+    assert place.pending() == set()
+    state.scheduler.bootstrap_owner(str(initech), str(place.alice.id))
+    place.an_hour_later()
+    assert place.held(initech) == 1
+    forget_owner(state, initech, place.bob.id)  # with another admin there, it goes at once, as before
+    assert place.held(initech) == 0
