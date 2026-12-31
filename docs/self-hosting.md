@@ -696,6 +696,10 @@ under way.
 **Deleting an account or removing a member** takes their place in the app at once, and then what the scheduling library
 keeps of them, such as their roles and calendar feeds; their bookings stay. If that second part fails, the hourly
 housekeeping repeats it until it has worked. Whoever is a member again by then keeps what they were given since.
+No screen shows what is still open; the log does, after each try: "the library still keeps account … in organization …;
+housekeeping tries again", with the two ids. An organization's last admin keeps that role until there is another admin:
+then the log says "the library keeps account … in organization …, its last admin, for now". Give the organization
+another admin, and the next round removes it.
 
 ### The screens
 

@@ -646,9 +646,9 @@ differently there too: see the end of Changed, and Fixed.
 - **Two people changing the same data at the same moment**: if PostgreSQL has to refuse one of them, that person reads
   that nothing was saved and to try again, instead of "Something went wrong on the server". The API answers 503
   `database.conflict` with `Retry-After`.
-- **Deleting an account or removing a member** also finishes when what an organization keeps of the person, such as
-  their roles, can't be removed at that moment: their other organizations are done all the same, and the rest is
-  repeated every hour until it has worked.
+- **Deleting an account or removing a member** also finishes when the person's roles and calendar feeds in an
+  organization can't be deleted at that moment: those in their other organizations go all the same, and the rest is
+  tried again every hour until it has worked.
 - **For hosts:** `Scheduler.purge_user` takes `only_if`, for purges that are repeated; `purge_group` runs again after a
   deadlock; `delete_tenant` stops at the second try when a row of your own still points at the tenant.
 
