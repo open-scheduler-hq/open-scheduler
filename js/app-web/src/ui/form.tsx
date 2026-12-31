@@ -86,12 +86,12 @@ interface Refused {
   about: string | undefined;
   field: string | null;
   shown: ReadonlySet<string>;
-  /** What each of them held when it was sent. */
+  /** What each field a text went to held when it was sent; of the others nothing is kept, passwords neither. */
   sent: ReadonlyMap<string, string>;
 }
 
 function wordsOf(
-  { problem, field, shown }: Refused,
+  { problem, field, shown }: Omit<Refused, 'sent'>,
   note: string | undefined,
   translator: Translator,
 ): { fields: Record<string, string>; summary: string | null } {
@@ -260,7 +260,9 @@ export function Form(props: {
       const named = found.problem.errors?.length ? undefined : props.codeFields?.[found.problem.code];
       const shown = fieldsShown(form.current);
       const field = (typeof named === 'string' ? [named] : (named ?? [])).find((name) => shown.has(name));
-      setRefused({ problem: found.problem, about: props.about, field: field ?? null, shown, sent });
+      const refusal = { problem: found.problem, about: props.about, field: field ?? null, shown };
+      const told = Object.keys(wordsOf(refusal, undefined, translator).fields);
+      setRefused({ ...refusal, sent: new Map(told.map((name) => [name, sent.get(name) ?? ''])) });
       setChanged(NONE);
       props.onProblem?.(found.problem);
       setRound((value) => value + 1);
