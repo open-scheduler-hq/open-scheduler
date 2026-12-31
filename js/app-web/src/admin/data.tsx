@@ -5,6 +5,7 @@
  * checked (none: every status). Resources: every workspace's or one's. Balances: a workspace's quota on a day. A
  * refusal shows at its form. When the server's `csv` plugin is off, the page says so and shows no form.
  */
+
 import { attachmentName, csvQuery, saveDownload } from '@open-scheduler/elements/plugins';
 import { useState } from 'react';
 import { useParams } from 'react-router';
@@ -15,6 +16,7 @@ import { useI18n } from '../i18n/provider';
 import { PluginsFailed } from '../plugins/failed';
 import { usePlugins } from '../plugins/load';
 import { useClients } from '../session/session';
+import { FormsBeside } from '../ui/beside';
 import { DayField } from '../ui/day-field';
 import { FieldGroup, SelectField } from '../ui/field';
 import { Form } from '../ui/form';
@@ -285,9 +287,11 @@ export function DataPage() {
           reload={catalog.reload}
         >
           {catalog.data?.cut && <Notice kind="warning">{t('app.admin.catalogCut')}</Notice>}
-          <BookingsExport workspaces={workspaces} />
-          <ResourcesExport workspaces={workspaces} />
-          <BalancesExport workspaces={workspaces} />
+          <FormsBeside sx={{ mt: 4 }}>
+            <BookingsExport workspaces={workspaces} />
+            <ResourcesExport workspaces={workspaces} />
+            <BalancesExport workspaces={workspaces} />
+          </FormsBeside>
         </Loaded>
       )}
     </Page>

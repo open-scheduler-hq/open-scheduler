@@ -5,6 +5,7 @@
  * place too), whether every item needs a qualification (switched in Settings), its CSV download and import, its booking
  * link, and deleting it after one question, which the server refuses while it has items or bookings and the row says so.
  */
+
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
@@ -19,6 +20,7 @@ import { problemOf, unwrap } from '../../api/problems';
 import { useI18n } from '../../i18n/provider';
 import { type DialogAddress, useQueryDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
+import { Beside } from '../../ui/beside';
 import { useFocusRow } from '../../ui/focus-row';
 import { Loaded } from '../../ui/loaded';
 import { MenuButton } from '../../ui/menu-button';
@@ -70,7 +72,7 @@ export function CatalogueHome(props: CatalogueViewProps) {
     else tree.reload();
   };
   return (
-    <>
+    <Beside>
       <section aria-labelledby={itemsId}>
         <Typography variant="h2" id={itemsId} sx={{ mb: 1.5 }}>
           {t('app.equipment.admin.items')}
@@ -146,7 +148,7 @@ export function CatalogueHome(props: CatalogueViewProps) {
           }}
         />
       )}
-    </>
+    </Beside>
   );
 }
 
@@ -192,7 +194,7 @@ function Categories(
   };
 
   return (
-    <Box component="section" aria-labelledby={id} sx={{ mt: 5 }}>
+    <section aria-labelledby={id}>
       <Typography variant="h2" id={id} sx={{ mb: 1.5 }}>
         {t('app.equipment.catalogue.categories')}
       </Typography>
@@ -294,6 +296,6 @@ function Categories(
           </>
         )}
       />
-    </Box>
+    </section>
   );
 }

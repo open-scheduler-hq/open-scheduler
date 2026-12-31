@@ -4,10 +4,12 @@
  * zone by default). The exports read through the person's session, so an admin of the workspace only gets what their
  * reads give. When the server's `csv` plugin is off, the section says so.
  */
+
 import { useParams } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { PluginsFailed } from '../plugins/failed';
 import { usePlugins } from '../plugins/load';
+import { FormsBeside } from '../ui/beside';
 import { Loaded } from '../ui/loaded';
 import { Notice } from '../ui/notice';
 import { BalancesExport, BookingsExport, ResourcesExport } from './data';
@@ -30,9 +32,11 @@ export function WorkspaceDataPage() {
         <Notice kind="info">{t('app.data.csvOff')}</Notice>
       ) : (
         <Loaded loading={!plugins.server} problem={null} reload={plugins.retry}>
-          <BookingsExport {...fixed} />
-          <ResourcesExport {...fixed} />
-          <BalancesExport {...fixed} />
+          <FormsBeside sx={{ mt: 4 }}>
+            <BookingsExport {...fixed} />
+            <ResourcesExport {...fixed} />
+            <BalancesExport {...fixed} />
+          </FormsBeside>
         </Loaded>
       )}
     </WorkspaceSection>

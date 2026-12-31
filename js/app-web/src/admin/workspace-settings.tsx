@@ -4,6 +4,7 @@
  * asked); where its pages start (its `views`); and deleting it. Without `admin` in its actions
  * everything here is off.
  */
+
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
 import { groupingFields, type Problem } from '@open-scheduler/core';
@@ -16,6 +17,7 @@ import { useApi } from '../api/use-api';
 import { useI18n } from '../i18n/provider';
 import { useShell } from '../products/shell-data';
 import { useClients } from '../session/session';
+import { FormsBeside } from '../ui/beside';
 import { Field, SelectField, TextAreaField } from '../ui/field';
 import { Form } from '../ui/form';
 import { Hint } from '../ui/hint';
@@ -284,32 +286,34 @@ export function WorkspaceSettingsPage() {
           <Notice kind="info">{t('app.adminWorkspaces.onlyAdmins')}</Notice>
         </Lead>
       )}
-      <Form key={JSON.stringify(workspace)} onSubmit={save} submit={t('app.save')} disabled={!admin}>
-        <Field
-          name="name"
-          label={t('app.adminWorkspaces.name')}
-          required
-          autoComplete="off"
-          defaultValue={workspace.name}
-          disabled={!admin}
-        />
-        <TimeZoneField
-          name="time_zone"
-          label={t('app.adminWorkspaces.timeZone')}
-          defaultValue={workspace.time_zone}
-          disabled={!admin}
-        />
-        <TextAreaField
-          name="description"
-          label={t('app.adminWorkspaces.description')}
-          rows={2}
-          defaultValue={workspace.description ?? ''}
-          disabled={!admin}
-        />
-      </Form>
-      <ViewsSection workspace={workspace} disabled={!admin} replace={replace} reload={reload} />
-      <TemplateExport workspace={workspace} disabled={!admin} />
-      <DeleteWorkspace workspace={workspace} disabled={!admin} />
+      <FormsBeside>
+        <Form key={JSON.stringify(workspace)} onSubmit={save} submit={t('app.save')} disabled={!admin}>
+          <Field
+            name="name"
+            label={t('app.adminWorkspaces.name')}
+            required
+            autoComplete="off"
+            defaultValue={workspace.name}
+            disabled={!admin}
+          />
+          <TimeZoneField
+            name="time_zone"
+            label={t('app.adminWorkspaces.timeZone')}
+            defaultValue={workspace.time_zone}
+            disabled={!admin}
+          />
+          <TextAreaField
+            name="description"
+            label={t('app.adminWorkspaces.description')}
+            rows={2}
+            defaultValue={workspace.description ?? ''}
+            disabled={!admin}
+          />
+        </Form>
+        <ViewsSection workspace={workspace} disabled={!admin} replace={replace} reload={reload} />
+        <TemplateExport workspace={workspace} disabled={!admin} />
+        <DeleteWorkspace workspace={workspace} disabled={!admin} />
+      </FormsBeside>
     </WorkspaceSection>
   );
 }

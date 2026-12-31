@@ -4,6 +4,7 @@
  * each under the server plugin it requires (the others under "Other panels"), each on its own page
  * (`plugins/panels/:panel`), mounted with core's `mountSettingsPanel` without a workspace, as part F's user panels.
  */
+
 import Card from '@mui/material/Card';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
@@ -19,6 +20,7 @@ import { PluginsFailed } from '../plugins/failed';
 import { keyOrText, nameOf, pluginText, usePlugins, useSaysFailed } from '../plugins/load';
 import { useClients } from '../session/session';
 import { BackLink } from '../ui/back-link';
+import { Beside } from '../ui/beside';
 import { Empty } from '../ui/empty';
 import { Loaded } from '../ui/loaded';
 import { Page } from '../ui/page';
@@ -31,7 +33,7 @@ import { permissionText } from './permissions';
 const ADDITIONS = ['permissions', 'field_types', 'rule_kinds', 'templates', 'channels'] as const;
 
 /** One plugin: what it is, what it adds, its settings. */
-const PluginBox = styled(Card)({ display: 'grid', gap: 8, padding: '16px 18px', marginTop: 16 }) as typeof Card;
+const PluginBox = styled(Card)({ display: 'grid', gap: 8, padding: '16px 18px' }) as typeof Card;
 
 /** What it adds, a line each; a long list of names breaks anywhere. */
 const Adds = styled('ul')({
@@ -163,13 +165,15 @@ export function AdminPluginsPage() {
       <NoticeWays />
       <Loaded loading={list.loading && !list.data} problem={list.problem} reload={again}>
         {list.data?.length === 0 && <Empty title={t('app.plugins.none')} />}
-        {(list.data ?? []).map((plugin) => (
-          <PluginCard
-            key={plugin.name}
-            plugin={plugin}
-            panels={tenant.filter((panel) => panel.requires === plugin.name)}
-          />
-        ))}
+        <Beside sx={{ rowGap: 2, mt: 2 }}>
+          {(list.data ?? []).map((plugin) => (
+            <PluginCard
+              key={plugin.name}
+              plugin={plugin}
+              panels={tenant.filter((panel) => panel.requires === plugin.name)}
+            />
+          ))}
+        </Beside>
         {other.length > 0 && (
           <Part title={t('app.plugins.otherPanels')}>
             <PanelLinks panels={other} />
