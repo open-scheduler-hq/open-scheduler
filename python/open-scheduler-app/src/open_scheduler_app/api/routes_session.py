@@ -226,8 +226,8 @@ def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedO
         with writing(state.database) as s:
             membership = invitations.accept(s, body.code, _user(s, caller), clock=state.clock)
             joined = membership.organization_id
-    except AppError:
-        if given is not None:  # withdrawn or used since: the role goes with it, but for what they held before
+    except Exception:
+        if given is not None:  # withdrawn or used since, or it broke: the role goes, but for what they held before
             invitations.take_back_owner(state, found, user.id, given)
         raise
     if found.owner:

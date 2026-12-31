@@ -425,6 +425,20 @@ def test_a_refused_acceptance_leaves_no_owner_role_it_gave(
     assert place.pending() == set()
 
 
+def test_an_acceptance_that_breaks_leaves_no_owner_role_it_gave(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not a refusal, but the write failing for any other reason, a database that went away: the same."""
+    code, held = owner_code(place), place.held(place.acme)
+
+    def broken(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("the write broke")
+
+    monkeypatch.setattr(invitations, "accept", broken)
+    with pytest.raises(RuntimeError, match="the write broke"):
+        accept_owner(place, code)
+    assert place.held(place.acme) == held
+    assert str(place.bob.id) not in place.world.state.scheduler.owner_ids(str(place.acme))
+
+
 def test_a_second_acceptance_of_the_same_code_keeps_the_first_ones_owner(
     place: Place, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -441,7 +455,9 @@ def test_a_second_acceptance_of_the_same_code_keeps_the_first_ones_owner(
 def owner_code(place: Place) -> str:
     """The code of an owner invitation to Bob, from before he joined: a member can't be invited."""
     with writing(place.world.database) as s:
-        s.delete(s.get_one(MembershipRow, (place.acme, place.bob.id)))
+        membership = s.get(MembershipRow, (place.acme, place.bob.id))
+        assert membership is not None
+        s.delete(membership)
         s.flush()
         _, code = invitations.create(
             s,
