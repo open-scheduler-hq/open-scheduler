@@ -1,7 +1,7 @@
 # Open Scheduler: project context
 
-> **Status: M1–M11 are done; 0.1.0 is the first release** ([`CHANGELOG.md`](CHANGELOG.md)). This file
-> is the agreed technical design. v1 was built in milestones, each with its own spec; the milestones are in
+> **Status: M1–M11 are done; 0.1.0 was the first release, 0.2.0 is the latest** ([`CHANGELOG.md`](CHANGELOG.md)).
+> This file is the agreed technical design. v1 was built in milestones, each with its own spec; the milestones are in
 > [`docs/roadmap.md`](docs/roadmap.md), each milestone's spec in [`docs/specs/`](docs/specs/).
 
 ## 1. Vision
