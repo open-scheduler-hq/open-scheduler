@@ -183,12 +183,13 @@ test.describe('in a year, whose days share the width, they keep theirs until the
     test(`a dragged bar lands on the day under the pointer, at ${to} px`, async ({ page }) => {
       const target = await openWith(page, 'year', WEEKS);
       const at = await stillCenter(page, target);
-      await hold(page, at, { x: at.x - 30, y: at.y });
+      const week = ((await box(axis(page))).width / 365) * 7;
+      await hold(page, at, { x: at.x + week / 2, y: at.y });
       if (to !== 1400) await setWidth(page, to);
-      await page.mouse.move(at.x - 60, at.y, { steps: 4 });
+      await page.mouse.move(at.x + week, at.y, { steps: 4 });
       const moved = await drop(page);
       expect([moved.start, moved.end].map(Date.parse)).toEqual(
-        ['2026-10-13T22:00:00Z', '2026-11-03T23:00:00Z'].map(Date.parse), // midnights in Berlin
+        ['2026-11-08T23:00:00Z', '2026-11-29T23:00:00Z'].map(Date.parse), // midnights in Berlin
       );
       await page.waitForTimeout(600);
       await fits(page);
@@ -198,15 +199,15 @@ test.describe('in a year, whose days share the width, they keep theirs until the
   test('and the next drag is as any other', async ({ page }) => {
     const target = await openWith(page, 'year', WEEKS);
     const from = await stillCenter(page, target);
-    await hold(page, from, { x: from.x - 30, y: from.y });
+    const day = async () => (await box(axis(page))).width / 365;
+    await hold(page, from, { x: from.x + 7 * (await day()), y: from.y });
     await setWidth(page, 1800);
-    expect((await drop(page)).start.slice(0, 10)).toBe('2026-10-22');
+    expect((await drop(page)).start.slice(0, 10)).toBe('2026-11-08');
     await page.waitForTimeout(600);
     await fits(page);
     const at = await stillCenter(page, target);
-    const day = (await box(axis(page))).width / 365;
-    await hold(page, at, { x: at.x + 7 * day, y: at.y });
-    expect((await drop(page)).start.slice(0, 10)).toBe('2026-10-29');
+    await hold(page, at, { x: at.x - 7 * (await day()), y: at.y });
+    expect((await drop(page)).start.slice(0, 10)).toBe('2026-11-01');
   });
 
   test('a resized bar ends on the day under the pointer', async ({ page }) => {
