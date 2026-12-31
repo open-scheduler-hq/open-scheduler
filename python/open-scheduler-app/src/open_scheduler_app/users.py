@@ -185,4 +185,4 @@ def delete_user(state: "AppState", user_id: uuid.UUID) -> None:
         note_to_forget(s, organizations, user_id)
         s.execute(delete(UserRow).where(UserRow.id == user_id).execution_options(synchronize_session=False))
     for organization in organizations:
-        forget_account(state, str(organization), str(user_id))
+        forget_account(state, organization, user_id)

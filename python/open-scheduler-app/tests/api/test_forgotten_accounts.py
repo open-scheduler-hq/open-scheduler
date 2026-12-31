@@ -19,7 +19,13 @@ from open_scheduler.schemas import Principal, RoleAssignmentIn, RoleIn
 from open_scheduler.storage.models import RoleAssignment
 from open_scheduler_app.housekeeping import housekeeping
 from open_scheduler_app.invitations import forget_owner
-from open_scheduler_app.organizations import ACCOUNTS_TO_FORGET, add_owner, auto_join
+from open_scheduler_app.organizations import (
+    ACCOUNTS_TO_FORGET,
+    add_owner,
+    auto_join,
+    forget_account,
+    remove_membership,
+)
 from open_scheduler_app.storage import MembershipRow, OrganizationRow, SettingRow, UserRow, reading, writing
 from open_scheduler_app.users import delete_user
 
@@ -54,8 +60,8 @@ class Place:
 
     def pending(self) -> set[tuple[str, str]]:
         with reading(self.world.database) as s:
-            row = s.get(SettingRow, ACCOUNTS_TO_FORGET)
-            return {(e["tenant_id"], e["user_id"]) for e in (row.value if row is not None and row.value else [])}
+            noted = select(SettingRow.value).where(SettingRow.key.startswith(ACCOUNTS_TO_FORGET, autoescape=True))
+            return {(entry["tenant_id"], entry["user_id"]) for entry in s.scalars(noted) if entry}
 
     def an_hour_later(self) -> None:
         self.world.clock.advance(timedelta(hours=2))
@@ -244,3 +250,53 @@ def test_two_accounts_deleted_at_once_are_both_noted(place: Place, monkeypatch: 
         thread.join(30)
     assert outcomes == [None, None]
     assert {user for _, user in place.pending()} == {str(place.bob.id), str(carol.id)}
+
+
+@pytest.mark.parametrize("where", ["in another organization", "in the same one"])
+def test_a_purge_that_takes_long_holds_up_nobody_elses_removal(
+    place: Place, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    """A purge waits for a long write of its tenant, such as an import; the removals beside it don't wait for the
+    purge. In the same organization the library's part of the second removal may, once the app's has ended."""
+    world = place.world
+    if world.database.dialect_name != "postgresql":
+        pytest.skip("PostgreSQL only: SQLite runs one write at a time")
+    organization = place.globex if where == "in another organization" else place.acme
+    carol = world.user("carol@x.example", "Carol")
+    with writing(world.database) as s:
+        s.add(MembershipRow(organization_id=organization, user_id=carol.id, joined_at=world.clock.now()))
+    plugins, there, go_on = world.state.scheduler.plugins, threading.Event(), threading.Event()
+    real = plugins.purge_user
+
+    def held(context: Any, user_id: str) -> dict[str, int]:
+        if user_id == str(place.bob.id):
+            there.set()
+            go_on.wait(30)
+        return real(context, user_id)
+
+    monkeypatch.setattr(plugins, "purge_user", held)
+    with writing(world.database) as s:
+        remove_membership(s, place.acme, place.bob.id)
+
+    def removing() -> None:
+        with writing(world.database) as s:
+            remove_membership(s, organization, carol.id)
+        if organization != place.acme:
+            assert forget_account(world.state, organization, carol.id)
+
+    purging = threading.Thread(target=forget_account, args=(world.state, place.acme, place.bob.id))
+    second = threading.Thread(target=removing)
+    purging.start()
+    try:
+        assert there.wait(10)
+        second.start()
+        second.join(5)
+        waits = second.is_alive()
+    finally:
+        go_on.set()
+        purging.join(30)
+        second.join(30)
+    assert not waits
+    assert place.held(place.acme) == 0
+    place.an_hour_later()
+    assert place.pending() == set()

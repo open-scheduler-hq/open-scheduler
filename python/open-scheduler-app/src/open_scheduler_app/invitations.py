@@ -344,7 +344,7 @@ def forget_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UU
         said = "account %s, which wasn't made, keeps its owner role in organization %s (%s)"
         _log.warning(said, user_id, organization_id, type(error).__name__)
         return
-    forget_account(state, str(organization_id), str(user_id))
+    forget_account(state, organization_id, user_id)
 
 
 def accept(s: Session, code: str, user: UserRow, *, clock: Clock) -> MembershipRow:

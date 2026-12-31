@@ -294,7 +294,7 @@ def remove_member(user_id: uuid.UUID, state: State, caller: OrgAdmin) -> None:
             raise AppError(404, "member.not_found")
         remove_membership(s, organization, user_id)
         keep_an_admin(s, organization, principals, before)
-    forget_account(state, str(organization), str(user_id))
+    forget_account(state, organization, user_id)
 
 
 # --- groups -----------------------------------------------------------------------------------------------------------
