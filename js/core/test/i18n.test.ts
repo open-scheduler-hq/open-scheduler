@@ -1004,6 +1004,19 @@ describe('a validation item’s path', () => {
   });
 });
 
+describe('a text that is too short or too long', () => {
+  it.each([
+    ['en', 'Fill this in.', 'Enter at least 10 characters.', 'Enter at most 5 characters.'],
+    ['de', 'Füllen Sie dies aus.', 'Geben Sie mindestens 10 Zeichen ein.', 'Geben Sie höchstens 5 Zeichen ein.'],
+  ] as const)('says in %s what to enter', (language, empty, short, long) => {
+    const { t } = createTranslator(language);
+    const path = ['body', 'name'];
+    expect(t('value.invalid', { reason: 'string_too_short', min_length: 1 }, path)).toBe(empty);
+    expect(t('value.invalid', { reason: 'string_too_short', min_length: 10 }, path)).toBe(short);
+    expect(t('value.invalid', { reason: 'string_too_long', max_length: 5 }, path)).toBe(long);
+  });
+});
+
 describe('plugins’ texts', () => {
   afterEach(() => {
     vi.restoreAllMocks();

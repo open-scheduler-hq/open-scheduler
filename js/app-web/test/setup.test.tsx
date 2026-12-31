@@ -74,6 +74,17 @@ describe('the setup screen', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('says of an empty field that it is to be filled in, by no name of the request', async () => {
+    const empty = { reason: 'string_too_short', min_length: 1 };
+    const invalid = problem(422, 'validation_failed', {
+      errors: ['code', 'email'].map((name) => ({ code: 'value.invalid', path: ['body', name], params: empty })),
+    });
+    renderApp('/setup', settingUp(() => json(invalid, 422)).api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up' }));
+    expect(await screen.findAllByText('Fill this in.')).toHaveLength(2);
+    expect(screen.queryByText(/The value of/)).toBeNull();
+  });
+
   it('says the installation is set up when it is', async () => {
     renderApp('/setup', apiFor(null));
     expect(await screen.findByText('Open Scheduler is set up already. Please sign in.')).toBeTruthy();
