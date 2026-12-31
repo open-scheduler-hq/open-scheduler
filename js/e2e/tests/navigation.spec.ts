@@ -443,6 +443,23 @@ test('a year scrolled on stays there in another language or width, and as the pa
   await yearOpensOn(page, '2027-01-01');
 });
 
+test('the browser’s Back to a year’s start is as opening that year: Month after it is today’s', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-16T10:00:00Z'));
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await open(page, 'locale=en&view=year');
+  await listen(page);
+  await control(page, 'forward').click();
+  await expect.poll(async () => (await lastView(page))?.date).toBe('2027-01-01');
+  await control(page, 'back').click();
+  await expect.poll(async () => (await lastView(page))?.date).toBe('2026-01-01');
+  await control(page, 'forward').click();
+  await expect.poll(async () => (await lastView(page))?.date).toBe('2027-01-01');
+  await page.locator('os-timeline').evaluate((node) => node.setAttribute('date', '2026-01-01'));
+  await yearOpensOn(page, '2026-01-01');
+  await control(page, 'view').selectOption('month');
+  await expect(title(page)).toHaveText('December 2026');
+});
+
 /** The first day on screen, as `os-view-change` names it: one scrolled half out of view doesn't count. */
 async function firstDay(page: Page): Promise<string> {
   const at = Date.parse(`${(await onScreen(page))[0].replace(' ', 'T')}Z`) + DAY_MS / 2;

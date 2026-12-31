@@ -477,7 +477,7 @@ export class OsTimeline extends HTMLElement {
   /** `os-view-change`: its debounce, and the view the page last heard of (none before the first load). */
   #viewTimer: ReturnType<typeof setTimeout> | undefined;
   #reportedView: string | undefined;
-  /** The days the year view named as its first there, and the last of them. */
+  /** The days the user scrolled a year to, as it named them (its own first day opens it), and the last one it named. */
   readonly #yearDays = new Set<string>();
   #yearDay: string | undefined;
   /** Whether the user or the page moved the view since the last report: a change, even before the first report. */
@@ -791,6 +791,8 @@ export class OsTimeline extends HTMLElement {
     this.#sayEmpty();
     this.#loaded = undefined;
     this.#visible = undefined;
+    this.#yearDays.clear();
+    this.#yearDay = undefined;
     this.#options = undefined;
     // The bars the user was busy with went with the scheduler; back on a page, a new controller starts afresh.
     this.#releaseDrag();
@@ -888,8 +890,8 @@ export class OsTimeline extends HTMLElement {
     const anchor = this.#anchor();
     const day = isoDate(options.date);
     const named = options.view === 'year' && this.#yearDays.has(day);
-    const here = anchor !== undefined && (isoDate(anchor) === day || (named && day === this.#yearDay));
-    const shown = options.view === this.#view && here;
+    const late = options.view === 'year' && day === this.#yearDay;
+    const shown = options.view === this.#view && anchor !== undefined && (isoDate(anchor) === day || late);
     const moved = (before === undefined || before.view !== options.view || dayAsked(before, options)) && !shown;
     if (!this.#scheduler) {
       this.#view = options.view;
@@ -2057,7 +2059,7 @@ export class OsTimeline extends HTMLElement {
     this.#reportedView = key;
     if (detail.view === 'year') {
       this.#yearDay = detail.date;
-      this.#yearDays.add(detail.date);
+      if (detail.date !== isoDate(period.start)) this.#yearDays.add(detail.date);
     }
     if (!first) emit(this, 'os-view-change', detail);
   }

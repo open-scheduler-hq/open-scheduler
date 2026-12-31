@@ -205,7 +205,7 @@ test.describe('in a year, whose days share the width, they keep theirs until the
     await fits(page);
     const at = await stillCenter(page, target);
     const day = (await box(axis(page))).width / 365;
-    await hold(page, at, { x: at.x + 7.3 * day, y: at.y });
+    await hold(page, at, { x: at.x + 7 * day, y: at.y });
     expect((await drop(page)).start.slice(0, 10)).toBe('2026-10-29');
   });
 
