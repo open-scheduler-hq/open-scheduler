@@ -80,6 +80,7 @@ __all__ = [
     "organizations_page",
     "people",
     "remove_membership",
+    "still_owner",
 ]
 
 MANUAL: Final = "manual"
@@ -451,11 +452,20 @@ def forget_leftovers(state: "AppState", organization_id: uuid.UUID, user_id: uui
 
 def add_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
     """Make an account an owner of the organization (an instance admin's): its leftovers there go, then the library
-    makes it the tenant's owner, then the app makes it a member (as setup does: the library's role first)."""
+    makes it the tenant's owner, then the app makes it a member (as setup does: the library's role first), and an owner
+    once more if need be (`still_owner`)."""
     forget_leftovers(state, organization_id, user_id)
     state.scheduler.bootstrap_owner(str(organization_id), str(user_id))
     with writing(state.database) as s:
         add_member(s, organization_id, user_id, clock=state.clock)
+    still_owner(state, organization_id, user_id)
+
+
+def still_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """After the write that made an owner a member: the purge of a removal at that very moment may have come between the
+    library's role and the membership, and taken the role. None comes any more now."""
+    if str(user_id) not in state.scheduler.owner_ids(str(organization_id)):
+        state.scheduler.bootstrap_owner(str(organization_id), str(user_id))
 
 
 def claimed_by(s: Session, email: str) -> list[uuid.UUID]:

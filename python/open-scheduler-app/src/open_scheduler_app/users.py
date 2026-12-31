@@ -182,6 +182,10 @@ def delete_user(state: "AppState", user_id: uuid.UUID) -> None:
             if admin_people(s, organization, principals[organization]) == {user_id}:
                 raise AppError(409, "member.last_admin", params={"organization_id": str(organization)})
         find_user(s, user_id)
+        # Held, so nobody adds a membership any more: one that came since the read above goes with the account too.
+        s.execute(select(UserRow.id).where(UserRow.id == user_id).with_for_update())
+        theirs = select(MembershipRow.organization_id).where(MembershipRow.user_id == user_id)
+        organizations = sorted(s.scalars(theirs))
         note_to_forget(s, organizations, user_id)
         s.execute(delete(UserRow).where(UserRow.id == user_id).execution_options(synchronize_session=False))
     for organization in organizations:

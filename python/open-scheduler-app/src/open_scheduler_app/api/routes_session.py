@@ -24,7 +24,15 @@ from ..errors import AppError, field_error
 from ..instance import instance
 from ..oidc.linking import sign_in_ways
 from ..org_settings import accepted_language, organization_settings
-from ..organizations import create_organization, delete_organization, member, member_by_email, memberships, people
+from ..organizations import (
+    create_organization,
+    delete_organization,
+    member,
+    member_by_email,
+    memberships,
+    people,
+    still_owner,
+)
 from ..outbox import OutgoingEmail, outgoing
 from ..passwords import verify_password
 from ..people import link_everywhere
@@ -218,6 +226,8 @@ def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedO
     with writing(state.database) as s:
         membership = invitations.accept(s, body.code, _user(s, caller), clock=state.clock)
         joined = membership.organization_id
+    if found.owner:
+        still_owner(state, joined, user.id)
     invitations.assign(state, found, user.id)
     state.throttle.succeeded(keys, attempted_at)
     link_everywhere(state, user.id)

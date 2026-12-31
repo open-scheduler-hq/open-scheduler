@@ -17,10 +17,13 @@ from open_scheduler.errors import LastAdmin
 from open_scheduler.hooks import User
 from open_scheduler.schemas import Principal, RoleAssignmentIn, RoleIn
 from open_scheduler.storage.models import RoleAssignment
+from open_scheduler_app import invitations
+from open_scheduler_app.admins import admin_principals
 from open_scheduler_app.housekeeping import housekeeping
 from open_scheduler_app.invitations import forget_owner
 from open_scheduler_app.organizations import (
     ACCOUNTS_TO_FORGET,
+    add_member,
     add_owner,
     auto_join,
     forget_account,
@@ -318,3 +321,65 @@ def test_an_owner_role_not_taken_back_from_a_member_is_never_repeated(place: Pla
     assert place.held(initech) == 1
     forget_owner(state, initech, place.bob.id)  # with another admin there, it goes at once, as before
     assert place.held(initech) == 0
+
+
+def test_an_organization_joined_while_the_account_is_deleted_forgets_it_too(
+    place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, initech = place.world.state, place.world.organization("Initech", place.alice)
+    state.scheduler.bootstrap_owner(str(initech), str(place.alice.id))
+    real, asked = admin_principals, list[None]()
+
+    def meanwhile(*given: Any) -> Any:
+        if not asked:
+            asked.append(None)
+            place.give(initech)
+            with writing(place.world.database) as s:
+                add_member(s, initech, place.bob.id, clock=place.world.clock)
+        return real(*given)
+
+    monkeypatch.setattr("open_scheduler_app.users.admin_principals", meanwhile)
+    delete_user(state, place.bob.id)
+    assert [place.held(organization) for organization in (place.acme, place.globex, initech)] == [0, 0, 0]
+    assert place.pending() == set()
+
+
+@pytest.mark.parametrize("how", ["an invitation", "the instance admin"])
+def test_who_is_removed_while_they_become_an_owner_is_one(
+    place: Place, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """They were still a member when their leftovers were looked for, and the removal then took the new owner's role."""
+    world, state = place.world, place.world.state
+    real, removed = state.scheduler.bootstrap_owner, list[None]()
+
+    def meanwhile(tenant_id: str, user_id: str) -> Any:
+        done = real(tenant_id, user_id)
+        if not removed:
+            removed.append(None)
+            with writing(world.database) as s:
+                remove_membership(s, place.acme, place.bob.id)
+            assert forget_account(state, place.acme, place.bob.id)
+        return done
+
+    monkeypatch.setattr(state.scheduler, "bootstrap_owner", meanwhile)
+    if how == "an invitation":
+        with writing(world.database) as s:  # from before they joined: a member can't be invited
+            s.delete(s.get_one(MembershipRow, (place.acme, place.bob.id)))
+            s.flush()
+            _, code = invitations.create(
+                s,
+                organization_id=place.acme,
+                email="bob@x.example",
+                invited_by=place.alice.id,
+                owner=True,
+                clock=world.clock,
+            )
+            s.add(MembershipRow(organization_id=place.acme, user_id=place.bob.id, joined_at=world.clock.now()))
+        body, session = {"code": world.secrets.secret(code)}, world.sign_in(place.bob, place.globex)
+        answer = world.call("POST", f"{APP}/invitations/accept", body, session=session)
+        assert answer.status_code == 200, answer.text
+    else:
+        add_owner(state, place.acme, place.bob.id)
+    with reading(world.database) as s:
+        assert s.get(MembershipRow, (place.acme, place.bob.id)) is not None
+    assert str(place.bob.id) in state.scheduler.owner_ids(str(place.acme))
