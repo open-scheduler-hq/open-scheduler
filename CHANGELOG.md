@@ -632,6 +632,8 @@ differently there too: see the end of Changed, and Fixed.
   "Discard your changes?".
 - **In a narrow timeline** a long name gets its second line before the note under it.
 - **German:** the balances' CSV and the leave card say „Beantragt“, as the lists do.
+- **Deleting a category or an account** no longer fails while the daily reminders about its qualifications are written.
+- **An import's events** name new rows in the file's order, and tell each new one the place it keeps.
 
 ## [0.1.1] - 2026-12-24
 
