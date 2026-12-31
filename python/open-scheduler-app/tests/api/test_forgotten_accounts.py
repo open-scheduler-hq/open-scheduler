@@ -267,8 +267,9 @@ def test_two_accounts_deleted_at_once_are_both_noted(place: Place, monkeypatch: 
 def test_a_purge_that_takes_long_holds_up_nobody_elses_removal(
     place: Place, monkeypatch: pytest.MonkeyPatch, where: str
 ) -> None:
-    """A purge waits for a long write of its tenant, such as an import; the removals beside it don't wait for the
-    purge. In the same organization the library's part of the second removal may, once the app's has ended."""
+    """A purge waits for a long write of its tenant, such as an import; a removal beside it doesn't wait for the purge.
+    Its parts are called here, not the route: in another organization the app's write and the library's part; in the
+    same one the app's write alone (`remove_membership`), so nothing is shown of the library's, which may wait."""
     world = place.world
     if world.database.dialect_name != "postgresql":
         pytest.skip("PostgreSQL only: SQLite runs one write at a time")
