@@ -33,6 +33,13 @@ import { StatusLine } from './status-line';
 /** Refusals about the address, shown at its field. */
 const ADDRESS_FIELDS = { 'invitation.pending': 'email', 'member.exists': 'email' };
 
+/** The link just made, for the admin to pass on; `fromPeople`: joining with it links the account to a person. */
+interface Made {
+  email: string;
+  link: string;
+  fromPeople: boolean;
+}
+
 export function Invitations(props: { names: AdminNames }) {
   const { t, translator, tag, zone } = useI18n();
   const { app } = useClients();
@@ -42,7 +49,7 @@ export function Invitations(props: { names: AdminNames }) {
   const [added, setAdded] = useState<InvitationAdminOut[]>([]);
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
   const [inviting, setInviting] = useState(false);
-  const [made, setMade] = useState<{ email: string; link: string } | null>(null);
+  const [made, setMade] = useState<Made | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ id: string | null; problem: Problem } | null>(null);
   const listArea = useRef<HTMLDivElement>(null);
@@ -62,13 +69,13 @@ export function Invitations(props: { names: AdminNames }) {
         params: { path: { invitation_id: invitation.id } },
       }),
     );
-    return { email: invitation.email, link: answer.link };
+    return { email: invitation.email, link: answer.link, fromPeople: invitation.from_people };
   };
 
   const invite = async (body: Invited) => {
     const invitation = await unwrap(app.POST('/v1/organization/invitations', { body }));
     setRefusal(null);
-    let link: { email: string; link: string } | null = null;
+    let link: Made | null = null;
     if (!status.smtp) {
       // It is there now, whatever comes of its link: a refusal shows on the page, where its row has "New link".
       try {
@@ -146,7 +153,10 @@ export function Invitations(props: { names: AdminNames }) {
         <NewSecret
           label={t('app.invitations.link', { email: made.email })}
           value={made.link}
-          note={t('app.invitations.linkShownOnce')}
+          note={[
+            t('app.invitations.linkShownOnce'),
+            ...(made.fromPeople ? [t('app.invitations.linkFromPeople')] : []),
+          ].join(' ')}
         />
       )}
       <Loaded loading={state.loading && !state.data} problem={state.problem} reload={state.reload}>

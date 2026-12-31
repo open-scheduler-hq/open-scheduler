@@ -593,6 +593,7 @@
   "app.invitations.link": "Einladungslink für {email}",
   "app.invitations.linkShownOnce": "Dieser Link wird nur jetzt angezeigt; ein neuer macht ihn ungültig. Wer ihn hat, kann unter dieser Adresse beitreten.",
   "app.invitations.new": "Jemanden einladen",
+  "app.invitations.linkFromPeople": "Geben Sie ihn nur dieser Person: Er verknüpft ihr Konto mit ihrem Eintrag unter Personen.",
   "app.invitations.newLink": "Neuer Link",
   "app.invitations.noEmail": "E-Mail ist nicht eingerichtet: Kopieren Sie den Link und senden Sie ihn selbst.",
   "app.invitations.none": "Es gibt keine Einladungen.",

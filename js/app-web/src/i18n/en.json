@@ -593,6 +593,7 @@
   "app.invitations.link": "Invitation link for {email}",
   "app.invitations.linkShownOnce": "This link is shown only now; a new one makes it stop working. Whoever has it can join as this address.",
   "app.invitations.new": "Invite someone",
+  "app.invitations.linkFromPeople": "Give it only to this person: it connects their account to their entry in People.",
   "app.invitations.newLink": "New link",
   "app.invitations.noEmail": "Email isn't set up: copy the link and send it yourself.",
   "app.invitations.none": "There are no invitations.",

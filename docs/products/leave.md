@@ -103,7 +103,8 @@ of the organization in Members.
 a link that joins the organization; accepting it links their account to them. People without an Email are skipped,
 and the page says who and why. An organization sends at most 100 invitations an hour by default; past that, the page
 says how many weren't sent and offers "Invite them again". When the server sends no email, an organization admin
-passes each invitation's link on from Organization admin → Members.
+passes each invitation's link on from Organization admin → Members ("New link"). Give that link only to the person it was
+made for: whoever joins with it is connected to their entry in People, and sees their leave.
 
 ## Roles
 
