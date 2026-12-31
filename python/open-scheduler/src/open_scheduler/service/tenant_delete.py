@@ -12,6 +12,7 @@ from ..plugins import PurgeContext
 from ..schemas import TenantDeleteReport
 from ..storage.base import Base
 from ..storage.models import File, Job
+from ..storage.tenant import OSSession
 from . import jobs
 from .context import Context
 from .files import DELETE, _delete_bytes  # pyright: ignore[reportPrivateUsage]
@@ -41,9 +42,13 @@ def delete_tenant(scheduler: "Scheduler", tenant_id: str) -> TenantDeleteReport:
     write; after its commit, the bytes of its files, those of `os_file` and those its pending `files.delete` jobs name.
     A file the store fails to delete gets a `files.delete` job of its own, with retries. Tables go those that point at
     others first, each in one statement, so rows that point at rows of the same table go together. Every statement
-    names the tenant itself: the tenant filter doesn't cover Core statements nor system tables."""
+    names the tenant itself: the tenant filter doesn't cover Core statements nor system tables.
+
+    On PostgreSQL other writes of the tenant may run meanwhile. It can wait for one that waits for it (a deadlock):
+    the whole write then runs again."""
     ctx = Context(scheduler.db, tenant_id, User(id=SYSTEM_USER_ID), None, scheduler.plugins, scheduler.clock)
-    with ctx.write() as s:
+
+    def gone(s: OSSession) -> tuple[set[uuid.UUID], dict[str, int], dict[str, int]]:
         file_ids = set(s.scalars(select(File.id).where(File.tenant_id == tenant_id)))
         pending = s.scalars(
             select(Job.payload).where(Job.tenant_id == tenant_id, Job.kind == DELETE, Job.status.in_(_PENDING))
@@ -54,6 +59,9 @@ def delete_tenant(scheduler: "Scheduler", tenant_id: str) -> TenantDeleteReport:
         for table in library_tables():
             done = cast(CursorResult[Any], s.execute(delete(table).where(table.c.tenant_id == tenant_id)))
             rows[table.name] = done.rowcount
+        return file_ids, plugins, rows
+
+    file_ids, plugins, rows = ctx.write_again(gone)
     deleted, failed = 0, list[uuid.UUID]()
     store = scheduler.files
     for file_id in sorted(file_ids) if store is not None else ():

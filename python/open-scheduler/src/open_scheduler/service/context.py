@@ -2,8 +2,9 @@
 
 import base64
 import binascii
+import logging
 import uuid
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -12,7 +13,7 @@ from functools import partial
 from typing import Any, Final, NoReturn, TypeVar
 
 from sqlalchemy import Select, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from ..engine.fields import FieldDef, FieldType, Issue
 from ..errors import ExternalIdTaken, ExternalIdUnavailable, Forbidden, NotFound, ValidationFailed
@@ -33,6 +34,7 @@ from ..plugins import Plugins
 from ..schemas import BookingDraft, BookingOut, Page, SeriesOut, WorkspaceOut
 from ..storage import Database, OSSession
 from ..storage.base import MainEntity, Record
+from ..storage.db import sqlstate
 from ..storage.models import Booking, BookingSeries, Quota, QuotaGrant, Workspace
 from . import access, events, jobs, stages
 from .batches import in_batches
@@ -41,8 +43,10 @@ from .users import lookup_user
 __all__ = [
     "ANSWERS_KEY",
     "CONTEXT_KEY",
+    "DEADLOCK",
     "EARLIEST_CALENDAR_TIME",
     "EVENT_FACTS_KEY",
+    "FOREIGN_KEY",
     "LATEST_CALENDAR_TIME",
     "MAX_LIMIT",
     "MAX_WINDOW",
@@ -51,6 +55,11 @@ __all__ = [
     "Context",
     "system_clock",
 ]
+
+DEADLOCK: Final = "40P01"
+FOREIGN_KEY: Final = "23503"
+"""PostgreSQL's codes for a deadlock and for a row that others still point at."""
+_TRIES: Final = 5  # of a write that may run again: each time another write was in the way, which has ended by then
 
 MAX_LIMIT = 1000
 MAX_WINDOW = timedelta(days=400)
@@ -61,6 +70,8 @@ LATEST_CALENDAR_TIME = datetime(9998, 12, 31, tzinfo=UTC)
 
 M = TypeVar("M", bound=Record)
 Out = TypeVar("Out")
+T = TypeVar("T")
+_log = logging.getLogger(__name__)
 
 
 # The session of the operation that is running, so authorization can read the user's role assignments and the users
@@ -284,6 +295,26 @@ class Context:
             self.db.events_committed(self.tenant_id, last_seq)
         if queued:
             self.db.jobs_queued()
+
+    def write_again(self, work: Callable[[OSSession], T], *, on: Collection[str] = (DEADLOCK,)) -> T:
+        """`work` in one write, and the whole write once more, from its start, when PostgreSQL ends it with one of the
+        codes `on`: for a write that takes so much of a tenant that it can't keep to every other write's order. A try
+        that failed is rolled back whole, its events and jobs were told to nobody (`write` does that after its commit),
+        and it holds no lock while the other write goes on. So `work` changes nothing but the database, and keeps
+        nothing of a try outside it.
+
+        Inside a write of this context it runs once: that write's other rows would be lost with it, and only the one
+        who began it can begin it again."""
+        tries = 1 if self._own(write=True) is not None else _TRIES
+        while True:
+            try:
+                with self.write() as s:
+                    return work(s)
+            except DBAPIError as error:
+                tries -= 1
+                if not tries or sqlstate(error) not in on:
+                    raise
+                _log.info("a write met another one (SQLSTATE %s): it kept nothing and runs again", sqlstate(error))
 
     @contextmanager
     def savepoint(self) -> Generator[OSSession]:

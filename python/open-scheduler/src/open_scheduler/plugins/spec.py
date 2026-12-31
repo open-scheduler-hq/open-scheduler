@@ -252,7 +252,8 @@ class HookSpec:
     def purge_user(self, context: PurgeContext, user_id: str) -> int | None:
         """Remove what the plugin keeps of the user `user_id` in `context.tenant_id` (M7 spec §3.6), with
         `context.session`, the purge's write; return how many rows went (None counts as 0). Raising rolls the whole
-        purge back, and the error reaches the caller."""
+        purge back, and the error reaches the caller. Change nothing but the database: a purge that deadlocks with
+        another write is rolled back and runs again, this hook too."""
         raise NotImplementedError
 
     @hookspec
@@ -260,7 +261,8 @@ class HookSpec:
         """Remove every row the plugin keeps of the tenant `tenant_id` (M10 spec §3.14), with `context.session`, the
         delete's write: the tenant is being deleted. Filter on `tenant_id` in each statement yourself: the tenant
         filter doesn't cover Core statements or `SystemTable` models. Return how many rows went (None counts as 0).
-        Raising rolls the whole delete back, and the error reaches the caller."""
+        Raising rolls the whole delete back, and the error reaches the caller. Change nothing but the database: a
+        delete that another write got in the way of is rolled back and runs again, this hook too."""
         raise NotImplementedError
 
     @hookspec

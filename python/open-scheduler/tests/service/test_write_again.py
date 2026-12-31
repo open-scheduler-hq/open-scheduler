@@ -1,0 +1,112 @@
+"""A write that PostgreSQL ended because of another one runs again, whole (`Context.write_again`): nothing of the try
+that failed is kept, and nobody was told of it. The errors here are made up, so both databases run these."""
+
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import delete, select
+from sqlalchemy.exc import DBAPIError, OperationalError
+
+from open_scheduler.files import LocalFiles, file_key
+from open_scheduler.hooks import User
+from open_scheduler.plugins import PurgeContext, hookimpl
+from open_scheduler.schemas import WorkspaceIn
+from open_scheduler.service import Scheduler, jobs
+from open_scheduler.service.context import DEADLOCK, FOREIGN_KEY, Context
+from open_scheduler.service.files import DELETE
+from open_scheduler.service.jobs import SYSTEM_USER, own_context
+from open_scheduler.storage import Database, OSSession
+from open_scheduler.storage.models import Job, Workspace
+
+
+class _Refused(Exception):
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__(sqlstate)
+        self.sqlstate = sqlstate
+
+
+def refused(sqlstate: str) -> DBAPIError:
+    return OperationalError("DELETE", {}, _Refused(sqlstate))
+
+
+@pytest.fixture
+def ctx(scheduler: Scheduler) -> Context:
+    return own_context(scheduler, "acme", SYSTEM_USER)
+
+
+def queued(db: Database) -> list[int]:
+    with db.session("acme") as s:
+        return sorted(payload["n"] for payload in s.scalars(select(Job.payload).where(Job.tenant_id == "acme")))
+
+
+def test_a_deadlocked_write_runs_again_from_its_start(ctx: Context, db: Database) -> None:
+    told: list[None] = []
+    db.add_jobs_listener(lambda: told.append(None))
+    tries: list[int] = []
+
+    def work(s: OSSession) -> str:
+        tries.append(len(tries))
+        jobs.queue(s, DELETE, {"n": len(tries)}, now=ctx.now())
+        s.flush()
+        if len(tries) < 3:
+            assert not told  # of the tries before
+            raise refused(DEADLOCK)
+        return "done"
+
+    assert ctx.write_again(work) == "done"
+    assert (len(tries), queued(db), len(told)) == (3, [3], 1)
+
+
+@pytest.mark.parametrize(("sqlstate", "times"), [(DEADLOCK, 5), (FOREIGN_KEY, 1)])
+def test_it_gives_up_in_the_end_and_at_once_on_any_other_error(ctx: Context, sqlstate: str, times: int) -> None:
+    tries: list[None] = []
+
+    def work(s: OSSession) -> None:
+        tries.append(None)
+        raise refused(sqlstate)
+
+    with pytest.raises(DBAPIError):
+        ctx.write_again(work)
+    assert len(tries) == times
+
+
+def test_inside_a_write_it_leaves_that_write_to_whoever_began_it(ctx: Context) -> None:
+    tries: list[None] = []
+
+    def work(s: OSSession) -> None:
+        tries.append(None)
+        raise refused(DEADLOCK)
+
+    with pytest.raises(DBAPIError), ctx.write():
+        ctx.write_again(work)
+    assert len(tries) == 1
+
+
+def test_a_tenants_deletion_touches_no_file_before_the_try_that_stays(db: Database, tmp_path: Path) -> None:
+    store, id = LocalFiles(tmp_path), uuid.uuid4()
+    key = file_key("acme", id)
+    seen: list[tuple[bool, int]] = []
+
+    class InTheWay:
+        OPEN_SCHEDULER_NAME = "intheway"
+        OPEN_SCHEDULER_REQUIRES = ">=0"
+
+        @hookimpl
+        def purge_tenant(self, context: PurgeContext, tenant_id: str) -> int:
+            there = context.session.scalars(select(Workspace.id)).all()
+            seen.append((store.open(key) == b"a picture", len(there)))
+            context.session.execute(delete(Workspace).where(Workspace.tenant_id == tenant_id))
+            if len(seen) == 1:
+                raise refused(DEADLOCK)
+            return 0
+
+    scheduler = Scheduler(db, load_entry_points=False, plugins=[InTheWay()], files=store)
+    with scheduler.session("acme", User(id="ada")) as session:
+        session.workspaces.create(WorkspaceIn(name="Team"))
+        with session.write() as s:
+            jobs.queue(s, DELETE, {"file_id": str(id)}, now=session.now())
+    store.put(key, b"a picture", "image/png")
+    report = scheduler.delete_tenant("acme")
+    assert seen == [(True, 1), (True, 1)]  # the second try found all the first had deleted
+    assert (report.files, report.files_failed) == (1, 0)

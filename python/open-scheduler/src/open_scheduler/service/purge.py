@@ -99,9 +99,11 @@ def _remove_from_principal_fields(s: OSSession, entry: dict[str, str]) -> int:
 def purge_user(ctx: Context, user_id: str) -> PurgeReport:
     """Purge `user_id` from `ctx`'s tenant as `ctx`'s user: `tenant.admin`, then `role.assign` on each of their
     assignments (the library's own context, without hooks, allows everything). `LastAdmin` when they hold the last
-    admin assignment, or the last that makes anyone an admin."""
+    admin assignment, or the last that makes anyone an admin. A purge that deadlocks with another write of the tenant,
+    such as the tenant's own deletion, runs again (`Context.write_again`)."""
     vacant = users_admin_assignments(ctx, user_id)
-    with ctx.write() as s:
+
+    def purged(s: OSSession) -> PurgeReport:
         ctx.authorize("tenant.admin", None)
         assignments = remove_user_assignments(ctx, s, user_id, vacant)
         notices = _remove_from_notices(ctx.tenant_id, s, user_id)
@@ -109,15 +111,17 @@ def purge_user(ctx: Context, user_id: str) -> PurgeReport:
         substitutes = remove_user_substitutes(s, user_id)
         plugins = ctx.plugins.purge_user(PurgeContext(ctx.tenant_id, s, ctx.now()), user_id)
         s.flush()
-    return PurgeReport(
-        user_id=user_id,
-        role_assignments=assignments,
-        notices=notices,
-        resources=resources,
-        approval_substitutes=substitutes,
-        plugins=plugins,
-        skipped=ctx.plugins.purge_skipped,
-    )
+        return PurgeReport(
+            user_id=user_id,
+            role_assignments=assignments,
+            notices=notices,
+            resources=resources,
+            approval_substitutes=substitutes,
+            plugins=plugins,
+            skipped=ctx.plugins.purge_skipped,
+        )
+
+    return ctx.write_again(purged)
 
 
 def purge_group(ctx: Context, group_id: str) -> int:

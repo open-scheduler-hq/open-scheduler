@@ -102,6 +102,14 @@ def database_busy(error: BaseException) -> bool:
     return isinstance(cause, sqlite3.OperationalError) and isinstance(code, int) and code & 0xFF == sqlite3.SQLITE_BUSY
 
 
+def sqlstate(error: BaseException) -> str | None:
+    """PostgreSQL's code for what went wrong (`40P01`), of an error as SQLAlchemy raises it or the driver itself; None
+    for SQLite's, and for an error that isn't the server's."""
+    cause = error.orig if isinstance(error, DBAPIError) else error
+    code: object = getattr(cause, "sqlstate", None)
+    return code if isinstance(code, str) else None
+
+
 def _busy() -> sqlite3.OperationalError:
     """SQLite's own refusal, for a write that waited its time without getting as far as SQLite."""
     error = sqlite3.OperationalError("database is locked")
