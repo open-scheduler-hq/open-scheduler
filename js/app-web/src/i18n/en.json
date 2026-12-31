@@ -14,6 +14,7 @@
   "app.admin.groups": "Groups",
   "app.admin.members": "Members",
   "app.admin.namesCut": "This organization is very large: some names may show as former members.",
+  "app.admin.typeName": "Type a name",
   "app.admin.nobodyFound": "No one found.",
   "app.admin.moreMatch": "More people match. Type more of the name.",
   "app.admin.refineSearch": "Everyone found so far is already here, but there are more matches. Type more of the name.",

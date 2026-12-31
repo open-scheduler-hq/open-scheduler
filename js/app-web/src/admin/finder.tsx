@@ -44,7 +44,7 @@ export function Finder<T extends { id: string }>(props: {
   said(answer: Answer<T>, offered: readonly T[], open: boolean): string;
   onPick(item: T): void;
 }) {
-  const { translator } = useI18n();
+  const { t, translator } = useI18n();
   const { find } = props;
   const id = useId();
   const [text, setText] = useState('');
@@ -146,6 +146,8 @@ export function Finder<T extends { id: string }>(props: {
           <OutlinedInput
             id={params.id}
             type="search"
+            // Nothing is listed before: an empty field says what it waits for.
+            placeholder={t('app.admin.typeName')}
             fullWidth
             disabled={params.disabled}
             ref={params.slotProps.input.ref}

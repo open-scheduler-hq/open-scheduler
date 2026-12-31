@@ -426,6 +426,13 @@ describe('a person’s account', () => {
     expect(screen.queryByRole('button', { name: 'Link to an account' })).toBeNull();
   });
 
+  it('says to type a name where an account is searched for, as nothing is listed before', async () => {
+    renderApp('/o/a/people/p-ana', world(ANA, MANAGER));
+    fireEvent.click(await screen.findByRole('button', { name: 'Link to an account' }));
+    const search = within(await screen.findByRole('dialog')).getByRole('combobox');
+    expect(search.getAttribute('placeholder')).toBe('Type a name');
+  });
+
   it('warns when the emails differ', async () => {
     renderApp('/o/a/people/p-ana', world({ ...ANA, user_id: 'u-ana', email_differs: true }, MANAGER));
     const said = await screen.findByText('This person’s Email isn’t the email of their account.');
