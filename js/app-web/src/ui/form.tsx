@@ -3,7 +3,7 @@
  * their fields (`aria-invalid`, `aria-describedby`) and the rest to a summary; the focus moves to the first invalid
  * field, else to the summary. A field is a control of that name, or an element marked `data-field` with it (a group
  * of controls); a text about `roles.0.role_id` goes to the longest leading part of its path the form shows (`roles`),
- * and one about nothing it shows to the summary, never lost.
+ * and one about nothing it shows to the summary, never lost. A field's text goes once the field holds something else.
  */
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -39,6 +39,8 @@ interface FormState {
   edited(): void;
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 const FormContext = createContext<FormState>({
   errors: {},
   busy: false,
@@ -61,12 +63,31 @@ function fieldsShown(form: HTMLFormElement | null): ReadonlySet<string> {
   return names;
 }
 
+/** What the field `name` of `form` holds: its controls' values, those of a group marked `data-field` with it too. */
+function held(form: HTMLFormElement, name: string): string {
+  const mine = [...form.elements].filter(
+    (control) =>
+      control.getAttribute('name') === name ||
+      control.id === name ||
+      control.closest(`[data-field="${CSS.escape(name)}"]`) !== null,
+  );
+  return JSON.stringify(
+    mine.map((control) =>
+      control instanceof HTMLInputElement && (control.type === 'checkbox' || control.type === 'radio')
+        ? control.checked
+        : (control as HTMLInputElement).value,
+    ),
+  );
+}
+
 /** What refused the form, where its texts go: the one field `codeFields` names for it, else those shown then. */
 interface Refused {
   problem: Problem;
   about: string | undefined;
   field: string | null;
   shown: ReadonlySet<string>;
+  /** What each of them held when it was sent. */
+  sent: ReadonlyMap<string, string>;
 }
 
 function wordsOf(
@@ -165,7 +186,9 @@ export function Form(props: {
 
   const words =
     refused && refused.about === props.about ? wordsOf(refused, props.notes?.[refused.problem.code], translator) : null;
-  const errors = words?.fields ?? {};
+  /** The fields that hold something else since the refusal: what was said of them is no longer about them. */
+  const [changed, setChanged] = useState<ReadonlySet<string>>(NONE);
+  const errors = Object.fromEntries(Object.entries(words?.fields ?? {}).filter(([name]) => !changed.has(name)));
   const summary = words?.summary ?? null;
 
   // Each field's own question before the form is sent (a day that is half typed).
@@ -180,7 +203,20 @@ export function Form(props: {
   // Its page may ask before a link drops what was entered. A form whose edits somebody listens to is theirs to ask for.
   const page = useUnsaved();
   const unsaved = props.onEdit ? null : page;
-  const { edited, listeners } = useEdits(form, props.onEdit ?? (unsaved ? () => unsaved.holds(form, true) : undefined));
+  const told = props.onEdit ?? (unsaved ? () => unsaved.holds(form, true) : undefined);
+  const latest = useRef(refused);
+  latest.current = refused;
+  const { edited, listeners } = useEdits(form, () => {
+    told?.();
+    if (!latest.current) return;
+    // Once the form is drawn again: a list's or a day's value is in a control that follows it.
+    setTimeout(() => {
+      const [root, sent] = [form.current, latest.current?.sent];
+      if (!root || !sent) return;
+      const others = [...sent].filter(([name, value]) => held(root, name) !== value).map(([name]) => name);
+      setChanged((before) => (others.every((name) => before.has(name)) ? before : new Set([...before, ...others])));
+    }, 0);
+  });
   useEffect(() => () => unsaved?.holds(form, false), [unsaved]);
 
   // `round` counts the refusals: each moves the focus.
@@ -211,6 +247,7 @@ export function Form(props: {
       return;
     }
     const data = new FormData(event.currentTarget);
+    const sent = new Map([...fieldsShown(event.currentTarget)].map((name) => [name, held(event.currentTarget, name)]));
     const submitter = (event.nativeEvent as SubmitEvent).submitter ?? null;
     setBusy(true);
     setRefused(null);
@@ -223,7 +260,8 @@ export function Form(props: {
       const named = found.problem.errors?.length ? undefined : props.codeFields?.[found.problem.code];
       const shown = fieldsShown(form.current);
       const field = (typeof named === 'string' ? [named] : (named ?? [])).find((name) => shown.has(name));
-      setRefused({ problem: found.problem, about: props.about, field: field ?? null, shown });
+      setRefused({ problem: found.problem, about: props.about, field: field ?? null, shown, sent });
+      setChanged(NONE);
       props.onProblem?.(found.problem);
       setRound((value) => value + 1);
     } finally {
