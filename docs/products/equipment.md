@@ -77,8 +77,8 @@ to accounts. It doesn't need anyone in People.
   no account: give them a [booking link](#booking-links).
 - **Responsible** on an item, and the person a desk booking is "For", are picked from the organization's accounts.
 
-People in People and accounts are linked by a verified email, or by joining with the invitation made for that person; see [the Leave guide](leave.md#people) for People itself
-and how linking works.
+People in People and accounts are linked by a verified email, or by joining with the invitation made for that person;
+see [the Leave guide](leave.md#people) for People itself and how linking works.
 
 ## Roles
 
