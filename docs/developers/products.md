@@ -191,7 +191,20 @@ A person becomes an account when their Email is a member's verified email. The p
 of that tenant whose email is verified, else None. `get_user` must know the answer, or it's ignored. Hooks are asked
 outside any read or write; `session.verified_member_by_email()` and `session.known_user()` raise inside one. A host
 tells the plugin about accounts with `request_link(session, user_id, email)` (an account joined or verified its email)
-in its own write. Unlinking needs nothing from the host: when an account leaves, the library's `purge_user` runs the
+in its own write.
+
+There is one exception to "verified": `request_link(session, user_id, email, person_id)` links the account to that
+person and no other, without asking for a verified email. Call it only when the member accepted an invitation made for
+this person, by a code nobody else was given; the plugin trusts you with that. It still links only a member `get_user`
+knows, and a person who has this Email, no account and hasn't left. The app does so for an invitation from People whose
+link an admin passed on.
+
+The optional `MemberEmailCheck` hook, `member_has_email(tenant_id, user_id, email) -> bool`, says whether that is the
+member's email, verified or not. It links nothing: a person's page tells people managers with it that the emails differ
+(`email_differs`) or are the same and not verified (`email_unverified`). Without it, `email_differs` is also true for an
+email that is only not verified.
+
+Unlinking needs nothing from the host: when an account leaves, the library's `purge_user` runs the
 plugin's, which queues the unlink, and the unlink leaves an account that is a member again by then. A match that
 would make an account two resources isn't applied: people managers see it on the person (`link_conflict_user_id`).
 A linked person whose Email isn't their account's verified email any more (it changed on either side) stays linked;
