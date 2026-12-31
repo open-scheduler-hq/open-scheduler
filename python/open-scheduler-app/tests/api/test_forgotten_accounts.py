@@ -364,7 +364,9 @@ def test_who_is_removed_while_they_become_an_owner_is_one(
     monkeypatch.setattr(state.scheduler, "bootstrap_owner", meanwhile)
     if how == "an invitation":
         with writing(world.database) as s:  # from before they joined: a member can't be invited
-            s.delete(s.get_one(MembershipRow, (place.acme, place.bob.id)))
+            membership = s.get(MembershipRow, (place.acme, place.bob.id))
+            assert membership is not None
+            s.delete(membership)
             s.flush()
             _, code = invitations.create(
                 s,
