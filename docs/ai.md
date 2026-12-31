@@ -127,7 +127,7 @@ nothing is saved until the person saves it. Resource planning has no such field.
   deadline, counted under `booking` (20 per person in 10 minutes by default) and in the organization's daily ceiling.
 - **A busy database:** while a large import holds a SQLite database, the draft still comes back. Its `check` then has
   one error, `database.busy`, and the form checks the booking again. On PostgreSQL it can be `database.conflict`:
-  somebody else was changing the same data at that moment.
+  someone else was changing the same data at that moment.
 - **Smoke:** `just ai-smoke booking` runs ten texts against the three template packs with the provider in the
   environment, and prints each draft or question and its check for a person to judge.
 

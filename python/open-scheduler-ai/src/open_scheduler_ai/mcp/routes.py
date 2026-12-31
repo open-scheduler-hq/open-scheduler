@@ -33,7 +33,7 @@ MAX_BODY: Final = 1024 * 1024
 PER_MINUTE: Final = 60
 A_MOMENT: Final = 0.25  # seconds a call waits to be counted: an ordinary write takes some milliseconds
 _BUSY: Final = "The server is busy with a large import or change, so nothing was saved; try again in a minute."
-_CONFLICT: Final = "Somebody else was changing the same data at that moment, so nothing was saved; try again."
+_CONFLICT: Final = "Someone else was changing the same data at that moment, so nothing was saved. Try again."
 _JSON_RPC = {"schema": {"type": "object", "additionalProperties": True}}
 _OPENAPI: dict[str, Any] = {
     RAW_BODY: True,

@@ -175,7 +175,7 @@ async def _database_error(request: Request, error: Exception) -> JSONResponse:
     if write_conflict(error):
         said = "a %s request was ended for another write of the same data (SQLSTATE %s)"
         _log.warning(said, request.method, sqlstate(error))
-        detail = "somebody else was changing the same data at that moment: nothing was saved, try again"
+        detail = "someone else was changing the same data at that moment: nothing was saved, try again"
         headers = {"Retry-After": str(CONFLICT_RETRY_SECONDS)}
         return problem_response(503, "database.conflict", detail, headers=headers)
     if not database_busy(error):
