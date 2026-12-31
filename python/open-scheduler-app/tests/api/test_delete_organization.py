@@ -154,6 +154,18 @@ def test_housekeeping_finishes_a_delete_that_stopped_and_forgets_it_a_day_after(
     assert two.pending() == []
 
 
+def test_what_a_write_adds_once_the_tenant_is_deleted_goes_with_the_next_housekeeping(two: Two) -> None:
+    """A job or an import that was running commits when it's done: the deletion can't see rows that aren't there yet."""
+    assert two.delete(two.ivan, two.acme, "Acme").status_code == 204
+    assert two.pending()[0]["done_at"] is not None
+    with two.world.state.scheduler.session(str(two.acme), User(id=str(two.alice.id))) as ss, ss.write() as s:
+        s.add(Workspace(name="Late", time_zone="UTC"))
+    assert two.library_rows(two.acme) == 1
+    two.world.clock.advance(timedelta(hours=2))
+    assert housekeeping(two.world.state)
+    assert two.library_rows(two.acme) == 0
+
+
 def test_housekeeping_drops_an_entry_it_cant_read(two: Two) -> None:
     two.world.settings(PENDING_DELETES, [{"tenant_id": str(two.acme), "done_at": "not a time"}, "junk"])
     assert housekeeping(two.world.state)

@@ -4512,10 +4512,12 @@ types its name to confirm). It answers a `TenantDeleteReport`: per table how man
 whose rows stay. A plugin that raises rolls the whole delete back. On PostgreSQL, a write of the tenant at the same
 moment can get in its way: the delete is then rolled back and runs again by itself, so a plugin's `purge_tenant` changes
 nothing but the database, and so does its `purge_user`. Running it again finds nothing; a job of the tenant that was
-running meanwhile finishes without writing anything back. `Scheduler.owner_ids(tenant_id)` gives the users given the
-tenant's preset `owner` role tenant-wide, directly. A plugin's `purge_tenant` gets the same `PurgeContext` as
-`purge_user`, and filters on `tenant_id` in each of its statements itself: the tenant filter covers ORM reads of tenant
-models, not `delete(...)` statements nor `SystemTable` models.
+running meanwhile finishes without writing its outcome back. What another write that ends after the delete adds stays,
+such as an event: end the tenant's sessions first, and run it again later (the app does so every hour for a day).
+`Scheduler.owner_ids(tenant_id)` gives the users given the tenant's preset `owner` role tenant-wide, directly. A
+plugin's `purge_tenant` gets the same `PurgeContext` as `purge_user`, and filters on `tenant_id` in each of its
+statements itself: the tenant filter covers ORM reads of tenant models, not `delete(...)` statements nor `SystemTable`
+models.
 
 **Who is given a permission.** `Scheduler.principals(tenant_id, permission, workspace_id=None)` answers the
 principals (`users`, `groups`, and whether `everyone`) of the assignments of roles holding `permission`: tenant-wide

@@ -14,7 +14,7 @@ from ..storage.base import Base
 from ..storage.models import File, Job
 from ..storage.tenant import OSSession
 from . import jobs
-from .context import Context
+from .context import DEADLOCK, FOREIGN_KEY, Context
 from .files import DELETE, _delete_bytes  # pyright: ignore[reportPrivateUsage]
 
 if TYPE_CHECKING:
@@ -44,8 +44,9 @@ def delete_tenant(scheduler: "Scheduler", tenant_id: str) -> TenantDeleteReport:
     others first, each in one statement, so rows that point at rows of the same table go together. Every statement
     names the tenant itself: the tenant filter doesn't cover Core statements nor system tables.
 
-    On PostgreSQL other writes of the tenant may run meanwhile. It can wait for one that waits for it (a deadlock):
-    the whole write then runs again."""
+    On PostgreSQL other writes of the tenant may run meanwhile. It can wait for one that waits for it (a deadlock), and
+    one that ends after its table was passed leaves rows that point at those it deletes next. The whole write then runs
+    again, and finds what the other one left."""
     ctx = Context(scheduler.db, tenant_id, User(id=SYSTEM_USER_ID), None, scheduler.plugins, scheduler.clock)
 
     def gone(s: OSSession) -> tuple[set[uuid.UUID], dict[str, int], dict[str, int]]:
@@ -61,7 +62,7 @@ def delete_tenant(scheduler: "Scheduler", tenant_id: str) -> TenantDeleteReport:
             rows[table.name] = done.rowcount
         return file_ids, plugins, rows
 
-    file_ids, plugins, rows = ctx.write_again(gone)
+    file_ids, plugins, rows = ctx.write_again(gone, on=(DEADLOCK, FOREIGN_KEY))
     deleted, failed = 0, list[uuid.UUID]()
     store = scheduler.files
     for file_id in sorted(file_ids) if store is not None else ():

@@ -83,7 +83,10 @@ def test_inside_a_write_it_leaves_that_write_to_whoever_began_it(ctx: Context) -
     assert len(tries) == 1
 
 
-def test_a_tenants_deletion_touches_no_file_before_the_try_that_stays(db: Database, tmp_path: Path) -> None:
+@pytest.mark.parametrize("sqlstate", [DEADLOCK, FOREIGN_KEY])
+def test_a_tenants_deletion_touches_no_file_before_the_try_that_stays(
+    db: Database, tmp_path: Path, sqlstate: str
+) -> None:
     store, id = LocalFiles(tmp_path), uuid.uuid4()
     key = file_key("acme", id)
     seen: list[tuple[bool, int]] = []
@@ -98,7 +101,7 @@ def test_a_tenants_deletion_touches_no_file_before_the_try_that_stays(db: Databa
             seen.append((store.open(key) == b"a picture", len(there)))
             context.session.execute(delete(Workspace).where(Workspace.tenant_id == tenant_id))
             if len(seen) == 1:
-                raise refused(DEADLOCK)
+                raise refused(sqlstate)
             return 0
 
     scheduler = Scheduler(db, load_entry_points=False, plugins=[InTheWay()], files=store)

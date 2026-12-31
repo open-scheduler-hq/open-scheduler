@@ -11,8 +11,11 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
+from open_scheduler.data_out.csv_import import import_resources
 from open_scheduler.hooks import User
 from open_scheduler.plugins import PurgeContext
+from open_scheduler.schemas import BookingIn, CarryOverRunIn
+from open_scheduler.service import carry_over
 from open_scheduler.service.tenant_delete import library_tables
 from open_scheduler.storage import Database
 from open_scheduler_products.equipment import categories
@@ -121,4 +124,57 @@ def test_an_organization_deleted_while_a_category_is(shop: Shop, monkeypatch: py
                     delete_category(session, row)
 
     assert _one_after_the_other(shop, category, lambda: _delete(shop)) == [None, None]
+    assert _left(shop) == {}
+
+
+@pytest.mark.parametrize("what", ["a booking", "an import"])
+def test_an_organization_deleted_while_new_rows_come(shop: Shop, what: str) -> None:
+    """The new rows aren't there yet when the deletion passes their tables, and then point at what it deletes next."""
+    item = uuid.UUID(shop.item("Laptop 1", "loan"))
+    body = BookingIn.model_validate(
+        {
+            "booking_type_id": shop.booking_types["loan"],
+            "resources": [{"resource_id": item}],
+            "start": "2027-05-03T08:00:00Z",
+            "end": "2027-05-03T10:00:00Z",
+        }
+    )
+
+    def writing(stay: Stay) -> None:
+        with shop.place.scheduler.session("acme", User(id="ada")) as session, session.write() as s:
+            if what == "a booking":
+                session.bookings.create(body)
+            else:
+                rows = "external_id,name\nl-2,Laptop 2\nl-3,Laptop 3\n"
+                kind = uuid.UUID(shop.types["loan"])
+                import_resources(session, csv=rows, resource_type_id=kind, match="external_id")
+            s.flush()
+            stay(s)
+
+    assert _one_after_the_other(shop, writing, lambda: _delete(shop)) == [None, None]
+    assert _left(shop) == {}
+
+
+def test_an_organization_deleted_while_a_quotas_leftover_is_carried_over(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The carry-over holds the quota while it adds the grants, which the deletion has passed by then."""
+    limit = {"workspace_id": shop.workspace, "name": "Hours", "unit": "hours", "per": "user", "period": "year"}
+    counted = {"allowance": 10, "booking_type_ids": [shop.booking_types["loan"]], "carry_over": {}}
+    quota = shop.call("POST", "/quotas", {**limit, **counted}, status=201)["id"]
+    shop.book("loan", shop.item("Laptop 1", "loan"), "2027-05-03T08:00:00Z", "2027-05-03T10:00:00Z")
+
+    def carrying(stay: Stay) -> int | None:
+        real = carry_over._carry_batch  # pyright: ignore[reportPrivateUsage]
+
+        def gated(ctx: Any, s: Any, *given: Any, **more: Any) -> Any:
+            counts = real(ctx, s, *given, **more)
+            stay(s)
+            return counts
+
+        monkeypatch.setattr(carry_over, "_carry_batch", gated)
+        with shop.place.scheduler.session("acme", User(id="ada")) as session:
+            return session.quotas.carry_over(uuid.UUID(quota), CarryOverRunIn()).created
+
+    assert _one_after_the_other(shop, carrying, lambda: _delete(shop)) == [1, None]
     assert _left(shop) == {}
