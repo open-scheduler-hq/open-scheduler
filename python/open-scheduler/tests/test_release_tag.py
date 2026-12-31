@@ -130,10 +130,10 @@ def test_npm_and_python_spellings_of_one_version_match(copy: Path) -> None:
 def test_same_version_passes_today_and_fails_when_one_package_differs(copy: Path) -> None:
     assert run("--same-version").returncode == 0
     assert run("--root", str(copy), "--same-version").returncode == 0
-    set_version(copy / "js/elements/package.json", "0.2.0")
+    set_version(copy / "js/elements/package.json", "9.9.9")
     done = run("--root", str(copy), "--same-version")
     assert done.returncode == 1
-    assert "@open-scheduler/elements" in done.stderr and "0.2.0" in done.stderr, done.stderr
+    assert "@open-scheduler/elements" in done.stderr and "9.9.9" in done.stderr, done.stderr
 
 
 def test_private_packages_and_the_workspace_roots_dont_count(copy: Path) -> None:
@@ -157,11 +157,11 @@ def test_the_chart_moves_with_the_packages(copy: Path, field: str) -> None:
     are the packages' version, so a release can't publish a chart naming another image."""
     chart = (copy / CHART).read_text()
     assert f"\nversion: {current_npm()}\n" in chart and f'\nappVersion: "{current()}"\n' in chart
-    set_chart(copy / CHART, **{field: "0.2.0"})
+    set_chart(copy / CHART, **{field: "9.9.9"})
     done = run("--root", str(copy), "--same-version")
     assert done.returncode == 1
     name = "the chart's version" if field == "version" else "the chart's appVersion"
-    assert name in done.stderr and "0.2.0" in done.stderr, done.stderr
+    assert name in done.stderr and "9.9.9" in done.stderr, done.stderr
 
 
 def set_chart(path: Path, *, version: str | None = None, app_version: str | None = None) -> None:
