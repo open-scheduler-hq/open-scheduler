@@ -394,16 +394,17 @@ fight the user's is held until the user is done. These are the events that tell 
 - **Resizes:** `eventResizeStart` (with `eventRecord`) and `eventResizeEnd` (with `changed`). Its `cleanup` is
   "always called on drop or abort", so every resize that started ends in `eventResizeEnd`, after an async finalize.
 - **A new width in the middle of one** (8.0.3 sources): on every move Bryntum reads the date under the pointer off the
-  axis as it is at that moment, and a drag's length is that date less the one under the pointer when it began. When the
-  axis got another scale meanwhile (our year fits its days to the width), or another place on the page, the bar
-  jumps, by months in a year. Nothing in Bryntum guards against it. We end the gesture (`src/gesture.ts`):
-  `features.eventDrag.drag` is a `DragHelper`, and `features.eventResize.dragging` and `features.eventDragCreate.dragging`
-  are a `DragContext` while one is on; both have a documented `abort()`, which does what Escape does. How far a drag is
-  (`drag.context.started`, `.finalizing`, `.aborted`) isn't in the typings; Bryntum's own abort on a lost focus reads
-  the same. An aborted drag slides back to the **pixels** it came from, so `refresh()` right after puts it on its days.
-  We look when the axis gets a new width (a `ResizeObserver` runs after Bryntum took the width over, measured for a
-  narrower window and a narrower element), and on every `pointermove` before Bryntum does, since a timeline the page
-  moves keeps its width. A drop without another move is right as it is: Bryntum takes the days its last move showed.
+  axis as it is at that moment, and a drag's length is that date less the one under the pointer when it began. When
+  the axis got another scale meanwhile, or another place on the page, the bar jumps, by months in a year. So the days
+  of a week and a year, which share the width, get a new one only once the bar is let go. Nothing in Bryntum guards
+  against it. We end the gesture (`src/gesture.ts`): `features.eventDrag.drag` is a `DragHelper`, and
+  `features.eventResize.dragging` and `features.eventDragCreate.dragging` are a `DragContext` while one is on; both
+  have a documented `abort()`, which does what Escape does. How far a drag is (`drag.context.started`, `.finalizing`,
+  `.aborted`) isn't in the typings; Bryntum's own abort on a lost focus reads the same. An aborted drag slides back to
+  the **pixels** it came from, so `refresh()` right after puts it on its days. We look when the axis gets a new width
+  (a `ResizeObserver` runs after Bryntum took the width over, measured for a narrower window and a narrower element),
+  and on every `pointermove` before Bryntum does, since a timeline the page moves keeps its width. A drop without
+  another move is right as it is: Bryntum takes the days its last move showed.
 - **The editor:** its popup fires `hide` however it closes: save, delete, cancel, `editor.close()`, Escape or a click
   outside (EventEdit itself listens to it, `onEditorHide`). `afterEventEdit` fires only for the save, delete and cancel
   buttons, so we listen to `hide`.

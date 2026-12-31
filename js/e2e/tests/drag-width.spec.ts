@@ -45,12 +45,12 @@ test.afterEach(async ({ page }) => {
   made = undefined;
 });
 
-/** Scrolls to the end: a year narrower than its days (3 px each) starts in January, with no bar of ours on screen. */
-async function scrollToEnd(page: Page): Promise<void> {
+/** Scrolls on by 100 days: a year wider than its element (3 px a day) opens in January, with no bar of ours in it. */
+async function scrollOn(page: Page): Promise<void> {
   await expect(axis(page)).toBeVisible();
   await page.waitForTimeout(600); // the view stands still
   await axis(page).evaluate((node) => {
-    node.scrollLeft = node.scrollWidth;
+    node.scrollLeft += 300;
   });
 }
 
@@ -167,30 +167,31 @@ test.describe('in a month, the view waits for the user to let go', () => {
   });
 });
 
-test.describe('where a new width moves the days under the pointer, the bar goes back', () => {
-  /** Nothing was sent, and the bar is where a fresh page puts it. */
-  async function wentBack(page: Page, target: Locator, show = async (_page: Page) => {}): Promise<void> {
-    await page.mouse.up();
-    await page.waitForTimeout(600);
-    expect(writes).toEqual([]);
-    const { x, width } = await box(target);
-    await page.reload();
-    await show(page);
-    await expect(target).toBeVisible();
-    await page.waitForTimeout(600);
-    const fresh = await box(target);
-    expect(Math.abs(fresh.x - x), `${x} for ${fresh.x}`).toBeLessThan(1);
-    expect(Math.abs(fresh.width - width), `${width} for ${fresh.width}`).toBeLessThan(1);
+test.describe('in a year, whose days share the width, they keep theirs until the user lets go', () => {
+  /** The year fits its element again, from its first day on. */
+  async function fits(page: Page): Promise<void> {
+    await expect
+      .poll(async () => {
+        const [from, to] = (await onScreen(page)).map((at) => Date.parse(`${at.replace(' ', 'T')}Z`) / 86_400_000);
+        const opens = Math.abs((from ?? 0) - Date.parse('2026-01-01') / 86_400_000);
+        return [Math.round(opens), Math.round((to ?? 0) - (from ?? 0))];
+      })
+      .toEqual([0, 365]);
   }
 
-  for (const to of [1800, 1390, 1399]) {
-    test(`a bar dragged in a year, whose days get another width at ${to} px`, async ({ page }) => {
+  for (const to of [1400, 1800, 1390, 1399]) {
+    test(`a dragged bar lands on the day under the pointer, at ${to} px`, async ({ page }) => {
       const target = await openWith(page, 'year', WEEKS);
       const at = await stillCenter(page, target);
       await hold(page, at, { x: at.x - 30, y: at.y });
-      await setWidth(page, to);
+      if (to !== 1400) await setWidth(page, to);
       await page.mouse.move(at.x - 60, at.y, { steps: 4 });
-      await wentBack(page, target);
+      const moved = await drop(page);
+      expect([moved.start, moved.end].map(Date.parse)).toEqual(
+        ['2026-10-13T22:00:00Z', '2026-11-03T23:00:00Z'].map(Date.parse), // midnights in Berlin
+      );
+      await page.waitForTimeout(600);
+      await fits(page);
     });
   }
 
@@ -199,50 +200,96 @@ test.describe('where a new width moves the days under the pointer, the bar goes 
     const from = await stillCenter(page, target);
     await hold(page, from, { x: from.x - 30, y: from.y });
     await setWidth(page, 1800);
-    await page.mouse.up();
-    expect(writes).toEqual([]);
+    expect((await drop(page)).start.slice(0, 10)).toBe('2026-10-22');
+    await page.waitForTimeout(600);
+    await fits(page);
     const at = await stillCenter(page, target);
-    const week = ((await box(axis(page))).width / 365) * 7;
-    await hold(page, at, { x: at.x + week, y: at.y });
-    const moved = await drop(page);
-    expect(moved.start.slice(0, 10)).toBe('2026-11-08'); // midnight on the 9th in Berlin
+    const day = (await box(axis(page))).width / 365;
+    await hold(page, at, { x: at.x + 7.3 * day, y: at.y });
+    expect((await drop(page)).start.slice(0, 10)).toBe('2026-10-29');
   });
 
-  test('a bar resized in a year', async ({ page }) => {
+  test('a resized bar ends on the day under the pointer', async ({ page }) => {
     await page.setViewportSize({ width: 1800, height: HEIGHT });
     const target = await openWith(page, 'year', WEEKS);
     const at = await endOf(page, target);
     await hold(page, at, { x: at.x - 20, y: at.y });
-    await setWidth(page, 1700); // narrower days: the pointer is over a later one
+    await setWidth(page, 1700);
     await page.mouse.move(at.x - 24, at.y, { steps: 4 });
-    await wentBack(page, target);
+    const resized = await drop(page);
+    expect(Date.parse(resized.start)).toBe(Date.parse(WEEKS.start));
+    expect(resized.end.slice(0, 10)).toBe('2026-11-16');
   });
 
-  test('a booking being drawn in a year: no form opens', async ({ page }) => {
+  test('a booking being drawn covers the days under the pointer', async ({ page }) => {
     const target = await openWith(page, 'year', WEEKS);
     const { x } = await box(target);
     const { y } = await stillCenter(page, target);
-    const drawn = page.locator('os-timeline .b-sch-event-wrap[data-event-id^="_generated"]');
-    await hold(page, { x: x - 200, y }, { x: x - 150, y });
-    await expect(drawn).toHaveCount(1);
+    await hold(page, { x: x - 198.5, y }, { x: x - 150, y }); // about noon: a day is 3 px wide
     await setWidth(page, 1800);
     await page.mouse.move(x - 100, y, { steps: 4 });
     await page.mouse.up();
-    await page.waitForTimeout(600);
-    await expect(sheetForm(page)).toHaveCount(0);
-    await expect(drawn).toHaveCount(0);
-    await wentBack(page, target);
+    const form = sheetForm(page);
+    await expect(form.locator('h2')).toHaveText('New booking');
+    await expect(form.locator('.osf-time[data-edge="start"] .osf-date input')).toHaveValue(/8\/28\/2026/);
+    await expect(form.locator('.osf-time[data-edge="end"] .osf-date input')).toHaveValue(/9\/30\/2026/);
   });
 
-  test('a bar dragged at the end of a year that scrolls, which a wider page scrolls back', async ({ page }) => {
-    await page.setViewportSize({ width: 1000, height: HEIGHT });
-    const target = await openWith(page, 'year', WEEKS, scrollToEnd);
+  for (const to of [1185, 1000, 1300]) {
+    test(`a year wider than its element, scrolled on, leaves a drag alone, at ${to} px`, async ({ page }) => {
+      await page.setViewportSize({ width: 1200, height: HEIGHT });
+      const target = await openWith(page, 'year', WEEKS, scrollOn);
+      const at = await stillCenter(page, target);
+      const [first] = await onScreen(page);
+      await hold(page, at, { x: at.x + 10, y: at.y });
+      await setWidth(page, to);
+      expect((await onScreen(page))[0]).toBe(first);
+      await page.mouse.move(at.x + 21, at.y, { steps: 4 }); // a week, of 3 px a day
+      const moved = await drop(page);
+      expect(moved.start.slice(0, 10)).toBe('2026-11-08'); // midnight on the 9th in Berlin
+    });
+  }
+
+  test('while a bar booked by the minute is held, too, and after', async ({ page }) => {
+    await bookedByTheMinute(page);
+    const target = await openWith(page, 'year', WEEKS);
+    const drawn = () => axis(page).evaluate((node) => node.scrollWidth);
+    const before = await drawn();
     const at = await stillCenter(page, target);
+    await axis(page).evaluate((node) => {
+      const widths: number[] = [];
+      Object.assign(window, { widths });
+      const look = () => {
+        widths.push(node.scrollWidth);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    const widest = () => page.evaluate(() => Math.max(...(window as unknown as { widths: number[] }).widths));
     await hold(page, at, { x: at.x + 10, y: at.y });
-    await setWidth(page, 1200); // the days are as wide as before
-    await page.mouse.move(at.x + 20, at.y, { steps: 4 });
-    await wentBack(page, target, scrollToEnd);
+    await setWidth(page, 1500);
+    expect(await drawn()).toBe(before);
+    await drop(page);
+    await page.waitForTimeout(600);
+    await fits(page);
+    expect(await widest()).toBeLessThan(before * 1.2); // nor for a moment
   });
+});
+
+test.describe('where a new width moves the days under the pointer, the bar goes back', () => {
+  /** Nothing was sent, and the bar is where a fresh page puts it. */
+  async function wentBack(page: Page, target: Locator): Promise<void> {
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    expect(writes).toEqual([]);
+    const { x, width } = await box(target);
+    await page.reload();
+    await expect(target).toBeVisible();
+    await page.waitForTimeout(600);
+    const fresh = await box(target);
+    expect(Math.abs(fresh.x - x), `${x} for ${fresh.x}`).toBeLessThan(1);
+    expect(Math.abs(fresh.width - width), `${width} for ${fresh.width}`).toBeLessThan(1);
+  }
 
   test('a bar dragged in a year as only the timeline gets narrower', async ({ page }) => {
     await page.setViewportSize({ width: 1800, height: HEIGHT });
@@ -309,47 +356,6 @@ test('a bar already dropped stays, though the width changes before the server an
   const fresh = await box(target);
   expect(Math.abs(fresh.x - x), `${x} for ${fresh.x}`).toBeLessThan(1);
   expect(Math.abs(fresh.width - width), `${width} for ${fresh.width}`).toBeLessThan(1);
-});
-
-test('a year too narrow for its days scrolls, and a new width leaves a drag in it alone', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: HEIGHT });
-  const target = await openWith(page, 'year', WEEKS, scrollToEnd);
-  const at = await stillCenter(page, target);
-  await hold(page, at, { x: at.x + 10, y: at.y });
-  await setWidth(page, 1185); // as when a scrollbar takes its place beside the rows
-  await page.mouse.move(at.x + 21, at.y, { steps: 4 }); // a week, of 3 px a day
-  const moved = await drop(page);
-  expect(moved.start.slice(0, 10)).toBe('2026-11-08'); // midnight on the 9th in Berlin
-});
-
-test('a year keeps its days’ width while a bar booked by the minute is held, and after', async ({ page }) => {
-  await bookedByTheMinute(page);
-  const target = await openWith(page, 'year', WEEKS);
-  const drawn = () => axis(page).evaluate((node) => [node.scrollWidth, node.clientWidth]);
-  const [before] = await drawn();
-  const at = await stillCenter(page, target);
-  await axis(page).evaluate((node) => {
-    const widths: number[] = [];
-    Object.assign(window, { widths });
-    const look = () => {
-      widths.push(node.scrollWidth);
-      requestAnimationFrame(look);
-    };
-    look();
-  });
-  const widest = () => page.evaluate(() => Math.max(...(window as unknown as { widths: number[] }).widths));
-  await hold(page, at, { x: at.x + 10, y: at.y });
-  await page.setViewportSize({ width: 1400, height: HEIGHT + 100 });
-  await page.waitForTimeout(600);
-  expect((await drawn())[0]).toBe(before);
-  await setWidth(page, 1500);
-  const [wide, shown] = await drawn();
-  expect(wide).toBe(shown); // the year fits, as it does without a bar held
-  await page.mouse.up();
-  await page.waitForTimeout(600);
-  expect(writes).toEqual([]);
-  expect(await drawn()).toEqual([wide, shown]);
-  expect(await widest()).toBeLessThanOrEqual(wide ?? 0); // nor for a moment
 });
 
 test('a page scrolled sideways leaves a drag alone', async ({ page }) => {

@@ -178,7 +178,7 @@ test('in a narrow year view, the period is the year and the visible range the mo
     .poll(async () => (await lastView(page))?.visibleStart.getTime() ?? 0)
     .toBeGreaterThan(Date.parse('2026-02-01T00:00:00Z'));
   const change = await lastView(page);
-  expect(change?.date).toMatch(/^2026-05-/); // the first day on screen, as in a month
+  expect(change?.date).toBe(await firstDay(page)); // as in a month
   expect([change?.start.toISOString(), change?.end.toISOString()]).toEqual([
     '2025-12-31T23:00:00.000Z',
     '2026-12-31T23:00:00.000Z',
@@ -362,7 +362,7 @@ test('the year view fits its element at any width, and below 3 px a day it shows
   await expect(title(page)).toHaveText('2025');
 });
 
-test('a year scrolls on into the next and back into the one before, by its scrollbar too', async ({ page }) => {
+test('a year scrolls on into the next and back into the one before', async ({ page }) => {
   const reads = requestsTo(page.context(), '/timeline');
   await page.setViewportSize({ width: 1600, height: 800 });
   await open(page, 'locale=en&view=year&date=2026-12-16');
@@ -401,6 +401,53 @@ test('a year scrolls on into the next and back into the one before, by its scrol
   await control(page, 'view').selectOption('month');
   await expect(title(page)).toHaveText('November 2025');
 });
+
+test('a year scrolled on stays there in another language or width, and as the page copies what it hears', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await open(page, 'locale=en&view=year&date=2026-01-01');
+  await yearOpensOn(page, '2026-01-01');
+  await listen(page);
+  const axis = page.locator('os-timeline .b-grid-sub-grid-normal');
+  const scroll = (days: number) =>
+    axis.evaluate((node, by) => {
+      node.scrollLeft += (by * node.clientWidth) / 366;
+    }, days);
+  const say = (date: string | undefined) =>
+    page.locator('os-timeline').evaluate((node, value) => node.setAttribute('date', value ?? ''), date);
+  await scroll(181);
+  await expect.poll(async () => (await lastView(page))?.date ?? '').toMatch(/^2026-0[67]-/);
+  const july = await firstDay(page);
+  await page.locator('#locale').selectOption('de');
+  await yearOpensOn(page, july);
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await yearOpensOn(page, july);
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await yearOpensOn(page, july);
+  // The page copies the day into `date` a little late, once the user is a few days on.
+  await scroll(4);
+  const on = await firstDay(page);
+  expect(on).not.toBe(july);
+  await say(july);
+  await yearOpensOn(page, on);
+  await expect.poll(async () => (await lastView(page))?.date).toBe(on);
+  await say(on);
+  // The browser's Back brings the page a day it heard before, or the one it began with.
+  await say(july);
+  await yearOpensOn(page, july);
+  await say('2026-01-01');
+  await yearOpensOn(page, '2026-01-01');
+  // Any other day asks for the year that holds it.
+  await say('2027-05-04');
+  await yearOpensOn(page, '2027-01-01');
+});
+
+/** The first day on screen, as `os-view-change` names it: one scrolled half out of view doesn't count. */
+async function firstDay(page: Page): Promise<string> {
+  const at = Date.parse(`${(await onScreen(page))[0].replace(' ', 'T')}Z`) + DAY_MS / 2;
+  return new Date(at).toISOString().slice(0, 10);
+}
 
 /** A year whose days share the axis opens on `first`: to half a day, as one is about 4 px wide, and stays there. */
 async function yearOpensOn(page: Page, first: string): Promise<void> {
@@ -614,7 +661,7 @@ test('Today in a year wider than its element shows today, wherever the year was 
   await showsAllOf(page, '2026-12-30');
   // The page hears the first day on screen, as in a month, and the year's end.
   const change = await lastView(page);
-  expect(change?.date).toMatch(/^2026-0[2-9]-/);
+  expect(change?.date).toBe(await firstDay(page));
   expect(change?.end.toISOString()).toBe('2026-12-31T23:00:00.000Z');
   expect(change?.visibleEnd.getTime()).toBeGreaterThan(Date.parse('2026-12-30T12:00:00Z'));
   // Again where it stands already, and from a year before.

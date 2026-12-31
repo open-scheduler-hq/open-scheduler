@@ -43,23 +43,30 @@ for (const host of ['a page', 'a page with thin scrollbars of its own']) {
  * A Mac shows scrollbars or hides them by what is plugged in, and Bryntum measures none in a tab opened in the
  * background. It then tells the schedulers it finds in the page, not one in a shadow root.
  */
-for (const [name, before, after] of [
-  ['shown', 'auto', 'auto'],
-  ['hidden', 'none', 'none'],
-  ['hidden at first, then shown', 'none', 'auto'],
-  ['shown at first, then hidden', 'auto', 'none'],
+for (const [name, before, after, view, host] of [
+  ['shown', 'auto', 'auto', 'month', ''],
+  ['hidden', 'none', 'none', 'month', ''],
+  ['hidden at first, then shown', 'none', 'auto', 'month', ''],
+  ['shown at first, then hidden', 'auto', 'none', 'month', ''],
+  ['hidden, in a page that gives its own a look', 'none', 'none', 'month', 'scrollbar-color: red blue;'],
+  ['hidden, in a year', 'none', 'none', 'year', ''],
 ] as const) {
   test(`with the system’s scrollbars ${name}, the days have one that can be dragged`, async ({ page }) => {
-    await page.addInitScript((first) => {
-      document.addEventListener('DOMContentLoaded', () => {
-        const style = document.createElement('style');
-        style.id = 'system';
-        style.textContent = `.b-scrollbar-measure-element { scrollbar-width: ${first}; }`;
-        document.head.append(style);
-      });
-    }, before);
+    await page.addInitScript(
+      ([first, look]) => {
+        document.addEventListener('DOMContentLoaded', () => {
+          const style = document.createElement('style');
+          style.id = 'system';
+          style.textContent = `.b-scrollbar-measure-element { scrollbar-width: ${first}; }`;
+          const own = document.createElement('style');
+          own.textContent = `html { ${look} }`;
+          document.head.append(style, own);
+        });
+      },
+      [before, host] as const,
+    );
     await page.setViewportSize({ width: 1392, height: 800 }); // with the bar in it
-    await open(page, 'locale=en&view=month&date=2026-12-01');
+    await open(page, `locale=en&view=${view}&date=2026-12-01`);
     await expect(page.locator('os-timeline .b-sch-event').first()).toBeVisible();
     await page.waitForTimeout(500); // drawn, by what was measured first
     await page.evaluate((then) => {
@@ -72,6 +79,12 @@ for (const [name, before, after] of [
     const box = await bar.boundingBox();
     if (!box) throw new Error('no scrollbar');
     expect(box.height).toBeGreaterThanOrEqual(8);
+    // A page's `scrollbar-color` or `scrollbar-width` would turn it back into the system's, which a Mac may hide.
+    const look = await bar.evaluate((node) => {
+      const { scrollbarColor, scrollbarWidth } = getComputedStyle(node);
+      return [scrollbarColor, scrollbarWidth];
+    });
+    expect(look).toEqual(['auto', 'auto']);
     const [first] = await onScreen(page);
     const place = await bar.evaluate((node) => (node.scrollLeft + node.clientWidth / 2) / node.scrollWidth);
     await page.mouse.move(box.x + place * box.width, box.y + box.height / 2);

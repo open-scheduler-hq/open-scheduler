@@ -29,6 +29,11 @@ function addDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
+/** The days of `shown`, whole ones: a day of a year is a few pixels wide, and a scroll lands beside its midnight. */
+export function wholeDays(shown: Range): Range {
+  return { start: midnightNear(shown.start, DAY_MS), end: midnightNear(shown.end, DAY_MS) };
+}
+
 /** How many days the year of `date` has. */
 export function daysOfYear(date: Date): number {
   return new Date(date.getFullYear(), 1, 29).getMonth() === 1 ? 366 : 365;

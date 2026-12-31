@@ -1452,6 +1452,9 @@
     min-height: 13px;
     pointer-events: auto;
     opacity: 1;
+    /* Either one, which a page may set for all of its own, turns the look below off. */
+    scrollbar-color: auto;
+    scrollbar-width: auto;
   }
 
   .b-virtual-scroller::-webkit-scrollbar {
@@ -1460,7 +1463,7 @@
 
   .b-virtual-scroller::-webkit-scrollbar-thumb {
     min-width: 40px;
-    background: color-mix(in srgb, var(--b-text-2, #555) 55%, transparent);
+    background: color-mix(in srgb, currentcolor 45%, transparent);
     background-clip: padding-box;
     border: 3px solid transparent;
     border-radius: 7px;
@@ -1468,6 +1471,6 @@
 
   .b-virtual-scroller::-webkit-scrollbar-thumb:hover,
   .b-virtual-scroller::-webkit-scrollbar-thumb:active {
-    background-color: var(--b-text-2, #555);
+    background-color: color-mix(in srgb, currentcolor 70%, transparent);
   }
 }

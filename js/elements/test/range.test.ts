@@ -16,6 +16,7 @@ import {
   visibleRange,
   weekHeader,
   weekNumber,
+  wholeDays,
   withPeriod,
   yearShows,
 } from '../src/range';
@@ -365,5 +366,12 @@ describe('withPeriod', () => {
 describe('daysOfYear', () => {
   it('knows leap years', () => {
     expect([2026, 2028, 2100, 2000].map((year) => daysOfYear(new Date(year, 5, 1)))).toEqual([365, 366, 365, 366]);
+  });
+});
+
+describe('wholeDays', () => {
+  it('takes the midnight a scroll landed beside', () => {
+    const shown = { start: new Date(2026, 5, 30, 19), end: new Date(2027, 6, 1, 3) };
+    expect(wholeDays(shown)).toEqual({ start: new Date(2026, 6, 1), end: new Date(2027, 6, 1) });
   });
 });

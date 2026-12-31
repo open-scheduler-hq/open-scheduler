@@ -155,6 +155,7 @@ import {
   step,
   visibleRange,
   weekHeader,
+  wholeDays,
   withPeriod,
   yearShows,
 } from './range';
@@ -217,14 +218,13 @@ const BESIDE = 2;
 /** Where the time axis starts on the page, and how wide it and its ticks are. */
 interface AxisPlace {
   left: number;
-  width: number;
   tick: number;
 }
 
 function axisPlace(scheduler: Scheduler): AxisPlace {
   const { element } = scheduler.timeAxisSubGrid;
   const left = element.getBoundingClientRect().left + window.scrollX;
-  return { left, width: element.clientWidth, tick: scheduler.tickSize };
+  return { left, tick: scheduler.tickSize };
 }
 
 /** What we use of Bryntum's time axis column that its typings leave out. */
@@ -477,6 +477,9 @@ export class OsTimeline extends HTMLElement {
   /** `os-view-change`: its debounce, and the view the page last heard of (none before the first load). */
   #viewTimer: ReturnType<typeof setTimeout> | undefined;
   #reportedView: string | undefined;
+  /** The days the year view named as its first there, and the last of them. */
+  readonly #yearDays = new Set<string>();
+  #yearDay: string | undefined;
   /** Whether the user or the page moved the view since the last report: a change, even before the first report. */
   #viewMoved = false;
   /**
@@ -880,9 +883,13 @@ export class OsTimeline extends HTMLElement {
     else this.#stopLive();
     // `view` and `date` move the view, unless they name the view and the day it shows already: a page that copies
     // os-view-change into them keeps the user where they scrolled. Another language keeps the period the user is on
-    // (its weeks may start elsewhere).
+    // (its weeks may start elsewhere). A year moves a day with every few pixels: the day it named last is where it is,
+    // though the user may be further on by now, and one it named before is the way back there.
     const anchor = this.#anchor();
-    const shown = options.view === this.#view && anchor !== undefined && isoDate(anchor) === isoDate(options.date);
+    const day = isoDate(options.date);
+    const named = options.view === 'year' && this.#yearDays.has(day);
+    const here = anchor !== undefined && (isoDate(anchor) === day || (named && day === this.#yearDay));
+    const shown = options.view === this.#view && here;
     const moved = (before === undefined || before.view !== options.view || dayAsked(before, options)) && !shown;
     if (!this.#scheduler) {
       this.#view = options.view;
@@ -899,15 +906,12 @@ export class OsTimeline extends HTMLElement {
       this.#openedOn = options.dateGiven ? undefined : options.date;
     } else if (moved) {
       this.#go(options.view, visibleRange(options.view, options.date, this.#weekStart()), options.date);
-    } else if (before && before.locale !== options.locale && anchor) {
+      if (named) this.#backTo(options.date);
+    } else if (before && before.locale !== options.locale && anchor && this.#view !== 'year') {
       // The middle of the period shown: a week from Sunday becomes the week from Monday that holds most of it.
       const shown = visibleRange(this.#view, anchor, weekStartDay(before.locale));
       const middle = new Date((shown.start.getTime() + shown.end.getTime()) / 2);
-      this.#go(
-        this.#view,
-        visibleRange(this.#view, middle, this.#weekStart()),
-        this.#view === 'year' ? undefined : (this.#unmoved()?.around ?? anchor),
-      );
+      this.#go(this.#view, visibleRange(this.#view, middle, this.#weekStart()), this.#unmoved()?.around ?? anchor);
     }
     // The attribute sets the strip when it changes; absent at first, it leaves what the property set.
     const attribute = this.getAttribute('utilization');
@@ -1515,9 +1519,13 @@ export class OsTimeline extends HTMLElement {
     return new Date(Math.min(visible.start.getTime() + half, visible.end.getTime()));
   }
 
-  /** The view's whole period, with what is on screen beyond it. */
+  /**
+   * The view's whole period, with what is on screen beyond it. Of a year scrolled on, the days on screen: with its
+   * whole period they'd be more than the server gives at once.
+   */
   #shownDays(): Range | undefined {
     const [visible, anchor] = [this.#visible, this.#anchor()];
+    if (visible && this.#view === 'year') return this.#unmoved()?.range ?? wholeDays(visible);
     return visible && anchor && withPeriod(visible, visibleRange(this.#view, anchor, this.#weekStart()));
   }
 
@@ -1639,18 +1647,14 @@ export class OsTimeline extends HTMLElement {
 
   /**
    * Whether other days are under the pointer than when the user took hold of a bar, for another reason than their own
-   * scrolling: the axis moved on the page (a name column that got another width), its days got another width (a year
-   * fits them to the axis), or it got wider at its end, which scrolls it back.
+   * scrolling: the axis moved on the page (a name column that got another width), or its days got another width,
+   * as when the page picks another view.
    */
   #daysMoved(scheduler: Scheduler): boolean {
     const held = this.#heldAt;
     if (!held) return false;
-    const { left, width, tick } = axisPlace(scheduler);
-    if (Math.abs(left - held.left) >= 1 || Math.abs(tick - held.tick) > SAME_TICK) return true;
-    const { scrollLeft, scrollWidth } = scheduler.timeAxisSubGrid.element;
-    if (width > held.width && scrollLeft + width >= scrollWidth - 1) return true;
-    this.#heldAt = { ...held, width };
-    return false;
+    const { left, tick } = axisPlace(scheduler);
+    return Math.abs(left - held.left) >= 1 || Math.abs(tick - held.tick) > SAME_TICK;
   }
 
   /** A drag, a resize or a drawing starts. */
@@ -1669,8 +1673,9 @@ export class OsTimeline extends HTMLElement {
   };
 
   /**
-   * After a gesture, for a width the axis got during it: a week's days share it, from the first one on screen. No other
-   * view moves: the bar just let go stays in sight, and only the next new width opens the period again.
+   * After a gesture, for a width the axis got during it: a week's or a year's days share it, from the first one on
+   * screen. No other view moves: the bar just let go stays in sight, and only the next new width opens the period
+   * again.
    */
   #shareAgain(): void {
     const scheduler = this.#scheduler;
@@ -1784,6 +1789,14 @@ export class OsTimeline extends HTMLElement {
       if (current() && there()) break;
     }
     if (move === this.#move) this.#moving = false;
+  }
+
+  /** A year, just gone to, with `day` first again: a day the user had scrolled to. */
+  #backTo(day: Date): void {
+    this.#opened = undefined;
+    this.#visible = { start: day, end: new Date(day.getFullYear() + 1, day.getMonth(), day.getDate()) };
+    this.#renderControls();
+    void this.#scrollTo(day);
   }
 
   /** Now, in the display zone. */
@@ -2001,9 +2014,8 @@ export class OsTimeline extends HTMLElement {
     const column = scheduler?.timeAxisColumn as unknown as AxisColumn | undefined;
     if (!shown || !column?.element) return;
     const hours = this.#view === 'day';
-    // A day of a year is a few pixels wide, and a scroll lands beside its midnight.
-    const near = (date: Date) => (this.#view === 'year' ? midnightNear(date, DAY_MS / 2) : date);
-    const [start, end] = [near(shown.startDate), near(shown.endDate)];
+    const days = { start: shown.startDate, end: shown.endDate };
+    const { start, end } = this.#view === 'year' ? wholeDays(days) : days;
     const { format } = osDateFormat(this.#plugins.translator.locale, {
       dateStyle: 'medium',
       ...(hours ? { timeStyle: 'short' } : {}),
@@ -2043,6 +2055,10 @@ export class OsTimeline extends HTMLElement {
     this.#viewMoved = false;
     if (key === this.#reportedView) return;
     this.#reportedView = key;
+    if (detail.view === 'year') {
+      this.#yearDay = detail.date;
+      this.#yearDays.add(detail.date);
+    }
     if (!first) emit(this, 'os-view-change', detail);
   }
 
@@ -2325,7 +2341,7 @@ export class OsTimeline extends HTMLElement {
    * way the reader came.
    */
   #bookedNow(scheduler: Scheduler): Set<string> {
-    const days = this.#shownDays();
+    const days = this.#view === 'year' ? this.#visible : this.#shownDays(); // of a year, no more than that is read
     const booked = new Set<string>();
     for (const { eventId, resourceId } of scheduler.assignmentStore.allRecords as AssignmentModel[]) {
       const bar = scheduler.eventStore.getById(eventId) as EventModel | undefined;

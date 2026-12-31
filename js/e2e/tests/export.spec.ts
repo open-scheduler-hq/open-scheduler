@@ -149,6 +149,26 @@ test('“Export CSV” saves the whole month shown: a row per booking and resour
   expect(file.rows).toContainEqual(expect.objectContaining({ 'Booking type': 'Vacation', Resource: 'Chris' }));
 });
 
+test('“Export CSV” saves the year opened, and of one scrolled on the days on screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 800 });
+  await open(page, 'locale=en&view=year&date=2026-12-01&zone=Europe/Berlin');
+  await showWorkspace(page, 'Vacation', VACATION_ROWS);
+  const year = await exportCsv(page);
+  expect([year.query.get('from'), year.query.get('to')]).toEqual([
+    '2025-12-31T23:00:00.000Z',
+    '2026-12-31T23:00:00.000Z',
+  ]);
+  await page.locator('os-timeline .b-grid-sub-grid-normal').evaluate((node) => {
+    node.scrollLeft += node.clientWidth / 2;
+  });
+  await page.waitForTimeout(600);
+  const on = await exportCsv(page);
+  const [from, to] = [Date.parse(on.query.get('from') ?? ''), Date.parse(on.query.get('to') ?? '')];
+  expect(new Date(from).toISOString()).toMatch(/^2026-0[67]-\d\dT22:00:00.000Z$/); // a midnight in Berlin
+  expect((to - from) / 86_400_000).toBeGreaterThan(360);
+  expect((to - from) / 86_400_000).toBeLessThan(375);
+});
+
 test('Chris’s export of Vacation leaves out Bob’s sick leave, as his list read does', async ({ browser }) => {
   const chris = await newWindow(browser, 'Chris', DECEMBER);
   await showWorkspace(chris, 'Vacation', VACATION_ROWS);

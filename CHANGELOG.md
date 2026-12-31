@@ -329,6 +329,7 @@ differently there too: see the end of Changed, and Fixed.
   wide as a screen, at once, by dragging it or while the timeline was hidden, went to another month and stayed there.
 - **The scrollbar under a timeline is always there and can be dragged.** On a Mac that hides scrollbars, as with a
   trackpad, it vanished 1.5 seconds after scrolling, and after a mouse was plugged in it showed but couldn't be pressed.
+  Firefox still hides it there until you scroll, as the system asks.
 - **A year wider than its element opens on January 1.** After another view it opened days or months into the year.
 - **The timeline's header names a month or a week where it begins.** The name stood in the middle of it, so the next
   month's was out of sight while its first days were on screen. A week is named in the page's language, "KW 1 · Jan.
