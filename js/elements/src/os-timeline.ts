@@ -2226,7 +2226,9 @@ export class OsTimeline extends HTMLElement {
       const ids = shown.join();
       if (!sameRows || this.#rowsAsked || ids !== this.#rowsShown) {
         this.#rowsShown = ids;
+        const hold = this.#rowsAsked ? undefined : this.#holdRows(scheduler);
         rows.filter({ id: FILTER_ID, filterBy: shows });
+        hold?.();
         // Bryntum stays where it is when the filter takes out one block of rows.
         if (this.#rowsAsked) scheduler.scrollable.y = 0;
       }
@@ -2250,6 +2252,32 @@ export class OsTimeline extends HTMLElement {
   #keepPlace(scheduler: Scheduler, keep: boolean): void {
     // Its types have it only among the options.
     (scheduler as unknown as { preserveScrollOnDatasetChange: boolean }).preserveScrollOnDatasetChange = keep;
+  }
+
+  /**
+   * Remembers which rows are on screen and where: what this returns scrolls by the height of those that came or went
+   * above them. The first whole one counts, not one of which only an edge shows. Not from the very top, where the first
+   * row stays the first.
+   */
+  #holdRows(scheduler: Scheduler): () => void {
+    // Not in its types.
+    const { rowManager } = scheduler as unknown as {
+      rowManager: {
+        rows: { id: string | number; top: number; bottom: number }[];
+        getRecordCoords(id: string | number, local: boolean): { top: number } | null;
+      };
+    };
+    const { y } = scheduler.scrollable;
+    if (y <= 0) return () => {};
+    const seen = rowManager.rows
+      .filter((row) => row.bottom > y)
+      .map(({ id, top }) => ({ id, top }))
+      .sort((a, b) => Number(a.top < y) - Number(b.top < y) || a.top - b.top);
+    return () => {
+      const first = seen.find(({ id }) => scheduler.resourceStore.includes(id));
+      const now = first && rowManager.getRecordCoords(first.id, true);
+      if (now && now.top !== first.top) scheduler.scrollable.y = y + now.top - first.top;
+    };
   }
 
   /**

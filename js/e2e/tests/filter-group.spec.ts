@@ -438,6 +438,50 @@ for (const { whose, limit, monday, tuesday } of [
   });
 }
 
+test('a row that comes or goes above the place where one reads leaves what is on screen where it is', async ({
+  page,
+}) => {
+  const [monday, tuesday] = ['2027-08-30', '2027-08-31'];
+  await open(page, `locale=en&view=week&date=${monday}`);
+  const above = await rowId(page, 'Microscope 1');
+  const timeline = page.locator('os-timeline');
+  await timeline.evaluate((element, id) => element.setAttribute('resources-if-booked', id), above);
+  const without = ['Erlangen', 'Lab A', 'Microscope 2', 'Laptops'];
+  await expect(treeRows(page)).toHaveText(without);
+  const body = page.locator('os-timeline .b-grid-body-container');
+  const height = Math.round((await box(timeline)).height - (await box(body)).height + 130);
+  await timeline.evaluate((element, px) => {
+    (element as HTMLElement).style.cssText = `flex: none; min-height: 0; height: ${px}px`;
+  }, height);
+  await expect.poll(async () => (await box(body)).height).toBeLessThan(140);
+  await page.mouse.move(700, (await box(body)).y + 60);
+  await expect(async () => {
+    await page.mouse.wheel(0, 60);
+    await page.waitForTimeout(400);
+    expect(await scrolledDown(page)).toBeGreaterThan(100);
+  }).toPass();
+  const read = treeRows(page).filter({ hasText: 'Laptops' });
+  const [at, down] = [Math.round((await box(read)).y), await scrolledDown(page)];
+
+  const booked = await create(page, {
+    workspace: 'Lab equipment',
+    type: 'Booking',
+    resource: 'Microscope 1',
+    start: `${tuesday}T08:00:00Z`,
+    end: `${tuesday}T13:00:00Z`,
+    description: 'A row above',
+  });
+  // The rows scroll on by the height of the one that came.
+  await expect.poll(() => scrolledDown(page), { timeout: SOON }).toBeGreaterThan(down + 20);
+  await page.waitForTimeout(400);
+  expect(Math.round((await box(read)).y)).toBe(at);
+
+  expect((await page.request.post(`/scheduler/v1/bookings/${booked.id}/cancel`, { data: {} })).status()).toBe(200);
+  await expect.poll(() => scrolledDown(page), { timeout: SOON }).toBe(down);
+  await expect(treeRows(page)).toHaveText(without);
+  expect(Math.round((await box(read)).y)).toBe(at);
+});
+
 test('done-when 9: grouping by department, with "No Department", collapsing on either grouping', async ({ page }) => {
   await open(page, THIS_WEEK);
   await showWorkspace(page, 'Projects', PROJECTS_ROWS);
