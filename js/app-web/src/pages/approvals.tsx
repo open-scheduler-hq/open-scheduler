@@ -171,8 +171,16 @@ export function ApprovalsPage() {
 /** What a page of its own says of a request (a product's Approvals): its name, and what's under it. */
 export type DescribeRequest = (item: Booking | Series, names: Names) => { what: string; body: ReactNode };
 
-/** The requests under each other, each a card of its own with its decision in it. */
-const Requests = styled('ul')({ display: 'grid', gap: 12, margin: 0, padding: 0, listStyle: 'none' });
+/** The requests, each a card of its own with its decision in it; two beside each other where each has all its room. */
+const Requests = styled('ul')({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(62rem, 100%), 1fr))',
+  alignItems: 'start',
+  gap: 12,
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+});
 
 const versionOf = (item: Booking | Series) => `${item.id} ${item.version}`;
 
