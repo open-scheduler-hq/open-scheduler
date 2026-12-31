@@ -130,6 +130,9 @@ export function Page(props: {
   useEffect(() => {
     // A menu or dialog opened while the page was still loading keeps the focus.
     if (document.activeElement && inFloating(document.activeElement)) return;
+    // This comes a moment after the page is drawn, on a slow machine: a control of it pressed by then keeps it too.
+    // (Another address is another page, a `main` of its own that nobody has been in.)
+    if (heading.current?.closest('main')?.contains(document.activeElement)) return;
     heading.current?.focus();
   }, []);
   const top = useContext(PageTop);
