@@ -182,6 +182,7 @@ export function ProjectView(props: {
           project={project.id}
           start=""
           end=""
+          reload={props.reload}
           onDone={allocated}
           onClose={() => setAllocating(false)}
         />

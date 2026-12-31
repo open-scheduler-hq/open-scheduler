@@ -145,10 +145,10 @@ describe('Planning, in a person’s details', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'New allocation' }));
     const form = await screen.findByRole('dialog', { name: 'New allocation' });
     expect(within(form).queryByRole('button', { name: 'Allocate' })).toBeNull();
-    // The way on: Projects, with the form for a new one.
-    fireEvent.click(within(form).getByRole('link', { name: 'New project' }));
+    // The way on: the form for a new one over this one, which stays where it is.
+    fireEvent.click(within(form).getByRole('button', { name: 'New project' }));
     await screen.findByRole('dialog', { name: 'New project' });
-    expect(app.location()).toBe('/o/a/planning/projects?project=new');
+    expect(app.location()).toBe('/o/a/r/r-designer');
   });
 
   it('tells who may book for others but not plan that a planner can add a project', async () => {

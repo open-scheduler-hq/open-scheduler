@@ -21,7 +21,6 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import type { Booking, BookingPatch, Problem, Translator, Warning } from '@open-scheduler/core';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
 import { formProblem } from '../../admin/refusal';
 import { allDayOf, dayIn, dayStart, nextDay, todayIn } from '../../admin/zoned';
 import { problemOf, unwrap } from '../../api/problems';
@@ -38,7 +37,7 @@ import { type BookingIn, type Check, useCheck } from '../parts/use-check';
 import { type Away, useAway, warningLines } from './away';
 import type { PlanningData, PlanningProject, PlanRow } from './data';
 import { type CheckLine, CheckLines } from './parts';
-import { projectsHref } from './project-form';
+import { ProjectDialog } from './project-form';
 import { planningWords } from './words';
 
 type Unit = 'hours' | 'percent';
@@ -65,12 +64,14 @@ export interface AllocateProps {
   end: string;
   /** The allocation the form changes; without it, it makes a new one. */
   change?: Pick<ChangeProps, 'booking' | 'removable' | 'onSwap'>;
+  /** Read the plan again: a project was made from here, for the allocation to go on with. */
+  reload(): void;
   /** Done: what the page says of it, once it has read the plan again. */
   onDone(said: string): void;
   onClose(): void;
 }
 
-export interface ChangeProps extends Pick<AllocateProps, 'data' | 'people' | 'onDone' | 'onClose'> {
+export interface ChangeProps extends Pick<AllocateProps, 'data' | 'people' | 'reload' | 'onDone' | 'onClose'> {
   /** The allocation as it was when the form opened: one person's or one open role's, and not repeating. */
   booking: Booking;
   /** Whether it may be removed. */
@@ -170,7 +171,6 @@ export function ChangeDialog(props: ChangeProps) {
 function AllocateForm(props: AllocateProps) {
   const { t, tag, translator } = useI18n();
   const { library } = useClients();
-  const { org = '' } = useParams();
   const { data, people } = props;
   const booking = props.change?.booking;
   const [held] = booking?.resources ?? [];
@@ -205,6 +205,8 @@ function AllocateForm(props: AllocateProps) {
   const [refusal, setRefusal] = useState<Problem | null>(null);
   const refused = useRef<HTMLDivElement>(null);
   const [removing, setRemoving] = useState(false);
+  /** A new project is being made, in a dialog over this one. */
+  const [making, setMaking] = useState(false);
   // It stands over the fields, which may be scrolled away from there.
   useEffect(() => {
     if (refusal) refused.current?.focus();
@@ -344,12 +346,24 @@ function AllocateForm(props: AllocateProps) {
             </Typography>
             <Actions>
               {data.can.plan && (
-                <Button variant="contained" color="primary" component={Link} to={projectsHref(org, '?project=new')}>
+                <Button variant="contained" color="primary" onClick={() => setMaking(true)}>
                   {t('app.planning.projects.new')}
                 </Button>
               )}
               <Button onClick={props.onClose}>{t('app.cancel')}</Button>
             </Actions>
+            {making && (
+              <ProjectDialog
+                data={data}
+                reload={props.reload}
+                onClose={() => setMaking(false)}
+                onSaved={(_, id) => {
+                  setMaking(false);
+                  if (id) setProjectId(id);
+                  props.reload();
+                }}
+              />
+            )}
           </>
         )
       }

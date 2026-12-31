@@ -45,10 +45,10 @@ function Planning(props: Opened) {
   const { t } = useI18n();
   const plan = usePlanning(props.organization, props.workspace);
   if (!plan.data) return <FirstRead title={t('app.planning.allocate.title')} read={plan} onClose={props.onClose} />;
-  return <Allocating {...props} data={plan.data} />;
+  return <Allocating {...props} data={plan.data} reload={plan.reload} />;
 }
 
-function Allocating(props: Opened & { data: PlanningData }) {
+function Allocating(props: Opened & { data: PlanningData; reload(): void }) {
   const { t } = useI18n();
   const { data, onClose } = props;
   const people = usePlanPeople(data);
@@ -60,6 +60,7 @@ function Allocating(props: Opened & { data: PlanningData }) {
       person={people.data.find((row) => row.id === props.resource.id)}
       start=""
       end=""
+      reload={props.reload}
       onDone={(said) => {
         onClose();
         props.onBooked(said);

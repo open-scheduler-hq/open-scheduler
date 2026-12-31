@@ -421,6 +421,7 @@ function Schedule(
           person={row}
           start={added.start}
           end={added.end}
+          reload={props.reload}
           onDone={done}
           onClose={() => onAsked(null)}
         />
@@ -429,6 +430,7 @@ function Schedule(
         <FromBar bar={change.bar}>
           <ChangeDialog
             data={data}
+            reload={props.reload}
             people={people.data ?? []}
             booking={change.booking}
             removable={change.removable}

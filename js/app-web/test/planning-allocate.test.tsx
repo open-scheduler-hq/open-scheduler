@@ -138,13 +138,41 @@ describe('the projects', () => {
     expect(project.value).toBe(APOLLO.id);
   });
 
-  it('leads to a new project when none takes allocations', async () => {
-    const plan = { projects: [projectOut(APOLLO, 'c-acme', null, { archived: true })] };
-    const { dialog } = await allocate(world({ plan }), 'p-alice', '2027-03-15', '2027-03-18');
+  it('is made over the allocation when none takes allocations, which goes on with it', async () => {
+    const old = projectOut(APOLLO, 'c-acme', null, { archived: true });
+    const website = projectOut(COSMOS, null, null, { booking_type_id: 'bt-web', name: 'Website' });
+    let made = false;
+    const api = world({
+      plan: { projects: [old] },
+      more: {
+        'POST /api/v1/plugins/products/planning/projects': () => {
+          made = true;
+          return json(website, 201);
+        },
+        'GET /api/v1/plugins/products/planning': () => json({ ...PLAN_STATE, projects: made ? [old, website] : [old] }),
+      },
+    });
+    const { dialog } = await allocate(api, 'p-alice', '2027-03-15', '2027-03-18');
     expect(dialog.getByText('No project takes allocations. Add one first.')).toBeTruthy();
     expect(dialog.queryByRole('button', { name: 'Allocate' })).toBeNull();
-    const add = dialog.getByRole('link', { name: 'New project' });
+    const add = dialog.getByRole('button', { name: 'New project' });
     expect(add.className).toContain('MuiButton-colorPrimary'); // the way on, not a grey button beside "Cancel"
+    fireEvent.click(add);
+    const project = within(await screen.findByRole('dialog', { name: 'New project' }));
+    fireEvent.click(project.getByRole('button', { name: 'Cancel' })); // back to the allocation, nothing made
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull());
+    fireEvent.click(dialog.getByRole('button', { name: 'New project' }));
+    const again = within(await screen.findByRole('dialog', { name: 'New project' }));
+    fireEvent.change(again.getByLabelText('Name'), { target: { value: 'Website' } });
+    fireEvent.click(again.getByRole('button', { name: 'Add the project' }));
+    const back = within(await screen.findByRole('dialog', { name: 'New allocation' }));
+    const chosen = (await back.findByLabelText('Project')) as HTMLSelectElement;
+    expect(chosen.selectedOptions[0]?.textContent).toBe('Website');
+    expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull();
+    expect(back.getByText(/^For Alice/)).toBeTruthy(); // whom and when it was drawn for
+    fireEvent.click(back.getByRole('button', { name: 'Allocate' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(1));
+    expect(sent(api)[0]?.body).toMatchObject({ booking_type_id: 'bt-web', start: midnight('2027-03-15') });
   });
 });
 
