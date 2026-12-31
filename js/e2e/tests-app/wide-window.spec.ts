@@ -59,10 +59,11 @@ test('Lists take a wide window’s width, and a line’s actions stay near its n
       .getByRole('listitem')
       .filter({ has: page.getByRole('link', { name: /Camera|Laser|Projector/ }) });
     await expect(lines).toHaveCount(3);
-    await reaches(main.getByRole('list').filter({ has: lines.first() }));
+    await reaches(lines.first().locator('..')); // their list
     const [first, second] = [await boxOf(lines.nth(0)), await boxOf(lines.nth(1))];
     expect(first.width).toBeLessThan(1200);
-    if (wide) expect(second.x).toBeGreaterThanOrEqual(Math.floor(first.right));
+    // They share the hairline between them.
+    if (wide) expect(second.x).toBeGreaterThanOrEqual(Math.floor(first.right) - 1);
     else expect(second.y).toBeGreaterThan(first.y);
 
     await page.goto(`/o/${org}/equipment/catalogue`);
