@@ -1434,3 +1434,40 @@
   margin-inline-end: 0.35em;
   opacity: 0.75;
 }
+
+/*
+ * With a mouse or a trackpad, the days' scrollbar always stands under the rows and can be dragged. A Mac hides
+ * scrollbars or shows them by what is plugged in; Bryntum lays its own over the rows then, out of the pointer's reach
+ * unless something just scrolled, and tells only schedulers outside a shadow root when that changes. A scrollbar with
+ * a look of its own is always shown; Firefox has none, and gets the system's, in a place that is kept for it.
+ */
+@media (hover: hover) and (pointer: fine) {
+  .b-grid-base .b-virtual-scrollers {
+    position: static;
+    pointer-events: auto;
+  }
+
+  .b-grid-base .b-virtual-scrollers .b-virtual-scroller {
+    height: auto;
+    min-height: 13px;
+    pointer-events: auto;
+    opacity: 1;
+  }
+
+  .b-virtual-scroller::-webkit-scrollbar {
+    height: 13px;
+  }
+
+  .b-virtual-scroller::-webkit-scrollbar-thumb {
+    min-width: 40px;
+    background: color-mix(in srgb, var(--b-text-2, #555) 55%, transparent);
+    background-clip: padding-box;
+    border: 3px solid transparent;
+    border-radius: 7px;
+  }
+
+  .b-virtual-scroller::-webkit-scrollbar-thumb:hover,
+  .b-virtual-scroller::-webkit-scrollbar-thumb:active {
+    background-color: var(--b-text-2, #555);
+  }
+}
