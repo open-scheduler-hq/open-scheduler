@@ -759,17 +759,24 @@ class Scheduler:
                 outcomes[jobs.run(self, job)] += 1
         return JobsRun(done=outcomes["done"], retried=outcomes["retried"], failed=outcomes["failed"])
 
-    def purge_user(self, tenant_id: str, user_id: str) -> PurgeReport:
+    def purge_user(
+        self, tenant_id: str, user_id: str, *, only_if: Callable[[OSSession], bool] | None = None
+    ) -> PurgeReport:
         """`SchedulerSession.purge_user` as the library (`open-scheduler`, whom its events name), asking no hook: for
         the host's own code, such as an app's command line (M7 spec §3.6). `LastAdmin` still applies. Raises
         `ValueError` for a tenant id that isn't 1 to 64 characters and a user id that isn't 1 to 255, or is one of the
-        library's own (`hooks.reserved_user_id`)."""
+        library's own (`hooks.reserved_user_id`).
+
+        `only_if`, for a purge the host puts off or repeats: asked with the purge's session, first in its write;
+        nothing is purged when it says no. What it writes to the host's own tables on that session's connection stays or
+        goes with the purge, and what it locks there is held until the purge has ended. It may be asked again: a purge
+        that deadlocks is rolled back and runs once more."""
         self.db.session(tenant_id).close()  # validates the tenant id
         reason = check_user_id(user_id)
         if reason is not None:
             raise ValueError(f"the user id {user_id!r} can't be purged ({reason})")
         ctx = Context(self.db, tenant_id, User(id=SYSTEM_USER_ID), None, self.plugins, self.clock)
-        return purge_user(ctx, user_id)
+        return purge_user(ctx, user_id, only_if=only_if)
 
     def owner_ids(self, tenant_id: str) -> set[str]:
         """The tenant's owners: the users given its preset `owner` role tenant-wide, directly, not through a group

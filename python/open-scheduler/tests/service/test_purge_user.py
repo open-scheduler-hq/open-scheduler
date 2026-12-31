@@ -21,8 +21,8 @@ from open_scheduler.ids import uuid7
 from open_scheduler.plugins import PurgeContext, hookimpl
 from open_scheduler.schemas import Principal, PurgeReport, RoleAssignmentIn, RoleIn, RoleOut, WorkspaceOut
 from open_scheduler.service import Scheduler, SchedulerSession
-from open_scheduler.storage import Database
-from open_scheduler.storage.models import Event, Notice, NoticeRecipient, Resource, RoleAssignment
+from open_scheduler.storage import Database, OSSession
+from open_scheduler.storage.models import Event, Notice, NoticeRecipient, Resource, Role, RoleAssignment
 
 from . import notice_build as nb
 from .build import resource, resource_type, workspace
@@ -451,3 +451,34 @@ def test_purging_a_group_removes_it_from_principals_fields(db: Database, setup: 
 def test_ids_that_cant_be_groups_are_refused(db: Database, group_id: str) -> None:
     with pytest.raises(ValueError, match="can't be purged"):
         scheduler(db).purge_group(TENANT, group_id)
+
+
+def test_a_purge_the_host_repeats_asks_first_in_its_own_write(db: Database, setup: SchedulerSession) -> None:
+    """What the host writes in its answer, such as a note that this purge was due, goes or stays with the purge."""
+    assign(setup, setup.roles.create(RoleIn(name="Reader", permissions=["workspace.view"])), "user", "bob")
+    asked: list[None] = []
+
+    class Fails:
+        OPEN_SCHEDULER_NAME = "fails"
+        OPEN_SCHEDULER_REQUIRES = ">=0"
+
+        @hookimpl
+        def purge_user(self, context: PurgeContext, user_id: str) -> int:
+            raise RuntimeError("no")
+
+    def due(s: OSSession) -> bool:
+        asked.append(None)
+        s.connection().execute(update(Role).where(Role.name == "Reader").values(name="Purged"))
+        return True
+
+    def noted() -> bool:
+        with db.session(TENANT) as s:
+            return s.scalar(select(Role.id).where(Role.name == "Purged")) is not None
+
+    refused = scheduler(db).purge_user(TENANT, "bob", only_if=lambda s: False)
+    assert (refused.role_assignments, refused.plugins) == (0, {})
+    with pytest.raises(RuntimeError):
+        scheduler(db, Fails()).purge_user(TENANT, "bob", only_if=due)
+    assert not noted()
+    assert scheduler(db).purge_user(TENANT, "bob", only_if=due).role_assignments == 1
+    assert noted() and asked == [None] * 2

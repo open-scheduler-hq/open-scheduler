@@ -693,6 +693,10 @@ Accounts stay, as members of their other organizations. There's no undo: back up
 data stops half way, the hourly housekeeping finishes it, and runs it again for a day after, for writes that were
 under way.
 
+**Deleting an account or removing a member** takes their place in the app at once, and then what the scheduling library
+keeps of them, such as their roles and calendar feeds; their bookings stay. If that second part fails, the hourly
+housekeeping repeats it until it has worked. Whoever is a member again by then keeps what they were given since.
+
 ### The screens
 
 The web app has the same, at `/o/<organization>/admin`: the user menu's "Administration" link, shown to whoever holds

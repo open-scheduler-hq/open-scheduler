@@ -5,6 +5,7 @@ on either side (§3.3), and what each plugin's `purge_user` removes or queues in
 a resource from the user later, in its job). Bookings, the event log, quotas and resources stay: they are the tenant's
 records, and the library leaves a resource's `user_id` as it is, so the person's row stays in the timeline."""
 
+from collections.abc import Callable
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, exists, or_, select
@@ -96,15 +97,19 @@ def _remove_from_principal_fields(s: OSSession, entry: dict[str, str]) -> int:
     return changed
 
 
-def purge_user(ctx: Context, user_id: str) -> PurgeReport:
+def purge_user(ctx: Context, user_id: str, *, only_if: Callable[[OSSession], bool] | None = None) -> PurgeReport:
     """Purge `user_id` from `ctx`'s tenant as `ctx`'s user: `tenant.admin`, then `role.assign` on each of their
     assignments (the library's own context, without hooks, allows everything). `LastAdmin` when they hold the last
     admin assignment, or the last that makes anyone an admin. A purge that deadlocks with another write of the tenant,
-    such as the tenant's own deletion, runs again (`Context.write_again`)."""
+    such as the tenant's own deletion, runs again (`Context.write_again`), `only_if` too: it's asked first in the
+    write, and nothing goes when it says no."""
     vacant = users_admin_assignments(ctx, user_id)
 
     def purged(s: OSSession) -> PurgeReport:
         ctx.authorize("tenant.admin", None)
+        if only_if is not None and not only_if(s):
+            nothing = {"role_assignments": 0, "notices": 0, "resources": 0, "approval_substitutes": 0}
+            return PurgeReport(user_id=user_id, **nothing, plugins={}, skipped=ctx.plugins.purge_skipped)
         assignments = remove_user_assignments(ctx, s, user_id, vacant)
         notices = _remove_from_notices(ctx.tenant_id, s, user_id)
         resources = _remove_from_principal_fields(s, {"kind": "user", "id": user_id})

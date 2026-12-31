@@ -4499,6 +4499,12 @@ it, and then your hooks' `forget_user`, when they have one. A plugin removes wha
 filter is on; flush, never commit) and `now`. It answers how many rows went, or None for none. Raising rolls the whole
 purge back, and the error reaches the caller.
 
+When a purge comes after your own delete and may fail, note it in your delete's write and repeat it until it has worked.
+`Scheduler.purge_user(tenant_id, user_id, only_if=due)` helps with that: `due(session)` is asked first in the purge's
+write, and nothing is purged when it answers `False`. On `session.connection()` it can lock and delete your note, when
+your tables are in the same database: the note goes with the purge or stays with it. So a repeat takes nothing away from
+someone who came back meanwhile, when you delete the note before you give them anything.
+
 When your app deletes a group, `Scheduler.purge_group(tenant_id, group_id)` takes it out of every resource's
 `principals` fields, as the library, and answers how many resources changed. A field it alone filled keeps the entry
 that matches no one, as a purged user's does. It takes the group out of the quotas per group too, with what they kept of

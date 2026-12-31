@@ -10,13 +10,13 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from open_scheduler.data_out import IcsPlugin
-from open_scheduler.errors import SchedulerError
 from open_scheduler.plugins import Plugins
 from open_scheduler.storage import lowercase
 
 from .admins import admin_people, admin_principals, lock_organization
 from .clock import Clock
 from .errors import AppError
+from .organizations import forget_account, note_to_forget
 from .paging import page_by_name
 from .second_factor import disable
 from .sessions import end_sessions
@@ -159,7 +159,7 @@ def delete_user(state: "AppState", user_id: uuid.UUID) -> None:
     organization), checked in a read and again in the write, which locks the instance admins' rows and the user's
     organizations in id order and deletes the user's row: its foreign keys take its memberships, group memberships,
     sessions, tokens, recovery codes and codes with it. After the commit, the library forgets their roles in each of
-    their organizations; their bookings keep the id."""
+    their organizations, now or, where that fails, with housekeeping (`forget_account`); their bookings keep the id."""
     with reading(state.database) as s:
         user = find_user(s, user_id)
         organizations = sorted(s.scalars(select(MembershipRow.organization_id).where(MembershipRow.user_id == user_id)))
@@ -182,9 +182,7 @@ def delete_user(state: "AppState", user_id: uuid.UUID) -> None:
             if admin_people(s, organization, principals[organization]) == {user_id}:
                 raise AppError(409, "member.last_admin", params={"organization_id": str(organization)})
         find_user(s, user_id)
+        note_to_forget(s, organizations, user_id)
         s.execute(delete(UserRow).where(UserRow.id == user_id).execution_options(synchronize_session=False))
     for organization in organizations:
-        try:
-            state.scheduler.purge_user(str(organization), str(user_id))
-        except SchedulerError:  # a deleted account is nobody: what it's left with grants nothing
-            _log.warning("the library kept a deleted account's roles in an organization", exc_info=True)
+        forget_account(state, str(organization), str(user_id))

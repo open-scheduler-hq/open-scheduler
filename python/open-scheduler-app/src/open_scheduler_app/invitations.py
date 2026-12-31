@@ -27,9 +27,9 @@ from .accounts import check_email, email_key
 from .clock import Clock
 from .errors import AppError
 from .giving import RoleGrant, check_groups, check_roles
-from .organizations import MANUAL, add_member, forget_leftovers, group_ids, member
+from .organizations import MANUAL, add_member, forget_account, forget_leftovers, group_ids, member, note_to_forget
 from .people import can_invite, people_active
-from .storage import GroupMemberRow, GroupRow, InvitationRow, MembershipRow, OneTimeCodeRow, UserRow, reading
+from .storage import GroupMemberRow, GroupRow, InvitationRow, MembershipRow, OneTimeCodeRow, UserRow, reading, writing
 
 if TYPE_CHECKING:
     from .state import AppState
@@ -335,11 +335,16 @@ def check_grants(state: "AppState", grants: Grants) -> None:
 
 def forget_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
     """Take back the owner role the library gave an account the app then didn't make. The library keeps
-    the last admin's: an organization whose only owner is nobody gets one through the instance admin's `/owner`."""
+    the last admin's: an organization whose only owner is nobody gets one through the instance admin's `/owner`, and
+    housekeeping takes the role back after that. Never an error: the caller has one of its own to tell."""
     try:
-        state.scheduler.purge_user(str(organization_id), str(user_id))
-    except SchedulerError:
-        _log.warning("the library kept an owner role of an account that wasn't made", exc_info=True)
+        with writing(state.database) as s:
+            note_to_forget(s, [organization_id], user_id)
+    except Exception as error:
+        said = "account %s, which wasn't made, keeps its owner role in organization %s (%s)"
+        _log.warning(said, user_id, organization_id, type(error).__name__)
+        return
+    forget_account(state, str(organization_id), str(user_id))
 
 
 def accept(s: Session, code: str, user: UserRow, *, clock: Clock) -> MembershipRow:

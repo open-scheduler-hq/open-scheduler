@@ -5,12 +5,13 @@ with the library first and counts the admins (`admins`)."""
 
 import logging
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from open_scheduler.errors import LastAdmin
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
     from .state import AppState
 
 __all__ = [
+    "ACCOUNTS_TO_FORGET",
     "MANUAL",
     "MAX_DOMAINS",
     "PENDING_DELETES",
@@ -61,7 +63,9 @@ __all__ = [
     "delete_pending_tenants",
     "email_domain",
     "find_group",
+    "forget_account",
     "forget_leftovers",
+    "forget_pending_accounts",
     "group_ids",
     "group_member_ids",
     "join_organization",
@@ -71,6 +75,7 @@ __all__ = [
     "member_groups",
     "members",
     "memberships",
+    "note_to_forget",
     "organizations_page",
     "people",
     "remove_membership",
@@ -80,6 +85,9 @@ MANUAL: Final = "manual"
 PENDING_DELETES: Final = "tenants_to_delete"
 """The setting that lists the deleted organizations whose library tenant housekeeping deletes (again): each entry
 `{tenant_id, deleted_at, done_at}`, `done_at` None until a delete of the tenant has succeeded."""
+ACCOUNTS_TO_FORGET: Final = "accounts_to_forget"
+"""The setting that lists who left an organization, or was deleted, and what the library still keeps of them there: each
+entry `{tenant_id, user_id}`, from the write that removed them until the library has forgotten them or they are back."""
 TENANT_KEPT: Final = timedelta(hours=24)
 """How long an entry stays after its tenant's delete succeeded: rows a request still running then committed go too."""
 MAX_DOMAINS: Final = 50
@@ -114,13 +122,15 @@ def create_organization(
 
 
 def add_member(s: Session, organization_id: uuid.UUID, user_id: uuid.UUID, *, clock: Clock) -> MembershipRow:
-    """The membership, made if it's missing."""
+    """The membership, made if it's missing. What the library was still to forget of them there is theirs again: a
+    repeat now would take what they are given from here on (`forget_leftovers` came before)."""
     found = member(s, organization_id, user_id)
     if found is not None:
         return found
     membership = MembershipRow(organization_id=organization_id, user_id=user_id, joined_at=clock.now())
     s.add(membership)
     s.flush()
+    _take_note(s, str(organization_id), str(user_id))
     return membership
 
 
@@ -295,7 +305,9 @@ def active_members(s: Session, organization_id: uuid.UUID, user_ids: Collection[
 
 def remove_membership(s: Session, organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
     """The user leaves the organization: their membership (and with it, by its foreign key, their API tokens there)
-    and their places in its groups go, and their sessions there act in none of its."""
+    and their places in its groups go, and their sessions there act in none of its. What the library keeps of them there
+    is noted, for `forget_account` after the commit."""
+    note_to_forget(s, [organization_id], user_id)
     groups = select(GroupRow.id).where(GroupRow.organization_id == organization_id)
     s.execute(
         delete(GroupMemberRow)
@@ -422,7 +434,8 @@ def forget_leftovers(state: "AppState", organization_id: uuid.UUID, user_id: uui
     """A user who isn't a member of the organization loses whatever the library still assigns them there (decision
     17: a removal that stopped half way), so joining can't bring it back. The last admin's assignment stays: it
     grants nothing to one who isn't a member, and only an owner invitation or an instance admin can then make them
-    one. Asks the library: call it with no write open."""
+    one. Then nothing is left to forget later (`ACCOUNTS_TO_FORGET`): what they are given next, such as an owner's
+    role before the membership, is theirs to keep. Asks the library: call it with no write open."""
     with reading(state.database) as s:
         if member(s, organization_id, user_id) is not None:
             return
@@ -430,6 +443,11 @@ def forget_leftovers(state: "AppState", organization_id: uuid.UUID, user_id: uui
         state.scheduler.purge_user(str(organization_id), str(user_id))
     except LastAdmin:
         _log.warning("a former member about to rejoin an organization kept its last admin's role")
+    with reading(state.database) as s:
+        noted = _noted(s, str(organization_id), str(user_id))
+    if noted:
+        with writing(state.database) as s:  # waits for a repeat that is running, which holds the list
+            _take_note(s, str(organization_id), str(user_id))
 
 
 def add_owner(state: "AppState", organization_id: uuid.UUID, user_id: uuid.UUID) -> None:
@@ -484,7 +502,9 @@ def auto_join(state: "AppState", user_id: uuid.UUID, *, only: uuid.UUID | None =
     """The organizations an account joins once its sign-up address is verified the first time, by the account's
     holder (decision 22): those `claiming` it (`only` that one, when given: a provider bound to it vouched for the
     address), each with its default groups that are left, after what a half-finished removal left of the account
-    there is gone (`forget_leftovers`). The organizations it joined. Call it after the verifying write committed."""
+    there is gone (`forget_leftovers`); an organization where that fails is left out, for its admin to invite them: the
+    address stays verified, so an error would say the wrong thing. The organizations it joined. Call it after the
+    verifying write committed."""
     with reading(state.database) as s:
         user = s.get(UserRow, user_id)
         if user is None or user.disabled_at is not None or user.email_verified_at is None:
@@ -493,10 +513,17 @@ def auto_join(state: "AppState", user_id: uuid.UUID, *, only: uuid.UUID | None =
     joined: list[uuid.UUID] = []
     if not found:
         return joined
+    clean: list[uuid.UUID] = []
     for organization_id in found:
-        forget_leftovers(state, organization_id, user_id)
+        try:
+            forget_leftovers(state, organization_id, user_id)
+        except Exception as error:
+            said = "account %s doesn't join organization %s by its address: what it had there couldn't be removed (%s)"
+            _log.warning(said, user_id, organization_id, type(error).__name__)
+        else:
+            clean.append(organization_id)
     with writing(state.database) as s:
-        for organization_id in found:
+        for organization_id in clean:
             organization = s.get(OrganizationRow, organization_id)
             if organization is None or member(s, organization_id, user_id) is not None:
                 continue
@@ -507,15 +534,15 @@ def auto_join(state: "AppState", user_id: uuid.UUID, *, only: uuid.UUID | None =
     return joined
 
 
-# --- deleting an organization (M10 spec §3.14) ------------------------------------------------------------------------
+# --- what is left to do in the library --------------------------------------------------------------------------------
 
 
-def _pending(s: Session) -> tuple[SettingRow, list[dict[str, Any]]]:
-    """The pending list's row, locked (created empty if missing), and its entries."""
-    row = s.get(SettingRow, PENDING_DELETES, with_for_update=True)
-    if row is None:
-        row = SettingRow(key=PENDING_DELETES, value=[])
-        s.add(row)
+def _pending(s: Session, key: str) -> tuple[SettingRow, list[dict[str, Any]]]:
+    """A pending list's row, locked (created empty if missing, also by two writes at once), and its entries."""
+    insert = (postgresql if s.get_bind().dialect.name == "postgresql" else sqlite).insert(SettingRow)
+    s.execute(insert.values(key=key, value=[]).on_conflict_do_nothing())
+    locked = select(SettingRow).where(SettingRow.key == key).with_for_update()
+    row = s.scalars(locked.execution_options(populate_existing=True)).one()
     return row, _entries(row.value)
 
 
@@ -524,6 +551,67 @@ def _entries(stored: object) -> list[dict[str, Any]]:
     if not isinstance(stored, list):
         return []
     return [dict(cast("dict[str, Any]", entry)) for entry in cast("list[object]", stored) if isinstance(entry, dict)]
+
+
+def note_to_forget(s: Session, organization_ids: Iterable[uuid.UUID], user_id: uuid.UUID) -> None:
+    """In the write that removes the user from the organizations, so it's known whatever happens after its commit."""
+    row, entries = _pending(s, ACCOUNTS_TO_FORGET)
+    added = [{"tenant_id": str(organization_id), "user_id": str(user_id)} for organization_id in organization_ids]
+    row.value = [*entries, *(entry for entry in added if entry not in entries)]
+    s.flush()
+
+
+def _noted(s: Session, tenant_id: str, user_id: str) -> bool:
+    entries = _entries(s.scalar(select(SettingRow.value).where(SettingRow.key == ACCOUNTS_TO_FORGET)))
+    return {"tenant_id": tenant_id, "user_id": user_id} in entries
+
+
+def _take_note(s: Session, tenant_id: str, user_id: str) -> bool:
+    """Take the entry off the list, which stays locked until the write ends; False when it isn't there (any more)."""
+    if not _noted(s, tenant_id, user_id):
+        return False  # as nearly always: nobody waits for the list
+    row, entries = _pending(s, ACCOUNTS_TO_FORGET)
+    kept = [entry for entry in entries if entry != {"tenant_id": tenant_id, "user_id": user_id}]
+    row.value = kept
+    s.flush()
+    return len(kept) < len(entries)
+
+
+def _still_noted(tenant_id: str, user_id: str) -> Callable[[Session], bool]:
+    """`purge_user`'s `only_if`: the entry goes in the purge's own write, so it stays when the purge fails; and
+    whoever comes back at that moment (`forget_leftovers`, `add_member`) waits for the purge, or has taken it."""
+
+    def asked(purging: Session) -> bool:
+        with Session(bind=purging.connection(), expire_on_commit=False) as s:
+            return _take_note(s, tenant_id, user_id)
+
+    return asked
+
+
+def forget_account(state: "AppState", tenant_id: str, user_id: str) -> bool:
+    """The library forgets a user noted by `note_to_forget`; False, logged, when it fails: the entry stays, and
+    housekeeping tries again. Never an error, as the user is gone from the app by then. The log names the kind of
+    error only: its words may hold more than ids."""
+    try:
+        state.scheduler.purge_user(tenant_id, user_id, only_if=_still_noted(tenant_id, user_id))
+    except LastAdmin:
+        _log.info("the library keeps account %s in organization %s, its last admin, for now", user_id, tenant_id)
+        return False
+    except Exception as error:
+        said = "the library still keeps account %s in organization %s (%s); housekeeping tries again"
+        _log.warning(said, user_id, tenant_id, type(error).__name__)
+        return False
+    return True
+
+
+def forget_pending_accounts(state: "AppState") -> int:
+    """Housekeeping's part: `forget_account` for everyone still noted. How many the library has forgotten."""
+    with reading(state.database) as s:
+        entries = _entries(s.scalar(select(SettingRow.value).where(SettingRow.key == ACCOUNTS_TO_FORGET)))
+    return sum(forget_account(state, str(entry.get("tenant_id")), str(entry.get("user_id"))) for entry in entries)
+
+
+# --- deleting an organization (M10 spec §3.14) ------------------------------------------------------------------------
 
 
 def delete_organization(
@@ -561,7 +649,7 @@ def delete_organization(
             raise AppError(409, "organization.only")
         for provider in s.scalars(select(OidcProviderRow.id).where(OidcProviderRow.organization_id == organization_id)):
             delete_provider(s, state, str(provider))
-        setting, entries = _pending(s)
+        setting, entries = _pending(s, PENDING_DELETES)
         entries.append({"tenant_id": tenant_id, "deleted_at": state.clock.now().isoformat(), "done_at": None})
         setting.value = entries
         clear_sample(s, organization_id)
@@ -582,7 +670,7 @@ def _delete_tenant(state: "AppState", tenant_id: str) -> bool:
     if report.files_failed:
         _log.warning("%d files of organization %s are left to the file store's retries", report.files_failed, tenant_id)
     with writing(state.database) as s:
-        setting, entries = _pending(s)
+        setting, entries = _pending(s, PENDING_DELETES)
         for entry in entries:
             if entry.get("tenant_id") == tenant_id and entry.get("done_at") is None:
                 entry["done_at"] = state.clock.now().isoformat()
@@ -618,7 +706,7 @@ def delete_pending_tenants(state: "AppState") -> int:
         if isinstance(tenant_id, str) and _delete_tenant(state, tenant_id):
             done += 1
     with writing(state.database) as s:
-        setting, current = _pending(s)
+        setting, current = _pending(s, PENDING_DELETES)
         kept = [entry for entry in current if not _finished(entry, now)]
         if kept != current or setting.value != kept:
             setting.value = kept

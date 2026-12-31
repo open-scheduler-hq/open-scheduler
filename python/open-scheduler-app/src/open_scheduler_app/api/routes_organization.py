@@ -40,6 +40,7 @@ from ..organizations import (
     check_group_ids,
     check_group_name,
     find_group,
+    forget_account,
     group_member_ids,
     member,
     member_groups,
@@ -293,10 +294,7 @@ def remove_member(user_id: uuid.UUID, state: State, caller: OrgAdmin) -> None:
             raise AppError(404, "member.not_found")
         remove_membership(s, organization, user_id)
         keep_an_admin(s, organization, principals, before)
-    try:
-        state.scheduler.purge_user(str(organization), str(user_id))
-    except SchedulerError:  # nothing they're left with grants anything: the hooks know members only
-        _log.warning("the library kept the roles of a member removed from an organization", exc_info=True)
+    forget_account(state, str(organization), str(user_id))
 
 
 # --- groups -----------------------------------------------------------------------------------------------------------
