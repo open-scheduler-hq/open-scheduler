@@ -11,6 +11,7 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 - The email and the notice that a request was approved at one stage say who it waits for now: "Waiting for: HR".
 - HR's own leave that waits for approval is sent with "Request leave", not "Record leave".
+- "Products" asks where the company is before the first product is added: its days follow the company's time zone.
 
 ### Fixed
 

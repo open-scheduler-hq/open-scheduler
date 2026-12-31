@@ -1910,6 +1910,7 @@
   "app.products.title": "Produkte",
   "app.products.text": "Die Produkte, die diese Installation anbietet. Fügen Sie eines hinzu, um es mit seinen eigenen Seiten einzurichten; schalten Sie es aus, um seine Seiten für alle auszublenden, während seine Daten bleiben.",
   "app.products.none": "Diese Installation bietet keine Produkte an.",
+  "app.products.whereFirst": "Geben Sie zuerst an, wo Ihr Unternehmen sitzt: Seine Feiertage und seine Zeitzone sind die Vorgaben der Produkte.",
   "app.products.notAdded": "Nicht hinzugefügt",
   "app.products.on": "Eingeschaltet",
   "app.products.off": "Ausgeschaltet: Seine Seiten sind ausgeblendet, seine Daten bleiben.",

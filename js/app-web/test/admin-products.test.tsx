@@ -4,7 +4,7 @@
  */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pluginOut } from './admin';
+import { organizationOut, pluginOut } from './admin';
 import { type Handler, json, refused } from './fake-api';
 import { renderApp, sessionOut } from './render';
 import { DESKS, world } from './shelf';
@@ -49,6 +49,42 @@ describe('Admin → Products', () => {
     fireEvent.click(remove);
     await waitFor(() => expect(sent.at(-1)).toEqual({ method: 'DELETE', body: null }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it.each([
+    ['en', 'Set up your organization', 'Add'],
+    ['de', 'Ihre Organisation einrichten', 'Hinzufügen'],
+  ] as const)('asks where the company is before a product is added (%s)', async (language, first, add) => {
+    const more = {
+      'GET /api/app/v1/organization': () => json(organizationOut({ time_zone: null })),
+      'GET /api/app/v1/products': () => json([{ ...DESKS, added: false, enabled: false }]),
+    };
+    renderApp(
+      '/o/a/admin/products',
+      world({ tenantAdmin: true, more, session: sessionOut({ user: { ...sessionOut().user, locale: language } }) }),
+    );
+    const on = await screen.findByRole('link', { name: first });
+    expect(on.getAttribute('href')).toBe('/o/a/start');
+    expect(screen.queryByRole('button', { name: add })).toBeNull();
+  });
+
+  it('offers products to add once the time zone is known, and says nothing of it', async () => {
+    const more = {
+      'GET /api/app/v1/organization': () => json(organizationOut({ time_zone: 'Europe/Berlin' })),
+      'GET /api/app/v1/products': () => json([{ ...DESKS, added: false, enabled: false }]),
+    };
+    renderApp('/o/a/admin/products', world({ tenantAdmin: true, more }));
+    expect(await screen.findByRole('button', { name: 'Add' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Set up your organization' })).toBeNull();
+  });
+
+  it('still offers them where the organization can’t be read', async () => {
+    const more = {
+      'GET /api/app/v1/organization': () => refused(500, 'internal'),
+      'GET /api/app/v1/products': () => json([{ ...DESKS, added: false, enabled: false }]),
+    };
+    renderApp('/o/a/admin/products', world({ tenantAdmin: true, more }));
+    expect(await screen.findByRole('button', { name: 'Add' })).toBeTruthy();
   });
 
   it('says all of what a product switched off is, also where the line is short', async () => {

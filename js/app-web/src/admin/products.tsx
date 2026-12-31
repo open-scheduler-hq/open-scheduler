@@ -1,8 +1,9 @@
 /**
  * Admin → Products (`/o/<org>/admin/products`, M10 spec §2.3, §8.2): each product the installation offers, with its
- * description and whether the organization has it. "Add" opens the product's wizard, then the product; an added
- * one is switched off (its pages hide from everyone, its data stays) and on again, or its data deleted after its
- * name is typed. Below, "Try it with sample data".
+ * description and whether the organization has it. "Add" opens the product's wizard, then the product; until the
+ * organization has a time zone, the page leads to the first run's steps instead, which ask for it. An added one is
+ * switched off (its pages hide from everyone, its data stays) and on again, or its data deleted after its name is
+ * typed. Below, "Try it with sample data".
  */
 import Button from '@mui/material/Button';
 import { styled } from '@mui/material/styles';
@@ -35,6 +36,9 @@ export function AdminProductsPage() {
   const { app } = useClients();
   const { org = '' } = useParams();
   const listed = useApi((signal) => unwrap(app.GET('/v1/products', { signal })), [app, org]);
+  const organization = useApi((signal) => unwrap(app.GET('/v1/organization', { signal })), [app, org]);
+  // A product takes the company's country and time zone as it is added: without them its days would be UTC's.
+  const nowhere = organization.data?.time_zone === null;
   const products = listed.data ?? [];
   // A product's name and description are its plugin's texts: until those are read there would only be their codes.
   const unnamed = useShell()?.named === false;
@@ -42,18 +46,38 @@ export function AdminProductsPage() {
     <Page title={t('app.products.title')}>
       <p>{t('app.products.text')}</p>
       <Loaded
-        loading={listed.loading || (unnamed && listed.problem === null)}
+        loading={listed.loading || (listed.problem === null && (unnamed || organization.loading))}
         problem={listed.problem}
         reload={listed.reload}
       >
         {products.length === 0 ? (
           <Empty title={t('app.products.none')} />
         ) : (
-          <ProductCards>
-            {products.map((product) => (
-              <Offer key={product.id} organization={org} product={product} changed={listed.reload} />
-            ))}
-          </ProductCards>
+          <>
+            {nowhere && products.some((product) => !product.added) && (
+              <Notice
+                kind="info"
+                action={
+                  <Button component={Link} to={`/o/${encodeURIComponent(org)}/start`} color="inherit">
+                    {t('app.start.title')}
+                  </Button>
+                }
+              >
+                {t('app.products.whereFirst')}
+              </Notice>
+            )}
+            <ProductCards>
+              {products.map((product) => (
+                <Offer
+                  key={product.id}
+                  organization={org}
+                  product={product}
+                  addable={!nowhere}
+                  changed={listed.reload}
+                />
+              ))}
+            </ProductCards>
+          </>
         )}
       </Loaded>
       <SamplePanel />
@@ -62,7 +86,7 @@ export function AdminProductsPage() {
 }
 
 /** One product: its state, and what can be done with it. */
-function Offer(props: { organization: string; product: ProductStateOut; changed(): void }) {
+function Offer(props: { organization: string; product: ProductStateOut; addable: boolean; changed(): void }) {
   const { t, translator } = useI18n();
   const { app } = useClients();
   const shell = useShell();
@@ -100,7 +124,7 @@ function Offer(props: { organization: string; product: ProductStateOut; changed(
         <Tag wrap tone={product.added && product.enabled ? 'success' : undefined}>
           {status}
         </Tag>
-        {!product.added && (
+        {!product.added && props.addable && (
           <Button variant="contained" color="primary" onClick={() => setAdding(true)}>
             {t('app.products.add')}
           </Button>

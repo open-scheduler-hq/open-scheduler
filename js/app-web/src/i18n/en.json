@@ -1910,6 +1910,7 @@
   "app.products.title": "Products",
   "app.products.text": "The products this installation offers. Add one to set it up with its own pages; switch it off to hide its pages from everyone while its data stays.",
   "app.products.none": "This installation offers no products.",
+  "app.products.whereFirst": "First say where your company is: its public holidays and its time zone are the products’ defaults.",
   "app.products.notAdded": "Not added",
   "app.products.on": "On",
   "app.products.off": "Switched off: its pages are hidden, its data stays.",
