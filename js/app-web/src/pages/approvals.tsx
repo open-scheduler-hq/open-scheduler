@@ -7,7 +7,6 @@
  * item out of service in its time says so (M10 spec §6.2): shown, not enforced.
  */
 import Box from '@mui/material/Box';
-import Card from '@mui/material/Card';
 import MuiLink from '@mui/material/Link';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
@@ -24,6 +23,7 @@ import { useShell } from '../products/shell-data';
 import { useBookingChanged } from '../reads/booking-changed';
 import { type Decision, decideBooking, decideSeries } from '../reads/decide';
 import { DecisionActions } from '../reads/decision-actions';
+import { DecisionCard } from '../reads/decision-card';
 import { Described } from '../reads/describe';
 import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
@@ -319,31 +319,39 @@ function DecisionRow(props: {
   const what = own?.what ?? asked(item, type, names, t, props.visitor);
   const isSeries = 'rule' in item;
   return (
-    <Card component="li" className="decision" data-row={item.id} sx={{ p: 2, display: 'grid', gap: 1.25 }}>
-      <div>
-        <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
-          {isSeries ? t('app.approvals.seriesTitle', { what }) : what}
-        </Typography>
-        <WaitingStage item={item} type={bookingType} />
-      </div>
-      {own ? (
-        own.body
-      ) : (
-        <Described item={item} names={names} organization={props.organization} visitor={props.visitor} />
-      )}
-      {props.visitor && <VisitorNote visitor={props.visitor} />}
-      {props.note?.(item)}
-      {props.dates.length > 0 && (
-        <Folded summary={t('app.approvals.seriesDates', { count: props.dates.length })}>
-          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-            {props.dates.map((date) => (
-              <li key={date.id}>
-                <When start={date.start} end={date.end} days={names.days(date)} />
-              </li>
-            ))}
-          </Box>
-        </Folded>
-      )}
+    <DecisionCard
+      row={item.id}
+      title={
+        <>
+          <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+            {isSeries ? t('app.approvals.seriesTitle', { what }) : what}
+          </Typography>
+          <WaitingStage item={item} type={bookingType} />
+        </>
+      }
+      facts={
+        <>
+          {own ? (
+            own.body
+          ) : (
+            <Described item={item} names={names} organization={props.organization} visitor={props.visitor} />
+          )}
+          {props.visitor && <VisitorNote visitor={props.visitor} />}
+          {props.note?.(item)}
+          {props.dates.length > 0 && (
+            <Folded summary={t('app.approvals.seriesDates', { count: props.dates.length })}>
+              <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                {props.dates.map((date) => (
+                  <li key={date.id}>
+                    <When start={date.start} end={date.end} days={names.days(date)} />
+                  </li>
+                ))}
+              </Box>
+            </Folded>
+          )}
+        </>
+      }
+    >
       <WordsProvider days={names.days(item)}>
         <DecisionActions
           canDecide
@@ -353,6 +361,6 @@ function DecisionRow(props: {
           onStale={props.onStale}
         />
       </WordsProvider>
-    </Card>
+    </DecisionCard>
   );
 }

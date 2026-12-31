@@ -50,7 +50,7 @@ export function DecisionActions(props: {
   };
   if (!props.canDecide && !props.canCancel && !props.change) return null;
   return (
-    <Box sx={{ display: 'grid', gap: 1, mt: 0.5 }}>
+    <Box className="decision-actions" sx={{ display: 'grid', gap: 1, mt: 0.5 }}>
       {props.canDecide && <Comment value={comment} onChange={setComment} />}
       <Actions>
         {props.canDecide && (
@@ -83,7 +83,7 @@ export function Comment(props: { value: string; onChange(value: string): void })
   const { t } = useI18n();
   return (
     <Folded summary={t('app.approvals.addComment')}>
-      <Box sx={{ maxWidth: '32rem' }}>
+      <Box className="decision-comment" sx={{ maxWidth: '32rem' }}>
         <TextAreaField
           name="comment"
           label={t('app.approvals.comment')}

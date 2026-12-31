@@ -120,6 +120,18 @@ test('Alice asks for vacation, Bob approves it, and Alice sees it confirmed', as
   const what = t('app.approvals.what', { type: 'Vacation', person: 'Alice' });
   const decision = bob.locator('li.decision').filter({ hasText: team.workspace.name });
   await expect(decision.getByRole('heading', { level: 2 })).toHaveText(what);
+  if (!phone) {
+    // The decision stands at the card's right edge, and unfolding the comment moves nothing from under the mouse.
+    const approve = decision.getByRole('button', { name: t('app.approvals.approve'), exact: true });
+    const [card, before] = [await decision.boundingBox(), await approve.boundingBox()];
+    if (!card || !before) throw new Error('the request is not on the page');
+    expect(before.x).toBeGreaterThan(card.x + card.width / 2);
+    await decision.getByRole('button', { name: t('app.approvals.addComment'), exact: true }).click();
+    const comment = decision.getByRole('textbox', { name: t('app.approvals.comment') });
+    await expect(comment).toBeVisible();
+    await expect.poll(async () => (await comment.boundingBox())?.width).toBeGreaterThan(card.width / 2);
+    expect(await approve.boundingBox()).toEqual(before);
+  }
   await decision.getByRole('button', { name: t('app.approvals.approve'), exact: true }).click();
   await expect(bob.getByText(t('app.approvals.approved', { what }))).toBeVisible();
 

@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { useI18n } from '../i18n/provider';
 import { dayIn, When } from '../ui/when';
 import { personOf, type Visitor } from '../visitors/people';
+import { THREE } from './decision-card';
 import type { Names } from './names';
 import { useResourceLink } from './resource-link';
 import { ruleInWords } from './rule';
@@ -43,6 +44,32 @@ export const Facts = styled('dl')(({ theme }) => ({
   '& > dd': { gridColumn: 2, margin: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-line' },
 }));
 
+/** More letters than this are read in lines over both columns of a request's card. */
+const SHORT = 60;
+
+/**
+ * The facts with each name and what belongs to it in a `div`: in a request's card with room for it, they stand in two
+ * columns, all names equally wide.
+ */
+const Parted = styled(Facts)(({ theme }) => ({
+  '& > div': { display: 'contents' },
+  '& > div > dt': { color: (theme.vars ?? theme).palette.text.secondary },
+  '& > div > dd': { gridColumn: 2, margin: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-line' },
+  [THREE]: {
+    display: 'block',
+    columns: 2,
+    columnGap: 20,
+    '& > div': {
+      display: 'grid',
+      gridTemplateColumns: '6.5rem minmax(0, 1fr)',
+      columnGap: 12,
+      paddingBottom: 2,
+      breakInside: 'avoid',
+    },
+    '& > div[data-long]': { columnSpan: 'all' },
+  },
+}));
+
 export function Described(props: {
   item: Booking | Series;
   names: Names;
@@ -64,46 +91,58 @@ export function Described(props: {
   const workspace = names.workspace(item.workspace_id) ?? t('app.names.unknown');
   const details = [...fieldLines(item, names), ...(item.description ? [item.description] : [])];
   return (
-    <Facts>
+    <Parted>
       {person && (
-        <>
+        <div>
           <dt>{t('app.booking.for')}</dt>
           <dd>{person}</dd>
-        </>
+        </div>
       )}
-      <dt>{t('app.booking.type')}</dt>
-      <dd>{names.bookingType(item.booking_type_id)?.name ?? t('app.names.unknown')}</dd>
-      <dt>{t('app.booking.resources')}</dt>
-      <dd>
-        {resources.map((resource, index) => (
-          <Fragment key={resource.id}>
-            {index > 0 && ', '}
-            <MuiLink component={Link} {...linkTo(resource.id)}>
-              {resource.name}
-            </MuiLink>
-          </Fragment>
-        ))}
-      </dd>
-      <dt>{t('app.booking.when')}</dt>
-      <dd>
-        <When start={item.start} end={item.end} days={names.days(item)} />
-      </dd>
+      <div>
+        <dt>{t('app.booking.type')}</dt>
+        <dd>{names.bookingType(item.booking_type_id)?.name ?? t('app.names.unknown')}</dd>
+      </div>
+      <div>
+        <dt>{t('app.booking.resources')}</dt>
+        <dd>
+          {resources.map((resource, index) => (
+            <Fragment key={resource.id}>
+              {index > 0 && ', '}
+              <MuiLink component={Link} {...linkTo(resource.id)}>
+                {resource.name}
+              </MuiLink>
+            </Fragment>
+          ))}
+        </dd>
+      </div>
+      <div>
+        <dt>{t('app.booking.when')}</dt>
+        <dd>
+          <When start={item.start} end={item.end} days={names.days(item)} />
+        </dd>
+      </div>
       {'rule' in item && (
-        <>
+        <div>
           <dt>{t('app.booking.repeats')}</dt>
           <dd>{ruleInWords(item.rule, item.start, item.time_zone, translator)}</dd>
-        </>
+        </div>
       )}
-      <dt>{t('app.booking.workspace')}</dt>
-      <dd>
-        <MuiLink component={Link} to={workspaceLink(organization, item.workspace_id, item.start, zone)}>
-          {workspace}
-        </MuiLink>
-      </dd>
-      {details.length > 0 && <dt>{t('app.booking.details')}</dt>}
-      {details.map((line) => (
-        <dd key={line}>{line}</dd>
-      ))}
-    </Facts>
+      <div>
+        <dt>{t('app.booking.workspace')}</dt>
+        <dd>
+          <MuiLink component={Link} to={workspaceLink(organization, item.workspace_id, item.start, zone)}>
+            {workspace}
+          </MuiLink>
+        </dd>
+      </div>
+      {details.length > 0 && (
+        <div data-long={details.join(' ').length > SHORT || undefined}>
+          <dt>{t('app.booking.details')}</dt>
+          {details.map((line) => (
+            <dd key={line}>{line}</dd>
+          ))}
+        </div>
+      )}
+    </Parted>
   );
 }
