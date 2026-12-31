@@ -32,6 +32,8 @@ from .people import can_invite, people_active
 from .storage import GroupMemberRow, GroupRow, InvitationRow, MembershipRow, OneTimeCodeRow, UserRow, reading, writing
 
 if TYPE_CHECKING:
+    from open_scheduler.service import OwnerBootstrap
+
     from .state import AppState
 
 __all__ = [
@@ -53,6 +55,7 @@ __all__ = [
     "renew",
     "stored_groups",
     "stored_roles",
+    "take_back_owner",
     "withdraw",
 ]
 
@@ -469,6 +472,30 @@ def accept_by_email(
     if result.rowcount != 1:
         return None
     return _join(s, invitation, user, verifies=verifies, clock=clock)
+
+
+def take_back_owner(state: "AppState", grants: Grants, user_id: uuid.UUID, given: "OwnerBootstrap") -> None:
+    """The write that uses an owner invitation's code refused, after the library made its account an owner (`given`):
+    take that role back, unless they had it before, or the invitation was accepted all the same, by another request of
+    theirs. A member keeps every other role; who isn't one is forgotten there, as in `forget_owner`. Never an error."""
+    if not given.assigned:
+        return
+    with reading(state.database) as s:
+        invitation = s.get(InvitationRow, grants.invitation_id)
+        if invitation is not None and invitation.accepted_at is not None:
+            return
+        joined = member(s, grants.organization_id, user_id) is not None
+    if not joined:
+        forget_owner(state, grants.organization_id, user_id)
+        return
+    try:
+        with state.scheduler.session(str(grants.organization_id), User(id=str(user_id))) as ss:
+            ss.role_assignments.delete(given.assignment.id)
+    except NotFound:
+        return  # taken meanwhile, by their removal
+    except Exception as error:
+        said = "account %s keeps an owner role in organization %s that its invitation no longer gives (%s)"
+        _log.warning(said, user_id, grants.organization_id, type(error).__name__)
 
 
 def assign(state: "AppState", grants: Grants, user_id: uuid.UUID) -> None:

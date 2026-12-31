@@ -221,11 +221,15 @@ def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedO
         found = invitations.grants(s, body.code, user.email, clock=state.clock)
     invitations.check_grants(state, found)
     invitations.forget_leftovers(state, found.organization_id, user.id)
-    if found.owner:
-        state.scheduler.bootstrap_owner(str(found.organization_id), str(user.id))
-    with writing(state.database) as s:
-        membership = invitations.accept(s, body.code, _user(s, caller), clock=state.clock)
-        joined = membership.organization_id
+    given = state.scheduler.bootstrap_owner(str(found.organization_id), str(user.id)) if found.owner else None
+    try:
+        with writing(state.database) as s:
+            membership = invitations.accept(s, body.code, _user(s, caller), clock=state.clock)
+            joined = membership.organization_id
+    except AppError:
+        if given is not None:  # withdrawn or used since: the role goes with it, but for what they held before
+            invitations.take_back_owner(state, found, user.id, given)
+        raise
     if found.owner:
         still_owner(state, joined, user.id)
     invitations.assign(state, found, user.id)

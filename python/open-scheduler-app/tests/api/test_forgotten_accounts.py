@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import OperationalError
 
 from open_scheduler.errors import LastAdmin
@@ -29,7 +29,15 @@ from open_scheduler_app.organizations import (
     forget_account,
     remove_membership,
 )
-from open_scheduler_app.storage import MembershipRow, OrganizationRow, SettingRow, UserRow, reading, writing
+from open_scheduler_app.storage import (
+    InvitationRow,
+    MembershipRow,
+    OrganizationRow,
+    SettingRow,
+    UserRow,
+    reading,
+    writing,
+)
 from open_scheduler_app.users import delete_user
 
 from .conftest import World
@@ -385,3 +393,82 @@ def test_who_is_removed_while_they_become_an_owner_is_one(
     with reading(world.database) as s:
         assert s.get(MembershipRow, (place.acme, place.bob.id)) is not None
     assert str(place.bob.id) in state.scheduler.owner_ids(str(place.acme))
+
+
+@pytest.mark.parametrize("before", ["nobody", "a member", "an owner"])
+def test_a_refused_acceptance_leaves_no_owner_role_it_gave(
+    place: Place, monkeypatch: pytest.MonkeyPatch, before: str
+) -> None:
+    """The owner invitation is withdrawn between the library's role and the write that uses the code: what they held
+    before stays, and nothing more."""
+    world, state = place.world, place.world.state
+    code = owner_code(place)
+    if before == "nobody":
+        with writing(world.database) as s:
+            remove_membership(s, place.acme, place.bob.id)
+        assert forget_account(state, place.acme, place.bob.id)
+    elif before == "an owner":
+        state.scheduler.bootstrap_owner(str(place.acme), str(place.bob.id))
+    held = place.held(place.acme)
+
+    def withdrawn() -> None:
+        with writing(world.database) as s:
+            s.execute(delete(InvitationRow).where(InvitationRow.organization_id == place.acme))
+
+    after_the_role(place, monkeypatch, withdrawn)
+    answer = accept_owner(place, code)
+    assert (answer.status_code, answer.json()["code"]) == (400, "invitation.invalid")
+    assert place.held(place.acme) == held
+    owners = state.scheduler.owner_ids(str(place.acme))
+    assert (str(place.bob.id) in owners) is (before == "an owner") and str(place.alice.id) in owners
+    assert place.pending() == set()
+
+
+def test_a_second_acceptance_of_the_same_code_keeps_the_first_ones_owner(
+    place: Place, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pressed twice: the request that gave the role loses the code to the other, which made them the owner."""
+    code = owner_code(place)
+    first = list[Any]()
+    after_the_role(place, monkeypatch, lambda: first.append(accept_owner(place, code)))
+    second = accept_owner(place, code)
+    assert first[0].status_code == 200, first[0].text
+    assert (second.status_code, second.json()["code"]) == (409, "invitation.used")
+    assert str(place.bob.id) in place.world.state.scheduler.owner_ids(str(place.acme))
+
+
+def owner_code(place: Place) -> str:
+    """The code of an owner invitation to Bob, from before he joined: a member can't be invited."""
+    with writing(place.world.database) as s:
+        s.delete(s.get_one(MembershipRow, (place.acme, place.bob.id)))
+        s.flush()
+        _, code = invitations.create(
+            s,
+            organization_id=place.acme,
+            email="bob@x.example",
+            invited_by=place.alice.id,
+            owner=True,
+            clock=place.world.clock,
+        )
+        s.add(MembershipRow(organization_id=place.acme, user_id=place.bob.id, joined_at=place.world.clock.now()))
+    return place.world.secrets.secret(code)
+
+
+def after_the_role(place: Place, monkeypatch: pytest.MonkeyPatch, meanwhile: Callable[[], None]) -> None:
+    """`meanwhile` happens once, right after the library gave the owner role."""
+    scheduler, done = place.world.state.scheduler, list[None]()
+    real = scheduler.bootstrap_owner
+
+    def given(tenant_id: str, user_id: str) -> Any:
+        answer = real(tenant_id, user_id)
+        if not done:
+            done.append(None)
+            meanwhile()
+        return answer
+
+    monkeypatch.setattr(scheduler, "bootstrap_owner", given)
+
+
+def accept_owner(place: Place, code: str) -> Any:
+    session = place.world.sign_in(place.bob, place.globex)
+    return place.world.call("POST", f"{APP}/invitations/accept", {"code": code}, session=session)
