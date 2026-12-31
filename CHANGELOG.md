@@ -5,6 +5,8 @@ All notable changes to Open Scheduler are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html); before 1.0, a minor version may change APIs. The Python
 packages, the npm packages, the container images and the Helm chart share one version.
 
+## [Unreleased]
+
 ## [0.2.0] - 2026-12-31
 
 The app has a new look, in light and dark, on a desktop and on a phone. The pages do what they did, at the same
@@ -1065,6 +1067,7 @@ MCP, the web app, and deployment. What it changed:
 
 The release candidate of 0.1.0, with everything above but "Changed since 0.1.0-rc.1".
 
+[Unreleased]: https://github.com/open-scheduler-hq/open-scheduler/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.2.0
 [0.1.1]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.1
 [0.1.0]: https://github.com/open-scheduler-hq/open-scheduler/releases/tag/v0.1.0

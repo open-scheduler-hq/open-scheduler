@@ -42,7 +42,8 @@ def test_the_first_releases_notes_print_with_their_guides_at_the_tag() -> None:
 
 def test_the_next_releases_notes_print_once_unreleased_is_renamed(tmp_path: Path) -> None:
     text = (REPO / "CHANGELOG.md").read_text("utf-8")
-    if "\n## [Unreleased]\n" not in text:
+    section = text.partition("\n## [Unreleased]\n")[2].partition("\n## [")[0]
+    if not section.strip():
         pytest.skip("the release commit renamed it, or nothing has changed since")
     renamed = text.replace("\n## [Unreleased]\n", "\n## [99.0.0] - 2099-01-15\n", 1)
     notes = printed("v99.0.0", write(tmp_path, renamed))
