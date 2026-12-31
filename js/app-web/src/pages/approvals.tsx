@@ -11,14 +11,7 @@ import Card from '@mui/material/Card';
 import MuiLink from '@mui/material/Link';
 import { styled } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
-import {
-  type ApiClient,
-  type Booking,
-  type Series,
-  type Translator,
-  type User,
-  waitingFor,
-} from '@open-scheduler/core';
+import type { ApiClient, Booking, Series, Translator, User } from '@open-scheduler/core';
 import { type ReactNode, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useFocusLater } from '../admin/list';
@@ -34,6 +27,7 @@ import { DecisionActions } from '../reads/decision-actions';
 import { Described } from '../reads/describe';
 import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
+import { nextStage, WaitingStage } from '../reads/waiting';
 import { useClients } from '../session/session';
 import { approvalsChanged } from '../shell/approvals-count';
 import { Empty } from '../ui/empty';
@@ -200,13 +194,14 @@ export function WaitingList(props: {
   const statusLine = useRef<HTMLParagraphElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const later = useFocusLater();
-  const decided = (item: Booking | Series, decision: Decision, what: string) => {
+  const decided = (item: Booking | Series, decision: Decision, what: string, stage: string | null) => {
     const row = list.current?.querySelector(`li[data-row="${CSS.escape(item.id)}"]`);
     const next = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
     // "Approve", not what unfolds the comment over it.
     const target = next?.querySelector<HTMLElement>('button:not(:disabled):not([aria-expanded])') ?? statusLine.current;
     setDone((before) => new Set(before).add(versionOf(item)));
-    setNote(t(decision === 'approve' ? 'app.approvals.approved' : 'app.approvals.declined', { what }));
+    if (decision !== 'approve') setNote(t('app.approvals.declined', { what }));
+    else setNote(stage ? t('app.approvals.stageApproved', { stage, what }) : t('app.approvals.approved', { what }));
     approvalsChanged();
     later(() => target?.focus());
   };
@@ -214,6 +209,7 @@ export function WaitingList(props: {
   const onward = async <T extends { approval_stage?: string | null }>(decision: Promise<T>) => {
     const answer = await decision;
     if (answer.approval_stage) state.reload();
+    return answer;
   };
   const reread = () => {
     setDone(new Set());
@@ -311,14 +307,14 @@ function DecisionRow(props: {
   /** Who asks, when they came through a booking link. */
   visitor?: Visitor | undefined;
   decide(decision: Decision, comment: string): Promise<unknown>;
-  onDone(item: Booking | Series, decision: Decision, what: string): void;
+  /** `stage`: whom it waits for now, after an approval that wasn't the last. */
+  onDone(item: Booking | Series, decision: Decision, what: string, stage: string | null): void;
   onStale(): void;
 }) {
   const { t } = useI18n();
   const { item, names } = props;
   const bookingType = names.bookingType(item.booking_type_id);
   const type = bookingType?.name ?? t('app.names.unknown');
-  const waiting = waitingFor(item, bookingType ?? undefined); // the stage it waits at (decision 28)
   const own = props.describe?.(item, names);
   const what = own?.what ?? asked(item, type, names, t, props.visitor);
   const isSeries = 'rule' in item;
@@ -328,11 +324,7 @@ function DecisionRow(props: {
         <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
           {isSeries ? t('app.approvals.seriesTitle', { what }) : what}
         </Typography>
-        {waiting && (
-          <Typography variant="body2" className="decision-waiting" sx={{ color: 'text.secondary' }}>
-            {t('app.approvals.waiting', { stage: waiting.label, index: waiting.index, count: waiting.count })}
-          </Typography>
-        )}
+        <WaitingStage item={item} type={bookingType} />
       </div>
       {own ? (
         own.body
@@ -357,7 +349,7 @@ function DecisionRow(props: {
           canDecide
           canCancel={false}
           decide={props.decide}
-          onDecided={(decision) => props.onDone(item, decision, what)}
+          onDecided={(decision, answer) => props.onDone(item, decision, what, nextStage(answer, bookingType))}
           onStale={props.onStale}
         />
       </WordsProvider>

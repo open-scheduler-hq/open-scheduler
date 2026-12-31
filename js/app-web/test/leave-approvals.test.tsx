@@ -172,7 +172,7 @@ describe('Approvals', () => {
     const first = await row('Vacation for Cleo');
     expect(first.getByText('Waiting for: Manager (1 of 2)')).toBeTruthy();
     fireEvent.click(first.getByRole('button', { name: 'Approve' }));
-    expect(await screen.findByText('Approved: Vacation for Cleo')).toBeTruthy();
+    expect(await screen.findByText(/^Approved, now waiting for .*: Vacation for Cleo$/)).toBeTruthy();
     expect(await (await row('Vacation for Cleo')).findByText('Waiting for: HR (2 of 2)')).toBeTruthy();
     fireEvent.click((await row('Vacation for Cleo')).getByRole('button', { name: 'Approve' }));
     await waitFor(() =>

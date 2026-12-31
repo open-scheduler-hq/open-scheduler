@@ -434,6 +434,38 @@ describe('approvals waiting at a stage', () => {
     expect(await screen.findByText('Waiting for: HR (2 of 2)')).toBeTruthy();
   });
 
+  it('says after the first approval whom the request waits for now, not that it is approved', async () => {
+    const staged = {
+      ...VACATION,
+      approval_stages: [
+        { key: 'lead', label: 'Team lead', approvers: { field: 'manager' } },
+        { key: 'hr', label: 'HR', approvers: { permission: 'booking.approve' } },
+      ],
+    };
+    let stage: string | null = 'lead';
+    const now = () =>
+      booking({ status: stage ? 'requested' : 'confirmed', approval_stage: stage, version: stage === 'lead' ? 3 : 4 });
+    renderApp(
+      '/o/a/approvals',
+      api({
+        'GET /api/v1/booking-types': () => json(page([staged])),
+        'GET /api/v1/series': () => json(page([])),
+        'GET /api/v1/bookings': () => json(page([now()], null, { users: USERS, allowed: { 'b-1': ['approve'] } })),
+        'POST /api/v1/bookings/{booking_id}/approve': () => {
+          stage = stage === 'lead' ? 'hr' : null;
+          return json(now());
+        },
+      }),
+    );
+    expect(await screen.findByText('Waiting for: Team lead (1 of 2)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/^Approved, now waiting for HR: Vacation for/)).toBeTruthy();
+    expect(screen.queryByText(/^Approved: /)).toBeNull();
+    expect(await screen.findByText('Waiting for: HR (2 of 2)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/^Approved: Vacation for/)).toBeTruthy();
+  });
+
   it('says which stage a series waits at', async () => {
     const staged = {
       ...VACATION,

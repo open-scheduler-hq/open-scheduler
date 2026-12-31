@@ -225,6 +225,26 @@ describe('approval in stages', () => {
     ...extra,
   });
 
+  it('says whom the request waits for, and after an approval whom it waits for now', async () => {
+    let stage = 'lead';
+    const now = () => booking({ approval_stage: stage, version: stage === 'lead' ? 3 : 4 });
+    renderApp(
+      '/o/a/bookings/b-1',
+      api({
+        'GET /api/v1/booking-types': () => json(page([STAGED])),
+        'GET /api/v1/bookings': () => json(page([now()], null, { allowed: { 'b-1': ['approve'] }, users: [] })),
+        'POST /api/v1/bookings/{booking_id}/approve': () => {
+          stage = 'hr';
+          return json(now());
+        },
+      }),
+    );
+    expect(await screen.findByText('Waiting for: Team lead (1 of 2)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('Approved, now waiting for HR.')).toBeTruthy();
+    expect(await screen.findByText('Waiting for: HR (2 of 2)')).toBeTruthy();
+  });
+
   it('says who approved which stage, and for whom a substitute acted', async () => {
     renderApp(
       '/o/a/bookings/b-1',
@@ -321,6 +341,31 @@ describe("a series' page", () => {
     await screen.findByRole('button', { name: 'Cancel series' });
     const shown = ['Cancel series', 'Decline', 'Approve'].filter((name) => screen.queryByRole('button', { name }));
     expect(shown).toEqual(offered);
+  });
+
+  it('says after an approval whom it waits for now, and which stage it waits at', async () => {
+    let approval_stage: string | null = 'lead';
+    const stages = [
+      { key: 'lead', label: 'Team lead', approvers: { field: 'manager' } },
+      { key: 'hr', label: 'HR', approvers: { permission: 'booking.approve' } },
+    ];
+    renderApp(
+      '/o/a/series/s-1',
+      api({
+        'GET /api/v1/booking-types': () => json(page([{ ...VACATION, approval_stages: stages }])),
+        'GET /api/v1/series/{series_id}': () => json(series({ allowed: ['approve'], approval_stage })),
+        'POST /api/v1/series/{series_id}/approve': () => {
+          approval_stage = approval_stage === 'lead' ? 'hr' : null;
+          return json(series({ approval_stage, version: 3 }));
+        },
+      }),
+    );
+    expect(await screen.findByText('Waiting for: Team lead (1 of 2)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('Approved, now waiting for HR.')).toBeTruthy();
+    expect(await screen.findByText('Waiting for: HR (2 of 2)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('The series was approved.')).toBeTruthy();
   });
 
   it('shows a rule it has no words for as the rule', async () => {

@@ -29,6 +29,7 @@ import { type Names, readNames } from '../reads/names';
 import { readAll } from '../reads/pages';
 import { StatusChip } from '../reads/rows';
 import { myBookingTitle } from '../reads/title';
+import { nextStage, WaitingStage } from '../reads/waiting';
 import { useClients, useSignedIn } from '../session/session';
 import { approvalsChanged } from '../shell/approvals-count';
 import { Quote } from '../ui/quote';
@@ -191,6 +192,7 @@ function BookingView(props: {
       onChanged: now,
       onStale: () => now(null, null),
     });
+  const type = booking && data?.names.bookingType(booking.booking_type_id);
   const facts = booking && data && (
     <>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
@@ -202,6 +204,7 @@ function BookingView(props: {
           </Typography>
         )}
       </Box>
+      <WaitingStage item={booking} type={type} />
       <HandoverState
         booking={booking}
         who={(person) =>
@@ -250,8 +253,9 @@ function BookingView(props: {
         canCancel={canCancel}
         change={change}
         decide={(decision, comment) => decideBooking(library, booking.id, decision, booking.version, comment)}
-        onDecided={(_, result) => {
-          now(result as Booking, null);
+        onDecided={(decision, result) => {
+          const stage = decision === 'approve' ? nextStage(result, type) : null;
+          now(result as Booking, stage && t('app.booking.stageApproved', { stage }));
           approvalsChanged();
         }}
         onStale={() => now(null, null)}
@@ -276,7 +280,7 @@ function BookingView(props: {
                 history={data.history}
                 names={data.names}
                 visitor={visitor}
-                type={data.names.bookingType(booking.booking_type_id)}
+                type={type ?? null}
               />
             ),
           }

@@ -16,6 +16,7 @@ import { Described } from '../reads/describe';
 import { type Details, noneOf, OnPage } from '../reads/details';
 import { readNames } from '../reads/names';
 import { myBookingTitle } from '../reads/title';
+import { nextStage, WaitingStage } from '../reads/waiting';
 import { useClients, useSignedIn } from '../session/session';
 import { approvalsChanged } from '../shell/approvals-count';
 import { peopleAround } from './booking';
@@ -53,6 +54,7 @@ export function SeriesDetails(props: { id: string; organization: string; frame(d
   const data = state.data;
   const series: Series | undefined = data?.series;
   const allowed = series?.allowed ?? [];
+  const type = series && data?.names.bookingType(series.booking_type_id);
   const now = (said: string) => {
     setNote(said);
     state.reload();
@@ -66,7 +68,12 @@ export function SeriesDetails(props: { id: string; organization: string; frame(d
     shown:
       series && data
         ? {
-            facts: <Described item={series} names={data.names} organization={props.organization} />,
+            facts: (
+              <>
+                <WaitingStage item={series} type={type} />
+                <Described item={series} names={data.names} organization={props.organization} />
+              </>
+            ),
             actions: (
               <WordsProvider days={data.names.days(series)}>
                 <DecisionActions
@@ -76,8 +83,9 @@ export function SeriesDetails(props: { id: string; organization: string; frame(d
                   canCancel={allowed.includes('cancel')}
                   cancelLabel={t('app.series.cancel')}
                   decide={(decision, comment) => decideSeries(library, series.id, decision, series.version, comment)}
-                  onDecided={(decision) => {
-                    now(t(SERIES_DONE[decision]));
+                  onDecided={(decision, answer) => {
+                    const stage = decision === 'approve' ? nextStage(answer, type) : null;
+                    now(stage ? t('app.booking.stageApproved', { stage }) : t(SERIES_DONE[decision]));
                     approvalsChanged();
                   }}
                   onStale={() => now(t('app.series.changed'))}

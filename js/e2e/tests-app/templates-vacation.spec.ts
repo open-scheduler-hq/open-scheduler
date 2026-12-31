@@ -19,9 +19,9 @@ interface Written {
   warnings: { code: string }[];
 }
 
-const TYPES: Record<Language, { vacation: string; sick: string; away: string; quota: string }> = {
-  en: { vacation: 'Vacation', sick: 'Sick leave', away: 'Away', quota: 'Vacation days' },
-  de: { vacation: 'Urlaub', sick: 'Krankheit', away: 'Abwesend', quota: 'Urlaubstage' },
+const TYPES: Record<Language, { vacation: string; sick: string; away: string; quota: string; hr: string }> = {
+  en: { vacation: 'Vacation', sick: 'Sick leave', away: 'Away', quota: 'Vacation days', hr: 'HR' },
+  de: { vacation: 'Urlaub', sick: 'Krankheit', away: 'Abwesend', quota: 'Urlaubstage', hr: 'Personalabteilung' },
 };
 
 function heading(page: Page) {
@@ -163,7 +163,8 @@ test('leave is asked for with what it leaves, approved in two stages, limited, a
     .filter({ has: zenoPage.getByRole('heading', { level: 2, name: what, exact: true }) });
   await expect(decision).toHaveCount(1);
   await decision.getByRole('button', { name: t('app.approvals.approve'), exact: true }).click();
-  await expect(zenoPage.getByText(t('app.approvals.approved', { what }))).toBeVisible();
+  // HR decides after him: it isn't approved yet, and the page says whom it waits for.
+  await expect(zenoPage.getByText(t('app.approvals.stageApproved', { stage: TYPES[language].hr, what }))).toBeVisible();
   await zenos.close();
   const staged = await bea.library<Written>('GET', `/bookings/${asked.id}`, undefined, org);
   expect([staged.status, staged.approval_stage]).toEqual(['requested', 'hr']);
