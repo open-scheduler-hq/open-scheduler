@@ -95,22 +95,35 @@ def set_up_people(scheduler: Scheduler, database: Database, organization_id: uui
         ensure_directory(session, basics)
 
 
-def link_everywhere(state: "AppState", user_id: uuid.UUID) -> None:
+def link_everywhere(
+    state: "AppState", user_id: uuid.UUID, *, invited_to: uuid.UUID | None = None, person_id: uuid.UUID | None = None
+) -> None:
     """Ask People, in each organization the account is a member of, to link it to the unlinked person whose Email is
-    its own: when it's enabled and its email verified (an unverified email never links, §4.2). The plugin's job
-    checks the rest. Call it after the write that made it a verified member committed; a failure is logged."""
+    its own: when it's enabled and its email verified (an unverified email alone never links, §4.2). The plugin's job
+    checks the rest. Call it after the write that made it a verified member committed; a failure is logged.
+
+    An unverified one that just accepted, by its code, an invitation to `invited_to` sent to `person_id` in People is
+    linked to that person there: an admin passed the link on to them, which is the only way on a server without email.
+    Never give these for an invitation accepted without its code, on a provider's word."""
     if not people_active(state.scheduler):
         return
     with reading(state.database) as s:
         user = s.get(UserRow, user_id)
-        if user is None or user.disabled_at is not None or user.email_verified_at is None:
+        if user is None or user.disabled_at is not None:
             return
         email, name = user.email, user.display_name
-        organizations = sorted(s.scalars(select(MembershipRow.organization_id).where(MembershipRow.user_id == user_id)))
+        if user.email_verified_at is not None:
+            person_id = None  # found by its email, as in every other organization
+            of_user = select(MembershipRow.organization_id).where(MembershipRow.user_id == user_id)
+            organizations = sorted(s.scalars(of_user))
+        elif invited_to is not None and person_id is not None:
+            organizations = [invited_to]
+        else:
+            return
     for organization_id in organizations:
         try:
             with state.scheduler.session(str(organization_id), User(id=str(user_id), display_name=name)) as session:
-                request_link(session, str(user_id), email)
+                request_link(session, str(user_id), email, person_id)
         except Exception:  # what made them a member stands; the nightly check links them later
             _log.warning("couldn't ask People to link an account in organization %s", organization_id, exc_info=True)
 

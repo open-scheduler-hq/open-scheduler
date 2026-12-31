@@ -2098,7 +2098,7 @@
   "app.people.unlink": "Unlink",
   "app.people.unlinked": "Their account isn’t linked to this entry any more. It can still sign in.",
   "app.people.openMembers": "Open Members",
-  "app.people.emailDiffers": "This person’s Email isn’t their account’s verified email.",
+  "app.people.emailDiffers": "This person’s Email isn’t the email of their account, or their account’s email isn’t verified.",
   "app.people.linkConflict": "An account with this Email is linked to another person already: {name}.",
   "app.people.anAccount": "an account",
   "app.people.linkAccount": "Link to an account",

@@ -3,7 +3,8 @@ email of a member of the organization, whichever came first: the host answers `v
 outside any write, and `get_user` must know the answer. A match that would make an account two resources is recorded
 (`LinkConflictRow`) for people managers, never applied. People managers link and unlink by hand; an account leaving
 the organization is unlinked (`request_unlink`, the app's entry point, as `request_link` is when an email is
-verified or an account joins). Every link is written as the plugin: the core refuses `user_id` to people managers."""
+verified or an account joins; one invited as a person, by a link passed on, is linked to them unverified). Every link
+is written as the plugin: the core refuses `user_id` to people managers."""
 
 import unicodedata
 import uuid
@@ -77,11 +78,16 @@ def _address(email: str) -> tuple[str, str] | None:
     return local.lower(), domain
 
 
-def request_link(session: SchedulerSession, user_id: str, email: str) -> None:
+def request_link(session: SchedulerSession, user_id: str, email: str, person_id: uuid.UUID | None = None) -> None:
     """In the caller's write: link the unlinked person whose Email is `email` to the account, which the host has
-    checked is a member with that verified email (an invitation accepted, an email verified, a domain auto-join)."""
+    checked is a member with that verified email (an invitation accepted, an email verified, a domain auto-join). With
+    `person_id`, that person and no other, while their Email is `email`: the host has checked that the member was
+    invited as this person, by a code only its holder has, so the email needn't be verified."""
+    payload = {"user_id": user_id, "email": email}
+    if person_id is not None:
+        payload["person_id"] = str(person_id)
     with session.write() as s:
-        queue(s, LINK_ACCOUNT, {"user_id": user_id, "email": email})
+        queue(s, LINK_ACCOUNT, payload)
 
 
 def request_unlink(session: SchedulerSession, user_id: str) -> None:
@@ -167,11 +173,15 @@ def link_people(session: SchedulerSession, person_ids: Collection[uuid.UUID] | N
     return linked
 
 
-def link_account(session: SchedulerSession, user_id: str, email: str) -> None:
+def link_account(session: SchedulerSession, user_id: str, email: str, person_id: uuid.UUID | None = None) -> None:
     """As the plugin: the account the app checked becomes the unlinked person whose Email is `email`, if the host
     still answers that email with that account when the job runs (it may have changed since the job was queued); a
-    host that doesn't answer `verified_member_by_email` is trusted with what it queued."""
+    host that doesn't answer `verified_member_by_email` is trusted with what it queued. With `person_id`, the person
+    the account was invited as (`request_link`), whose email isn't asked for."""
     if not email.strip() or not session.known_user(user_id):
+        return
+    if person_id is not None:
+        _link(session, person_id, user_id, email)
         return
     if session.finds_members() and session.verified_member_by_email(email.strip()) != user_id:
         return
@@ -237,7 +247,13 @@ def _payload_text(running: Running, key: str) -> str:
 
 
 def _run_link(running: Running) -> None:
-    link_account(running.session, _payload_text(running, "user_id"), _payload_text(running, "email"))
+    person = running.job.payload.get("person_id")
+    link_account(
+        running.session,
+        _payload_text(running, "user_id"),
+        _payload_text(running, "email"),
+        uuid.UUID(_payload_text(running, "person_id")) if person is not None else None,
+    )
 
 
 def _run_unlink(running: Running) -> None:

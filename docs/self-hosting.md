@@ -676,7 +676,8 @@ the organization's `X-Open-Scheduler-Organization` header:
   roles. An admin gives only what they hold: a group or role they couldn't give themselves is refused
   (403 `forbidden`), and an invitation whose inviter can no longer give all of it by the time it's accepted is refused
   as a whole (403 `invitation.not_allowed`): an admin invites again. `POST …/{id}/link` answers a new link for the
-  admin to pass on themselves (the emailed one stops); accepting a passed-on link doesn't verify the email address.
+  admin to pass on themselves (the emailed one stops); accepting a passed-on link doesn't verify the email address,
+  though it links the account to the person in People the invitation was sent to.
   `DELETE …/{id}` withdraws one. An organization sends at most `OPEN_SCHEDULER_THROTTLE_INVITATIONS`.
 
 An organization always keeps an admin: a change that would remove the last one (removing them, taking them out of the

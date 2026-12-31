@@ -2098,7 +2098,7 @@
   "app.people.unlink": "Verknüpfung lösen",
   "app.people.unlinked": "Das Konto ist nicht mehr mit diesem Eintrag verknüpft. Die Anmeldung ist damit weiterhin möglich.",
   "app.people.openMembers": "Mitglieder öffnen",
-  "app.people.emailDiffers": "Die E-Mail dieser Person ist nicht die bestätigte E-Mail ihres Kontos.",
+  "app.people.emailDiffers": "Die E-Mail dieser Person ist nicht die ihres Kontos, oder die E-Mail des Kontos ist nicht bestätigt.",
   "app.people.linkConflict": "Ein Konto mit dieser E-Mail ist bereits mit einer anderen Person verknüpft: {name}.",
   "app.people.anAccount": "ein Konto",
   "app.people.linkAccount": "Mit einem Konto verknüpfen",

@@ -313,7 +313,7 @@ def _sign_up_invited(
             invitations.forget_owner(state, found.organization_id, user_id)
         raise
     invitations.assign(state, found, user_id)
-    link_everywhere(state, user_id)
+    link_everywhere(state, user_id, invited_to=found.organization_id, person_id=found.person_id)
     response.status_code = 200
     return SignedInOut.model_validate(signed_in(response, state.settings, started, clock=state.clock))
 

@@ -238,6 +238,46 @@ def test_a_people_invitation_accepted_through_oidc_gets_default_roles(
 # --- the invited person must still be in People when it's accepted ----------------------------------------------------
 
 
+def handed_code(acme: Place, person: Any) -> str:
+    """HR invites the person; an organization admin makes the link to pass on, as on a server that sends no email."""
+    [invited] = acme.invite(person)["invited"]
+    path = f"/organization/invitations/{invited['invitation_id']}/link"
+    return fragment_code(acme.app("POST", path, expect=200)["link"])
+
+
+@pytest.mark.parametrize("has_account", [False, True], ids=["a new account", "an account they had"])
+@pytest.mark.parametrize("address", ["pia@x.example", "Pia@X.example"], ids=["as in People", "in another case"])
+def test_a_link_passed_on_makes_its_person_the_account(acme: Place, has_account: bool, address: str) -> None:
+    """Without an email server nobody's address is ever verified: whom the invitation was made for is known all the
+    same, as an admin handed its link to them. Their address stays unverified."""
+    person = acme.person("Pia", "pia@x.example")
+    code = handed_code(acme, person)
+    if has_account:
+        session = acme.world.sign_in(acme.world.user(address, verified=False))
+        answer = acme.world.call("POST", f"{APP}/invitations/accept", {"code": code}, session=session)
+    else:
+        body = {"email": address, "password": "a long enough password 2026", "name": "Pia", "invitation": code}
+        answer = acme.world.call("POST", f"{APP}/auth/sign-up", body)
+    assert answer.status_code == 200, answer.text
+    with reading(acme.world.database) as s:
+        pia = s.scalars(select(UserRow).where(UserRow.email_key == "pia@x.example")).one()
+        assert pia.email_verified_at is None
+    assert acme.user_of(person) == str(pia.id)
+
+
+def test_a_link_passed_on_leaves_a_person_who_has_an_account(acme: Place) -> None:
+    """An admin linked another account to the person meanwhile: the link that's passed on takes nothing from it."""
+    person = acme.person("Pia", "pia@x.example")
+    code = handed_code(acme, person)
+    other = acme.member("other@x.example")
+    path = f"/plugins/products/people/{person['id']}/link"
+    acme.lib("POST", path, {"user_id": str(other.id)}, expect=200)
+    session = acme.world.sign_in(acme.world.user("pia@x.example", verified=False))
+    answer = acme.world.call("POST", f"{APP}/invitations/accept", {"code": code}, session=session)
+    assert answer.status_code == 200, answer.text
+    assert acme.user_of(person) == str(other.id)
+
+
 def remove(acme: Place, person: Any) -> None:
     acme.lib("POST", f"/plugins/products/people/{person['id']}/remove", expect=200)
 

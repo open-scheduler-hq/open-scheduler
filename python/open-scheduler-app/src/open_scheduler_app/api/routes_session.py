@@ -230,7 +230,7 @@ def accept_invitation(body: CodeIn, state: State, caller: SignedIn) -> AcceptedO
         still_owner(state, joined, user.id)
     invitations.assign(state, found, user.id)
     state.throttle.succeeded(keys, attempted_at)
-    link_everywhere(state, user.id)
+    link_everywhere(state, user.id, invited_to=found.organization_id, person_id=found.person_id)
     return AcceptedOut(organization_id=joined)
 
 

@@ -428,7 +428,11 @@ describe('a person’s account', () => {
 
   it('warns when the emails differ', async () => {
     renderApp('/o/a/people/p-ana', world({ ...ANA, user_id: 'u-ana', email_differs: true }, MANAGER));
-    expect(await screen.findByText('This person’s Email isn’t their account’s verified email.')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        'This person’s Email isn’t the email of their account, or their account’s email isn’t verified.',
+      ),
+    ).toBeTruthy();
   });
 
   it('names an account a second match found', async () => {
