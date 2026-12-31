@@ -634,6 +634,7 @@ differently there too: see the end of Changed, and Fixed.
 - **German:** the balances' CSV and the leave card say „Beantragt“, as the lists do.
 - **Deleting a category or an account** no longer fails while the daily reminders about its qualifications are written.
 - **An import's events** name new rows in the file's order, and tell each new one the place it keeps.
+- **In Safari, text typed into a field** of the app at the moment an answer arrives is no longer lost.
 
 ## [0.1.1] - 2026-12-24
 
