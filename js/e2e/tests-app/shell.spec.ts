@@ -178,7 +178,8 @@ test('a plugin product added from Admin → Products through its wizard: its gen
     approval: 'none',
     color: '#0d9488',
   });
-  const midnight = Date.parse(startOfDay(todayIn(zone), zone));
+  // The test plugin's template names no zone, so its workspace is in UTC: today is UTC's, which the pages show.
+  const midnight = Date.parse(startOfDay(todayIn('UTC'), 'UTC'));
   await library('POST', '/bookings', {
     booking_type_id: type.id,
     start: new Date(midnight + 10 * 3_600_000).toISOString(),
