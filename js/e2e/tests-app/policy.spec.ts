@@ -78,7 +78,8 @@ test('the theme’s styles apply on My leave, the Team calendar and in a dialog;
   await record.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel(t('app.leave.request.first'))).toBeVisible();
-  await expect(dialog.getByRole('button', { name: t('app.leave.home.record'), exact: true })).toHaveCSS(
+  // Alice's own leave, which waits for approval: it is asked for, though HR may record other people's.
+  await expect(dialog.getByRole('button', { name: t('app.leave.request.submit'), exact: true })).toHaveCSS(
     'background-color',
     ACCENT.light,
   );

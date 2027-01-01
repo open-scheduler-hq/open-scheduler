@@ -174,7 +174,8 @@ def test_an_organization_deleted_while_a_quotas_leftover_is_carried_over(
 
         monkeypatch.setattr(carry_over, "_carry_batch", gated)
         with shop.place.scheduler.session("acme", User(id="ada")) as session:
-            return session.quotas.carry_over(uuid.UUID(quota), CarryOverRunIn()).created
+            # `force`: the quota is stamped by the real clock, which may be past the year before the test clock's.
+            return session.quotas.carry_over(uuid.UUID(quota), CarryOverRunIn(force=True)).created
 
     assert _one_after_the_other(shop, carrying, lambda: _delete(shop)) == [1, None]
     assert _left(shop) == {}
