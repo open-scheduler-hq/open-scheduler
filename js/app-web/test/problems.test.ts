@@ -35,6 +35,7 @@ describe('fieldErrors', () => {
     expect(result).toEqual({
       fields: { email: 'text of email.invalid', password: 'text of password.too_short' },
       summary: null,
+      missing: new Set(),
     });
   });
 
@@ -74,12 +75,17 @@ describe('fieldErrors', () => {
         'auto_join_domains.1': 'text of domain.invalid',
       },
       summary: null,
+      missing: new Set(),
     });
   });
 
   it("gives any other problem's text as the summary", () => {
     const problem: Problem = { status: 409, title: '', code: 'email.taken', detail: '', params: {} };
-    expect(fieldErrors(problem, translator)).toEqual({ fields: {}, summary: 'problem email.taken' });
+    expect(fieldErrors(problem, translator)).toEqual({
+      fields: {},
+      summary: 'problem email.taken',
+      missing: new Set(),
+    });
   });
 });
 

@@ -95,19 +95,25 @@ function wordsOf(
   note: string | undefined,
   translator: Translator,
 ): { fields: Record<string, string>; summary: string | null } {
-  const { fields, summary } = field
-    ? { fields: { [field]: translator.formatProblem(problem) }, summary: null }
-    : placeErrors(fieldErrors(problem, translator), (name) => shown.has(name));
+  if (field) return { fields: { [field]: translator.formatProblem(problem) }, summary: note ?? null };
+  const texts = fieldErrors(problem, translator);
+  // "Fill this in." says nothing away from its field: there it is named, by its own key (a list's, not its place in it).
+  const away = (name: string, text: string) => {
+    const key = name.split('.').findLast((part) => !/^\d+$/.test(part));
+    return key && texts.missing.has(name) ? translator.t('app.form.missing', { field: key }) : text;
+  };
+  const { fields, summary } = placeErrors(texts, (name) => shown.has(name), away);
   return { fields, summary: note ? [summary, note].filter(Boolean).join('\n') : summary };
 }
 
 /**
  * The texts of fields the form shows, each at the longest leading part of its name it shows, on a line of its own; the
- * rest, the summary.
+ * rest, the summary, in the words `away` has for them there.
  */
 export function placeErrors(
   texts: { fields: Record<string, string>; summary: string | null },
   shown: (name: string) => boolean,
+  away: (name: string, text: string) => string = (_, text) => text,
 ): { fields: Record<string, string>; summary: string | null } {
   const fields: Record<string, string> = {};
   const rest = texts.summary ? [texts.summary] : [];
@@ -118,7 +124,7 @@ export function placeErrors(
       const candidate = parts.slice(0, length).join('.');
       if (shown(candidate)) placed = candidate;
     }
-    if (placed === null) rest.push(text);
+    if (placed === null) rest.push(away(name, text));
     else fields[placed] = fields[placed] ? `${fields[placed]}\n${text}` : text;
   }
   return { fields, summary: rest.length ? rest.join('\n') : null };

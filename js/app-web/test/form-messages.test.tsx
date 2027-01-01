@@ -6,6 +6,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { formProblem } from '../src/admin/refusal';
+import { ApiProblem } from '../src/api/problems';
 import { DayField } from '../src/ui/day-field';
 import { CheckboxField, Field, SelectField } from '../src/ui/field';
 import { Form } from '../src/ui/form';
@@ -62,5 +63,52 @@ describe('a field’s message', () => {
     fireEvent.keyDown(screen.getByLabelText('Name'), { key: 'Tab' });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(messages()).toBe(FIELDS.length);
+  });
+});
+
+/** Refused for `items`, of which the form shows only "Name". */
+const Hidden = (props: { items: { path: (string | number)[]; code: string; params?: Record<string, unknown> }[] }) => (
+  <Form
+    submit="Save"
+    onSubmit={async () => {
+      const errors = props.items.map((item) => ({ params: {}, ...item }));
+      throw new ApiProblem({ status: 422, title: '', code: 'validation_failed', detail: '', params: {}, errors });
+    }}
+  >
+    <Field name="name" label="Name" />
+  </Form>
+);
+
+describe('what is missing and the form doesn’t show', () => {
+  const invalid = (reason: string, params = {}) => ({ code: 'value.invalid', params: { reason, ...params } });
+
+  it.each([
+    ['no value', { code: 'value.required' }],
+    ['no such key', invalid('missing')],
+    ['an empty text', invalid('string_too_short', { min_length: 1 })],
+    ['an empty list', invalid('too_short', { min_length: 1 })],
+  ])('is named (%s)', async (_, item) => {
+    renderPart(<Hidden items={[{ path: ['body', 'fields', 'serial_number'], ...item }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'A value this page doesn’t show is missing: “serial_number”. Reload the page and try again.',
+    );
+  });
+
+  it('is named by the list it is in, not by its place there', async () => {
+    renderPart(<Hidden items={[{ path: ['body', 'roles', 0], code: 'value.required' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('“roles”');
+  });
+
+  it('leaves the other texts, and those at a field, as they are', async () => {
+    const items = [
+      { path: ['name'], ...invalid('missing') },
+      { path: ['code'], ...invalid('string_too_short', { min_length: 3 }) },
+    ];
+    renderPart(<Hidden items={items} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Enter at least 3 characters.');
+    expect(screen.getByText('Fill this in.')).toBeTruthy();
   });
 });

@@ -1895,6 +1895,7 @@
   "app.discard.question": "Discard your changes?",
   "app.discard.yes": "Discard",
   "app.editNamed": "Edit {name}",
+  "app.form.missing": "A value this page doesn’t show is missing: “{field}”. Reload the page and try again.",
   "app.nav.label": "Navigation",
   "app.nav.collapse": "Collapse sidebar",
   "app.nav.expand": "Expand sidebar",

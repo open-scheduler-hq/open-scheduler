@@ -16,6 +16,7 @@ packages, the npm packages, the container images and the Helm chart share one ve
 ### Fixed
 
 - After a first project made from a new allocation, the keyboard goes on in the allocation's form.
+- A form refused for a missing value it doesn't show names that value, instead of only saying "Fill this in."
 - In a recent test build of WebKit, the engine of Safari, a resource's name of two lines lost its last syllable where
   it fits: "Personal-abtei…" for "Personal-abteilung".
 

@@ -38,18 +38,27 @@ export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; respo
   return data as T;
 }
 
+/** Whether all that `item` says is that something is missing, not what: enough at its field, not away from it. */
+function saysOnlyMissing(item: NonNullable<Problem['errors']>[number]): boolean {
+  if (item.code === 'value.required') return true;
+  const { reason, min_length } = item.params ?? {};
+  if (item.code !== 'value.invalid') return false;
+  return reason === 'missing' || ((reason === 'string_too_short' || reason === 'too_short') && min_length === 1);
+}
+
 /**
  * A problem's texts for a form: a 422's items about a field by its path, without the body's prefix, which the server
  * writes for its own checks but not for the schema's (`["body", "email"]` and `["email"]` → `email`,
  * `["body", "fields", "serial"]` → `fields.serial`, `["body", "auto_join_domains", 1]` → `auto_join_domains.1`);
  * everything else one summary (null when nothing is left); each on a line of its own. `Form` puts each at the field it
- * shows.
+ * shows. `missing`: the fields whose only text is that they are missing.
  */
 export function fieldErrors(
   problem: Problem,
   t: Pick<Translator, 't' | 'formatProblem'>,
-): { fields: Record<string, string>; summary: string | null } {
-  if (!problem.errors?.length) return { fields: {}, summary: t.formatProblem(problem) };
+): { fields: Record<string, string>; summary: string | null; missing: ReadonlySet<string> } {
+  const missing = new Set<string>();
+  if (!problem.errors?.length) return { fields: {}, summary: t.formatProblem(problem), missing };
   const fields: Record<string, string> = {};
   const rest: string[] = [];
   for (const item of problem.errors) {
@@ -57,10 +66,12 @@ export function fieldErrors(
     const field = item.path[0] === 'body' ? item.path.slice(1) : item.path;
     if (field.length > 0) {
       const name = field.join('.');
+      if (!saysOnlyMissing(item)) missing.delete(name);
+      else if (!(name in fields)) missing.add(name);
       fields[name] = fields[name] ? `${fields[name]}\n${text}` : text;
     } else {
       rest.push(text);
     }
   }
-  return { fields, summary: rest.length ? rest.join('\n') : null };
+  return { fields, summary: rest.length ? rest.join('\n') : null, missing };
 }

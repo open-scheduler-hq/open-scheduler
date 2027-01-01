@@ -1895,6 +1895,7 @@
   "app.discard.question": "Änderungen verwerfen?",
   "app.discard.yes": "Verwerfen",
   "app.editNamed": "{name} bearbeiten",
+  "app.form.missing": "Ein Wert, den diese Seite nicht anzeigt, fehlt: „{field}“. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
   "app.nav.label": "Navigation",
   "app.nav.collapse": "Seitenleiste einklappen",
   "app.nav.expand": "Seitenleiste ausklappen",
