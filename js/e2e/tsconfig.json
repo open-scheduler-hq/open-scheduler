@@ -1,10 +1,18 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
+    // The sources, as the types are checked before the packages are built.
+    "paths": {
+      "@open-scheduler/core": ["../core/src/index.ts"],
+      "@open-scheduler/elements": ["../elements/src/index.ts"],
+      "@open-scheduler/elements/gantt": ["../elements/src/gantt/index.ts"]
+    },
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node", "vite/client"]
   },
   "include": [
+    "../elements/src/bryntum-modules.d.ts",
+    "gantt-page",
     "tests",
     "tests-ui-only",
     "tests-examples",

@@ -438,6 +438,41 @@ const UI = [
   'ui.balances.failed',
 ];
 
+/** What `<os-gantt>` says (M12 spec §5.3). */
+const GANTT = [
+  'gantt.label',
+  'gantt.column.number',
+  'gantt.column.name',
+  'gantt.column.start',
+  'gantt.column.end',
+  'gantt.column.duration',
+  'gantt.column.progress',
+  'gantt.column.deadline',
+  'gantt.days',
+  'gantt.done',
+  'gantt.deadline',
+  'gantt.critical',
+  'gantt.late',
+  'gantt.length.day',
+  'gantt.length.time',
+  'gantt.broken',
+  'gantt.parked',
+  'gantt.no_dates',
+  'gantt.today',
+  'gantt.now',
+  'gantt.add',
+  'gantt.no_answer',
+  'gantt.refused',
+  'gantt.said.placed',
+  'gantt.said.edited',
+  'gantt.said.added',
+  'gantt.said.linked',
+  'gantt.said.moved',
+  'gantt.said.deleted',
+  'gantt.said.stays',
+  'gantt.said.fixed',
+];
+
 const SAMPLE_PARAMS = {
   key: 'skills',
   seconds: 15,
@@ -515,6 +550,10 @@ const SAMPLE_PARAMS = {
   people: ['Alice'],
   place: ['Room 1'],
   hasPlace: 'yes',
+  span: '1–5 Mar 2027',
+  column: 'Start',
+  inside: 'yes',
+  group: 'Build',
 };
 
 describe('labels', () => {
@@ -528,16 +567,16 @@ describe('labels', () => {
 
 describe('messages', () => {
   it.each(LOCALES)('%s has a message for every code and label, and nothing else', (locale) => {
-    expect(Object.keys(messages[locale]).sort()).toEqual([...CODES, ...UI].sort());
+    expect(Object.keys(messages[locale]).sort()).toEqual([...CODES, ...UI, ...GANTT].sort());
   });
 
   it.each(LOCALES)('%s formats every message with its params', (locale) => {
     const { t } = createTranslator(locale);
-    for (const code of [...CODES, ...UI]) {
+    for (const code of [...CODES, ...UI, ...GANTT]) {
       const text = t(code, SAMPLE_PARAMS, ['fields', 'serial']);
       expect(text, code).not.toMatch(/[{}]/);
       if (code !== 'unknown') expect(text, code).not.toBe(t('unknown')); // no param it needs is missing
-      expect(text.length, code).toBeGreaterThan(code.startsWith('ui.') ? 1 : 5);
+      expect(text.length, code).toBeGreaterThan(/^(ui|gantt)\./.test(code) ? 1 : 5);
     }
   });
 

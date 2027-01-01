@@ -11,8 +11,14 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@bryntum/core-community": "8.0.4",
+    "@bryntum/gantt-community": "8.0.4",
+    "@bryntum/grid-community": "8.0.4",
+    "@bryntum/scheduler-community": "8.0.4",
+    "@open-scheduler/elements": "workspace:*",
     "@playwright/test": "1.66.1",
     "@types/node": "^24.19.4",
-    "typescript": "~5.9.3"
+    "typescript": "~5.9.3",
+    "vite": "^8.4.1"
   }
 }

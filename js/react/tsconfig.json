@@ -6,7 +6,8 @@
     "paths": {
       "@open-scheduler/core": ["../core/src/index.ts"],
       "@open-scheduler/elements": ["../elements/src/index.ts"],
-      "@open-scheduler/elements/calendar": ["../elements/src/calendar/index.ts"]
+      "@open-scheduler/elements/calendar": ["../elements/src/calendar/index.ts"],
+      "@open-scheduler/elements/gantt": ["../elements/src/gantt/index.ts"]
     }
   },
   "include": ["src", "test", "vitest.config.ts", "vitest.react18.config.ts", "../elements/src/bryntum-modules.d.ts"]

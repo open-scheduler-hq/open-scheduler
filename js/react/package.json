@@ -1,7 +1,7 @@
 {
   "name": "@open-scheduler/react",
   "version": "0.2.1-dev.0",
-  "description": "React components for Open Scheduler: <Timeline>, <BookingList>, <BookingForm>, <Calendar> and <Balances>, thin wrappers around @open-scheduler/elements.",
+  "description": "React components for Open Scheduler: <Timeline>, <BookingList>, <BookingForm>, <Calendar>, <Balances> and <Gantt>, thin wrappers around @open-scheduler/elements.",
   "keywords": [
     "scheduling",
     "scheduler",
@@ -34,6 +34,10 @@
     "./calendar": {
       "types": "./dist/calendar.d.ts",
       "import": "./dist/calendar.js"
+    },
+    "./gantt": {
+      "types": "./dist/gantt.d.ts",
+      "import": "./dist/gantt.js"
     }
   },
   "scripts": {
@@ -49,6 +53,7 @@
   "peerDependencies": {
     "@bryntum/calendar-community": "~8.0.2",
     "@bryntum/core-community": "~8.0.2",
+    "@bryntum/gantt-community": "~8.0.2",
     "@bryntum/grid-community": "~8.0.2",
     "@bryntum/scheduler-community": "~8.0.2",
     "react": ">=18",
@@ -57,11 +62,15 @@
   "peerDependenciesMeta": {
     "@bryntum/calendar-community": {
       "optional": true
+    },
+    "@bryntum/gantt-community": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@bryntum/calendar-community": "8.0.4",
     "@bryntum/core-community": "8.0.4",
+    "@bryntum/gantt-community": "8.0.4",
     "@bryntum/grid-community": "8.0.4",
     "@bryntum/scheduler-community": "8.0.4",
     "@types/node": "^24.19.4",

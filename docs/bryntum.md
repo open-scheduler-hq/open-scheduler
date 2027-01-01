@@ -16,6 +16,7 @@ paid-tier code; Bryntum is a peer dependency of our TypeScript packages.
 | `@bryntum/grid-community` | 8.0.4 | MIT | Grid features, including `Tree` and `TreeColumn` |
 | `@bryntum/engine-community` | 8.0.4 | MIT | Scheduling engine used by the scheduler |
 | `@bryntum/calendar-community` | 8.0.4 | MIT | `<os-calendar>` (M5 part D): an optional peer dependency, imported only by `@open-scheduler/elements/calendar`. Depends on core, grid, engine and scheduler at the same exact version, so a page with both views has one copy |
+| `@bryntum/gantt-community` | 8.0.4 | MIT | `<os-gantt>` (M12): an optional peer dependency, imported only by `@open-scheduler/elements/gantt`. Depends on core, grid, engine and scheduler at the same exact version |
 | `@bryntum/*-core`, `@bryntum/*-enterprise` | | Commercial | **Never use.** |
 
 - **Registry:** Bryntum 8 and newer is on the **public npm registry**. Older setups send the `@bryntum` scope to
@@ -801,6 +802,79 @@ tree row would change the tree that drops and filters work on). It uses only wha
   Vite's dev server and its build both leave one Bryntum on the page (one `bryntum` global), since pnpm's links
   resolve to the same files.
 
+## Gantt Community (M12)
+
+`@bryntum/gantt-community` is MIT like the others. `<os-gantt>` is built on it: our server calculates the plan, and the
+chart only shows it and asks ([M12 spec](specs/2027-01-01-m12-gantt.md) §5).
+
+- **Free:** TaskDrag, TaskResize (a bar's end only), TaskDragCreate (on rows without dates), Dependencies, CellEdit,
+  BasicTaskEdit (named `basicTaskEdit`), TaskMenu, Tree, `indent()` and `outdent()`.
+- **Paid:** RowReorder, Labels, Indicators, TaskEdit, TaskCopyPaste, ProgressLine, ParentArea, ProjectLines,
+  ScrollButtons, CriticalPaths, Baselines, Rollups, PdfExport, Print. Moving rows, names beside the bars, deadlines,
+  the today line, colors for critical tasks and pulling a bar's ends are our own code.
+
+### The plan isn't Bryntum's
+
+- **`manuallyScheduled: true`** stops its engine from moving a task or a group, whatever links or children say.
+- **Give `startDate` and `endDate`, never `duration`:** with all three, the end is recalculated from the duration.
+- **A changed date reaches `record.data` only with the project's commit,** while `set()` compares with `record.data`.
+  Before new dates are set, await `project.commitAsync()`, or a way back to the old ones counts as no change.
+- **`dependencyStore.isValidDependencyToCreate`** refuses links without a word, such as circles. Ours lets all through
+  but a link to itself, and the server says what's wrong.
+
+### Gestures
+
+- `beforeTaskDropFinalize`, `beforeTaskResizeFinalize` and `beforeDragCreateFinalize` take `context.async = true` and
+  later `context.finalize(boolean)`; meanwhile no other drag starts. So a dragged bar doesn't use it: it stays where it
+  was dropped, paler, until the host answers. `beforeDependencyCreateFinalize` and `beforeFinishCellEdit` may return a
+  promise of a boolean.
+- **Neither may be answered once the widget is destroyed:** `finalize` and the link's promise then throw.
+- **After a drop Bryntum still needs its widget** for a few steps; `afterTaskDrop` is the last.
+- **Escape doesn't end a TaskResize** (it throws for want of an event), and no drag at all once a bar or a cell has the
+  focus: the widget's key map handles the key before the drag's listeners, at the shadow root and the document, hear it.
+- **TaskDragCreate fails if the row's new bar isn't drawn yet,** and leaves the record in a batch: from then on nothing
+  is drawn any more. `beforeDragCreate` is the place to refuse.
+- **A bar gripped while it still glides back** from the drag before, and let go without a change, stays where it was
+  gripped. Put it back at `taskDragReset` and `taskDragAbortFinalized`.
+- A view preset's `timeResolution` decides what a drag snaps to, whatever the ticks are.
+
+### The time axis
+
+- **With `snap`, a step of `timeResolution` under a pixel widens the ticks** (`calculateTickSize`), and `zoomTo` then
+  doesn't scroll to its `centerDate`, as it takes the ticks for stretched: 5 minutes at 40 px a day made days of 288 px and an
+  empty view. `zoom.ts` gives each zoom a step of at least a pixel. `snapRelativeToEventStartDate` keeps the time of day;
+  it does nothing for the unit `week`, which goes to the week's first day, so a week is 7 days.
+- **A link pulled within 200 ms of the one before** can go to a bar's wrong end. `DependencyCreation` removes the old
+  line by a timer, also in the middle of the new pull, and without a line `onOverNewTargetWhileCreating` passes over the
+  next thing the pointer enters. We take the old line away when the next pull begins (`hands.ts`).
+- **`gantt.getCoordinateFromDate(date, true)` is where a bar stands;** `timeAxisViewModel.getPositionFromDate` differs
+  in quarters, whose days aren't equally wide.
+- **`zoomTo({ preset })` with an object does nothing and says nothing,** as smooth zoom, on by default, looks it up by
+  id. Give the widget its `presets`, and `zoomTo` the record (`presets.getById(id)`). An id alone fails too where every
+  preset has `useForSmoothZoom: false`.
+- Dependency lines are drawn a moment after the bars. Their arrowheads use `context-stroke`, which WebKit doesn't know.
+
+### The table
+
+- Without a column of `type: 'name'`, the chart adds one of its own. `leafIconCls: null` takes the bullets away.
+- **Rows drawn anew under an open editor** select all of its text. Rows that are added, removed or moved meanwhile lose
+  what was typed and leave a row half drawn, also while an editor is only just opening or closing: all its steps
+  (`startEditing`, `finishEditing`, Tab's `finishAndEditNextCell`) are async. `<os-gantt>` waits for them, closes the
+  editor, changes the rows and opens it again with the same in it (`typing.ts`).
+- **An editor left with an invalid value** stays open for good, without the keyboard: cancel it when the focus leaves.
+- **Escape never closes a combo's cell editor** unless the column has `revertOnEscape: false`.
+- While `finalizeCellEdit` is pending, the next editor waits, and what is typed is lost: return `true` at once.
+- **A DateField takes 30 February for 2 March, and "19 Feb" for 19 January,** also with `strictParsing`. Its picker
+  throws for the year 202, which everybody types on the way to 2027. `<os-gantt>` reads dates itself (`day-field.ts`).
+- `position: sticky` has no effect down the time axis, as each half of the grid is a scroller of its own.
+
+### Styles
+
+- WebKit sometimes reports "ResizeObserver loop completed with undelivered notifications" as a page error. It comes
+  from Bryntum's own resize monitor, and does no harm.
+- The chart's svalbard themes are byte-identical to the scheduler's; beside `scheduler.css`, `gantt.thin.css` (10.7 KB)
+  is enough.
+
 ## Where to look things up
 
 - API docs: <https://bryntum.com/docs/> (for example
@@ -843,3 +917,4 @@ tree row would change the tree that drops and filters work on). It uses only wha
 | 2026-12-23 | 8.0.3 | The update from 8.0.2: what changed in the packages, and everything we build on | The two versions' sources and CSS compared; the end-to-end suites on Playwright 1.66 (Chromium and WebKit) and the unit tests | **All pass, nothing to change on our side.** `EventDrag`'s changes are about copies and recurring events, which we don't use. Floating widgets now set their `z-index` with `!important`; ours never override it. A widget's tooltip becomes its `aria-label`, and `ariaDescription` an attribute instead of an element: we use neither |
 | 2026-12-24 | 8.0.3 | The width changing while a bar is dragged, resized or drawn, in the week, month and year views | Read in the 8.0.3 sources (DragBase, EventResize, DragCreateBase, DragHelper, DragContext); Playwright against the demo host, headless Chromium (`drag-width.spec.ts`) | **A bar held in a year lands months away without our guard**, as in "A new width in the middle of one"; `abort()` ends all three, and the next gesture works as any other |
 | 2026-12-31 | 8.0.4 | The update from 8.0.3: what changed in the packages, and what we build on | The two versions' sources of Core, Grid and Scheduler and their CSS compared; the end-to-end suites on Playwright 1.66 (Chromium and WebKit) and the unit tests | **All pass, nothing to change on our side.** Bryntum now HTML-encodes server messages and checks a tree row's `href`; we show our own messages and set no `href`. A tree cell's string is written as the column's `htmlEncode` says, on by default and in ours. `Scroller` waits for a synced scroll's own event; an event's `resources` names each resource once |
+| 2027-01-01 | 8.0.4 | M12: Gantt Community in a shadow root: dragging, drawing dates, links, cell editing, zooming, keys, other people's changes during all of them; 1,000 tasks with 1,500 links | Read in the 8.0.4 sources; `gantt.spec.ts` on a plain page, and random sessions of gestures, typing and changes, in Chromium, Firefox and WebKit | The faults listed under Gantt Community, each worked around and tested. 300 of 1,000 tasks change on screen in about 40 to 65 ms |

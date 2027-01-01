@@ -1,7 +1,7 @@
 {
   "name": "@open-scheduler/elements",
   "version": "0.2.1-dev.0",
-  "description": "Framework-free web components for Open Scheduler: <os-timeline>, <os-list>, <os-calendar>, <os-booking-form> and <os-balances>, built on Bryntum Community.",
+  "description": "Framework-free web components for Open Scheduler: <os-timeline>, <os-list>, <os-calendar>, <os-booking-form>, <os-balances> and <os-gantt>, built on Bryntum Community.",
   "keywords": [
     "scheduling",
     "scheduler",
@@ -37,6 +37,10 @@
       "types": "./dist/calendar/index.d.ts",
       "import": "./dist/calendar/index.js"
     },
+    "./gantt": {
+      "types": "./dist/gantt/index.d.ts",
+      "import": "./dist/gantt/index.js"
+    },
     "./plugins": {
       "types": "./dist/plugins.d.ts",
       "import": "./dist/plugins.js"
@@ -60,17 +64,22 @@
   "peerDependencies": {
     "@bryntum/calendar-community": "~8.0.2",
     "@bryntum/core-community": "~8.0.2",
+    "@bryntum/gantt-community": "~8.0.2",
     "@bryntum/grid-community": "~8.0.2",
     "@bryntum/scheduler-community": "~8.0.2"
   },
   "peerDependenciesMeta": {
     "@bryntum/calendar-community": {
       "optional": true
+    },
+    "@bryntum/gantt-community": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@bryntum/calendar-community": "8.0.4",
     "@bryntum/core-community": "8.0.4",
+    "@bryntum/gantt-community": "8.0.4",
     "@bryntum/grid-community": "8.0.4",
     "@bryntum/scheduler-community": "8.0.4",
     "@types/node": "^24.19.4",

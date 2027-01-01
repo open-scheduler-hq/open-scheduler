@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@open-scheduler/elements/calendar', replacement: source('../elements/src/calendar/index.ts') },
+      { find: '@open-scheduler/elements/gantt', replacement: source('../elements/src/gantt/index.ts') },
       { find: '@open-scheduler/elements', replacement: source('../elements/src/index.ts') },
     ],
   },

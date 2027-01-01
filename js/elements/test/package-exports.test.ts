@@ -63,10 +63,28 @@ describe('the package’s entries', () => {
     expect(build.build.lib.entry).toEqual({
       index: 'src/index.ts',
       'calendar/index': 'src/calendar/index.ts',
+      'gantt/index': 'src/gantt/index.ts',
       plugins: 'src/plugins.ts',
       fields: 'src/fields.ts',
     });
     expect(manifest.peerDependenciesMeta['@bryntum/calendar-community']).toEqual({ optional: true });
+  });
+
+  it('the gantt entry is its own: no other loads it, nor Bryntum Gantt, and it defines no other element', () => {
+    for (const entry of ['index', 'calendar/index', 'plugins', 'fields', 'standalone']) {
+      const { modules, packages } = graph(`src/${entry}.ts`);
+      expect([...modules].filter((file) => file.includes('/src/gantt/'))).toEqual([]);
+      expect([...packages].filter((name) => name.startsWith('@bryntum/gantt-community'))).toEqual([]);
+    }
+    const { modules, packages } = graph('src/gantt/index.ts');
+    expect([...packages].some((name) => name.startsWith('@bryntum/gantt-community'))).toBe(true);
+    expect([...modules].filter((file) => /\/src\/(os-|calendar\/|index\.ts)/.test(file))).toEqual([]);
+    const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
+    expect(manifest.exports['./gantt']).toEqual({
+      types: './dist/gantt/index.d.ts',
+      import: './dist/gantt/index.js',
+    });
+    expect(manifest.peerDependenciesMeta['@bryntum/gantt-community']).toEqual({ optional: true });
   });
 
   it('the plugins entry gives the built-in UI plugins without Bryntum, an element or the default registry', async () => {

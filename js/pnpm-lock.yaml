@@ -63,6 +63,9 @@ importers:
       '@bryntum/core-community':
         specifier: 8.0.4
         version: 8.0.4
+      '@bryntum/gantt-community':
+        specifier: 8.0.4
+        version: 8.0.4
       '@bryntum/grid-community':
         specifier: 8.0.4
         version: 8.0.4
@@ -182,6 +185,21 @@ importers:
 
   e2e:
     devDependencies:
+      '@bryntum/core-community':
+        specifier: 8.0.4
+        version: 8.0.4
+      '@bryntum/gantt-community':
+        specifier: 8.0.4
+        version: 8.0.4
+      '@bryntum/grid-community':
+        specifier: 8.0.4
+        version: 8.0.4
+      '@bryntum/scheduler-community':
+        specifier: 8.0.4
+        version: 8.0.4
+      '@open-scheduler/elements':
+        specifier: workspace:*
+        version: link:../elements
       '@playwright/test':
         specifier: 1.66.1
         version: 1.66.1
@@ -191,6 +209,9 @@ importers:
       typescript:
         specifier: ~5.9.3
         version: 5.9.3
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.6(@types/node@24.19.5)
 
   elements:
     dependencies:
@@ -202,6 +223,9 @@ importers:
         specifier: 8.0.4
         version: 8.0.4
       '@bryntum/core-community':
+        specifier: 8.0.4
+        version: 8.0.4
+      '@bryntum/gantt-community':
         specifier: 8.0.4
         version: 8.0.4
       '@bryntum/grid-community':
@@ -236,6 +260,9 @@ importers:
         specifier: 8.0.4
         version: 8.0.4
       '@bryntum/core-community':
+        specifier: 8.0.4
+        version: 8.0.4
+      '@bryntum/gantt-community':
         specifier: 8.0.4
         version: 8.0.4
       '@bryntum/grid-community':
@@ -425,6 +452,10 @@ packages:
 
   '@bryntum/engine-community@8.0.4':
     resolution: {integrity: sha512-9OvnMNnAWVu01NeA4FBSXBYa7ML43FYjeJrw3XTmj9H1ozX82IK0ZXF0Vo326Bmrl+e0hsCDesycGqYHYGCIjg==}
+    engines: {node: '>=0.10.0'}
+
+  '@bryntum/gantt-community@8.0.4':
+    resolution: {integrity: sha512-QFyGXtbYkiG+SSSXjYM7kteLOtt2zlNyYBmGyk+lB9NhaYvbRgm/EEET92JirK4hTGXBdV/MuajPzPIVotHgJw==}
     engines: {node: '>=0.10.0'}
 
   '@bryntum/grid-community@8.0.4':
@@ -1621,6 +1652,13 @@ snapshots:
   '@bryntum/core-community@8.0.4': {}
 
   '@bryntum/engine-community@8.0.4': {}
+
+  '@bryntum/gantt-community@8.0.4':
+    dependencies:
+      '@bryntum/core-community': 8.0.4
+      '@bryntum/engine-community': 8.0.4
+      '@bryntum/grid-community': 8.0.4
+      '@bryntum/scheduler-community': 8.0.4
 
   '@bryntum/grid-community@8.0.4':
     dependencies:

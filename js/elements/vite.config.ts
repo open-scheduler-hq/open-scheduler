@@ -28,15 +28,17 @@ export default defineConfig(({ mode }) => {
       alias: standalone || process.env.VITEST ? [{ find: '@open-scheduler/core', replacement: coreSource }] : [],
     },
     build: {
-      // `index` never loads Bryntum Calendar, an optional peer dependency; `calendar/index` adds `<os-calendar>`;
-      // `plugins` is the built-in UI plugins alone, without Bryntum; `fields` the form's field editors, without either. The standalone file holds the first two, with one
-      // Bryntum.
+      // `index` never loads Bryntum Calendar, an optional peer dependency; `calendar/index` adds `<os-calendar>`.
+      // `gantt/index` is `<os-gantt>` alone, on Bryntum Gantt, just as optional. `plugins` is the built-in UI plugins
+      // alone, without Bryntum; `fields` the form's field editors, without either. The standalone file holds the first
+      // two, with one Bryntum, and no Gantt.
       lib: {
         entry: (standalone
           ? { 'standalone/os-elements': 'src/standalone.ts' }
           : {
               index: 'src/index.ts',
               'calendar/index': 'src/calendar/index.ts',
+              'gantt/index': 'src/gantt/index.ts',
               plugins: 'src/plugins.ts',
               fields: 'src/fields.ts',
             }) as Record<string, string>,

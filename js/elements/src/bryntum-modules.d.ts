@@ -11,3 +11,13 @@ declare module '@bryntum/calendar-community/lib/Calendar/view/Calendar.js' {
   import { Calendar } from '@bryntum/calendar-community';
   export default Calendar;
 }
+
+declare module '@bryntum/gantt-community/lib/Gantt/view/Gantt.js' {
+  import { Gantt } from '@bryntum/gantt-community';
+  export default Gantt;
+}
+
+declare module '@bryntum/core-community/lib/Core/widget/DateField.js' {
+  import { DateField } from '@bryntum/core-community';
+  export default DateField;
+}

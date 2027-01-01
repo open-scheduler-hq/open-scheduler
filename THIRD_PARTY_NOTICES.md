@@ -13,6 +13,7 @@ The Python packages bundle no third-party code: each dependency is installed as 
 | @bryntum/calendar-community | 8.0.4 | MIT |
 | @bryntum/core-community | 8.0.4 | MIT |
 | @bryntum/engine-community | 8.0.4 | MIT |
+| @bryntum/gantt-community | 8.0.4 | MIT |
 | @bryntum/grid-community | 8.0.4 | MIT |
 | @bryntum/scheduler-community | 8.0.4 | MIT |
 | @emotion/cache | 11.14.0 | MIT |
@@ -133,11 +134,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## @bryntum/calendar-community 8.0.4, @bryntum/core-community 8.0.4, @bryntum/engine-community 8.0.4, @bryntum/grid-community 8.0.4, @bryntum/scheduler-community 8.0.4
+## @bryntum/calendar-community 8.0.4, @bryntum/core-community 8.0.4, @bryntum/engine-community 8.0.4, @bryntum/gantt-community 8.0.4, @bryntum/grid-community 8.0.4, @bryntum/scheduler-community 8.0.4
 
 - @bryntum/calendar-community: MIT, https://bryntum.com/products/calendar/
 - @bryntum/core-community: MIT, https://bryntum.com/products/core/
 - @bryntum/engine-community: MIT, https://bryntum.com/products/engine/
+- @bryntum/gantt-community: MIT, https://bryntum.com/products/gantt/
 - @bryntum/grid-community: MIT, https://bryntum.com/products/grid/
 - @bryntum/scheduler-community: MIT, https://bryntum.com/products/scheduler/
 

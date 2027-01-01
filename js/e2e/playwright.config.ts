@@ -8,7 +8,8 @@
  * browser in New York), so positions and messages don't depend on the machine. The element's bundle must be built
  * first: `just e2e` does both. A second server, with data of its own, runs streams that restart every two seconds
  * for the project `restart` (tests/restart.spec.ts). A third serves the React example (examples/react, built by
- * `just e2e` too), which asks the first through its proxy (tests/react.spec.ts).
+ * `just e2e` too), which asks the first through its proxy (tests/react.spec.ts). A fourth is a plain page with
+ * `<os-gantt>` (gantt-page), which needs no host: its tests (tests/gantt.spec.ts) run in all three browsers.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +27,7 @@ const REACT_DIR = fileURLToPath(new URL('../../examples/react/', import.meta.url
 process.env.OS_E2E_PORT ??= String(await freePort());
 process.env.OS_E2E_RESTART_PORT ??= String(await freePort());
 process.env.OS_E2E_REACT_PORT ??= String(await freePort());
+process.env.OS_E2E_GANTT_PORT ??= String(await freePort());
 if (!process.env.OS_E2E_DB) {
   const folder = mkdtempSync(join(tmpdir(), 'os-e2e-'));
   process.env.OS_E2E_DB = join(folder, 'e2e.db');
@@ -41,12 +43,14 @@ const port = process.env.OS_E2E_PORT;
 const db = process.env.OS_E2E_DB;
 const restartPort = process.env.OS_E2E_RESTART_PORT;
 const reactPort = process.env.OS_E2E_REACT_PORT;
+const ganttPort = process.env.OS_E2E_GANTT_PORT;
 const restartDb = join(dirname(db), 'restart.db');
 /** Seconds the `restart` project's streams run (tests/restart.spec.ts). */
 const RESTART_MAX_AGE = 2;
 const viewport = { width: 1400, height: 800 };
 const browser = { ...devices['Desktop Chrome'], viewport };
-const LOOK = /look\.spec\.ts$/;
+/** What is checked in WebKit and Firefox too. */
+const EVERYWHERE = /(look|gantt)\.spec\.ts$/;
 
 function demoHost(database: string, onPort: string, options = '') {
   const inbox = `http://127.0.0.1:${onPort}/demo/inbox`; // the host's own, which its sample's webhook delivers to
@@ -75,8 +79,8 @@ export default defineConfig({
   },
   projects: [
     // What the elements look like, in each browser: first, on the sample data as it came.
-    { name: 'webkit', testMatch: LOOK, use: { ...devices['Desktop Safari'], deviceScaleFactor: 1, viewport } },
-    { name: 'firefox', testMatch: LOOK, use: { ...devices['Desktop Firefox'], viewport } },
+    { name: 'webkit', testMatch: EVERYWHERE, use: { ...devices['Desktop Safari'], deviceScaleFactor: 1, viewport } },
+    { name: 'firefox', testMatch: EVERYWHERE, use: { ...devices['Desktop Firefox'], viewport } },
     { name: 'chromium', testIgnore: /restart\.spec\.ts$/, use: browser },
     {
       name: 'restart',
@@ -101,6 +105,12 @@ export default defineConfig({
       url: `http://127.0.0.1:${reactPort}/`,
       reuseExistingServer: false,
       timeout: 60_000,
+    },
+    {
+      command: `pnpm exec vite build gantt-page && pnpm exec vite preview gantt-page --host 127.0.0.1 --port ${ganttPort} --strictPort`,
+      url: `http://127.0.0.1:${ganttPort}/`,
+      reuseExistingServer: false,
+      timeout: 120_000,
     },
   ],
 });
