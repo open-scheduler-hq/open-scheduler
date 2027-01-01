@@ -32,6 +32,7 @@ def test_both_products_are_offered_and_added(e2e_world: World) -> None:
         "products.leave": "products.leave.name",
         "products.equipment": "products.equipment.name",
         "products.planning": "products.planning.name",
+        "products.gantt": "products.gantt.name",
     }
     assert [page["permissions"] for page in listed["shelf.desk"]["pages"]] == [[], [], ["workspace.admin"]]
     for product in listed:

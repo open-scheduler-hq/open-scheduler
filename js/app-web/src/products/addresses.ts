@@ -8,6 +8,7 @@ export const BUILTIN_BASES: Readonly<Record<string, string>> = {
   'products.leave': 'leave',
   'products.equipment': 'equipment',
   'products.planning': 'planning',
+  'products.gantt': 'gantt',
 };
 
 /** The page a link to a day (`?date=`) in the product's workspace opens, when it isn't the home page. */

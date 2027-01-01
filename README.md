@@ -14,7 +14,7 @@ or embed the same scheduling engine in your own product.
 [![Release](https://img.shields.io/github/v/release/open-scheduler-hq/open-scheduler?color=2563eb)](CHANGELOG.md)
 [![CI](https://github.com/open-scheduler-hq/open-scheduler/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/open-scheduler-hq/open-scheduler/actions/workflows/ci.yml)
 
-[Quick start](#quick-start) · [Three products](#three-products) · [Embed it](#build-it-into-your-product) · [Self-hosting](docs/self-hosting.md) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Four products](#four-products) · [Embed it](#build-it-into-your-product) · [Self-hosting](docs/self-hosting.md) · [Documentation](#documentation)
 
 </div>
 
@@ -29,8 +29,8 @@ the project plan, with their capacity that week already reduced.
 
 ## Why Open Scheduler
 
-- **Ready on day one.** Three products with their own pages, roles and emails: Leave, Equipment & rooms, and
-  Resource planning. Add the ones you need; a separate sample organization shows all three with data.
+- **Ready on day one.** Four products with their own pages and roles: Leave, Equipment & rooms, Resource planning
+  and Gantt plans. Add the ones you need; a separate sample organization shows all four with data.
 - **Rules that hold.** Capacity, approvals, quotas and opening hours are checked on the server, also when two people
   book the last slot at the same moment.
 - **Yours to run.** One container, SQLite or PostgreSQL, no cloud account and no telemetry.
@@ -57,7 +57,7 @@ docker compose logs app | grep "setup code"    # the address and your one-time s
 
 Open <http://localhost:8080/setup>, enter the setup code and create your admin account. Then set up your organization:
 where it is, the products it uses (each asks a few questions) and its people. "Try it with sample data" makes a
-separate organization with all three products to look around in. [Self-hosting](docs/self-hosting.md) covers
+separate organization with all four products to look around in. [Self-hosting](docs/self-hosting.md) covers
 PostgreSQL, email, HTTPS behind a proxy, Kubernetes, backups and upgrades.
 
 Port 8080 taken? Start it with `APP_PORT=8090 docker compose up -d --build` (or set `APP_PORT` in `.env`) and open
@@ -67,7 +67,7 @@ port 8090 instead.
 serves the same app on <http://localhost:8080>, logs the setup code and keeps its data in the folder `data`
 ([more about it](docs/self-hosting.md#installing-with-pip)).
 
-## Three products
+## Four products
 
 Add the ones your organization needs, at setup or later. Leave and Resource planning share one list of people and
 locations, so approved leave shows on the project plan and lowers that person's capacity. Each product's guide is
@@ -87,6 +87,10 @@ written for the admins who set it up.
 **[Resource planning](docs/products/planning.md)**, pictured at the top: people and open roles by team, allocations
 in hours a day, projects with clients and hour budgets, swapping a person into an open role, and utilization by
 person, team and job role, red above 100%.
+
+**[Gantt plans](docs/products/gantt.md)**: project plans with tasks and groups, four types of links with lag,
+milestones, deadlines, progress and the critical path, planned forward from a start or back from a last day, with undo,
+and colleagues' changes as they happen.
 
 Under the products is a general scheduling engine. Its workspaces and screens stay available under Advanced, and
 developers can start from its [templates](docs/developers/templates.md) or
@@ -172,7 +176,7 @@ To see it running first, run `just setup` in a checkout, then `just demo`, and o
 |---|---|
 | [Getting started](docs/getting-started.md) | Embed the library: hooks, rules, permissions, events, plugins and UI |
 | [Self-hosting](docs/self-hosting.md) | Run the app: Docker, Helm, sign-in, email, storage and upgrades |
-| [Leave](docs/products/leave.md), [Equipment & rooms](docs/products/equipment.md), [Resource planning](docs/products/planning.md) | The three products, for the admins who set them up: roles, pages, settings and everyday use |
+| [Leave](docs/products/leave.md), [Equipment & rooms](docs/products/equipment.md), [Resource planning](docs/products/planning.md), [Gantt plans](docs/products/gantt.md) | The four products, for the admins who set them up: roles, pages, settings and everyday use |
 | [Templates](docs/developers/templates.md) and [product plugins](docs/developers/products.md) | For developers: the templates under the products, and writing your own |
 | [The web app's look](docs/developers/web-app.md) | For contributors: its theme, its shared parts, and what checks them |
 | [AI](docs/ai.md) | Providers, workspace setup, booking from a sentence, MCP, and privacy |

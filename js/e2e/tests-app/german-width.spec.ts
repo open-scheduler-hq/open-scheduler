@@ -148,3 +148,95 @@ test('the notifications’ table breaks no short word on a phone', async ({ page
   expect(found).toEqual({ 320: [], 360: [], 390: [] });
   await alice.request.dispose();
 });
+
+/** A plan in an organization of Alice's, with long German names, a link, a milestone and a task without a date. */
+async function ganttPlan(alice: Api, name: string): Promise<{ org: string; plan: string; task: string }> {
+  const org = await germanOrganization(alice, name, 'de', 'Europe/Berlin');
+  await alice.app('POST', '/products/products.gantt', { answers: {} }, org);
+  const plans = '/plugins/products/gantt/plans';
+  const made = await alice.library<{ id: string }>(
+    'POST',
+    plans,
+    { name: 'Neugestaltung der Unternehmenswebsite und Öffentlichkeitsarbeit' },
+    org,
+  );
+  const [group, first, second] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  await alice.library(
+    'POST',
+    `${plans}/${made.id}/changes`,
+    {
+      id: crypto.randomUUID(),
+      operations: [
+        { op: 'task.add', id: group, name: 'Konzeption und Anforderungserhebung' },
+        { op: 'task.add', id: first, parent_id: group, name: 'Nutzerbefragung durchführen', duration: 4 },
+        { op: 'task.add', id: second, parent_id: group, name: 'Seitenstruktur abstimmen', duration: 3 },
+        {
+          op: 'task.add',
+          id: crypto.randomUUID(),
+          name: 'Konzeptfreigabe durch die Geschäftsführung',
+          milestone: true,
+        },
+        { op: 'task.add', id: crypto.randomUUID(), name: 'Mitarbeiterfotos', unscheduled: true },
+        { op: 'link.add', id: crypto.randomUUID(), source_id: first, target_id: second, type: 'fs', lag: 2 },
+      ],
+    },
+    org,
+  );
+  return { org, plan: made.id, task: second };
+}
+
+test('Gantt’s pages and dialogs fit in German, beside the navigation and on a phone', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const alice = await signedIn(PEOPLE.alice);
+  const { org, plan, task } = await ganttPlan(alice, `Gantt ${info.project.name}${info.retry}`);
+  await measured(page);
+  await signIn(page, PEOPLE.alice, t);
+  const menu = async (entry: string) => {
+    await page.getByRole('button', { name: new RegExp(`^${t('app.gantt.plan.moreFor').split('{')[0]}`) }).click();
+    await page.getByRole('menuitem', { name: entry }).click();
+  };
+  const base = `/o/${org}/gantt`;
+  const views: Record<string, () => Promise<unknown>> = {
+    plans: () => page.goto(base),
+    chart: () => page.goto(`${base}?plan=${plan}&view=chart`),
+    list: () => page.goto(`${base}?plan=${plan}&view=list`),
+    history: () => page.goto(`${base}?plan=${plan}&view=history`),
+    'task dialog': () => page.goto(`${base}?plan=${plan}&view=list&task=${task}`),
+    'new plan': () => page.goto(`${base}?plan=new`),
+    'plan dialog': async () => {
+      await page.goto(`${base}?plan=${plan}`);
+      await menu(t('app.gantt.plans.edit'));
+    },
+    people: async () => {
+      await page.goto(`${base}?plan=${plan}`);
+      await menu(t('app.gantt.plan.people'));
+    },
+  };
+  const found: Record<string, string[]> = {};
+  for (const width of [1024, 900, 360]) {
+    await page.setViewportSize({ width, height: 768 });
+    for (const [view, open] of Object.entries(views)) {
+      await open();
+      await expect(page.locator('h1').first()).toBeVisible();
+      if (view === 'chart') await expect(page.locator('os-gantt .b-gantt-task-wrap').first()).toBeVisible();
+      else if (/dialog|plan$|people/.test(view)) await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+      await page.evaluate(() => document.fonts.ready);
+      const lines = await page.evaluate(() => [
+        ...window.__osLook.tooWide(),
+        ...window.__osLook.squeezed(),
+        ...window.__osLook.twoScrolls(),
+        // A button's words, and a column's name in the chart, whole.
+        ...[...document.querySelectorAll('button')]
+          .filter((button) => button.offsetWidth > 0 && button.scrollWidth > button.clientWidth + 1)
+          .map((button) => `the button "${button.textContent}" is cut`),
+        ...[...(document.querySelector('os-gantt')?.shadowRoot?.querySelectorAll('.b-grid-header-text-content') ?? [])]
+          .filter((head) => head.scrollWidth > head.clientWidth + 1)
+          .map((head) => `the column "${head.textContent}" is cut`),
+      ]);
+      if (lines.length > 0) found[`${view} at ${width}`] = lines;
+    }
+  }
+  expect(found).toEqual({});
+  await alice.request.dispose();
+});

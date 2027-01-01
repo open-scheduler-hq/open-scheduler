@@ -161,6 +161,19 @@ useBookingChanged((booking) => (booking ? list.replace(booking) : list.reload())
   other after a reload. Text typed in one is lost where that part is no longer in the next address: then the dialog on
   top asks, also for those under it.
 
+## A product whose data is its own: Gantt plans
+
+Gantt plans (`src/products/gantt`) shows records that aren't bookings, so the timeline's reading and live updates don't
+serve it. What it does instead:
+
+- **The chart is `<Gantt>`** of `@open-scheduler/react/gantt`, which takes tasks and links and reports what the hand did.
+  `chart-data.ts` turns a plan into its data and a gesture into an operation; it needs no browser.
+- **One store for a plan** (`plan-store.ts`, used through `use-plan.ts`) sends changes one after another, sends one again
+  with the same id when no answer came, and reads what others changed.
+- **Live updates** come from the workspace's stream: `follow()` of `src/reads/live.ts` gives `onPlugin` the plugin's
+  event, and the store asks for the changes since its revision. Without a stream it asks every 30 seconds.
+- The tables, rights and routes are the plugin's: [Writing a product plugin](products.md#a-fourth-example-gantt-plans).
+
 ## What comes later
 
 The first page is the sign-in, the frame and what they stand on. Everything else comes as a script of its own when it's

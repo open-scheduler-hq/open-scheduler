@@ -1,12 +1,20 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { Connection } from '../src/api/connection';
 import { unwrap } from '../src/api/problems';
 import { AccountLayout, OrganizationLayout, RequireSession, SignedInLayout } from '../src/routing/guards';
 import { useClients, useSession } from '../src/session/session';
 import { json, refused } from './fake-api';
 import { apiFor, renderApp, renderTree, sessionOut } from './render';
+
+/** Holds back the texts of a language, as a slow line does. */
+const texts = vi.hoisted(() => ({ wait: null as Promise<void> | null }));
+vi.mock('../src/i18n', async (original) => {
+  const real = await original<typeof import('../src/i18n')>();
+  return { ...real, bringTexts: (tag: string) => (texts.wait ?? Promise.resolve()).then(() => real.bringTexts(tag)) };
+});
 
 const ORG = 'x-open-scheduler-organization';
 
@@ -46,6 +54,12 @@ function SignOut() {
       sign out
     </button>
   );
+}
+
+/** Hands over the page's connection. */
+function Connected(props: { onConnection: (connection: Connection) => void }) {
+  props.onConnection(useClients().connection);
+  return null;
 }
 
 /** A page that saves the notification settings once, and says how it went. */
@@ -269,6 +283,50 @@ describe('the session', () => {
       await screen.findByText('result refused csrf.failed');
       expect(writes()).toBe(1);
       await screen.findByText('signed in as Bob');
+    });
+
+    it('has the new person and their token at the same moment, however long their texts take', async () => {
+      let brought = () => {};
+      let here: Connection | null = null;
+      const now = () => [here?.person, here?.csrfToken];
+      let reads = 0;
+      const api = apiFor(sessionOut(), undefined, {
+        'GET /api/app/v1/session': () => json(++reads === 1 ? sessionOut() : bob),
+        'PUT /api/app/v1/me/notifications': () => refused(403, 'csrf.failed'),
+      });
+      const page = (
+        <>
+          <Connected
+            onConnection={(connection) => {
+              here = connection;
+            }}
+          />
+          <Writer />
+        </>
+      );
+      renderTree(
+        '/o/a',
+        api,
+        <Routes>
+          <Route path="/o/:org" element={page} />
+        </Routes>,
+      );
+      await screen.findByText('signed in as Alice');
+      expect(now()).toEqual([sessionOut().user.id, 'token-1']);
+      texts.wait = new Promise((resolve) => {
+        brought = resolve;
+      });
+      try {
+        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'save' })));
+        await waitFor(() => expect(reads).toBe(2));
+        await act(async () => undefined);
+        expect(now()).toEqual([sessionOut().user.id, 'token-1']);
+      } finally {
+        texts.wait = null;
+        brought();
+      }
+      await screen.findByText('signed in as Bob');
+      expect(now()).toEqual([bob.user.id, 'token-2']);
     });
   });
 });

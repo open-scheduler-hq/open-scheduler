@@ -59,6 +59,11 @@ them; the library activates one per tenant in one write, and a workspace records
 [Leave](docs/products/leave.md), [Equipment & rooms](docs/products/equipment.md),
 [Resource planning](docs/products/planning.md).
 
+**Gantt plans** (M12, [spec](docs/specs/2027-01-01-m12-gantt.md)) is a fourth product: plans of tasks, links, milestones
+and the critical path. Its plans are the plugin's own rows, not bookings, and its dates are calculated on the server
+([its guide](docs/products/gantt.md)). Its first delivery is built; own fields, views, plan templates and copy and paste
+come next.
+
 **Critical-path platform code** (Bryntum Community lacks it): availability blocks, filtering, tree grouping, recurrence
 expanded on the server, and time zones. Staffing also needs a custom utilization row.
 
@@ -93,6 +98,8 @@ expanded on the server, and time zones. Staffing also needs a custom utilization
   - time zones (store UTC, convert on the client)
   - grouping (tree resources)
   - availability blocks, non-working time and today markers (special non-draggable events or our own rendering)
+- **Gantt Community** (`@bryntum/gantt-community`, an optional peer dependency) draws `<os-gantt>`. Critical path,
+  undo, labels and the today line are our own ([docs/bryntum.md](docs/bryntum.md)).
 - Bryntum is a **peer dependency** of our TS packages. A host app must never end up with two Bryntum copies or tiers.
 - If your npm config routes the `@bryntum` scope to Bryntum's private registry, the `-community` packages return 404.
   Install them from the public npm registry.
@@ -143,7 +150,7 @@ Templates: the **format and loader** are in the library; **template packs** are 
 - `@open-scheduler/core`: headless, no framework. Generated API client and types, sync with Bryntum stores, our
   implementations of the gap features, shared translations.
 - `@open-scheduler/elements`: our own framework-free web components (`<os-timeline>`, `<os-calendar>`,
-  `<os-booking-form>`). Bryntum's `<bryntum-scheduler>` tag is only a proof of concept, so we don't build on it.
+  `<os-booking-form>`, `<os-gantt>`). `<os-gantt>` takes tasks and links as data and loads nothing. Bryntum's `<bryntum-scheduler>` tag is only a proof of concept, so we don't build on it.
 - `@open-scheduler/react`: a thin wrapper, shipping in v1. **No Angular or Vue wrappers** (owner, 2026-12-22, dropped):
   those apps use the web components of `@open-scheduler/elements` directly.
 - These three never depend on MUI (§4.10). The elements take a page's look through optional `--os-*` CSS properties.
@@ -184,6 +191,7 @@ Minimal dependencies; nothing cloud-specific is ever required.
 - Every event is **filtered by tenant and by the viewer's permissions**; busy/free visibility still applies.
 - One instance passes events in memory. Several PostgreSQL instances fan them out through **LISTEN/NOTIFY**. No Redis.
 - The same event stream feeds webhooks and plugins.
+- A plugin adds events of its own (`event_kinds()`, `session.announce()`), each with a check of who may hear of it.
 
 ### 4.9 App login (app only; the library just has the current-user hook)
 
@@ -225,7 +233,7 @@ open-scheduler/
 ├─ python/                         uv workspace
 │  ├─ open-scheduler/              LIBRARY: engine, storage, mountable API, hooks, events, plugin system
 │  ├─ open-scheduler-ai/           built-in plugin: BYOK providers, AI workspace setup, NL booking, MCP server
-│  ├─ open-scheduler-products/     built-in plugin: the products (leave, equipment & rooms, planning)
+│  ├─ open-scheduler-products/     built-in plugin: the products (leave, equipment & rooms, planning, Gantt)
 │  └─ open-scheduler-app/          APP backend: login/OIDC/TOTP, SMTP email, admin, setup wizard, CLI
 ├─ js/                             pnpm workspace
 │  ├─ core/                        @open-scheduler/core

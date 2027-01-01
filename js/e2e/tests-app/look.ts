@@ -54,7 +54,7 @@ declare global {
 export async function measured(page: Page): Promise<void> {
   await page.addInitScript(() => {
     /** The plans, which draw their own rows, bars and order. */
-    const PLANS = 'os-timeline, os-calendar, os-list';
+    const PLANS = 'os-timeline, os-calendar, os-list, os-gantt';
     const DISABLED = ':disabled, [aria-disabled="true"], .Mui-disabled';
     type Paint = { colours: string[]; alpha: number };
     type Rgb = [number, number, number];

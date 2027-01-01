@@ -189,8 +189,9 @@ answers 409 `products.person_type_kept`, and removing a built-in field or changi
 A person becomes an account when their Email is a member's verified email. The plugin asks the host's optional
 `VerifiedMemberLookup` hook, `verified_member_by_email(tenant_id, email) -> user_id | None`: answer only for a member
 of that tenant whose email is verified, else None. `get_user` must know the answer, or it's ignored. Hooks are asked
-outside any read or write; `session.verified_member_by_email()` and `session.known_user()` raise inside one. A host
-tells the plugin about accounts with `request_link(session, user_id, email)` (an account joined or verified its email)
+outside any read or write; `session.verified_member_by_email()`, `session.known_user()` and `session.gone_user()` (the
+host says it doesn't know the account any more) raise inside one. A host tells the plugin about accounts with
+`request_link(session, user_id, email)` (an account joined or verified its email)
 in its own write.
 
 There is one exception to "verified": `request_link(session, user_id, email, person_id)` links the account to that
@@ -426,6 +427,42 @@ Its routes, under `/v1/plugins/products/planning`:
 | `PUT /planning/settings` | planners | the default allocation of new projects |
 
 A project's `{id}` is its booking type's.
+
+## A fourth example: Gantt plans
+
+The plugin declares Gantt plans (`products.gantt`) in `open_scheduler_products/gantt/`. Its guide for admins and
+planners is [Gantt plans](../products/gantt.md), its design [M12's spec](../specs/2027-01-01-m12-gantt.md). What it
+adds:
+
+- **Records that aren't bookings.** Plans, tasks, links and their history are the plugin's own tables
+  (`osp_products_gantt_…`, migration 0007), under the tenant filter like any plugin's tables
+  ([the guide's §13](../getting-started.md#13-plugins)). The product's workspace holds only its people and roles. So
+  `teardown` deletes the rows, and the plugin's purge hooks cover them.
+- **Rights of its own per record.** A plan is open to everyone in the product or restricted to those it lists, as
+  managers, editors or viewers. Every route asks `gantt/access.py`; a plan somebody may not see answers 404, as one that
+  isn't there.
+- **Events of its own.** `event_kinds()` returns `EventKind("products.gantt_plan_changed", hears)`. Every write that
+  changes a plan calls `session.announce()` inside its `session.write()`, with the plan's id as the subject and its
+  `revision` as the data, `private` unless the plan is open. The page then asks for what changed since its own revision.
+- **`sees` uses only what it is given.** The check (`gantt/live.py`) gets a read session, the viewer, their permissions,
+  the subject id and the data. Read with that session, and call none of the plugin's `SchedulerSession` services there.
+  Somebody who loses a plan gets one last event, so an open page can say so.
+- **Dates on the server only.** The library's `engine/network.py` calculates them, from plain tasks and links.
+
+Its routes, under `/v1/plugins/products/gantt`:
+
+| Route | Who | What |
+|---|---|---|
+| `GET /` | members | the product's workspace, the organization's day and time zone, whether the caller may make plans |
+| `GET /plans` | members | the plans the caller has a role in: `archived`, `q`, paged |
+| `POST /plans` | planners, admins | a new plan |
+| `GET /plans/{id}` | viewers, editors, managers | the plan with all its tasks and links |
+| `PATCH`, `DELETE /plans/{id}` | managers | name, description, color, access, owner, archived (`If-Match`); delete |
+| `GET /plans/{id}/members`, `PUT`, `DELETE /plans/{id}/members/{user_id}`, `GET /plans/{id}/people` | managers | who is listed and as what, and who can be added |
+| `POST /plans/{id}/changes` | editors, managers | 1 to 2,000 operations on tasks, links and the plan's dates, all or nothing, with `dry_run` |
+| `GET /plans/{id}/changes?since=` | viewers, editors, managers | what changed since a revision; 410 `products.gantt_changes_gone` when the plan must be read again |
+| `POST /plans/{id}/undo`, `/redo` | editors, managers | the caller's own last change |
+| `GET /plans/{id}/history` | viewers, editors, managers | the changes, newest first, by task if asked |
 
 ## In the app
 

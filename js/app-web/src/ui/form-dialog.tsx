@@ -175,7 +175,8 @@ export function FormDialog(
         <Form
           {...form}
           onEdit={() => {
-            changed.current = !nothing;
+            // Saved, nothing is left to lose, though it may still be drawn and its fields follow what is saved now.
+            changed.current = !nothing && !saved.current;
           }}
           onSubmit={async (data, submitter) => {
             // Nor while a question stands: its saving button is out of sight.

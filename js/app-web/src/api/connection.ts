@@ -59,6 +59,9 @@ export class Connection {
    */
   accountOrganization: string | null = null;
 
+  /** Who this tab is signed in as: nothing is written in their name for somebody else. */
+  #person: string | null = null;
+
   #token: string | null = null;
   #signedOut = false;
   #leftOrganization: string | null = null;
@@ -68,6 +71,16 @@ export class Connection {
     private readonly events: ConnectionEvents,
     private readonly here: Here,
   ) {}
+
+  get person(): string | null {
+    return this.#person;
+  }
+
+  /** Takes a session, or its end: whose it is and its token together, so that neither goes with somebody else's. */
+  takes(session: { user: { id: string }; csrf_token: string } | null): void {
+    this.csrfToken = session?.csrf_token ?? null;
+    this.#person = session?.user.id ?? null;
+  }
 
   /** The organization in the page's address (`/o/<id>/…`), or null. */
   organization(): string | null {
@@ -102,7 +115,7 @@ export class Connection {
     if (status === 401 && (code === null || SESSION_ENDED.has(code))) {
       const { pathname, search } = this.here();
       if (PUBLIC_PAGES.test(pathname)) return 'caller';
-      this.#token = null;
+      this.takes(null);
       if (!this.#signedOut) {
         this.#signedOut = true;
         this.events.signedOut(`${pathname}${search}`);

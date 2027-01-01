@@ -30,6 +30,8 @@ export function SearchField(props: {
   /** Shown while nothing is chosen. */
   placeholder?: string;
   className?: string;
+  /** Holds no value: what is chosen goes to the page alone, and the field is empty for the next one. */
+  empties?: boolean;
   onChange?(value: string): void;
 }) {
   const { name, label, hint, options, required = false, disabled = false } = props;
@@ -60,7 +62,8 @@ export function SearchField(props: {
           setPicked(next);
           props.onChange?.(next);
         }}
-        onInputChange={(_, next) => setText(next)}
+        {...(props.empties && { inputValue: text })}
+        onInputChange={(_, next, reason) => setText(props.empties && reason !== 'input' ? '' : next)}
         onKeyDown={keys}
         filterOptions={matches}
         getOptionLabel={(option) => option.label}

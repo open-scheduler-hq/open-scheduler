@@ -2,6 +2,7 @@
  * The navigation's icons (M11 spec §4). A product's declaration names one for each of its pages, by the names in
  * docs/developers/products.md; the organization's own pages and the built-in products have theirs here too.
  */
+import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined';
 import AppsOutlined from '@mui/icons-material/AppsOutlined';
 import BadgeOutlined from '@mui/icons-material/BadgeOutlined';
@@ -54,6 +55,7 @@ const ICONS = new Map<string, ComponentType<SvgIconProps>>([
   ['products.leave', BeachAccessOutlined],
   ['products.equipment', Inventory2Outlined],
   ['products.planning', ViewTimelineOutlined],
+  ['products.gantt', AccountTreeOutlined],
 ]);
 
 /** The icon called `name`, or a neutral one: a plugin may name one the app doesn't know. */

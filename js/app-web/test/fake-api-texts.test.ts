@@ -16,7 +16,8 @@ describe('the products plugin’s texts in the fake API', () => {
 
 describe('the app’s own names of its built-in products', () => {
   // They stand where the plugin's texts can't be read, so they are the plugin's own, word for word.
-  const NAMES = /^products\.((leave|equipment|planning)\.(name|description|page\.\w+)|permission\.\w+|\w+\.name)$/;
+  const NAMES =
+    /^products\.((leave|equipment|planning|gantt)\.(name|description|page\.\w+)|permission\.\w+|\w+\.name)$/;
 
   it.each([
     ['en', en],

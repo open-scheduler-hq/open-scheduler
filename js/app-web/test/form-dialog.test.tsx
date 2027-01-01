@@ -417,6 +417,22 @@ describe('a FormDialog with nothing to send', () => {
   });
 });
 
+it('a FormDialog that has saved asks nothing while it is still there, whatever its fields then do', async () => {
+  const onClose = vi.fn(); // the browser takes a moment to go back: it stays drawn meanwhile
+  renderPart(
+    <FormDialog title="Change it" submit="Save" onSubmit={async () => undefined} onClose={onClose}>
+      <Field name="note" label="Note" />
+    </FormDialog>,
+  );
+  fireEvent.input(screen.getByLabelText('Note'), { target: { value: 'one' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  fireEvent.input(screen.getByLabelText('Note'), { target: { value: 'two' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByText('Discard your changes?')).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(2);
+});
+
 it('a FormDialog shows a refusal only for what it was about', async () => {
   const dialog = (about: string) => (
     <FormDialog

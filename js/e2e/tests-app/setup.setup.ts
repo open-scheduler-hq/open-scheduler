@@ -33,8 +33,8 @@ test('Alice sets the installation up through its screen, and Bob joins her organ
   await choose(page.getByLabel('Country (public holidays)'), { value: 'US' });
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(step).toHaveText('Products');
-  // The test plugin's desk and board, Leave, Equipment & rooms, and Resource planning.
-  await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveCount(5);
+  // The test plugin's desk and board, Leave, Equipment & rooms, Resource planning and Gantt plans.
+  await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveCount(6);
   await page.reload(); // resumes at the products: the company has its time zone
   await expect(step).toHaveText('Products');
   await page.getByRole('button', { name: 'Later', exact: true }).click();

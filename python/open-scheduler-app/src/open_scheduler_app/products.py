@@ -24,6 +24,7 @@ BUILTIN_PAGES: Final[frozenset[str]] = frozenset(
         *("equipment.home", "equipment.calendar", "equipment.bookings", "equipment.desk", "equipment.all"),
         *("equipment.catalogue", "equipment.qualifications", "equipment.reports", "equipment.settings"),
         *("planning.home", "planning.mine", "planning.projects", "planning.reports", "planning.settings"),
+        "gantt.home",
     }
 )
 """The pages the web app ships, as a product's `{"kind": "builtin", "page": …}` names them (M10 spec §5.3, §6.3,

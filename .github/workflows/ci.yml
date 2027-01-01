@@ -224,7 +224,7 @@ jobs:
     # In two halves, each on a demo host and sample data of its own.
     name: End to end · Chromium, and touch and phones in WebKit · ${{ matrix.part }} of 2
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -287,12 +287,12 @@ jobs:
             projects: --project=german --project=firefox
             install: chromium firefox
             report: german-firefox
-          - browsers: phones (Chromium and WebKit), 1 of 2
-            projects: --project=phone --project=mobile-safari --shard=1/2
+          - browsers: phones and desktop Safari (Chromium and WebKit), 1 of 2
+            projects: --project=phone --project=mobile-safari --project=webkit --shard=1/2
             install: chromium webkit
             report: phones-1
-          - browsers: phones (Chromium and WebKit), 2 of 2
-            projects: --project=phone --project=mobile-safari --shard=2/2
+          - browsers: phones and desktop Safari (Chromium and WebKit), 2 of 2
+            projects: --project=phone --project=mobile-safari --project=webkit --shard=2/2
             install: chromium webkit
             report: phones-2
     steps:

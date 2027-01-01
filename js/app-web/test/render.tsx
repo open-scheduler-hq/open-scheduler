@@ -23,6 +23,7 @@ import '../src/pages/shared';
 import '../src/people/area';
 import '../src/products/equipment/everyone';
 import '../src/products/equipment/manage';
+import '../src/products/gantt/everyone';
 import '../src/products/leave/everyone';
 import '../src/products/leave/manage';
 import '../src/products/planning/everyone';

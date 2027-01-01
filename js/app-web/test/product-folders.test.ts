@@ -41,7 +41,7 @@ function foreignImports(folder: string): string[] {
 
 describe("the products' folders", () => {
   it('are the products', () => {
-    expect(products.sort()).toEqual(['equipment', 'leave', 'planning']);
+    expect(products.sort()).toEqual(['equipment', 'gantt', 'leave', 'planning']);
   });
 
   it.each(folders)('%s imports nothing from another product', (folder) => {

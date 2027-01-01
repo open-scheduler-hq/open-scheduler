@@ -14,9 +14,11 @@ from sqlalchemy import select
 from open_scheduler.hooks import User
 from open_scheduler.plugins import ProductPage
 from open_scheduler.storage import Database
+from open_scheduler.storage.models import Role
 from open_scheduler_app import products
 from open_scheduler_app.org_settings import OrganizationSettings, store_settings
 from open_scheduler_app.storage import MembershipRow, OrganizationRow, ProductRow, UserRow, reading, writing
+from open_scheduler_products.access import CATALOGUE, GANTT_MAKE
 
 from ..conftest import FakeClock, Secrets
 from ..product_plugin import Shelf, desk
@@ -123,10 +125,41 @@ def test_the_wizard_and_the_product_take_the_organizations_basics(
 
 def test_a_member_sees_the_list_but_cant_add(acme: Org) -> None:
     bob = acme.member("bob@x.example")
-    assert set(acme.listed(bob)) == {DESK, "products.leave", "products.equipment", "products.planning"}
+    shipped = {"products.leave", "products.equipment", "products.planning", "products.gantt"}
+    assert set(acme.listed(bob)) == {DESK, *shipped}
     assert acme.call("POST", f"/{DESK}", {}, user=bob).status_code == 403
     assert acme.call("PATCH", f"/{DESK}", {"enabled": False}, user=bob).status_code == 403
     assert acme.workspaces() == []
+
+
+def older(acme: Org, *permissions: str, offered: bool) -> None:
+    """Acme's owner role as before the installation knew `permissions`; `offered`: known, but taken off the role."""
+    with acme.world.database.session(str(acme.id)) as s:
+        owner = s.scalars(select(Role).where(Role.preset == "owner")).one()
+        given = list(owner.preset_permissions or ())
+        owner.permissions = [p for p in owner.permissions if p not in permissions]
+        owner.preset_permissions = given if offered else [p for p in given if p not in permissions]
+        s.commit()
+
+
+def owners_permissions(acme: Org) -> list[str]:
+    with acme.world.database.session(str(acme.id)) as s:
+        return list(s.scalars(select(Role.permissions).where(Role.preset == "owner")).one())
+
+
+def test_an_organization_from_before_a_product_can_add_it(acme: Org) -> None:
+    """Its owner role doesn't hold the new product's permission yet, and nobody may give what they don't hold."""
+    older(acme, GANTT_MAKE, CATALOGUE, offered=False)
+    added = acme.call("POST", "/products.gantt", {"answers": {"first_plan": "Website launch"}})
+    assert added.status_code == 201, added.text
+    assert GANTT_MAKE in owners_permissions(acme)
+    assert CATALOGUE not in owners_permissions(acme)  # not this product's: it waits for the admin (M4 §5.2)
+
+
+def test_adding_a_product_gives_no_role_back_what_was_taken_off_it(acme: Org) -> None:
+    older(acme, GANTT_MAKE, offered=True)
+    problem(acme.call("POST", "/products.gantt", {}), 403, "forbidden")
+    assert GANTT_MAKE not in owners_permissions(acme)
 
 
 def test_adding_twice_is_409(acme: Org) -> None:

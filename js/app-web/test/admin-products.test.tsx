@@ -196,15 +196,13 @@ describe('the sample company (M10 spec §8.2)', () => {
     const app = renderApp('/o/a/admin/products', api);
     const panel = await screen.findByRole('region', { name: 'Try it with sample data' });
     fireEvent.click(within(panel).getByRole('button', { name: 'Try it with sample data' }));
-    expect(
-      await within(panel).findByText('The sample company is there, but not everything in it could be made.'),
-    ).toBeTruthy();
+    expect(await within(panel).findByText('The sample company doesn’t have every product yet.')).toBeTruthy();
     expect(app.location()).toBe('/o/a/admin/products');
     expect(window.localStorage.getItem('os.product.u-alice.o-sample')).toBeNull(); // not opened: nothing to start on
     expect(within(panel).getByRole('link', { name: 'Open the sample company' }).getAttribute('href')).toBe(
       '/o/o-sample',
     );
-    fireEvent.click(within(panel).getByRole('button', { name: 'Finish setting it up' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add what’s missing' }));
     await waitFor(() => expect(app.location()).toBe('/o/o-sample'));
     expect(window.localStorage.getItem('os.product.u-alice.o-sample')).toBe('products.planning');
     expect(posts).toBe(2);
@@ -216,7 +214,7 @@ describe('the sample company (M10 spec §8.2)', () => {
       sampleApi({ id: 'o-s', member: true, admins: [], may_create: true, offered: true, incomplete: true }),
     );
     const panel = await screen.findByRole('region', { name: 'Try it with sample data' });
-    expect(await within(panel).findByRole('button', { name: 'Finish setting it up' })).toBeTruthy();
+    expect(await within(panel).findByRole('button', { name: 'Add what’s missing' })).toBeTruthy();
     expect(within(panel).getByRole('link', { name: 'Open the sample company' })).toBeTruthy();
   });
 

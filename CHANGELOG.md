@@ -7,6 +7,22 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 ## [Unreleased]
 
+### Added
+
+- **Gantt plans, a fourth product.** Plans of tasks and groups with links, milestones, deadlines, progress and the
+  critical path, in days or in times of day, planned forward from a start or back from an end. The server calculates the
+  dates and says why each task is where it is. A Chart, a List and a History of each plan, undo and redo of your own
+  changes, and each change live for everyone who has the plan open. A plan is open to everyone in the organization or
+  only to those it lists. Add it under Products. Products migration 0007.
+- **`<os-gantt>`**, a new element in `@open-scheduler/elements/gantt`, with `<Gantt>` in `@open-scheduler/react/gantt`.
+  It shows the tasks and links it is given and reports what the user does. It needs `@bryntum/gantt-community`, an
+  optional peer dependency.
+- A plugin can add events of its own to the log: it declares them with the new hook `event_kinds()`, with who may hear
+  of each, and its writes add them with `session.announce()`. They reach `GET /v1/events`, a workspace's live stream (as
+  the new op `plugin`, which `subscribe()` of `@open-scheduler/core` hands to `onPlugin`), webhooks and other plugins'
+  handlers; `GET /v1/event-types` lists them. **A webhook or a handler for `*` gets them too**, those a plugin marks as
+  private only with `include_private`. An older `@open-scheduler/core` skips the new op.
+
 ### Changed
 
 - The email and the notice that a request was approved at one stage say who it waits for now: "Waiting for: HR".

@@ -14,6 +14,8 @@ const List = styled('ul')({
   margin: 0,
   padding: 0,
   listStyle: 'none',
+  // Apart from a notice over them.
+  '.MuiAlert-root + &': { marginTop: 16 },
 });
 
 export function ProductCards(props: { children: ReactNode }) {

@@ -153,3 +153,20 @@ def test_another_organizations_product_stays_on(world: World) -> None:
     acme.switch(LEAVE, False)
     assert globex.listed(globex.bob)[LEAVE]["enabled"] is True
     assert globex.admin_view() == before
+
+
+def test_gantt_plans_are_offered_and_come_back_with_their_plan_after_off_and_on(world: World) -> None:
+    """The fourth product (M12 spec §4.1): its page is one the app ships, and off is not gone."""
+    acme = Org(world, "Acme", "alice@x.example")
+    assert "products.gantt" in {product["id"] for product in acme.app("GET", "/products", expect=200)}
+    acme.app("POST", "/products/products.gantt", {"answers": {"first_plan": "Move"}}, expect=201)
+
+    def plans() -> list[dict[str, Any]]:
+        return acme.lib("GET", f"{P}/gantt/plans", expect=200)["items"]
+
+    before = plans()
+    assert [plan["name"] for plan in before] == ["Move"]
+    for enabled in (False, True):
+        answer = acme.app("PATCH", "/products/products.gantt", {"enabled": enabled}, expect=200)
+        assert answer["enabled"] is enabled
+        assert plans() == before

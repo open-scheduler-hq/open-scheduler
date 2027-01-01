@@ -77,6 +77,15 @@ describe('the clients', () => {
     expect(bodies).toEqual(['{"name":"Lab"}', '{"name":"Lab"}']);
   });
 
+  it('leave a request in the organization it names, also when it is sent again', async () => {
+    const { clients, requests } = setup((_, index) =>
+      index === 0 ? json(problem(403, 'csrf.failed'), 403) : json({ items: [] }),
+    );
+    await clients.products.GET('/v1/plugins/products/gantt/plans', { headers: { [ORG]: 'org-2' } });
+    expect(requests.map((request) => request.headers.get(ORG))).toEqual(['org-2', 'org-2']);
+    expect(requests.map((request) => request.headers.get(CSRF))).toEqual(['token-1', 'token-2']);
+  });
+
   it("show a second refusal to the caller, and the app's client retries the same way", async () => {
     const { clients, requests } = setup(() => json(problem(403, 'csrf.failed'), 403));
     const { error, response } = await clients.app.POST('/v1/auth/logout');

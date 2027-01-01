@@ -23,8 +23,8 @@ export interface PeopleFound {
 /** What the line under a search for people says of its answer (`Finder`'s `said`). */
 export function peopleSaid(
   t: (key: string) => string,
-  { items, more }: Answer<PersonOut>,
-  offered: readonly PersonOut[],
+  { items, more }: Answer<unknown>,
+  offered: readonly unknown[],
   open: boolean,
 ): string {
   if (offered.length > 0) return open && more ? t('app.admin.moreMatch') : '';

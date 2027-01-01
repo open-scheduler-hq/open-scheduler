@@ -12,6 +12,7 @@ import { useEffect } from 'react';
 import { PAGES } from '../pages/pages';
 import type { Area } from '../routing/area';
 import { EQUIPMENT } from './equipment/pages';
+import { GANTT_AREA } from './gantt/pages';
 import { LEAVE } from './leave/pages';
 import { PLANNING } from './planning/pages';
 import { useShell } from './shell-data';
@@ -21,6 +22,7 @@ export const PRODUCT_PARTS: Readonly<Record<string, Area<object>>> = {
   'products.leave': LEAVE,
   'products.equipment': EQUIPMENT,
   'products.planning': PLANNING,
+  'products.gantt': GANTT_AREA,
 };
 
 function bring(part: Area<object> | undefined): void {

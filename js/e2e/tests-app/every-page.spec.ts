@@ -79,14 +79,19 @@ type Sample = Record<
   | 'item'
   | 'category'
   | 'project'
+  | 'plan'
+  | 'task'
   | 'invitation'
   | 'link'
   | 'visit',
   string
 >;
 
-/** A visit's address, and what the server is made to say for a page a set-up installation doesn't show. */
-type Address = { path: string; status?: Record<string, boolean> };
+/**
+ * A visit's address, and what the server is made to say for a page a set-up installation doesn't show. `open`: what is
+ * pressed there to open a dialog that has no address of its own; `name` tells such visits apart.
+ */
+type Address = { path: string; status?: Record<string, boolean>; name?: string; open?: (page: Page) => Promise<void> };
 type Visit = string | Address;
 
 const ADMIN = '/o/:org/admin';
@@ -190,6 +195,17 @@ const PRODUCTS: Record<string, Record<string, readonly string[]>> = {
     reports: [''],
     settings: [''],
   },
+  'products.gantt': {
+    home: [
+      '',
+      '?plan=new',
+      '?plan=:plan',
+      '?plan=:plan&view=list',
+      '?plan=:plan&view=history',
+      '?plan=:plan&task=:task',
+      '?plan=:plan&view=list&task=new',
+    ],
+  },
   'shelf.desk': { home: [''], book: [''], keep: [''] },
   'shelf.board': { home: [''] },
 };
@@ -197,6 +213,7 @@ const BASES: Record<string, string> = {
   'products.leave': 'leave',
   'products.equipment': 'equipment',
   'products.planning': 'planning',
+  'products.gantt': 'gantt',
 };
 
 /** Pages whose address is their route's, a `*` being one that isn't there. */
@@ -320,6 +337,21 @@ async function sampleOf(alice: Api, name: string): Promise<Sample> {
     resources: [{ resource_id: bobRow, amount: 60 }],
   });
 
+  // A plan with a group, a link, a milestone and a task without a date.
+  const plan = await library('POST', `${plugin}/gantt/plans`, { name: 'Website relaunch' });
+  const [phase, first, second] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  await library('POST', `${plugin}/gantt/plans/${plan.id}/changes`, {
+    id: crypto.randomUUID(),
+    operations: [
+      { op: 'task.add', id: phase, name: 'Concept' },
+      { op: 'task.add', id: first, parent_id: phase, name: 'Interview the users', duration: 4 },
+      { op: 'task.add', id: second, parent_id: phase, name: 'Plan the site structure', duration: 3 },
+      { op: 'task.add', id: crypto.randomUUID(), name: 'Concept approved', milestone: true },
+      { op: 'task.add', id: crypto.randomUUID(), name: 'Team photos', unscheduled: true },
+      { op: 'link.add', id: crypto.randomUUID(), source_id: first, target_id: second, type: 'fs', lag: 1 },
+    ],
+  });
+
   // What an administrator keeps.
   const group = await alice.app<{ id: string }>('POST', '/organization/groups', { name: 'Approvers' }, org);
   const [role] = await library<{ id: string }[]>('POST', '/roles/presets');
@@ -360,6 +392,8 @@ async function sampleOf(alice: Api, name: string): Promise<Sample> {
     item: camera.id,
     category: camera.category,
     project: project.booking_type_id,
+    plan: plan.id,
+    task: second,
     invitation: new URL(link).hash.replace(/^#code=/, ''),
     link: linkCode,
     visit: new URL(linkIn(mail?.text ?? '', '/visit')).hash.replace(/^#visit=/, ''),
@@ -580,6 +614,11 @@ async function checked(page: Page, open: Set<unknown>, visit: Address): Promise<
   await page.goto(path);
   await mode(page, 'light');
   await settled(page, open);
+  if (visit.open) {
+    await visit.open(page);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await settled(page, open);
+  }
   const contrast = () => page.evaluate(() => window.__osLook.contrast());
   add('light', await contrast());
   // A sample's id that is wrong would have the "not found" page measured instead. Some addresses are meant to: one
@@ -640,9 +679,27 @@ const productVisits = Object.entries(PRODUCTS).flatMap(([product, pages]) => {
   );
 });
 
+/** An entry of the menu of the plan on the page, by the words of the English account. */
+const inPlanMenu = (entry: string) => async (page: Page) => {
+  await page.getByRole('button', { name: /^More for/ }).click();
+  await page.getByRole('menuitem', { name: entry }).click();
+};
+
+/** The dialogs of Gantt plans that a button opens: a plan's settings, from the list and from the plan, and its people. */
+const GANTT_DIALOGS: readonly Address[] = [
+  {
+    name: 'plans, Edit',
+    path: '/o/:org/gantt',
+    open: (page) => page.getByRole('button', { name: /^Edit Website relaunch/ }).click(),
+  },
+  { name: 'plan, Edit', path: '/o/:org/gantt?plan=:plan', open: inPlanMenu('Edit') },
+  { name: 'plan, People', path: '/o/:org/gantt?plan=:plan', open: inPlanMenu('People') },
+];
+
 const AREAS: Record<string, readonly Visit[]> = {
   ...Object.fromEntries(Object.entries(PAGES).map(([area, pages]) => [area, Object.values(pages).flat()])),
   products: productVisits,
+  'the dialogs of Gantt plans': GANTT_DIALOGS,
 };
 
 /**
@@ -654,6 +711,8 @@ const FORMS: readonly Visit[] = [
   '/o/:org/people/new',
   '/o/:org/equipment/catalogue?item=:item',
   '/o/:org/equipment/catalogue?link=item%3A:item',
+  '/o/:org/gantt?plan=new',
+  '/o/:org/gantt?plan=:plan&task=:task',
   '/o/:org/planning/projects?project=:project',
   `${ADMIN}/organization`,
   `${ADMIN}/advanced/resource-types/:resourceType`,
@@ -677,7 +736,7 @@ async function visited(
   for (const visit of visits) {
     const at = typeof visit === 'string' ? { path: visit } : visit;
     const lines = await check(page, open, { ...at, path: filled(at.path, ids) });
-    if (lines.length > 0) found[at.path] = lines;
+    if (lines.length > 0) found[at.name ?? at.path] = lines;
   }
   expect(found).toEqual({});
   expect(problems(page)).toEqual([]);

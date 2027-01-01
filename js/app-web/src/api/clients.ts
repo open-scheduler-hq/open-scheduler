@@ -49,19 +49,25 @@ async function problemOf(response: Response): Promise<Problem | null> {
   }
 }
 
-/** A `fetch` that goes through `connection`. */
+/** A `fetch` that goes through `connection`. A request that names its organization itself stays in that one. */
 export function connectedFetch(connection: Connection, fetchImpl: typeof fetch = globalThis.fetch): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
     const copy = request.clone(); // the body, for sending it again
-    for (const [name, value] of Object.entries(connection.headers(path))) request.headers.set(name, value);
+    const named = request.headers.has(ORGANIZATION_HEADER);
+    const addTo = (headers: Headers) => {
+      for (const [name, value] of Object.entries(connection.headers(path))) {
+        if (!named || name !== ORGANIZATION_HEADER) headers.set(name, value);
+      }
+    };
+    addTo(request.headers);
     const response = await fetchImpl(request);
     if (response.ok) return response;
     const answer = await connection.answered(response.status, await problemOf(response));
     if (answer === 'handled') handled.add(response);
     if (answer !== 'retry') return response;
-    for (const [name, value] of Object.entries(connection.headers(path))) copy.headers.set(name, value);
+    addTo(copy.headers);
     if (connection.csrfToken === null) copy.headers.delete(CSRF_HEADER);
     const again = await fetchImpl(copy);
     if (!again.ok && (await connection.answered(again.status, await problemOf(again), true)) === 'handled') {

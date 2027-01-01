@@ -74,8 +74,6 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
   go.current = navigate;
 
   const [state, setState] = useState<Loading>({ status: null, session: null, problem: null, exit: null });
-  /** Who this tab shows as signed in: a write refused for its CSRF token is sent again only for them. */
-  const signedInAs = useRef<string | null>(null);
 
   const [{ clients, fetchSession }] = useState(() => {
     /**
@@ -86,13 +84,13 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
     const fetch = async (): Promise<SessionOut | null> => {
       try {
         const session = await unwrap(clients.app.GET('/v1/session'));
-        connection.csrfToken = session.csrf_token;
         await bringTexts(pageTag(session.user.locale)).catch(() => undefined);
+        connection.takes(session);
         return session;
       } catch (error) {
         const found = problemOf(error);
         if (found.problem.status !== 401) throw found;
-        connection.csrfToken = null;
+        connection.takes(null);
         return null;
       }
     };
@@ -120,7 +118,7 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
         // takes their session and shows the refusal, and never writes in their name what was meant for the first.
         async sessionStale(): Promise<boolean> {
           const before: string | null = connection.csrfToken;
-          const person = signedInAs.current;
+          const { person } = connection;
           const session = await read().catch(() => null);
           return session !== null && session.csrf_token !== before && session.user.id === person;
         },
@@ -132,7 +130,6 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
   });
   // Like `here`: updated while rendering, before an account page under this provider sends its first request.
   clients.connection.accountOrganization = accountOrganization(state.session);
-  signedInAs.current = state.session?.user.id ?? null;
 
   // The status and the session change in one update: a page that needs a session never sees the status without it
   // (it would send a signed-in person to the sign-in page and back).
@@ -156,6 +153,8 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
 
   const signedIn = useCallback(
     async (answer: { csrf_token?: string | null }) => {
+      // Whose it is, the session says: until then nothing that waits is sent.
+      clients.connection.takes(null);
       if (answer.csrf_token) clients.connection.csrfToken = answer.csrf_token;
       await reload();
     },
@@ -166,7 +165,7 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
     async (options: { stay?: boolean } = {}) => {
       const answer = await clients.app.POST('/v1/auth/logout').catch(() => null);
       if (answer === null || !(answer.response.ok || answer.response.status === 401)) return false;
-      clients.connection.csrfToken = null;
+      clients.connection.takes(null);
       setState((before) => ({ ...before, session: null, exit: options.stay ? null : '/sign-in' }));
       if (!options.stay) go.current('/sign-in', { replace: true });
       return true;
@@ -176,7 +175,7 @@ export function SessionProvider(props: { children: ReactNode; fetchImpl?: typeof
 
   const adopt = useCallback(
     (session: SessionOut) => {
-      clients.connection.csrfToken = session.csrf_token;
+      clients.connection.takes(session);
       setState((before) => ({ ...before, session, exit: null }));
     },
     [clients],
