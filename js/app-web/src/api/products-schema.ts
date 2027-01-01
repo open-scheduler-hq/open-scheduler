@@ -3110,12 +3110,12 @@ export interface components {
      *     (`[]`: their location's; null when their calendar can't be read), which aren't private: the timeline shades a
      *     person's hours off for everyone who sees their row; `link_conflict_user_id`: an account their Email matches that
      *     is already someone else, shown only to people managers and the person. `email_differs`, on one person's answer
-     *     for people managers (M10 spec §4.2): whether their Email isn't their linked account's; where the host can't compare
-     *     them, whether it isn't the account's verified email; null when they aren't linked, have no Email, or the host can't
-     *     tell. `email_unverified`, there too: whether it's their account's, but not verified (they joined by a link passed
-     *     on, say); null also where the host can't compare them. `hours_per_day`, where Planning is added: their
-     *     capacity, the hours a day the plan counts for them, which follows their own working day (spec §7.2); null without
-     *     Planning and for former staff.
+     *     for people managers (M10 spec §4.2): whether their Email isn't their linked account's; where the host can't
+     *     compare them, whether it isn't the account's verified email; null when they aren't linked, have no Email, their
+     *     account is disabled, or the host can't tell. `email_unverified`, there too: whether it's their account's, but not
+     *     verified (they joined by a link passed on, say); null also where the host can't compare them. `hours_per_day`,
+     *     where Planning is added: their capacity, the hours a day the plan counts for them, which follows their own
+     *     working day (spec §7.2); null without Planning and for former staff.
      */
     PersonOut: {
       /**

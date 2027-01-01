@@ -306,6 +306,19 @@ def test_a_host_that_cant_compare_emails_says_that_they_differ(
     assert (found["email_differs"], found["email_unverified"]) == (True, None)
 
 
+def test_a_disabled_accounts_email_isnt_compared(place: Place) -> None:
+    """Hosts find no disabled account by its email: that isn't another email, and nothing the manager could mend."""
+    place.hooks.verified["anna@x.example"] = "u-anna"
+    anna = place.person("Anna", email="anna@x.example")
+    place.run_jobs()
+    page = f"{PEOPLE}/{anna['id']}"
+    assert place.call("GET", page, status=200, user="hr")["email_differs"] is False
+    del place.hooks.verified["anna@x.example"]
+    place.hooks.known.discard("u-anna")
+    found = place.call("GET", page, status=200, user="hr")
+    assert (found["user_id"], found["email_differs"], found["email_unverified"]) == ("u-anna", None, None)
+
+
 def test_others_see_no_email_difference(place: Place) -> None:
     place.grant("planner", "products.people_manage_planning")
     place.hooks.verified["anna@x.example"] = "u-anna"

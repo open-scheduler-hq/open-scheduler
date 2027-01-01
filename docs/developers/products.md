@@ -209,7 +209,8 @@ plugin's, which queues the unlink, and the unlink leaves an account that is a me
 would make an account two resources isn't applied: people managers see it on the person (`link_conflict_user_id`).
 A linked person whose Email isn't their account's verified email any more (it changed on either side) stays linked;
 one person's answer tells people managers so (`email_differs`), from the host's `verified_member_by_email`, and is
-null where the host doesn't answer it (`session.finds_members()` is False).
+null where the host doesn't answer it (`session.finds_members()` is False) or doesn't know the account any more
+(`get_user`: a disabled one).
 
 The app links after each event that makes an account a verified member: an email verified by its holder (in every
 organization the account belongs to), an emailed invitation accepted, a sign-in through a provider whose email is
