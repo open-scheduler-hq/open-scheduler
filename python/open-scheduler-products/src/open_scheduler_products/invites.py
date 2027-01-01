@@ -11,7 +11,7 @@ from open_scheduler.service import SchedulerSession
 
 from .directory import locked_directory
 from .models import FormerRow
-from .sync import today_at
+from .sync import location_of, today_at
 
 __all__ = ["InviteTarget", "invitation_targets"]
 
@@ -40,8 +40,7 @@ def invitation_targets(session: SchedulerSession, person_ids: Sequence[uuid.UUID
             gone = {  # a Left date passed at their location; one ahead is someone still working here
                 person.id
                 for person in found.values()
-                if person.active_until is not None
-                and person.active_until < today_at(session, person.fields.get("location"))
+                if person.active_until is not None and person.active_until < today_at(session, location_of(person))
             }
     left = formers | gone
     targets: list[InviteTarget] = []

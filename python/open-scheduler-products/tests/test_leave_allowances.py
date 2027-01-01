@@ -4,7 +4,7 @@ allowance by the plugin; the first from this leave year, a change from the next;
 import time
 import uuid
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -118,8 +118,8 @@ class World:
         self.munich = self.location("Munich")
         self.hamburg = self.location("Hamburg")
 
-    def location(self, name: str) -> str:
-        body = {"name": name, "country": "DE", "time_zone": "Europe/Berlin"}
+    def location(self, name: str, country: str = "DE", time_zone: str = "Europe/Berlin") -> str:
+        body = {"name": name, "country": country, "time_zone": time_zone}
         return str(self.place.call("POST", LOCATIONS, body, status=201)["id"])
 
     def default(self, location: str, amount: int, *, user: str = "olivia", status: int = 200) -> Any:
@@ -254,6 +254,34 @@ def test_the_difference_suggests_a_grant(world: World) -> None:
     assert found["quota_id"] == world.quota["id"] and found["source"] == "location"
     assert Decimal(str(found["current"])) == 30 and Decimal(str(found["next"])) == 25
     assert found["next_from"] == "2028-01-01" and Decimal(str(found["difference"])) == -5
+
+
+@pytest.mark.parametrize(
+    ("country", "time_zone", "turn", "year"),
+    [
+        ("DE", "Europe/Berlin", datetime(2027, 12, 31, 23, 30, tzinfo=UTC), 2028),  # half past midnight on 1 January
+        ("US", "America/Los_Angeles", datetime(2028, 1, 1, 0, 30, tzinfo=UTC), 2027),  # 16:30 on 31 December
+    ],
+)
+def test_the_leave_year_turns_at_the_locations_midnight(
+    db: Database, country: str, time_zone: str, turn: datetime, year: int
+) -> None:
+    """UTC is in the other leave year then: who is there has this one's allowance, and a changed default waits for the
+    next, with the difference to give now."""
+    now = [datetime(2027, 3, 10, 8, tzinfo=UTC)]
+    with place_at(db, clock=lambda: now[0]) as place:
+        world = World(place)
+        here = world.location("Here", country, time_zone)
+        anna = world.person("Anna", location=here)
+        now[0] = turn
+        ben = world.person("Ben", location=here)
+        assert world.rows(ben) == [(date(year, 1, 1), 30)]
+        world.default(here, 32)
+        assert world.rows(anna) == [(THIS_YEAR, 30), (date(year + 1, 1, 1), 32)]
+        for person in (anna, ben):
+            (found,) = world.allowances(person)["items"]
+            said = (found["current"], found["next"], found["next_from"], found["difference"])
+            assert said == (30, 32, f"{year + 1}-01-01", 2)
 
 
 def test_next_years_own_allowance_says_so_and_can_be_taken_back(world: World) -> None:

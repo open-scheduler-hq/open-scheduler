@@ -14,11 +14,12 @@ from open_scheduler.hooks import User
 from open_scheduler.plugins import queue
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import Resource
+from open_scheduler_products.directory import Basics, ensure_directory
 from open_scheduler_products.models import LocationRow, PeopleCheckRow, TeamNodeRow
 from open_scheduler_products.plugin import plugin
 
 from .helpers import OWNER
-from .people_helpers import LOCATIONS, PEOPLE, Place, place_at
+from .people_helpers import BERLIN, LOCATIONS, PEOPLE, Place, place_at
 
 VIENNA: dict[str, Any] = {"name": "Vienna", "country": "AT", "time_zone": "Europe/Vienna"}
 
@@ -263,6 +264,30 @@ def test_an_anonymize_through_the_core_api_makes_former_staff(place: Place) -> N
     found = place.call("GET", f"{PEOPLE}/{zoe['id']}", status=200)
     assert (found["former"], found["active_until"]) == (True, "2027-02-01")
     assert zoe["id"] not in {p["id"] for p in place.call("GET", PEOPLE, status=200)["items"]}
+
+
+@pytest.mark.parametrize(
+    ("basics", "now", "today"),
+    [
+        (BERLIN, datetime(2027, 3, 10, 23, 30, tzinfo=UTC), "2027-03-11"),
+        (
+            Basics(country="US", region=None, time_zone="America/Los_Angeles"),
+            datetime(2027, 3, 10, 2, tzinfo=UTC),
+            "2027-03-09",
+        ),
+    ],
+)
+def test_former_staff_end_on_the_first_locations_day(db: Database, basics: Basics, now: datetime, today: str) -> None:
+    """Not on UTC's, which is another one then."""
+    with place_at(db, now) as place:
+        with place.session() as session:
+            ensure_directory(session, basics)
+        place.run_jobs()
+        zoe = add(place, "Zoe")
+        place.call("POST", f"/resources/{zoe['id']}/anonymize", status=200)
+        place.run_jobs()
+        found = place.call("GET", f"{PEOPLE}/{zoe['id']}", status=200)
+        assert (found["former"], found["active_until"]) == (True, today)
 
 
 def test_placing_some_people_reads_only_them(place: Place, monkeypatch: pytest.MonkeyPatch) -> None:

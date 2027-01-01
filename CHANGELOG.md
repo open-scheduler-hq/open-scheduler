@@ -16,8 +16,12 @@ packages, the npm packages, the container images and the Helm chart share one ve
 ### Fixed
 
 - After a first project made from a new allocation, the keyboard goes on in the allocation's form.
-- A form refused for a missing value it doesn't show names that value, instead of only saying "Fill this in."
+- A form refused for a missing value it doesn't show names that value, instead of only saying that
+  something is missing.
 - The page of a person whose account is disabled no longer says that their Email isn't the account's.
+- A location's default allowance follows the leave year at that location, not at UTC: one changed around New Year no
+  longer applies a year early or late, and a person added then has this year's days.
+- A person anonymized through the API is former staff from that day at the first location, not from UTC's.
 - In a recent test build of WebKit, the engine of Safari, a resource's name of two lines lost its last syllable where
   it fits: "Personal-abtei…" for "Personal-abteilung".
 

@@ -40,10 +40,10 @@ __all__ = [
     "CHECK",
     "HANDLER",
     "PeopleCheckOut",
-    "as_uuid",
     "check_people",
     "hold_trees",
     "last_check",
+    "location_of",
     "mark_former",
     "own_calendar_external_id",
     "people",
@@ -100,8 +100,9 @@ def people(session: SchedulerSession, kind: uuid.UUID) -> list[ResourceOut]:
             return found
 
 
-def as_uuid(value: object) -> uuid.UUID | None:
-    """A field value as a UUID, else None."""
+def location_of(person: ResourceOut) -> uuid.UUID | None:
+    """The location a person's field names (its calendar's id), which may be gone; None without one."""
+    value = person.fields.get("location")
     try:
         return uuid.UUID(value) if isinstance(value, str) else None
     except ValueError:
@@ -135,7 +136,7 @@ def sync_people(session: SchedulerSession, person_ids: Collection[uuid.UUID]) ->
         for person in found:
             if person.resource_type_id != row.person_type_id:
                 continue
-            given = as_uuid(person.fields.get("location"))
+            given = location_of(person)
             location = given if given in locations else row.first_location_id
             if location is None or location not in locations:
                 continue  # the first location is gone: the nightly check names another
@@ -207,13 +208,12 @@ def _own_calendars(session: SchedulerSession, steps: Sequence[_Step]) -> None:
         step.repairs.append(_repair("products.calendar_made", step.person.id))
 
 
-def today_at(session: SchedulerSession, location: object) -> date:
-    """Today at a location (its calendar's time zone), else in UTC."""
-    calendar_id = as_uuid(location)
+def today_at(session: SchedulerSession, location: uuid.UUID | None) -> date:
+    """Today at a location (its calendar's id, in the calendar's time zone), else in UTC."""
     zone: str | None = None
-    if calendar_id is not None:
+    if location is not None:
         try:
-            zone = session.calendars.get(calendar_id).time_zone
+            zone = session.calendars.get(location).time_zone
         except NotFound:
             zone = None
     try:

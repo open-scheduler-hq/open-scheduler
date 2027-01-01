@@ -34,8 +34,8 @@ from .models import DirectoryRow, FormerRow, LinkConflictRow
 from .planning.access import PLANNING
 from .planning.capacity import follow_working_day, hold_quotas
 from .sync import (
-    as_uuid,
     hold_trees,
+    location_of,
     mark_former,
     own_calendar_external_id,
     people,
@@ -180,7 +180,7 @@ class _Reader:
             user_id=person.user_id,
             active_until=person.active_until,
             calendar_id=person.calendar_id,
-            location_id=as_uuid(person.fields.get("location")),
+            location_id=location_of(person),
             weeks=weeks,
             former=person.id in self.formers,
             link_conflict_user_id=self.conflicts.get(person.id) if own else None,
@@ -340,7 +340,7 @@ def remove_person(session: SchedulerSession, person_id: uuid.UUID) -> RemovedOut
                 session.resources.delete(person_id)
         except InUse:
             with session.as_plugin():
-                today = today_at(session, session.resources.get(person_id).fields.get("location"))
+                today = today_at(session, location_of(session.resources.get(person_id)))
                 session.resources.anonymize(person_id)
                 mark_former(session, person_id, today)
             return RemovedOut(outcome="anonymized")

@@ -34,7 +34,7 @@ from open_scheduler.storage.models import Quota, QuotaAllowance
 
 from ..directory import lock_directory
 from ..models import FormerRow, LeaveAllowanceRow, LeaveDefaultRow, LocationRow
-from ..sync import as_uuid, people, today_at
+from ..sync import location_of, people, today_at
 
 __all__ = [
     "NEW_ALLOWANCE",
@@ -263,7 +263,7 @@ def sync_allowances(
         made: dict[uuid.UUID, list[tuple[uuid.UUID, Create]]] = {}  # by quota: written together
         written = 0
         for person in chosen:
-            location = as_uuid(person.fields.get("location"))
+            location = location_of(person)
             if location not in todays:
                 todays[location] = today_at(session, location)
             today = todays[location]
@@ -384,7 +384,7 @@ def set_default(session: SchedulerSession, quota_id: uuid.UUID, location_id: uui
 
 
 def _today(session: SchedulerSession, person: ResourceOut) -> date:
-    return today_at(session, person.fields.get("location"))
+    return today_at(session, location_of(person))
 
 
 def set_personal(
@@ -423,7 +423,7 @@ def clear_personal(session: SchedulerSession, person: ResourceOut, quota_id: uui
                 _delete(session, s, row.id)
             else:
                 kept.append(row)
-        location = as_uuid(person.fields.get("location"))
+        location = location_of(person)
         target = _defaults(s).get((quota_id, location)) if location is not None else None
         if target is not None and kept and kept[-1].source == "personal":  # this year's stays the person's own
             _create(session, s, quota_id, [(person.id, Create(following, target))], "location")
@@ -455,7 +455,7 @@ def person_allowances(session: SchedulerSession, person: ResourceOut) -> list[Pe
     added; until then it's shown as that job will write it."""
     with session.read() as s:
         defaults = _defaults(s)
-        location = as_uuid(person.fields.get("location"))
+        location = location_of(person)
         today = _today(session, person)
         former = s.scalar(select(FormerRow.resource_id).where(FormerRow.resource_id == person.id)) is not None
         found: list[PersonAllowanceOut] = []

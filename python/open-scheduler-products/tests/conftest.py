@@ -8,13 +8,25 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import time_machine
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
 from open_scheduler.storage import Database, migrate
 from open_scheduler_products import plugin
 
+from .helpers import NOW
+
 POSTGRES_URL = os.environ.get("OS_TEST_POSTGRES_URL")
+
+
+@pytest.fixture(autouse=True)
+def _the_helpers_day() -> Iterator[None]:
+    """Every clock of the process runs from the helpers' `NOW`, as the scheduler's stands there: rows are stamped by
+    the process's, and a row from after the leave year a test is about would change what it carries over. A test that
+    moves the clocks itself travels from here; `time.monotonic` stays real."""
+    with time_machine.travel(NOW, tick=True):
+        yield
 
 
 @pytest.fixture(scope="session")
