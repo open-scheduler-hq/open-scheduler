@@ -20,10 +20,12 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import QueuePool
 
 from open_scheduler.hooks import User
+from open_scheduler.plugins import EventKind, hookimpl
 from open_scheduler.schemas import (
     BookingIn,
     BookingTypeOut,
     LiveBookingOp,
+    LivePluginOp,
     Principal,
     ResourceOut,
     RoleAssignmentIn,
@@ -53,13 +55,27 @@ def listeners(db: Database) -> list[int]:
         return list(connection.execute(found, {"name": LISTENER_NAME}).scalars())
 
 
+PLAN, SECRET = uuid.UUID(int=1), uuid.UUID(int=2)
+
+
+class Plans:
+    """A plugin with an event kind of its own (M12 spec §4.7): nobody may hear of `SECRET`."""
+
+    OPEN_SCHEDULER_NAME = "plans"
+    OPEN_SCHEDULER_REQUIRES = ">=0"
+
+    @hookimpl
+    def event_kinds(self) -> list[EventKind]:
+        return [EventKind("plans.changed", lambda read, user, permissions, subject, data: subject != SECRET)]
+
+
 @pytest.fixture
 def here(db: Database) -> Iterator[Scheduler]:
     """The instance whose streams the tests read. Its check waits a minute, so it hears of other instances' writes
     through notifications only, unless a test shortens it. A test ends once its listener is gone."""
     if db.dialect_name != "postgresql":
         pytest.skip("instances share a PostgreSQL database")
-    scheduler = Scheduler(db, Decided(), load_entry_points=False)
+    scheduler = Scheduler(db, Decided(), plugins=[Plans()], load_entry_points=False)
     scheduler.hub.check_every = scheduler.hub.ping_every = 60.0
     yield scheduler
     deadline = time.monotonic() + WAIT
@@ -72,7 +88,7 @@ def here(db: Database) -> Iterator[Scheduler]:
 def there(db: Database, here: Scheduler) -> Iterator[Scheduler]:
     """Another instance on the same database, with an engine and a hub of its own."""
     other = Database(db.engine.url)
-    yield Scheduler(other, load_entry_points=False)
+    yield Scheduler(other, plugins=[Plans()], load_entry_points=False)
     other.engine.dispose()
 
 
@@ -151,6 +167,22 @@ async def test_a_stream_hears_of_another_instances_write_at_once(
         assert here.hub.listening
     made = write(there, world)
     assert booked(await asyncio.wait_for(stream, SOON)) == [made]
+
+
+async def test_a_plugins_event_reaches_another_instances_streams(
+    here: Scheduler, there: Scheduler, world: World, stream: asyncio.Task[StreamMessage]
+) -> None:
+    """As it happens, and only what the viewer may hear of."""
+    await until(lambda: here.hub.listening)
+
+    def announce() -> None:
+        with there.session("acme", User(id="setup")) as s, s.write():
+            s.announce("plans.changed", world.team.id, SECRET, {})
+            s.announce("plans.changed", world.team.id, PLAN, {"revision": 2})
+
+    await asyncio.to_thread(announce)
+    message = await asyncio.wait_for(stream, SOON)
+    assert message.ops == (LivePluginOp(op="plugin", type="plans.changed", subject_id=PLAN, data={"revision": 2}),)
 
 
 async def test_without_notifications_the_check_still_brings_them(

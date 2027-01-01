@@ -80,7 +80,11 @@ class Webhooks:
                     [Issue("webhook.too_many", (), {"max": MAX_WEBHOOKS})], f"a tenant has at most {MAX_WEBHOOKS}"
                 )
             raise_issues(
-                [*url_issues(data.url), *pattern_issues(data.events), *_workspace_issues(s, data.workspace_ids, ())]
+                [
+                    *url_issues(data.url),
+                    *pattern_issues(data.events, self._ctx.plugins.event_actions),
+                    *_workspace_issues(s, data.workspace_ids, ()),
+                ]
             )
             if data.include_private:
                 self._authorize_private(s, data.workspace_ids)
@@ -112,7 +116,8 @@ class Webhooks:
     def update(self, id: uuid.UUID, patch: WebhookPatch) -> WebhookOut:
         """With `include_private` on after the update, an active webhook whose url, events or workspaces change, or
         that starts delivering private data (turned on, or `include_private` turned on), asks what creating it asks.
-        `workspace_ids` may keep ids of workspaces deleted since (§7.3: they're ignored)."""
+        `workspace_ids` may keep ids of workspaces deleted since (§7.3: they're ignored), and `events` patterns of a
+        plugin that is gone."""
         with self._ctx.write() as s:
             self._ctx.authorize("tenant.admin", None)
             webhook = get_or_404(s, Webhook, id)
@@ -121,7 +126,7 @@ class Webhooks:
             if "url" in changes:
                 issues += url_issues(changes["url"])
             if "events" in changes:
-                issues += pattern_issues(changes["events"])
+                issues += pattern_issues(changes["events"], self._ctx.plugins.event_actions, webhook.events)
             if "workspace_ids" in changes:
                 issues += _workspace_issues(s, changes["workspace_ids"], webhook.workspace_ids)
             raise_issues(issues)

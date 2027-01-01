@@ -4,7 +4,7 @@ can queue deliveries (`queue_deliveries`)."""
 
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Final
 from urllib.parse import urlsplit
@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 
 from ..engine.fields import Issue
-from ..schemas import event_patterns_match, is_event_pattern
+from ..schemas import EVENT_ACTIONS, event_patterns_match, is_event_pattern
 from ..storage.models import Event, Webhook
 from ..storage.tenant import OSSession
 from . import jobs
@@ -63,12 +63,16 @@ def _url_problem(url: str) -> str | None:
     return None
 
 
-def pattern_issues(patterns: Sequence[str]) -> list[Issue]:
-    """`value.invalid` at `events/<index>` for each pattern that isn't one, or comes again."""
+def pattern_issues(
+    patterns: Sequence[str], actions: Mapping[str, tuple[str, ...]], kept: Collection[str] = ()
+) -> list[Issue]:
+    """`value.invalid` at `events/<index>` for each pattern that names nothing in `actions`, the log's kinds with their
+    actions, or comes again. `kept`: the patterns the webhook has already, which may name a kind whose plugin is gone:
+    they match nothing then."""
     issues: list[Issue] = []
     seen: set[str] = set()
     for index, pattern in enumerate(patterns):
-        if not is_event_pattern(pattern):
+        if pattern not in kept and not is_event_pattern(pattern, actions):
             issues.append(Issue("value.invalid", ("events", index), {"reason": "unknown_pattern"}))
         elif pattern in seen:
             issues.append(Issue("value.invalid", ("events", index), {"reason": "duplicate"}))
@@ -90,14 +94,15 @@ def matches(webhook: Webhook, event_type: str, workspace_id: uuid.UUID | None) -
 def private_subject(subject_kind: str, facts: Mapping[str, Any]) -> bool:
     """Whether an event is about something private, from its facts (M3 spec §7.4): a booking or a series that is
     private before or after the change, or an allowance or a grant that tells about a private type's bookings (the log
-    shows those only with `quota.view_private`, §4.5), or of one that keeps balances to their own (M8 spec §4.5).
+    shows those only with `quota.view_private`, §4.5), or of one that keeps balances to their own (M8 spec §4.5); or a
+    plugin's own event announced as private, or not known to be public (M12 spec §4.7).
     Only webhooks with `include_private` get such events."""
     if subject_kind in ("booking", "series"):
         states: list[Mapping[str, Any] | None] = [facts.get("before"), facts.get("after")]
         return any(state is not None and state.get("privacy") == "private" for state in states)
     if subject_kind in ("quota_allowance", "quota_grant"):
         return bool(facts.get("counts_private") or facts.get("balances_own"))
-    return False
+    return subject_kind not in EVENT_ACTIONS and bool(facts.get("private", True))
 
 
 def delivered(webhook: Webhook, subject_kind: str, facts: Mapping[str, Any]) -> bool:

@@ -3603,7 +3603,7 @@
           "overridden"
         ],
         "title": "EventOut",
-        "description": "One event of the log, as the reader may see it (M3 spec §5.1, §5.3). `type` is `<kind>.<action>`; `data` is\nthe subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,\neach changed property with its previous value, null when the reader may not see the subject as it was; `comment`,\nan approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings\n`override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed\nwith it can be told from changes made one by one (null for events logged before it was kept). `via`: the plugin a\nwrite was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none."
+        "description": "One event of the log, as the reader may see it (M3 spec §5.1, §5.3). `type` is `<kind>.<action>`; `data` is\nthe subject's API output after the change (before it, for `deleted`); `changes`, for updates and status actions,\neach changed property with its previous value, null when the reader may not see the subject as it was; `comment`,\nan approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings\n`override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed\nwith it can be told from changes made one by one (null for events logged before it was kept). `via`: the plugin a\nwrite was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none. In a plugin's own event\n(M12 spec §4.7), `subject_kind` is the plugin's name, `data` the small data it gave the event, `changes` null."
       },
       "EventPage": {
         "properties": {
@@ -4809,6 +4809,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/LiveReloadOp"
+                },
+                {
+                  "$ref": "#/components/schemas/LivePluginOp"
                 }
               ],
               "discriminator": {
@@ -4818,6 +4821,7 @@
                   "booking_removed": "#/components/schemas/LiveBookingRemovedOp",
                   "other": "#/components/schemas/LiveOtherOp",
                   "other_removed": "#/components/schemas/LiveOtherRemovedOp",
+                  "plugin": "#/components/schemas/LivePluginOp",
                   "private": "#/components/schemas/LivePrivateOp",
                   "private_removed": "#/components/schemas/LivePrivateRemovedOp",
                   "reload": "#/components/schemas/LiveReloadOp"
@@ -4882,6 +4886,53 @@
         ],
         "title": "LiveOtherRemovedOp",
         "description": "Remove the booking from `others`."
+      },
+      "LivePluginOp": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "plugin",
+            "title": "Op"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Id"
+          },
+          "data": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "op",
+          "type",
+          "subject_id",
+          "data"
+        ],
+        "title": "LivePluginOp",
+        "description": "A plugin's own change in the workspace (M12 spec §4.7), which changes nothing on the timeline: the event's `type`\n(`<plugin>.<what_happened>`), the id of what it's about and the small data the plugin gave it, ids and numbers. A\nclient that doesn't know the type skips it."
       },
       "LivePrivateOp": {
         "properties": {
@@ -23423,7 +23474,7 @@
           "events"
         ],
         "summary": "List Event Types",
-        "description": "The event log's kinds, each with the actions its writes append, in the log's order: what webhooks' and\nplugins' event patterns can name (`*`, `<kind>.*`, `<kind>.<action>`). For any signed-in user: the library's\nvocabulary, the same for every tenant.",
+        "description": "The event log's kinds, each with the actions its writes append, in the log's order: what webhooks' and\nplugins' event patterns can name (`*`, `<kind>.*`, `<kind>.<action>`). The active plugins' own kinds follow, each\nunder its plugin's name. For any signed-in user: the server's vocabulary, the same for every tenant.",
         "operationId": "list_event_types",
         "responses": {
           "200": {
@@ -23499,7 +23550,7 @@
           "events"
         ],
         "summary": "List Events",
-        "description": "The events after `after`, in order, as the user may see each (`tenant.admin`): a booking's or a series' only if\nthe user may view it after the change (before it, for a deletion), without the private fields they may not see.\nLooks at up to `limit` events: fewer may come back while more follow, and `last_seq`, the last seq looked at, is\nthe next call's `after`; the reader has caught up when it comes back unchanged. Without `after`, it returns no\nevents and the log's `last_seq`, where a new reader starts. 410 `events.expired` when the events after `after`\naren't all kept any more, or `after` is past the log's end: start again without `after`.",
+        "description": "The events after `after`, in order, as the user may see each (`tenant.admin`): a booking's or a series' only if\nthe user may view it after the change (before it, for a deletion), without the private fields they may not see; a\nplugin's own event only if the plugin lets them hear of it.\nLooks at up to `limit` events: fewer may come back while more follow, and `last_seq`, the last seq looked at, is\nthe next call's `after`; the reader has caught up when it comes back unchanged. Without `after`, it returns no\nevents and the log's `last_seq`, where a new reader starts. 410 `events.expired` when the events after `after`\naren't all kept any more, or `after` is past the log's end: start again without `after`.",
         "operationId": "list_events",
         "parameters": [
           {

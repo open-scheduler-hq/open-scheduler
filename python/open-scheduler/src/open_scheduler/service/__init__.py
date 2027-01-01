@@ -54,7 +54,7 @@ from ..secrets import SecretStore
 from ..storage import Database, OSSession
 from ..storage.models import Role, RoleAssignment
 from . import carry_over as carry_over  # registers its job kinds and schedule, as delivery does
-from . import events, holders, jobs, notices
+from . import events, holders, jobs, notices, plugin_events
 from . import overdue as overdue  # the same: the `bookings.overdue` schedule (M8 spec §5.1)
 from .availability import Availability
 from .blocked_periods import BlockedPeriods
@@ -376,6 +376,42 @@ class SchedulerSession:
         except Exception:
             _log.exception("the host's get_user() failed; the user is taken as unknown")
             return False
+
+    def gone_user(self, user_id: str) -> bool:
+        """Whether the host says that it doesn't know `user_id` (any more), by its `get_user`; False where it can't say:
+        for the library's own ids, for a host without `get_user`, and when it fails (logged). `RuntimeError` inside a
+        read or write."""
+        self._outside("gone_user")
+        hooks = self._lookups()
+        if reserved_user_id(user_id) or (hooks is not None and not isinstance(hooks, UserLookup)):
+            return False
+        try:
+            return lookup_user(hooks, self._ctx.tenant_id, user_id) is None
+        except Exception:
+            _log.exception("the host's get_user() failed; the user isn't taken as gone")
+            return False
+
+    def announce(
+        self,
+        name: str,
+        workspace_id: uuid.UUID,
+        subject_id: uuid.UUID,
+        data: Mapping[str, str | int | bool | None],
+        *,
+        private: bool = False,
+    ) -> None:
+        """Inside `write()`: add an event of a plugin's kind `name` (`event_kinds()`) to the log (M12 spec §4.7), in the
+        workspace and about `subject_id`, a record of the plugin's. It commits with the write, in the order of its other
+        events, and reaches the log, the workspace's live stream, webhooks and other plugins' handlers.
+
+        `data` is for ids and numbers, at most 1 KB: say what changed, not its content, which the viewer asks your
+        routes for. Viewers hear of it only if the kind's `sees` says so. Webhooks and handlers have no viewer: with
+        `private`, only those with `include_private` get it, so set it for what only some people may see.
+
+        `RuntimeError` outside a write of this session; `ValueError` for a kind no active plugin declares; `NotFound`
+        for a workspace the tenant doesn't have; `TypeError` and `ValueError` for data that isn't whole numbers,
+        booleans, None or texts of at most 255 characters, or is over 1 KB."""
+        plugin_events.announce(self._ctx, name, workspace_id, subject_id, data, private=private)
 
     @property
     def visitor_host(self) -> VisitorHost | None:

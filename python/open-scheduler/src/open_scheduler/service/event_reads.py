@@ -4,22 +4,24 @@ Booking and series events are filtered by what the user was to the subject when 
 facts, never from the rows as they are now; their private fields leave `data` and `changes` as a read of the record
 would leave them out. Each event is decided on its own: what the reader may not see is skipped once, and `last_seq`
 says how far the call looked. An event the reader can't show (the host's hook raised, or an older release wrote data
-the models can't read any more) is logged and left out the same way.
+the models can't read any more) is logged and left out the same way. A plugin's own event shows only where the plugin's
+check says so (`plugin_events.Audience`).
 """
 
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..errors import EventsExpired
-from ..schemas import BookingOut, EventOut, EventPage, QuotaOut, ResourceOut, SeriesOut
+from ..schemas import BookingOut, EventOut, EventPage, EventTypeOut, QuotaOut, ResourceOut, SeriesOut
 from ..storage.models import Event
 from . import events
 from .context import Context
 from .event_facts import asked
+from .plugin_events import Audience, of_plugin
 from .visibility import Visibility
 
 __all__ = ["Events", "changed_fields", "event_out", "without_active_until", "without_fields"]
@@ -35,6 +37,13 @@ _log = logging.getLogger(__name__)
 class Events:
     def __init__(self, ctx: Context) -> None:
         self._ctx = ctx
+
+    def types(self) -> Sequence[EventTypeOut]:
+        """The log's kinds with their actions, the core's and then the active plugins' (M12 spec §4.7), for any
+        signed-in user."""
+        return [
+            EventTypeOut(kind=kind, actions=[*actions]) for kind, actions in self._ctx.plugins.event_actions.items()
+        ]
 
     def list(self, *, after: int | None = None, limit: int = 100) -> EventPage:
         """`tenant.admin`. Looks at up to `limit` events after `after`, in order, and returns those the user may see,
@@ -54,7 +63,7 @@ class Events:
                     f"the log holds the events after {pruned} up to {last}: start again from now",
                     params={"after": after},
                 )
-            reader = _Reader(self._ctx, Visibility(self._ctx, s))
+            reader = _Reader(self._ctx, Visibility(self._ctx, s), Audience(self._ctx, s))
             items: list[EventOut] = []
             for row in rows:
                 try:
@@ -75,10 +84,11 @@ class Events:
 
 
 class _Reader:
-    def __init__(self, ctx: Context, visibility: Visibility) -> None:
+    def __init__(self, ctx: Context, visibility: Visibility, audience: Audience) -> None:
         self._user_id = ctx.user.id
         self._groups = ctx.user.groups
         self._visibility = visibility
+        self._audience = audience
 
     def shown(self, row: Event) -> EventOut | None:
         """The event as the user may see it, or None."""
@@ -88,7 +98,7 @@ class _Reader:
             found = self._booking(row, _BOOKINGS[kind])
         elif kind == "resource":
             found = self._resource(row)
-        elif kind in _SUBJECTS and not self._quota_subject(row):
+        elif (kind in _SUBJECTS and not self._quota_subject(row)) or (of_plugin(row) and not self._audience.hears(row)):
             found = None
         if found is None:
             return None

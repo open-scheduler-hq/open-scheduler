@@ -17,7 +17,7 @@
  */
 import { type ApiClient, refreshesHeaders } from '../api/client';
 import { problemFromResponse } from '../api/problem';
-import type { LiveOp, LiveOps, Problem } from '../api/types';
+import type { LiveOp, LiveOps, LivePluginOp, Problem } from '../api/types';
 import { readEvents } from './sse';
 
 /** Why a stream stopped for good: the user may no longer view the workspace, it was deleted, or connecting failed. */
@@ -26,6 +26,12 @@ export type StreamEnding = 'forbidden' | 'gone' | 'failed';
 export interface StreamHandlers {
   /** One message's ops, with the seq of the event they come from: hand them to `TimelineController.apply`. */
   ops(seq: number, ops: LiveOp[]): void;
+  /**
+   * A plugin's own event in the workspace (M12 spec §4.7), one call for each, after `ops` had its message (`ops` gets
+   * it too, for the seq; the timeline skips it). Look at its `type`: an installed plugin's you don't know may come.
+   * What happened while the stream was down comes as well, except after a `resync`: read again then.
+   */
+  onPlugin?(op: LivePluginOp): void;
   /** Whether the stream is connected: false while it's down and tries again (show "offline"). */
   status?(online: boolean): void;
   /**
@@ -178,6 +184,7 @@ async function follow(
       const seq = where.after;
       const { ops } = JSON.parse(message.data) as LiveOps;
       guard(() => handlers.ops(seq, ops));
+      for (const op of ops) if (op.op === 'plugin') guard(() => handlers.onPlugin?.(op));
     } else if (message.event === 'restart') {
       return { kind: 'resync' }; // its age, or a position the log no longer holds: either way, load again
     } else if (message.event === 'forbidden' || message.event === 'gone') {

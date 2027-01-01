@@ -1346,8 +1346,8 @@ export interface paths {
         /**
          * List Event Types
          * @description The event log's kinds, each with the actions its writes append, in the log's order: what webhooks' and
-         *     plugins' event patterns can name (`*`, `<kind>.*`, `<kind>.<action>`). For any signed-in user: the library's
-         *     vocabulary, the same for every tenant.
+         *     plugins' event patterns can name (`*`, `<kind>.*`, `<kind>.<action>`). The active plugins' own kinds follow, each
+         *     under its plugin's name. For any signed-in user: the server's vocabulary, the same for every tenant.
          */
         get: operations["list_event_types"];
         put?: never;
@@ -1368,7 +1368,8 @@ export interface paths {
         /**
          * List Events
          * @description The events after `after`, in order, as the user may see each (`tenant.admin`): a booking's or a series' only if
-         *     the user may view it after the change (before it, for a deletion), without the private fields they may not see.
+         *     the user may view it after the change (before it, for a deletion), without the private fields they may not see; a
+         *     plugin's own event only if the plugin lets them hear of it.
          *     Looks at up to `limit` events: fewer may come back while more follow, and `last_seq`, the last seq looked at, is
          *     the next call's `after`; the reader has caught up when it comes back unchanged. Without `after`, it returns no
          *     events and the log's `last_seq`, where a new reader starts. 410 `events.expired` when the events after `after`
@@ -3324,7 +3325,8 @@ export interface components {
          *     an approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings
          *     `override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed
          *     with it can be told from changes made one by one (null for events logged before it was kept). `via`: the plugin a
-         *     write was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none.
+         *     write was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none. In a plugin's own event
+         *     (M12 spec §4.7), `subject_kind` is the plugin's name, `data` the small data it gave the event, `changes` null.
          */
         EventOut: {
             /**
@@ -3889,7 +3891,7 @@ export interface components {
          */
         LiveOps: {
             /** Ops */
-            ops: (components["schemas"]["LiveBookingOp"] | components["schemas"]["LiveBookingRemovedOp"] | components["schemas"]["LivePrivateOp"] | components["schemas"]["LivePrivateRemovedOp"] | components["schemas"]["LiveOtherOp"] | components["schemas"]["LiveOtherRemovedOp"] | components["schemas"]["LiveReloadOp"])[];
+            ops: (components["schemas"]["LiveBookingOp"] | components["schemas"]["LiveBookingRemovedOp"] | components["schemas"]["LivePrivateOp"] | components["schemas"]["LivePrivateRemovedOp"] | components["schemas"]["LiveOtherOp"] | components["schemas"]["LiveOtherRemovedOp"] | components["schemas"]["LiveReloadOp"] | components["schemas"]["LivePluginOp"])[];
         };
         /**
          * LiveOtherOp
@@ -3921,6 +3923,30 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /**
+         * LivePluginOp
+         * @description A plugin's own change in the workspace (M12 spec §4.7), which changes nothing on the timeline: the event's `type`
+         *     (`<plugin>.<what_happened>`), the id of what it's about and the small data the plugin gave it, ids and numbers. A
+         *     client that doesn't know the type skips it.
+         */
+        LivePluginOp: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            op: "plugin";
+            /** Type */
+            type: string;
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Data */
+            data: {
+                [key: string]: string | number | boolean | null;
+            };
         };
         /**
          * LivePrivateOp

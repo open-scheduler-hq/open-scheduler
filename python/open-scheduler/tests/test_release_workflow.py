@@ -464,7 +464,7 @@ def test_the_apps_browser_jobs_install_the_browsers_they_run() -> None:
     """And no other: WebKit alone brings 140 MB of Ubuntu's packages, for which a job that never starts it once waited a
     quarter of an hour."""
     engines = {"chromium": "chromium", "german": "chromium", "phone": "chromium", "firefox": "firefox"}
-    engines["mobile-safari"] = "webkit"
+    engines["mobile-safari"] = engines["webkit"] = "webkit"
     [step] = ci_runs("app-e2e", "install_browsers.sh")
     assert "../../scripts/install_browsers.sh ${{ matrix.install }})" in step["run"]
     for job in CI["app-e2e"]["strategy"]["matrix"]["include"]:

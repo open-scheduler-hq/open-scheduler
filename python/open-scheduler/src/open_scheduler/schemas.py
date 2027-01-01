@@ -116,6 +116,7 @@ __all__ = [
     "LiveOps",
     "LiveOtherOp",
     "LiveOtherRemovedOp",
+    "LivePluginOp",
     "LivePrivateOp",
     "LivePrivateRemovedOp",
     "LiveReloadOp",
@@ -2541,6 +2542,17 @@ class LiveReloadOp(_Out):
     reason: str
 
 
+class LivePluginOp(_Out):
+    """A plugin's own change in the workspace (M12 spec §4.7), which changes nothing on the timeline: the event's `type`
+    (`<plugin>.<what_happened>`), the id of what it's about and the small data the plugin gave it, ids and numbers. A
+    client that doesn't know the type skips it."""
+
+    op: Literal["plugin"]
+    type: str
+    subject_id: uuid.UUID
+    data: dict[str, str | int | bool | None]
+
+
 LiveOp = Annotated[
     LiveBookingOp
     | LiveBookingRemovedOp
@@ -2548,7 +2560,8 @@ LiveOp = Annotated[
     | LivePrivateRemovedOp
     | LiveOtherOp
     | LiveOtherRemovedOp
-    | LiveReloadOp,
+    | LiveReloadOp
+    | LivePluginOp,
     Field(discriminator="op"),
 ]
 
@@ -2569,7 +2582,8 @@ class EventOut(_Out):
     an approval's, a decline's or a cancellation's, as history comments show; `overridden`, the codes of the findings
     `override_rules` let through; `write`, the same for every event of one write, so a series' occurrences changed
     with it can be told from changes made one by one (null for events logged before it was kept). `via`: the plugin a
-    write was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none."""
+    write was made through for the user (`session.as_plugin()`, M10 spec §3.3); null for none. In a plugin's own event
+    (M12 spec §4.7), `subject_kind` is the plugin's name, `data` the small data it gave the event, `changes` null."""
 
     id: uuid.UUID
     seq: int
@@ -2627,7 +2641,8 @@ EVENT_ACTIONS: dict[str, tuple[str, ...]] = {
     "series": (*_CHANGED, *_DECIDED, "stage_approved"),
 }
 """The kinds of the event log, each with the actions its writes append (M3 spec §5.2): an event's type is
-`<kind>.<action>`, and the patterns of webhooks and of plugins' event handlers name them."""
+`<kind>.<action>`, and the patterns of webhooks and of plugins' event handlers name them. Plugins add kinds of their
+own, each named as its plugin (`Plugins.event_actions`)."""
 
 
 class EventTypeOut(_Out):
@@ -2638,14 +2653,15 @@ class EventTypeOut(_Out):
     actions: list[str]
 
 
-def is_event_pattern(pattern: str) -> bool:
+def is_event_pattern(pattern: str, actions: Mapping[str, tuple[str, ...]] = EVENT_ACTIONS) -> bool:
     """`*`, `<kind>.*` or `<kind>.<action>`, with a kind and an action of the event log: the patterns webhooks (M3 spec
-    §5.2) and plugins' event handlers (M4 spec §4.2) take."""
+    §5.2) and plugins' event handlers (M4 spec §4.2) take. `actions`: the log's kinds with their actions, by default
+    the core's."""
     if pattern == "*":
         return True
     kind, dot, action = pattern.partition(".")
-    actions = EVENT_ACTIONS.get(kind)
-    return bool(dot) and actions is not None and (action == "*" or action in actions)
+    known = actions.get(kind)
+    return bool(dot) and known is not None and (action == "*" or action in known)
 
 
 def event_patterns_match(patterns: Iterable[str], event_type: str) -> bool:

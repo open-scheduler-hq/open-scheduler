@@ -36,7 +36,7 @@ from ..engine.fields import Issue
 from ..errors import SchedulerError
 from ..hooks import AuthCheck, Hooks, Write
 from ..permissions import PRESETS, RoleModel
-from ..schemas import is_event_pattern
+from ..schemas import EVENT_ACTIONS, is_event_pattern
 from ..templates import MAX_BYTES, check_document
 from . import builtin, builtin_blocked, builtin_capacity, builtin_quotas, builtin_rules
 from .declarations import (
@@ -50,6 +50,7 @@ from .declarations import (
     CustomFieldType,
     EncryptedColumn,
     EventHandler,
+    EventKind,
     JobKind,
     NoticeKind,
     NotificationChannel,
@@ -98,6 +99,7 @@ D = TypeVar(
     "D",
     JobKind,
     EventHandler,
+    EventKind,
     Permission,
     Action,
     CustomFieldType,
@@ -432,12 +434,14 @@ def _check_max_running(plugin: str, declaration: JobKind) -> None:
         )
 
 
-def _check_events(plugin: str, declaration: EventHandler | NoticeKind) -> None:
+def _check_events(
+    plugin: str, declaration: EventHandler | NoticeKind, actions: Mapping[str, tuple[str, ...]] = EVENT_ACTIONS
+) -> None:
     """A handler's or notice kind's events are one or more patterns of the event log, as webhooks take them, checked
-    against the core's event kinds (M4 spec §4.2)."""
+    against the event kinds in `actions`, by default the core's (M4 spec §4.2)."""
     events = cast(object, declaration.events)  # what an untyped plugin passed
     patterns = list(cast(Sequence[object], events)) if isinstance(events, (tuple, list)) else None
-    if not patterns or not all(isinstance(pattern, str) and is_event_pattern(pattern) for pattern in patterns):
+    if not patterns or not all(isinstance(pattern, str) and is_event_pattern(pattern, actions) for pattern in patterns):
         raise PluginError(
             f"plugin {plugin!r}: the events of {declaration.name!r} must be a tuple of one or more patterns of the "
             f"event log (*, <kind>.* or <kind>.<action>, such as booking.approved), not {events!r}"
@@ -470,9 +474,10 @@ def _check_notice_kind(plugin: str, notice_kind: NoticeKind) -> None:
             )
 
 
-def _check_hearing(plugin: str, handler: EventHandler) -> None:
-    """A handler's events are patterns of the event log (`_check_events`); its include_private is True or False."""
-    _check_events(plugin, handler)
+def _check_hearing(plugin: str, handler: EventHandler, actions: Mapping[str, tuple[str, ...]]) -> None:
+    """A handler's events are patterns of the event log, the active plugins' kinds included (`_check_events`); its
+    include_private is True or False."""
+    _check_events(plugin, handler, actions)
     include_private = cast(object, handler.include_private)
     if not isinstance(include_private, bool):
         raise PluginError(
@@ -676,6 +681,22 @@ class Plugins:
             _check_body_limits(plugin, value)
             self.routes[plugin] = value
 
+        self.event_kind_declarations: tuple[tuple[str, EventKind], ...] = tuple(
+            self._declared("event_kinds", EventKind, "event kind")
+        )
+        _check_unique(self.event_kind_declarations, "event kind")
+        for plugin, event_kind in self.event_kind_declarations:
+            _check_callable(plugin, event_kind, "sees")
+        self.event_kinds: dict[str, EventKind] = {k.name: k for _, k in self.event_kind_declarations}
+        """The active plugins' event kinds, by name (M12 spec §4.7). A plugin's event of any other kind shows to
+        nobody."""
+        added: dict[str, tuple[str, ...]] = {}
+        for plugin, event_kind in self.event_kind_declarations:
+            added[plugin] = (*added.get(plugin, ()), event_kind.name.partition(".")[2])
+        self.event_actions: dict[str, tuple[str, ...]] = {**EVENT_ACTIONS, **added}
+        """The log's kinds, each with its actions: the core's (`EVENT_ACTIONS`), then each plugin's event kinds under
+        its name, which is no core kind (`RESERVED`). What the patterns of webhooks and handlers can name."""
+
         self.job_kind_declarations: tuple[tuple[str, JobKind], ...] = tuple(
             self._declared("job_kinds", JobKind, "job kind")
         )
@@ -690,7 +711,7 @@ class Plugins:
         for plugin, handler in self.handler_declarations:
             _check_callable(plugin, handler, "run")
             _check_schedule(plugin, handler)
-            _check_hearing(plugin, handler)
+            _check_hearing(plugin, handler, self.event_actions)
         _check_unique([*self.job_kind_declarations, *self.handler_declarations], "job kind or event handler")
         for plugin, declared in [*self.job_kind_declarations, *self.handler_declarations]:
             if declared.name in _CORE_JOB_KINDS:

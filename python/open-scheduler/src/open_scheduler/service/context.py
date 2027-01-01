@@ -212,6 +212,10 @@ class Context:
             return None
         return outer if not write or outer.info.get(WRITE_KEY) else None
 
+    def running_write(self) -> OSSession | None:
+        """This context's write, if one runs in this thread."""
+        return self._own(write=True)
+
     @contextmanager
     def read(self) -> Generator[OSSession]:
         """One read, with the tenant filter, closed without a commit. Inside an operation of this context in this

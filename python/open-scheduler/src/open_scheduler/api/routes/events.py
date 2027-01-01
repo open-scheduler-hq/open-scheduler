@@ -13,7 +13,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Send
 
 from ...hooks import CredentialsExpiry, Hooks
-from ...schemas import EVENT_ACTIONS, EventPage, EventTypeOut, LiveOps
+from ...schemas import EventPage, EventTypeOut, LiveOps
 from ...service import LiveStream
 from ...service.stream import StreamMessage
 from ..routing import Limit, Session, hooks_of, make_router, problems
@@ -36,15 +36,16 @@ After = Annotated[
 @events.get("/event-types", responses=problems())
 def list_event_types(s: Session) -> list[EventTypeOut]:
     """The event log's kinds, each with the actions its writes append, in the log's order: what webhooks' and
-    plugins' event patterns can name (`*`, `<kind>.*`, `<kind>.<action>`). For any signed-in user: the library's
-    vocabulary, the same for every tenant."""
-    return [EventTypeOut(kind=kind, actions=list(actions)) for kind, actions in EVENT_ACTIONS.items()]
+    plugins' event patterns can name (`*`, `<kind>.*`, `<kind>.<action>`). The active plugins' own kinds follow, each
+    under its plugin's name. For any signed-in user: the server's vocabulary, the same for every tenant."""
+    return [*s.events.types()]
 
 
 @events.get("/events", responses=problems(410))
 def list_events(s: Session, after: After = None, limit: Limit = 100) -> EventPage:
     """The events after `after`, in order, as the user may see each (`tenant.admin`): a booking's or a series' only if
-    the user may view it after the change (before it, for a deletion), without the private fields they may not see.
+    the user may view it after the change (before it, for a deletion), without the private fields they may not see; a
+    plugin's own event only if the plugin lets them hear of it.
     Looks at up to `limit` events: fewer may come back while more follow, and `last_seq`, the last seq looked at, is
     the next call's `after`; the reader has caught up when it comes back unchanged. Without `after`, it returns no
     events and the log's `last_seq`, where a new reader starts. 410 `events.expired` when the events after `after`

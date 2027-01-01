@@ -32,6 +32,7 @@ from .event_facts import asked
 from .event_reads import event_out
 from .holders import Principals, expand, may_as
 from .notice_views import RESOURCES, Deleted, deleted_subject, read_notice, seen, user_context
+from .plugin_events import of_plugin
 from .stages import substitutes_of
 from .users import lookup_user
 
@@ -108,7 +109,8 @@ def kinds_for(scheduler: "Scheduler") -> dict[str, jobs.Kind]:
 def queue_notices(s: Session, rows: Sequence[Event], now: datetime, kinds: Mapping[str, NoticeKind]) -> int:
     """Queue `notices.make` for the write whose events are `rows` when a notice kind hears one of them, in that write
     (M7 spec §2.2); returns how many jobs it queued, 0 or 1."""
-    if not any(event_patterns_match(kind.events, row.type) for row in rows for kind in kinds.values()):
+    heard = [row for row in rows if not of_plugin(row)]  # as `_make` reads them
+    if not any(event_patterns_match(kind.events, row.type) for row in heard for kind in kinds.values()):
         return 0
     write_id = rows[0].write_id
     assert write_id is not None, "the events are appended with their write"
@@ -146,6 +148,8 @@ def _make(running: jobs.Running) -> None:
         rows = list(s.scalars(select(Event).where(Event.write_id == write_id).order_by(Event.seq)))
         if not rows:
             raise jobs.GiveUp(f"the events of write {write_id} were pruned from the log before their notices were made")
+        # No notice is about a plugin's own record, and a kind that hears everything mustn't tell of it (M12 §4.7).
+        rows = [row for row in rows if not of_plugin(row)]
         made = {(event_id, kind) for event_id, kind in s.execute(
             select(Notice.event_id, Notice.kind).where(Notice.event_id.in_([row.id for row in rows]))
         )}  # fmt: skip

@@ -43,6 +43,7 @@ from ..schemas import (
     LiveOp,
     LiveOtherOp,
     LiveOtherRemovedOp,
+    LivePluginOp,
     LivePrivateOp,
     LivePrivateRemovedOp,
     LiveReloadOp,
@@ -57,6 +58,7 @@ from . import access, events
 from .context import Context, get_or_404
 from .convert import booking_out, workspace_out
 from .event_facts import asked, of_booking
+from .plugin_events import Audience, of_plugin
 from .timeline import Place, booking_actions, place
 from .users import lookup_user, name_users, people_of
 from .visibility import Visibility, private_block, private_block_id
@@ -273,6 +275,7 @@ class _Looking:
         self._s = s
         self._viewer = viewer
         self._visibility = Visibility(ctx, s)
+        self._audience = Audience(ctx, s)
         self._current = current  # while catching up: the events' bookings that still exist, as they are now
 
     def change(self, row: Event) -> Change | None:
@@ -306,7 +309,16 @@ class _Looking:
             if not self._ctx.allowed("workspace.view", viewer.workspace):
                 return "forbidden"
             return self._reload(kind)
+        if of_plugin(row):
+            return self._plugin(row) if ours else None
         return None  # series (their occurrences' events carry them), other workspaces' trees and quotas, …
+
+    def _plugin(self, row: Event) -> list[LiveOp]:
+        """A plugin's own event (M12 spec §4.7), if its kind's check lets the user hear of it. It's asked now, even
+        while catching up, so an event from before they lost sight of its subject doesn't show either."""
+        if not self._audience.hears(row):
+            return []
+        return [LivePluginOp(op="plugin", type=row.type, subject_id=row.subject_id, data=row.data)]
 
     def _workspace(self, row: Event) -> Change | None:
         viewer = self._viewer

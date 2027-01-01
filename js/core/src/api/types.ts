@@ -60,5 +60,7 @@ export type Usage = Schemas['UsageOut'];
 export type LiveOps = Schemas['LiveOps'];
 /** One change in a message of a workspace's stream: what to put on the timeline, take off, or load again. */
 export type LiveOp = LiveOps['ops'][number];
+/** A plugin's own event on a workspace's stream (M12 spec §4.7): its type, what it's about, ids and numbers. */
+export type LivePluginOp = Schemas['LivePluginOp'];
 export type Problem = Schemas['Problem'];
 export type ProblemItem = Schemas['ProblemItem'];

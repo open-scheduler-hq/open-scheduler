@@ -23,6 +23,7 @@ from .declarations import (
     Action,
     EncryptedColumn,
     EventHandler,
+    EventKind,
     JobKind,
     NoticeKind,
     NotificationChannel,
@@ -164,6 +165,12 @@ class HookSpec:
     @hookspec
     def event_handlers(self) -> list[EventHandler]:
         """The plugin's reactions to the event log (M4 spec §4.2)."""
+        raise NotImplementedError
+
+    @hookspec
+    def event_kinds(self) -> list[EventKind]:
+        """The kinds of events the plugin adds to the log (M12 spec §4.7), each named `<plugin>.<what_happened>`, with
+        who may hear of them. Its writes append them with `session.announce()`."""
         raise NotImplementedError
 
     @hookspec

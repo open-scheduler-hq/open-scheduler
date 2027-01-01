@@ -1711,8 +1711,10 @@ timeline current. It's a stream of Server-Sent Events: each message holds the op
 and its `id` is the event's seq. The ops put a booking on the timeline (`booking`, with what the user may do with it
 and the names of its people; a later `version` wins), a private block (`private`) or another workspace's booking (`other`); they take one off
 (`booking_removed`, `private_removed`, `other_removed`); or they ask to load the timeline again (`reload`, with a
-reason such as `busy`, when the load of other workspaces' bookings changed). A viewer sees what the timeline would
-show them: that a block moved, not that a sick leave was approved.
+reason such as `busy`, when the load of other workspaces' bookings changed). `plugin` is a plugin's own event (section
+13), which changes nothing on the timeline; `subscribe()` below hands it to `onPlugin`. Skip an op you don't know: a
+newer server may send one. A viewer sees what the timeline would show them: that a block moved, not that a sick leave
+was approved.
 
 A client starts after the timeline's `last_seq`, which the timeline reads before anything else, and reconnects with
 `Last-Event-ID`. A `ping` comes every 15 seconds. The stream ends with `restart` after 15 minutes
@@ -1773,12 +1775,14 @@ workspace, and the events of none, such as resources'), `include_private` and `a
 `secret`. Keep it: only `POST /v1/webhooks/{id}/rotate-secret` shows a secret again, a new one.
 
 `GET /v1/event-types` lists the kinds of events and each kind's actions (`[{"kind": "booking", "actions": ["created",
-…]}]`), for any signed-in user, so a form can offer them. A pattern that names no kind or action there is refused with
+…]}]`), the active plugins' own (section 13) after the core's, for any signed-in user, so a form can offer them. `*`
+covers the plugins' too. A pattern that names no kind or action there is refused with
 `value.invalid` at `events.<i>`, its `reason` `unknown_pattern`.
 
 Each message is the event as the log shows it (section 11), with the same `id`. Without `include_private`, a private
 booking's events aren't sent at all, nor allowance and grant events that tell of a private booking type's days or whose
-quota keeps balances to their own, and private fields and comments are left out of the rest; `include_private` needs
+quota keeps balances to their own, nor what a plugin announced as private, and private fields and comments are left out
+of the rest; `include_private` needs
 `workspace.view_private` in every workspace the webhook reaches. A webhook's own events never hold its URL, which
 often holds the receiver's token.
 
@@ -1979,12 +1983,12 @@ print(chat_messages)  # ['bob shared a booking: Skiing']
 Bob's first try is refused because Team's preset roles predate the plugin; Dana's because she's a viewer.
 
 **Names.** A plugin's name (`OPEN_SCHEDULER_NAME`: a lowercase letter, then 1 to 31 lowercase letters or digits, without
-underscores) is its namespace. Its permissions, actions, job kinds, handlers, field types and rule kinds are named
-`<name>.<thing>`, its tables `osp_<name>_<table>`, and its routes are under `/v1/plugins/<name>/`, in your app's OpenAPI
-document under the tag `plugin:<name>`. The core's own namespaces, such as `booking` and `workspace`, and the app's
-(`app`) are taken (`open_scheduler.plugins.RESERVED` lists them). Two plugins with one name stop startup, and so does
-anything a plugin adds that breaks these rules, with the plugin's name in the error. `GET /v1/plugins` lists the active
-plugins to any signed-in user, with their versions (`OPEN_SCHEDULER_VERSION`, by default an installed plugin's
+underscores) is its namespace. Its permissions, actions, job kinds, handlers, event kinds, field types and rule kinds
+are named `<name>.<thing>`, its tables `osp_<name>_<table>`, and its routes are under `/v1/plugins/<name>/`, in your
+app's OpenAPI document under the tag `plugin:<name>`. The core's own namespaces, such as `booking` and `workspace`, and
+the app's (`app`) are taken (`open_scheduler.plugins.RESERVED` lists them). Two plugins with one name stop startup, and
+so does anything a plugin adds that breaks these rules, with the plugin's name in the error. `GET /v1/plugins` lists the
+active plugins to any signed-in user, with their versions (`OPEN_SCHEDULER_VERSION`, by default an installed plugin's
 distribution version) and what they add, so a UI can tell which features the server has. `field_types_without_settings`
 and `rule_kinds_without_settings` name those that take no settings (a type without a model, or a model without fields):
 the app doesn't ask for any there.
@@ -2135,6 +2139,63 @@ on every worker together. The others wait, the earliest due next, without using 
 frees its place when its lease of 5 minutes ends. A job's `run` gets a `Running`: use its **`job`** (the tenant, the
 payload, the attempt) and its **`session`** (the services, as `plugin:<name>`). Its `ctx` and `scheduler` are the
 library's internals and may change in any 0.x release.
+
+**Events of your own.** A plugin's own changes can go into the tenant's log too, and from there to the workspace's live
+stream, to webhooks and to other plugins' handlers. `event_kinds()` declares them, each an `EventKind` with a name,
+`<plugin>.<what_happened>`, and `sees`, which says who may hear of one. A write adds one with `session.announce(name,
+workspace_id, subject_id, data)`, inside its `session.write()`; it commits or rolls back with the rest. Here people may
+hear of a poll only if they're invited to it:
+
+```python
+from collections.abc import Mapping
+from typing import Any
+
+from open_scheduler.plugins import EventKind
+
+invited: dict[uuid.UUID, set[str]] = {}  # stands in for a table of the plugin's
+
+
+def sees_poll(
+    read: ReadSession, user: User, permissions: frozenset[str], subject_id: uuid.UUID, data: Mapping[str, Any]
+) -> bool:
+    return "workspace.view" in permissions and user.id in invited.get(subject_id, set())
+
+
+class PollsPlugin:
+    OPEN_SCHEDULER_NAME = "polls"
+    OPEN_SCHEDULER_REQUIRES = ">=0.2.0.dev0,<0.3"
+
+    @hookimpl
+    def event_kinds(self) -> list[EventKind]:
+        return [EventKind("polls.answered", sees_poll)]
+
+
+polling = Scheduler("sqlite:///scheduler.db", ModelHooks(), plugins=[PollsPlugin()], schedules=False)
+poll = uuid.uuid4()
+with polling.session(tenant_id="default", user=alice) as s:
+    start = s.events.list().last_seq
+    with s.write():  # with the plugin's own rows
+        s.announce("polls.answered", team.id, poll, {"answers": 3}, private=True)
+    print(s.events.list(after=start).items)  # []
+    invited[poll] = {"alice"}
+    [answered] = s.events.list(after=start).items
+    print(answered.type, answered.data)  # polls.answered {'answers': 3}
+```
+
+- **Who hears of it.** `sees` gets a read session of the tenant, the viewer, their permissions in the workspace, the
+  subject's id and the data. It's asked for every viewer of the stream and every reader of `GET /v1/events`, a tenant's
+  admin and a host without hooks included, and for each event, as things are when it's read. Only `True` shows the
+  event. If it raises, the event is hidden and the error logged; so it is if it writes, as the session is read-only.
+  Read by primary key (`read.get(...)`): a record the session loaded costs the page's other events nothing. The subject
+  may be deleted by then: say what follows from that. A hidden event still takes a `seq`, so a gap tells that something
+  happened in the tenant, and nothing more.
+- **Private.** A webhook and a handler have no viewer, so `sees` can't be asked. Pass `private=True` for whatever only
+  some people may see: only those with `include_private` get it then. Notices never hear of a plugin's events.
+- **The data** is for ids and numbers: texts of at most 255 characters, whole numbers, booleans and None, in at most
+  1 KB. A page that hears of a change asks your routes for the rest, which check the reader again. Anything else is a
+  `TypeError` or a `ValueError`, as is a kind no active plugin declares; outside a write it's a `RuntimeError`.
+- **On a page**, the event is an op, `{"op": "plugin", "type": "polls.answered", "subject_id": "…", "data": {"answers":
+  3}}`, which `subscribe()` of `@open-scheduler/core` hands to the `onPlugin` you give it beside `ops`.
 
 **Tables.** A plugin keeps its data in tables of its own: models on the library's `Base` with the `Record` mixin, so the
 tenant filter covers them, named `osp_<name>_…`. A table without the filter must say so with the `SystemTable` mixin,
@@ -2322,8 +2383,12 @@ another is 422 `field.type_unavailable`, and `required` isn't enforced. Its rule
 runs the rules (times, resources or amounts, the type, or whom it's for) is `rule.unavailable`, rejecting or warning as
 the rule says, which `override_rules` can override; a change that runs none, such as a new description, passes. An admin
 can still edit such a type: a field definition or rule sent back as stored passes, while a new one naming the type or
-kind is `field.unknown_type` or `rule.unknown_kind`. The demo host's plugin adds the field type `demo.ticket` and the
-rule kind `demo.weekdays`, with English and German texts, in [`plugin.py`](../examples/fastapi/src/demo_host/plugin.py).
+kind is `field.unknown_type` or `rule.unknown_kind`. Its events stay in the log and show to nobody, as nothing can say
+who may see them. What of them was queued for a webhook or a handler waits for a worker that has the plugin, and fails
+after the usual attempts, about three days; the webhook's other messages don't wait for it. A webhook keeps a pattern
+that names them, while another plugin's handler that names them stops startup. The demo host's plugin adds the field
+type `demo.ticket` and the rule kind `demo.weekdays`, with English and German texts, in
+[`plugin.py`](../examples/fastapi/src/demo_host/plugin.py).
 
 **Every process.** A write queues jobs only for the handlers its process knows, and a worker claims only the kinds of
 job it knows. A process started without a plugin silently queues no jobs for its handlers, and a job that no worker

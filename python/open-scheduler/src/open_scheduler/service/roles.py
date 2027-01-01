@@ -63,6 +63,7 @@ __all__ = [
     "RoleAssignments",
     "Roles",
     "bootstrap_owner",
+    "catch_up_presets",
     "ensure_presets",
     "make_role",
     "remove_user_assignments",
@@ -285,13 +286,14 @@ def ensure_presets(ctx: Context) -> dict[str, uuid.UUID]:
         return {preset: role.id for preset, role in found.items()}
 
 
-def _catch_up(role: Role, preset: str, model: RoleModel) -> list[str]:
+def _catch_up(role: Role, preset: str, model: RoleModel, only: Collection[str] | None = None) -> list[str]:
     """Give a preset role the permissions its preset has gained since `preset_permissions` (None reads as the core
     preset) that it doesn't hold, and note the preset's permissions in `preset_permissions`, which keeps every
     permission the preset ever gave: one the tenant took off never comes back, also after its plugin was away for a
-    while (M4 spec §5.2). Returns the permissions it gave, in the model's order."""
+    while (M4 spec §5.2). `only`: just these permissions, the others wait. Returns the permissions it gave, in the
+    model's order."""
     given = list(role.preset_permissions) if role.preset_permissions is not None else list(PRESETS[preset])
-    current = model.presets[preset]
+    current = [p for p in model.presets[preset] if only is None or p in only]
     gained = [p for p in current if p not in given and p not in role.permissions]
     if gained:
         role.permissions = [*role.permissions, *gained]
@@ -299,6 +301,21 @@ def _catch_up(role: Role, preset: str, model: RoleModel) -> list[str]:
     if role.preset_permissions != noted:
         role.preset_permissions = noted
     return gained
+
+
+def catch_up_presets(ctx: Context, s: OSSession, permissions: Collection[str]) -> None:
+    """The preset roles the tenant has gain those of `permissions` their presets gained since (M4 spec §5.2), as
+    `Roles.presets` would give them, but create no role and give nothing else: an admin adding a product to a tenant
+    older than it must hold its roles' permissions to give them (`role.write`). Asks nothing: its caller has."""
+    now = utcnow()
+    for role in _lock_roles(s):
+        if role.preset is None or role.preset not in ctx.plugins.role_model.presets:
+            continue
+        before = role_out(role)
+        if _catch_up(role, role.preset, ctx.plugins.role_model, permissions):
+            role.updated_at = now
+            events.updated(s, "role", before, role_out(role), workspace_id=None)
+    s.flush()
 
 
 class Roles:

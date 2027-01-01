@@ -37,6 +37,7 @@ __all__ = [
     "PendingEvent",
     "PruneResult",
     "acted",
+    "announced",
     "append_pending",
     "changes",
     "created",
@@ -162,6 +163,22 @@ def deleted(
 ) -> None:
     """Record `<kind>.deleted` with the record as it was before."""
     _record(s, f"{kind}.deleted", kind, before, workspace_id, data=_dump(before), facts=facts)
+
+
+def announced(
+    s: OSSession,
+    type_: str,
+    workspace_id: uuid.UUID,
+    subject_id: uuid.UUID,
+    data: dict[str, Any],
+    *,
+    private: bool,
+) -> None:
+    """Record a plugin's own event (M12 spec §4.7): its kind is the plugin's name, which no core kind has. The facts
+    keep `private`, for webhooks and handlers."""
+    kind = type_.partition(".")[0]
+    via: str | None = s.info.get(AS_PLUGIN_KEY)
+    pending(s).append(PendingEvent(type_, workspace_id, kind, subject_id, data, facts={"private": private}, via=via))
 
 
 def append_pending(

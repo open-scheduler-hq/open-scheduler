@@ -81,6 +81,7 @@ def test_a_host_without_the_hooks_answers_none(db: Database) -> None:
     with scheduler.session("acme", ANN) as session:
         assert session.verified_member_by_email("ann@x.example") is None
         assert session.known_user("u-ann") is False
+        assert session.gone_user("u-ann") is False  # it can't say
 
 
 def test_the_hook_is_asked_with_the_sessions_tenant(db: Database) -> None:
@@ -91,6 +92,8 @@ def test_the_hook_is_asked_with_the_sessions_tenant(db: Database) -> None:
         assert session.known_user("u-bo") is True
         assert session.known_user("u-zed") is False
         assert session.known_user("open-scheduler") is False  # the library's own
+        gone = [session.gone_user(user) for user in ("u-bo", "u-zed", "open-scheduler")]
+        assert gone == [False, True, False]
     assert host.asked == [("acme", "ann@x.example")]
 
 
@@ -133,3 +136,13 @@ def test_finds_members_says_whether_the_host_answers(db: Database) -> None:
             assert session.finds_members() is True  # asks no hook: allowed inside an operation
     with Scheduler(db, Plain(), load_entry_points=False).session("acme", ANN) as session:
         assert session.finds_members() is False
+
+
+def test_a_lookup_that_fails_calls_nobody_gone(db: Database) -> None:
+    class Failing(Host):
+        def get_user(self, tenant_id: str, user_id: str) -> User | None:
+            raise RuntimeError("no connection")
+
+    with Scheduler(db, Failing(), load_entry_points=False).session("acme", ANN) as session:
+        assert session.gone_user("u-zed") is False
+        assert session.known_user("u-bo") is False

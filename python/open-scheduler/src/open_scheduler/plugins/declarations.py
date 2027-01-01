@@ -45,6 +45,7 @@ __all__ = [
     "Delivery",
     "EncryptedColumn",
     "EventHandler",
+    "EventKind",
     "Handling",
     "JobKind",
     "NoticeContext",
@@ -76,15 +77,16 @@ NAME: Final = re.compile(r"[a-z][a-z0-9]{1,31}")
 starts one plugin's tables only, whichever others are installed, and `<name>_` its operation ids."""
 
 THING: Final = re.compile(r"[a-z][a-z0-9_]*")
-"""What follows `<plugin>.` in the name of a permission, action, job kind, event handler, field type or rule kind."""
+"""What follows `<plugin>.` in the name of a permission, action, job kind, event handler, event kind, field type or rule
+kind."""
 
 MAX_CONTRIBUTION: Final = 64
-"""The longest name of a permission, action, job kind, event handler, field type or rule kind: a role's permissions
-and `os_job.kind` hold 64 characters."""
+"""The longest name of a permission, action, job kind, event handler, event kind, field type or rule kind: a role's
+permissions, `os_job.kind` and `os_event.type` hold 64 characters."""
 
 RESERVED: Final = frozenset(
     {
-        # the first segments of the core's error codes
+        # the first segments of the core's error codes and texts
         "booking",
         "booking_type",
         "bridge",
@@ -95,6 +97,7 @@ RESERVED: Final = frozenset(
         "field",
         "files",
         "forbidden",
+        "gantt",
         "bookings",
         "grant",
         "handover",
@@ -258,6 +261,23 @@ class Handling:
     event: "EventOut"
     session: "SchedulerSession"
     attempt: int
+
+
+@dataclass(frozen=True)
+class EventKind:
+    """A kind of event a plugin adds to the log (M12 spec §4.7), named `<plugin>.<what_happened>`: its writes append one
+    with `session.announce()`. `sees` decides who hears of each: it gets a read session of the event's tenant, the
+    viewer, their permissions in the event's workspace (as they are now), the event's subject id and its data. Only
+    `True` shows the event: `GET /v1/events` leaves it out otherwise, and the workspace's live stream says nothing.
+
+    It's asked for every viewer and event, so read little, and by primary key (`read.get(...)`): `read` keeps what it
+    loaded for the other events of the same page or batch, so they cost no statement. The subject may be gone by then.
+    `read` is the check's own and read-only: a check that writes, raises or leaves it broken hides the event.
+
+    Webhooks and other plugins' handlers have no viewer: for them, the announcement says whether it's `private`."""
+
+    name: str
+    sees: "Callable[[Session, User, frozenset[str], uuid.UUID, Mapping[str, Any]], bool]"
 
 
 @dataclass(frozen=True)

@@ -22,6 +22,7 @@ from ..storage.models import Event
 from . import jobs
 from .context import CONTEXT_KEY, WRITE_KEY, Context
 from .event_reads import event_out
+from .plugin_events import await_plugin
 from .webhook_rules import private_subject
 
 if TYPE_CHECKING:
@@ -60,7 +61,7 @@ def _named(lane: str) -> Callable[[dict[str, Any]], str]:
 def handler_runner(declaration: EventHandler) -> Callable[[jobs.Running], None]:
     """The run of a handler's job: it reads the job's event in its tenant, complete, and hands it to the handler with
     the job's session and attempt. An event pruned from the log in the meantime fails the job (`GiveUp`) without
-    running the handler."""
+    running the handler; one of a plugin this process doesn't have waits for a process that does (`await_plugin`)."""
 
     def run(running: jobs.Running) -> None:
         event_id = uuid.UUID(running.job.payload["event_id"])
@@ -68,6 +69,7 @@ def handler_runner(declaration: EventHandler) -> Callable[[jobs.Running], None]:
             row = s.get(Event, event_id)
             if row is None:
                 raise jobs.GiveUp(f"event {event_id} was pruned from the log before the handler ran")
+            await_plugin(running.ctx.plugins, row)
             event = event_out(row, row.data, row.changes, row.comment)
         declaration.run(Handling(event, running.session, running.job.attempt))
 

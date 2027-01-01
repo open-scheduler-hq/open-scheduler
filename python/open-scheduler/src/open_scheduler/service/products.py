@@ -37,7 +37,7 @@ from . import events
 from .carry_over import note_locale
 from .context import PRODUCT_PREFIX, Context
 from .convert import role_assignment_out, workspace_out
-from .roles import make_role
+from .roles import catch_up_presets, make_role
 from .template_apply import Loader
 from .workspaces import delete_product_workspace
 
@@ -173,6 +173,8 @@ class Products:
             data = TemplateApplyIn(
                 template=template, parameters={**given, **from_answers}, locale=locale, samples=samples
             )
+            wanted = {p for role in product.roles for p in (*role.permissions, *role.organization_permissions)}
+            catch_up_presets(self._ctx, s, wanted)
             try:
                 applied = Loader(self._session, self._ctx, document, data, product=product.id).run()
             except ValidationFailed as error:

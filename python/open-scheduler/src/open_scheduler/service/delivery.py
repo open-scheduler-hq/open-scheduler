@@ -46,6 +46,7 @@ from ..storage.tenant import OSSession
 from . import events, jobs
 from .convert import webhook_out
 from .event_reads import changed_fields, event_out, without_active_until, without_fields
+from .plugin_events import await_plugin
 from .webhook_errors import text_of
 from .webhook_rules import DELIVERY, PING, matches, private_subject
 from .webhooks import open_secret
@@ -400,6 +401,7 @@ def _deliver(running: jobs.Running) -> None:
             raise jobs.GiveUp(f"event {event_id} was pruned from the log before it was delivered")
         if not matches(webhook, row.type, row.workspace_id):
             return  # switched off, or no longer interested
+        await_plugin(running.ctx.plugins, row)
         built = message(row, include_private=webhook.include_private)
         if built is None:
             return  # nothing of it may go to the webhook now

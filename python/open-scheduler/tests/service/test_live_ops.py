@@ -29,6 +29,7 @@ from open_scheduler.schemas import (
     LiveBookingOp,
     LiveOp,
     LiveOtherOp,
+    LivePluginOp,
     LivePrivateOp,
     LiveReloadOp,
     OtherBookingTypeOut,
@@ -152,6 +153,8 @@ def brief(sent: list[list[LiveOp] | Ending]) -> list[list[tuple[str, object]] | 
             return op.block.id
         if isinstance(op, LiveReloadOp):
             return op.reason
+        if isinstance(op, LivePluginOp):
+            return op.subject_id
         return op.id
 
     return [found if isinstance(found, str) else [(op.op, about(op)) for op in found] for found in sent]
