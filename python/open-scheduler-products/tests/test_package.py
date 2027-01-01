@@ -22,7 +22,7 @@ def test_the_entry_point_loads_the_plugin() -> None:
     assert isinstance(plugin, ProductsPlugin) and plugin.OPEN_SCHEDULER_NAME == "products"
 
 
-def test_the_plugin_offers_the_three_templates() -> None:
+def test_the_plugin_offers_the_packs_and_the_products_templates() -> None:
     names = [
         "products.leave",
         "products.equipment",
@@ -33,6 +33,8 @@ def test_the_plugin_offers_the_three_templates() -> None:
         "products.equipment_samples",
         "products.planning_product",
         "products.planning_samples",
+        "products.gantt_product",
+        "products.gantt_samples",
     ]
     assert [t.name for t in plugin.templates()] == names
 

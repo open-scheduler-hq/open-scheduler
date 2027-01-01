@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Final
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from open_scheduler.hooks import AuthCheck, Write
@@ -16,6 +16,7 @@ from open_scheduler.plugins import (
     CustomFieldType,
     EncryptedColumn,
     EventHandler,
+    EventKind,
     JobKind,
     NoticeKind,
     Permission,
@@ -44,6 +45,13 @@ from .equipment.visitors import cleaning as visitors_cleaning
 from .equipment.visitors import emails as visitors_emails
 from .equipment.visitors.codes import SEALED
 from .equipment.visitors.routes import visitor_routes
+from .gantt import GANTT_PRODUCT_TEMPLATE, gantt_product
+from .gantt import history as gantt_history
+from .gantt import product_template as gantt_template
+from .gantt.live import event_kind
+from .gantt.plans import hold_all
+from .gantt.samples import GANTT_SAMPLES_TEMPLATE
+from .gantt.samples import samples_template as gantt_samples
 from .importing import BODY_LIMIT
 from .leave import (
     LEAVE_PRODUCT_TEMPLATE,
@@ -62,6 +70,14 @@ from .models import (
     EquipmentItemRow,
     EquipmentReminderRow,
     FormerRow,
+    GanttChangeRow,
+    GanttLinkRow,
+    GanttMemberRow,
+    GanttPeriodRow,
+    GanttPlanRow,
+    GanttTaskRow,
+    GanttTemplateRow,
+    GanttViewRow,
     LeaveAllowanceRow,
     LeaveDefaultRow,
     LeaveReminderRow,
@@ -112,7 +128,40 @@ TABLES: Final = (
     PlanningClientRow,
     PlanningProjectRow,
     PersonCapacityRow,
+    GanttPlanRow,
+    GanttTaskRow,
+    GanttLinkRow,
+    GanttMemberRow,
+    GanttPeriodRow,
+    GanttViewRow,
+    GanttTemplateRow,
+    GanttChangeRow,
 )
+
+
+def _purge_gantt(session: Session, tenant_id: str, user_id: str) -> int:
+    """Gantt plans' part of an account's purge (M12 spec §9): its memberships and personal views go, and the plans and
+    changes that name it stay without the name. How many rows went. Plans come first, as every write of a plan takes
+    its row before the rows under it."""
+    session.execute(
+        update(GanttPlanRow)
+        .where(GanttPlanRow.tenant_id == tenant_id, GanttPlanRow.owner_id == user_id)
+        .values(owner_id=None)
+    )
+    gone = 0
+    for model, names in ((GanttMemberRow, GanttMemberRow.user_id), (GanttViewRow, GanttViewRow.owner_id)):
+        result = session.execute(
+            delete(model)
+            .where(model.tenant_id == tenant_id, names == user_id)
+            .execution_options(synchronize_session=False)
+        )
+        gone += int(getattr(result, "rowcount", 0) or 0)
+    session.execute(
+        update(GanttChangeRow)
+        .where(GanttChangeRow.tenant_id == tenant_id, GanttChangeRow.user_id == user_id)
+        .values(user_id=None)
+    )
+    return gone
 
 
 class ProductsPlugin:
@@ -132,11 +181,13 @@ class ProductsPlugin:
             Template(EQUIPMENT_SAMPLES_TEMPLATE, equipment_samples(equipment)),
             Template(PLANNING_PRODUCT_TEMPLATE, planning_template(planning)),
             Template(PLANNING_SAMPLES_TEMPLATE, planning_samples(planning)),
+            Template(GANTT_PRODUCT_TEMPLATE, gantt_template()),
+            Template(GANTT_SAMPLES_TEMPLATE, gantt_samples(gantt_template())),
         ]
 
     @hookimpl
     def products(self) -> list[Product]:
-        return [leave_product(), equipment_product(), planning_product()]
+        return [leave_product(), equipment_product(), planning_product(), gantt_product()]
 
     @hookimpl
     def migrations(self) -> Path:
@@ -162,6 +213,7 @@ class ProductsPlugin:
             *equipment_reminders.job_kinds(),
             *visitors_emails.job_kinds(),
             *visitors_cleaning.job_kinds(),
+            *gantt_history.job_kinds(),
         ]
 
     @hookimpl
@@ -171,6 +223,7 @@ class ProductsPlugin:
             *reminders.schedules(),
             *equipment_reminders.schedules(),
             *visitors_cleaning.schedules(),
+            *gantt_history.schedules(),
         ]
 
     @hookimpl
@@ -184,6 +237,10 @@ class ProductsPlugin:
     @hookimpl
     def event_handlers(self) -> list[EventHandler]:
         return [*background.event_handlers(), *visitors_emails.event_handlers()]
+
+    @hookimpl
+    def event_kinds(self) -> list[EventKind]:
+        return [event_kind()]
 
     @hookimpl
     def sealed_columns(self) -> list[EncryptedColumn]:
@@ -210,6 +267,8 @@ class ProductsPlugin:
         for model in TABLES:
             if model is QualificationRow:
                 lock_qualifications(context.session, QualificationRow.tenant_id == tenant_id)
+            if model is GanttPlanRow:
+                hold_all(context.session, tenant_id)
             result = context.session.execute(
                 delete(model).where(model.tenant_id == tenant_id).execution_options(synchronize_session=False)
             )
@@ -222,9 +281,9 @@ class ProductsPlugin:
 
     @hookimpl
     def purge_user(self, context: PurgeContext, user_id: str) -> int:
-        """The link conflicts naming the account (M7 spec §3.6) and its qualifications (M10 spec §6.2), and,
-        where People is set up, the unlinking of its person, queued in the purge's write (§4.2: an account leaving
-        unlinks its person; the person stays)."""
+        """The link conflicts naming the account (M7 spec §3.6), its qualifications (M10 spec §6.2) and what Gantt
+        plans keep of it (M12 spec §9), and, where People is set up, the unlinking of its person, queued in the purge's
+        write (§4.2: an account leaving unlinks its person; the person stays)."""
         result = context.session.execute(
             delete(LinkConflictRow)
             .where(LinkConflictRow.tenant_id == context.tenant_id, LinkConflictRow.user_id == user_id)
@@ -238,7 +297,8 @@ class ProductsPlugin:
         held = select(DirectoryRow.tenant_id).where(DirectoryRow.tenant_id == context.tenant_id)
         if context.session.scalars(held).first() is not None:
             queue(context.session, UNLINK_ACCOUNT, {"user_id": user_id})
-        return sum(int(getattr(gone, "rowcount", 0) or 0) for gone in (result, qualified))
+        planned = _purge_gantt(context.session, context.tenant_id, user_id)
+        return planned + sum(int(getattr(gone, "rowcount", 0) or 0) for gone in (result, qualified))
 
 
 plugin = ProductsPlugin()

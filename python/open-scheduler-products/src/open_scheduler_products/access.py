@@ -25,6 +25,9 @@ from .models import DirectoryRow
 
 __all__ = [
     "ACTIONS",
+    "GANTT_ADMIN",
+    "GANTT_MAKE",
+    "GANTT_NEW",
     "MANAGE",
     "MANAGE_PROJECTS",
     "PERMISSIONS",
@@ -49,8 +52,14 @@ MANAGE_PROJECTS: Final = "booking_type.manage:project"
 """A planner's permission in the plan (M10 spec §3.6, §7.3)."""
 PLANNING_PLAN: Final = "products.planning_plan"
 PLANNING_ROLES: Final = "products.planning_roles"
+GANTT_MAKE: Final = "products.gantt_plan_make"
+"""A Gantt planner's permission (M12 spec §5.2): making plans. What they may do in one is each plan's to say."""
+GANTT_NEW: Final = "products.gantt_new"
+GANTT_ADMIN: Final = "products.gantt_admin"
 
-PERMISSIONS: Final = [Permission(name) for name in (MANAGE, PLAN, LOCATIONS, INVITE, SEARCH, CATALOGUE, OUT_OF_SERVICE)]
+PERMISSIONS: Final = [
+    Permission(name) for name in (MANAGE, PLAN, LOCATIONS, INVITE, SEARCH, CATALOGUE, OUT_OF_SERVICE, GANTT_MAKE)
+]
 
 DERIVED: Final = frozenset({"user_id", "resource_type_id", "calendar_id", "active_until"})
 """What a people manager may not set on a person: the plugin keeps these (M10 spec §4.1, §4.2)."""
@@ -66,7 +75,8 @@ def _any_of(*permissions: str) -> Callable[[AuthCheck], bool]:
 
 
 def _workspace_admin(check: AuthCheck) -> bool:
-    """Leave's settings (M10 spec §5.2) and everyone's qualifications (§6.2): the product's workspace's admins."""
+    """Leave's settings (M10 spec §5.2), everyone's qualifications (§6.2) and every Gantt plan (M12 spec §5.2): the
+    product's workspace's admins."""
     return check.workspace_id is not None and bool({"tenant.admin", "workspace.admin"} & check.permissions)
 
 
@@ -102,6 +112,11 @@ def _roles_arranger(check: AuthCheck) -> bool:
     return _planner(check) or (check.workspace_id is not None and PLAN in check.permissions)
 
 
+def _gantt_maker(check: AuthCheck) -> bool:
+    """New Gantt plans (M12 spec §5.2): the product's planners and its admins."""
+    return check.workspace_id is not None and bool({"tenant.admin", "workspace.admin", GANTT_MAKE} & check.permissions)
+
+
 ACTIONS: Final = [
     Action("products.people_write", _any_of(MANAGE)),
     Action("products.people_plan", _any_of(MANAGE, PLAN)),
@@ -115,6 +130,8 @@ ACTIONS: Final = [
     Action("products.leave_allowances_read", _own_allowances),
     Action(PLANNING_PLAN, _planner),
     Action(PLANNING_ROLES, _roles_arranger),
+    Action(GANTT_NEW, _gantt_maker),
+    Action(GANTT_ADMIN, _workspace_admin),
 ]
 
 

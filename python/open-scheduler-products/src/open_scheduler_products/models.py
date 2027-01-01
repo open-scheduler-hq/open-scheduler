@@ -35,7 +35,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, Date, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import BigInteger, Boolean, Date, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from open_scheduler.storage import Base, Record, SystemTable
@@ -48,6 +48,14 @@ __all__ = [
     "EquipmentItemRow",
     "EquipmentReminderRow",
     "FormerRow",
+    "GanttChangeRow",
+    "GanttLinkRow",
+    "GanttMemberRow",
+    "GanttPeriodRow",
+    "GanttPlanRow",
+    "GanttTaskRow",
+    "GanttTemplateRow",
+    "GanttViewRow",
     "LeaveAllowanceRow",
     "LeaveDefaultRow",
     "LeaveReminderRow",
@@ -291,3 +299,143 @@ class PersonCapacityRow(Record, Base):
 
     person_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     hours: Mapped[Decimal] = mapped_column(DecimalType)  # the capacity the plugin last set: their working day
+
+
+class GanttPlanRow(Record, Base):
+    __tablename__ = "osp_products_gantt_plan"
+    __table_args__ = (Index("ix_osp_products_gantt_plan_workspace", "tenant_id", "workspace_id"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    color: Mapped[str] = mapped_column(String(7))  # "#rrggbb"
+    unit: Mapped[str] = mapped_column(String(8))  # "day" or "time"
+    time_zone: Mapped[str | None] = mapped_column(String(64), nullable=True)  # a time plan's
+    direction: Mapped[str] = mapped_column(String(16))  # "forward" or "backward"
+    anchor: Mapped[int] = mapped_column(BigInteger)  # the start it runs from, or the end it runs back from
+    owner_id: Mapped[str | None] = mapped_column(String(255), nullable=True)  # None: a former user
+    access: Mapped[str] = mapped_column(String(16))  # "open" or "restricted"
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Calculated and stored, so that lists read them without calculating.
+    start: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    finish: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # exclusive
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class GanttTaskRow(Record, Base):
+    __tablename__ = "osp_products_gantt_task"
+    __table_args__ = (Index("ix_osp_products_gantt_task_plan", "tenant_id", "plan_id", "position"),)
+
+    plan_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # None: at the top
+    position: Mapped[int] = mapped_column(Integer)  # among its siblings
+    name: Mapped[str] = mapped_column(String(200))
+    note: Mapped[str] = mapped_column(Text, default="")
+    milestone: Mapped[bool] = mapped_column(Boolean, default=False)
+    milestone_at: Mapped[str] = mapped_column(String(8), default="end")  # "end" or "start" of its day
+    duration: Mapped[int] = mapped_column(Integer)  # days or minutes; 0 for a milestone
+    bound: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # "not before", or "not after"
+    fixed: Mapped[bool] = mapped_column(Boolean, default=False)
+    unscheduled: Mapped[bool] = mapped_column(Boolean, default=False)
+    parked: Mapped[bool] = mapped_column(Boolean, default=False)
+    deadline: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    status: Mapped[str | None] = mapped_column(String(64), nullable=True)  # a status of the plan's settings
+    progress: Mapped[int] = mapped_column(Integer, default=0)  # 0 to 100
+    color: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    shared: Mapped[bool] = mapped_column(Boolean, default=False)  # a milestone other plans see
+    fields: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1)  # counts what a person changed, not the calculation
+    # Calculated and stored; none for a task that is left out, except that a started task that is parked keeps its
+    # `start`, which it needs when it is taken back (spec §3.4).
+    start: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    finish: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # exclusive
+    slack: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    critical: Mapped[bool] = mapped_column(Boolean, default=False)
+    held_by: Mapped[str | None] = mapped_column(String(16), nullable=True)  # what holds it where it is
+    held_link_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # the link, if one does
+
+
+class GanttLinkRow(Record, Base):
+    __tablename__ = "osp_products_gantt_link"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "plan_id", "source_id", "target_id", name="uq_osp_products_gantt_link_ends"),
+    )
+
+    plan_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    source_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    target_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    type: Mapped[str] = mapped_column(String(2))  # "fs", "ss", "ff" or "sf"
+    lag: Mapped[int] = mapped_column(Integer, default=0)  # days or minutes
+    broken: Mapped[bool] = mapped_column(Boolean, default=False)  # calculated: the dates don't keep it
+
+
+class GanttMemberRow(Record, Base):
+    __tablename__ = "osp_products_gantt_member"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "plan_id", "user_id", name="uq_osp_products_gantt_member_user"),
+        Index("ix_osp_products_gantt_member_account", "tenant_id", "user_id"),
+    )
+
+    plan_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    user_id: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(16))  # "manager", "editor" or "viewer"
+
+
+class GanttPeriodRow(Record, Base):
+    __tablename__ = "osp_products_gantt_period"
+    __table_args__ = (Index("ix_osp_products_gantt_period_plan", "tenant_id", "plan_id"),)
+
+    plan_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    color: Mapped[str] = mapped_column(String(7))
+    start: Mapped[int] = mapped_column(BigInteger)
+    finish: Mapped[int] = mapped_column(BigInteger)  # exclusive
+
+
+class GanttViewRow(Record, Base):
+    __tablename__ = "osp_products_gantt_view"
+    __table_args__ = (
+        Index("ix_osp_products_gantt_view_workspace", "tenant_id", "workspace_id"),
+        Index("ix_osp_products_gantt_view_plan", "tenant_id", "plan_id", "owner_id"),
+        Index("ix_osp_products_gantt_view_owner", "tenant_id", "owner_id"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    plan_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # None: for every plan
+    owner_id: Mapped[str | None] = mapped_column(String(255), nullable=True)  # None: shared
+    name: Mapped[str] = mapped_column(String(200))
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+
+
+class GanttTemplateRow(Record, Base):
+    __tablename__ = "osp_products_gantt_template"
+    __table_args__ = (Index("ix_osp_products_gantt_template_workspace", "tenant_id", "workspace_id"),)
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    document: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+
+
+class GanttChangeRow(Record, Base):
+    """One change of a plan, for history and undo (spec §4.6). Its `id` is the id the client gave the change."""
+
+    __tablename__ = "osp_products_gantt_change"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "plan_id", "revision", name="uq_osp_products_gantt_change_revision"),
+        # Undo asks for a user's latest change in a plan; a purge for all of a user's.
+        Index("ix_osp_products_gantt_change_user", "tenant_id", "user_id", "plan_id", "revision"),
+    )
+
+    plan_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    revision: Mapped[int] = mapped_column(Integer)  # the plan's after this change
+    user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)  # None: a former user
+    kind: Mapped[str] = mapped_column(String(8))  # "edit", "undo" or "redo"
+    undoes_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)  # the change that is taken back
+    before: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    after: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    summary: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    # Its person left it out of their undo, or of their redo for an undo, as it couldn't be taken back.
+    skipped: Mapped[bool] = mapped_column(Boolean, default=False)

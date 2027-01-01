@@ -6506,6 +6506,1465 @@
         }
       }
     },
+    "/v1/plugins/products/gantt": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Gantt",
+        "description": "Gantt plans for anyone who has them (403 otherwise); 409 `products.gantt_missing` where they aren't\nadded.",
+        "operationId": "products_get_gantt",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GanttOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Gantt Plans",
+        "description": "The plans the caller may see (M12 spec §5.2), by name; `q` searches the names. Restricted plans they aren't\nin are left out without a word.",
+        "operationId": "products_get_gantt_plans",
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "The archived plans, instead of the others.",
+              "default": false,
+              "title": "Archived"
+            },
+            "description": "The archived plans, instead of the others."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "`next_cursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Gantt Plan",
+        "description": "Make a plan, without tasks; for the product's planners and admins (403 otherwise). The caller becomes its\nowner and its manager.",
+        "operationId": "products_post_gantt_plan",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Gantt Plan",
+        "description": "One plan with all its tasks and links. 404 `products.not_a_gantt_plan` for one that isn't there, and the\nsame for one the caller may not see.",
+        "operationId": "products_get_gantt_plan",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanDetailOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Patch Gantt Plan",
+        "description": "Change what a plan says of itself, as one of its managers (403 `products.gantt_not_allowed` for its editors\nand viewers). With `If-Match`, 412 `products.gantt_plan_stale` when somebody changed it since.",
+        "operationId": "products_patch_gantt_plan",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`\"<version>\"`, `W/\"<version>\"` or `*`. An outdated version gives 412.",
+              "title": "If-Match"
+            },
+            "description": "`\"<version>\"`, `W/\"<version>\"` or `*`. An outdated version gives 412."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Delete Gantt Plan",
+        "description": "Delete a plan with its tasks, links, members, views and history, as one of its managers. It can't be taken\nback.",
+        "operationId": "products_delete_gantt_plan",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/changes": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Gantt Change",
+        "description": "Change a plan's tasks, links and dates, as one of its editors or managers: every operation or none, then\nevery date anew (M12 spec §4.3). 409 `products.gantt_task_changed` when somebody changed one of the tasks since\n(`params.tasks`: as they are now). Send the plan's `revision` as you saw it, and deleting a group is refused the\nsame way when somebody else added, changed or put a task into it since, or when the history doesn't reach back\nthat far; your own changes never stand in the way. Further 409: `products.gantt_id_taken`,\n`products.gantt_change_reused`, `products.gantt_archived`; 422 names each operation at fault at\n`operations.<n>.<field>`.",
+        "operationId": "products_post_gantt_change",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Gantt Changes",
+        "description": "What changed after the revision `since`, for anyone who sees the plan: every task and link that is different,\nas it is now, and the ids of those that are gone; nothing for the plan's present revision. Put it in as a\nchange's answer, whatever lies between. 410 `products.gantt_changes_gone` when the history doesn't reach back\nso far, or too much changed: load the plan anew. 422 for a revision the plan doesn't have yet.",
+        "operationId": "products_get_gantt_changes",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "description": "The client's revision.",
+              "title": "Since"
+            },
+            "description": "The client's revision."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/history": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Gantt History",
+        "description": "Who changed what in a plan and when, the newest first, for anyone who sees it (M12 spec §4.6). Kept for 180\ndays, and at least the last 200 changes.",
+        "operationId": "products_get_gantt_history",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "task",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only what happened to this task and its links.",
+              "title": "Task"
+            },
+            "description": "Only what happened to this task and its links."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the previous page.",
+              "title": "Cursor"
+            },
+            "description": "`next_cursor` of the previous page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GanttHistoryPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/undo": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Gantt Undo",
+        "description": "Take back the caller's own last change that isn't undone, as one of the plan's editors or managers; others'\nchanges after it stay. 409 `products.gantt_nothing_to_undo`; `products.gantt_undo_changed` when somebody else\nchanged one of the same values since, `products.gantt_undo_plan_changed` for the plan's dates,\n`products.gantt_undo_parent_gone` when a task's group is gone (`params`: `name`, `person`, `who`); 422 with an\nempty `path` when the plan can't be so any more, such as for a circle of links.\n\nThe 409 (`params.change`) and the 422 (each error's `params.change`) name the change that can't be taken back:\nsend it as `skip` to leave it out from now on and take the one before. `skip` of a change that isn't the next\none: 409 `products.gantt_nothing_to_undo`, and nothing changes.",
+        "operationId": "products_post_gantt_undo",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeBackIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakenBackOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/redo": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Gantt Redo",
+        "description": "Make the change again that the caller undid last. 409 `products.gantt_nothing_to_redo` once they changed\nsomething else after it; the rest as for an undo, `skip` too.",
+        "operationId": "products_post_gantt_redo",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeBackIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakenBackOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/members": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Gantt Members",
+        "description": "Who is listed in a plan, for its managers.",
+        "operationId": "products_get_gantt_members",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanMembersOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/members/{user_id}": {
+      "put": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Put Gantt Member",
+        "description": "Add somebody to a plan, or change their role, as one of its managers. 422 `products.gantt_no_candidate` for\nan account nobody in People has, `products.gantt_no_access` for a person who can't open Gantt plans; 409\n`products.gantt_last_manager`, `products.gantt_owner_stays`. `own_role` is the caller's own afterwards.",
+        "operationId": "products_put_gantt_member",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanMemberIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanMemberChangeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Delete Gantt Member",
+        "description": "Take somebody off a plan's list, as one of its managers: 404 `products.not_a_gantt_member` for one who isn't\non it; 409 `products.gantt_last_manager`, `products.gantt_owner_stays`. Everyone still sees an open plan.",
+        "operationId": "products_delete_gantt_member",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanMemberChangeOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/people": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Gantt Candidates",
+        "description": "Whom a plan's managers may add: the people in People who have an account, can open Gantt plans and aren't\nlisted yet; `q` searches their names.",
+        "operationId": "products_get_gantt_candidates",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanCandidatesOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins/products/visitors/link": {
       "post": {
         "tags": [
@@ -8548,6 +10007,193 @@
         "title": "CategoryPatch",
         "description": "`name`: the category's, given to its resource type and its booking type together; another category's name is\n409 `products.category_name_taken`. Each left out (or null) stays as it is."
       },
+      "ChangeIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "operations": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TaskAdd"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskChange"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskPlace"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskMove"
+                },
+                {
+                  "$ref": "#/components/schemas/TaskDelete"
+                },
+                {
+                  "$ref": "#/components/schemas/LinkAdd"
+                },
+                {
+                  "$ref": "#/components/schemas/LinkChange"
+                },
+                {
+                  "$ref": "#/components/schemas/LinkDelete"
+                },
+                {
+                  "$ref": "#/components/schemas/PlanChange"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "op",
+                "mapping": {
+                  "link.add": "#/components/schemas/LinkAdd",
+                  "link.change": "#/components/schemas/LinkChange",
+                  "link.delete": "#/components/schemas/LinkDelete",
+                  "plan.change": "#/components/schemas/PlanChange",
+                  "task.add": "#/components/schemas/TaskAdd",
+                  "task.change": "#/components/schemas/TaskChange",
+                  "task.delete": "#/components/schemas/TaskDelete",
+                  "task.move": "#/components/schemas/TaskMove",
+                  "task.place": "#/components/schemas/TaskPlace"
+                }
+              }
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "minItems": 1,
+            "title": "Operations"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "operations"
+        ],
+        "title": "ChangeIn",
+        "description": "One change: its `operations`, in their order, all of them or none. `id`: the client's own, a new UUID for every\nchange; sent again with the same operations, after a lost connection say, it saves nothing more. `version` in an\noperation is the task's as the client saw it, also in the second operation on one task. An operation starts from the\ndates the client saw, those before the change. `revision`: the plan's as the client saw it. With it, a group isn't\ndeleted with a task in it that somebody else added, changed or put there since; without it, everything in the group\ngoes. `dry_run`: answer the same, save nothing."
+      },
+      "ChangeNote": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "products.gantt_held_by_link",
+              "products.gantt_held_by_plan",
+              "products.gantt_group_stayed"
+            ],
+            "title": "Code"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "task_id",
+          "params"
+        ],
+        "title": "ChangeNote",
+        "description": "What a person should hear of a change that was saved, as a code of the plugin's texts with its `params`:\n`products.gantt_held_by_link` (the task `name` was dropped where its link doesn't let it stand; `by`: the task at\nthe link's other end), `products.gantt_held_by_plan` (the same for the plan's start or end) and\n`products.gantt_group_stayed` (`count` tasks of the dragged group `name` are fixed or started, and stayed)."
+      },
+      "ChangeOut": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "type": "array",
+            "title": "Tasks"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkOut"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "deleted_tasks": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Deleted Tasks"
+          },
+          "deleted_links": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Deleted Links"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanDatesOut"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeNote"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "can_undo": {
+            "type": "boolean",
+            "title": "Can Undo"
+          },
+          "can_redo": {
+            "type": "boolean",
+            "title": "Can Redo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "tasks",
+          "links",
+          "deleted_tasks",
+          "deleted_links",
+          "plan",
+          "notes",
+          "can_undo",
+          "can_redo"
+        ],
+        "title": "ChangeOut",
+        "description": "What a change did: every task and link that is different now, those the calculation moved included, and the ids\nof those that are gone. `revision` is the plan's after it. Whoever has the plan at the revision before puts this in;\nat an earlier one, others changed the plan meanwhile, so read their changes too.\n\n`can_undo`, `can_redo`: whether the caller has a change of this plan to take back or to make again; false for\nviewers. It may still be refused then.\n\nA change sent again is answered with the same tasks and links as they are now, the plan's revision of now and\nwithout `notes`."
+      },
       "ClientIn": {
         "properties": {
           "name": {
@@ -9063,6 +10709,28 @@
         "title": "FieldApprovers",
         "description": "A stage approved by the users and groups the `principals` field `field` names on any of the booking's\nresources (M8 spec §3.2). When none of them is left but people involved in the booking, it falls back to the\nholders of `booking.approve`."
       },
+      "FieldChange": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "before": {
+            "title": "Before"
+          },
+          "after": {
+            "title": "After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "before",
+          "after"
+        ],
+        "title": "FieldChange",
+        "description": "One value. `field` of a task: as in `TaskOut`, but `parent` (a task's id and name, null: the top) for its group,\n`group` (true once it has tasks below it; what it loses or gets by that isn't listed), `start` only where the task\nis fixed or started, and for its own date `not_before` (a day or time) or, in a backward plan, `not_after`, a day\nplan's last day or a time plan's end. `deadline` is a day plan's last day, as everywhere. A `note` is cut after 200\ncharacters. Of a link: `type`, `lag`. Of the plan: `direction`, and `start` or, in a backward plan, `last_day` (a\ntime plan: `end`)."
+      },
       "FieldDef": {
         "properties": {
           "key": {
@@ -9529,6 +11197,197 @@
           "spans"
         ],
         "title": "FreeSpans"
+      },
+      "GanttCan": {
+        "properties": {
+          "make": {
+            "type": "boolean",
+            "title": "Make"
+          }
+        },
+        "type": "object",
+        "required": [
+          "make"
+        ],
+        "title": "GanttCan",
+        "description": "What the caller may do, a hint for what a UI shows; each request decides. `make`: new plans."
+      },
+      "GanttHistoryPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "GanttHistoryPage"
+      },
+      "GanttOut": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "can": {
+            "$ref": "#/components/schemas/GanttCan"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "week_start": {
+            "type": "integer",
+            "title": "Week Start"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "can",
+          "user_id",
+          "time_zone",
+          "today",
+          "week_start"
+        ],
+        "title": "GanttOut",
+        "description": "Gantt plans as the caller sees them: the workspace whose live stream tells of changes, what they may do, their\nown account's id, the organization's time zone and its `today`, and the first day of its weeks (1 Monday … 7\nSunday)."
+      },
+      "HistoryEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "edit",
+              "undo",
+              "redo"
+            ],
+            "title": "Kind"
+          },
+          "undoes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TakenBack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Name"
+          },
+          "own": {
+            "type": "boolean",
+            "title": "Own"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskEntry"
+            },
+            "type": "array",
+            "title": "Tasks"
+          },
+          "task_count": {
+            "type": "integer",
+            "title": "Task Count"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkEntry"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "link_count": {
+            "type": "integer",
+            "title": "Link Count"
+          },
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            },
+            "type": "array",
+            "title": "Plan"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "created_at",
+          "kind",
+          "undoes",
+          "user_id",
+          "user_name",
+          "own",
+          "tasks",
+          "task_count",
+          "links",
+          "link_count",
+          "plan"
+        ],
+        "title": "HistoryEntry",
+        "description": "One change. `user_name`: null for a former user. `user_id` is for the plan's managers, null for anyone else;\n`own`: the caller made it. `undoes`: what an `undo` or a `redo` took back. At most 50 tasks and 50 links are listed;\n`task_count` and `link_count` say how many the change had, also in the history of one task. What only moved with\nthem, by the links, isn't counted."
       },
       "HolidayRegionIn": {
         "properties": {
@@ -10096,6 +11955,109 @@
         "title": "LeaveYearIn",
         "description": "The first month of every allowance's leave year, and how many days a week full-time work is (null: as it is)."
       },
+      "LinkAdd": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "link.add",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Source Id"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "fs",
+              "ss",
+              "ff",
+              "sf"
+            ],
+            "title": "Type",
+            "default": "fs"
+          },
+          "lag": {
+            "type": "integer",
+            "maximum": 121219200.0,
+            "minimum": -121219200.0,
+            "title": "Lag",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id",
+          "source_id",
+          "target_id"
+        ],
+        "title": "LinkAdd",
+        "description": "`target_id` comes not earlier than `source_id` and `lag` allow: `fs`, its start not before the source's end;\n`ss` start to start, `ff` end to end, `sf` its end not before the source's start."
+      },
+      "LinkChange": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "link.change",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fs",
+                  "ss",
+                  "ff",
+                  "sf"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "lag": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 121219200.0,
+                "minimum": -121219200.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lag"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id"
+        ],
+        "title": "LinkChange"
+      },
       "LinkCode": {
         "properties": {
           "link": {
@@ -10112,6 +12074,67 @@
         ],
         "title": "LinkCode"
       },
+      "LinkDelete": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "link.delete",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id"
+        ],
+        "title": "LinkDelete"
+      },
+      "LinkEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NamedTask"
+          },
+          "target": {
+            "$ref": "#/components/schemas/NamedTask"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "added",
+              "changed",
+              "deleted"
+            ],
+            "title": "Change"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "target",
+          "change",
+          "fields"
+        ],
+        "title": "LinkEntry"
+      },
       "LinkIn": {
         "properties": {
           "user_id": {
@@ -10127,6 +12150,54 @@
           "user_id"
         ],
         "title": "LinkIn"
+      },
+      "LinkOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Source Id"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "fs",
+              "ss",
+              "ff",
+              "sf"
+            ],
+            "title": "Type"
+          },
+          "lag": {
+            "type": "integer",
+            "title": "Lag"
+          },
+          "broken": {
+            "type": "boolean",
+            "title": "Broken"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source_id",
+          "target_id",
+          "type",
+          "lag",
+          "broken"
+        ],
+        "title": "LinkOut",
+        "description": "A link. `broken`: the dates don't keep it, since a task that is fixed, started or finished stands in its way."
       },
       "LinkShown": {
         "properties": {
@@ -10591,6 +12662,58 @@
         "additionalProperties": false,
         "type": "object",
         "title": "LocationPatch"
+      },
+      "NamedTask": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "NamedTask",
+        "description": "`name`: null for a task whose name the history doesn't say any more."
+      },
+      "NextMilestoneOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "date"
+        ],
+        "title": "NextMilestoneOut",
+        "description": "`date`: a day plan's day, or a time plan's time in UTC."
       },
       "NoticeRuleIn": {
         "properties": {
@@ -11642,6 +13765,1095 @@
           "item_id"
         ],
         "title": "PictureIn"
+      },
+      "PlanCandidateOut": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "title": "PlanCandidateOut"
+      },
+      "PlanCandidatesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanCandidateOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "more": {
+            "type": "boolean",
+            "title": "More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "more"
+        ],
+        "title": "PlanCandidatesOut",
+        "description": "People who can be added, by name; `more`: there are others, which a search finds."
+      },
+      "PlanChange": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "plan.change",
+            "title": "Op"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "forward",
+                  "backward"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op"
+        ],
+        "title": "PlanChange",
+        "description": "Where the plan runs from. A `forward` plan takes a `start`, a `backward` one an exclusive `end`. With another\n`direction` and no date, it's where the plan starts or ends now."
+      },
+      "PlanDatesOut": {
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward"
+            ],
+            "title": "Direction"
+          },
+          "anchor": {
+            "type": "string",
+            "title": "Anchor"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "progress": {
+            "type": "integer",
+            "title": "Progress"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "anchor",
+          "start",
+          "end",
+          "last_day",
+          "progress"
+        ],
+        "title": "PlanDatesOut",
+        "description": "What a change may make of the plan itself; each as in `PlanOut`."
+      },
+      "PlanDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "day",
+              "time"
+            ],
+            "title": "Unit"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward"
+            ],
+            "title": "Direction"
+          },
+          "anchor": {
+            "type": "string",
+            "title": "Anchor"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "progress": {
+            "type": "integer",
+            "title": "Progress"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "open",
+              "restricted"
+            ],
+            "title": "Access"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
+          "own_role": {
+            "type": "string",
+            "enum": [
+              "manager",
+              "editor",
+              "viewer"
+            ],
+            "title": "Own Role"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "can_undo": {
+            "type": "boolean",
+            "title": "Can Undo"
+          },
+          "can_redo": {
+            "type": "boolean",
+            "title": "Can Redo"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "type": "array",
+            "title": "Tasks"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkOut"
+            },
+            "type": "array",
+            "title": "Links"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "color",
+          "unit",
+          "time_zone",
+          "direction",
+          "anchor",
+          "start",
+          "end",
+          "last_day",
+          "progress",
+          "access",
+          "archived",
+          "owner_id",
+          "owner_name",
+          "own_role",
+          "settings",
+          "revision",
+          "version",
+          "can_undo",
+          "can_redo",
+          "tasks",
+          "links"
+        ],
+        "title": "PlanDetailOut",
+        "description": "The whole plan: its tasks, each before those below it and in the order the table shows, and its links.\n`can_undo`, `can_redo`: as in `ChangeOut`."
+      },
+      "PlanIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "default": "#4f7cac"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "day",
+              "time"
+            ],
+            "title": "Unit",
+            "default": "day"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1,
+                "examples": [
+                  "Europe/Berlin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward"
+            ],
+            "title": "Direction",
+            "default": "forward"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "open",
+              "restricted"
+            ],
+            "title": "Access",
+            "default": "open"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "PlanIn",
+        "description": "A new plan. `unit`, fixed once made: `day` (dates, in the organization's time zone) or `time` (times in steps of\n5 minutes, shown in `time_zone`, the organization's unless given). A `forward` plan runs from its `start`, today or\nthe next full hour unless given; a `backward` one runs back from its `end`, which is exclusive, as every `end`: for\na plan whose last day is 31 May, 1 June. `access`: `open`, for everyone who has Gantt plans, or `restricted`, for\nits members."
+      },
+      "PlanListed": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "day",
+              "time"
+            ],
+            "title": "Unit"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward"
+            ],
+            "title": "Direction"
+          },
+          "anchor": {
+            "type": "string",
+            "title": "Anchor"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "progress": {
+            "type": "integer",
+            "title": "Progress"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "open",
+              "restricted"
+            ],
+            "title": "Access"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
+          "own_role": {
+            "type": "string",
+            "enum": [
+              "manager",
+              "editor",
+              "viewer"
+            ],
+            "title": "Own Role"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "next_milestone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NextMilestoneOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "late": {
+            "type": "integer",
+            "title": "Late"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "color",
+          "unit",
+          "time_zone",
+          "direction",
+          "anchor",
+          "start",
+          "end",
+          "last_day",
+          "progress",
+          "access",
+          "archived",
+          "owner_id",
+          "owner_name",
+          "own_role",
+          "settings",
+          "revision",
+          "version",
+          "next_milestone",
+          "late"
+        ],
+        "title": "PlanListed",
+        "description": "A plan in the list. `next_milestone`: the first that isn't reached, also one whose date is past. `late`: how many\ntasks and milestones are over without being finished or end after their deadline, and groups after theirs."
+      },
+      "PlanMemberChangeOut": {
+        "properties": {
+          "member": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanMemberOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "own_role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "manager",
+                  "editor",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "member",
+          "own_role"
+        ],
+        "title": "PlanMemberChangeOut",
+        "description": "The member as they are now, null once removed; and `own_role`, the caller's own role after the change, null when\nthey took away their own access: the plan isn't there for them any more."
+      },
+      "PlanMemberIn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "manager",
+              "editor",
+              "viewer"
+            ],
+            "title": "Role"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "title": "PlanMemberIn"
+      },
+      "PlanMemberOut": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "manager",
+              "editor",
+              "viewer"
+            ],
+            "title": "Role"
+          },
+          "owner": {
+            "type": "boolean",
+            "title": "Owner"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "name",
+          "role",
+          "owner"
+        ],
+        "title": "PlanMemberOut",
+        "description": "`name`: the person's in People, else the account's; null for an account nobody knows any more."
+      },
+      "PlanMembersOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanMemberOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PlanMembersOut"
+      },
+      "PlanOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "day",
+              "time"
+            ],
+            "title": "Unit"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward"
+            ],
+            "title": "Direction"
+          },
+          "anchor": {
+            "type": "string",
+            "title": "Anchor"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "progress": {
+            "type": "integer",
+            "title": "Progress"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "open",
+              "restricted"
+            ],
+            "title": "Access"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
+          "own_role": {
+            "type": "string",
+            "enum": [
+              "manager",
+              "editor",
+              "viewer"
+            ],
+            "title": "Own Role"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "color",
+          "unit",
+          "time_zone",
+          "direction",
+          "anchor",
+          "start",
+          "end",
+          "last_day",
+          "progress",
+          "access",
+          "archived",
+          "owner_id",
+          "owner_name",
+          "own_role",
+          "settings",
+          "revision",
+          "version"
+        ],
+        "title": "PlanOut",
+        "description": "A plan as the caller sees it. Its dates are days (`2027-03-10`) in a day plan, and times in UTC\n(`2027-03-10T09:00:00Z`) in a time plan. `anchor`: the start a forward plan runs from, or the exclusive end a\nbackward one runs back from. `start` and `end` (exclusive) are calculated from its tasks, null while nothing is\nscheduled; `last_day`: a day plan's last day. `owner_id` is for the plan's managers, null for anyone else and once\nthe owner's account is gone; `owner_name` is for everyone who sees the plan. `version`: what `If-Match` takes; it\nchanges with what `PATCH` can change, not with the tasks. `revision` counts the changes of the tasks."
+      },
+      "PlanPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanListed"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PlanPage"
+      },
+      "PlanPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "time"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1,
+                "examples": [
+                  "Europe/Berlin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "access": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "restricted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PlanPatch",
+        "description": "What a plan says of itself; each left out (or null) stays as it is, and an empty `description` removes it. Its\ndates and direction change with its tasks, not here. `unit` can't change: another one is 409\n`products.gantt_unit_fixed`. `time_zone`: a time plan's; only what is shown changes. `owner_id`: an account of\nsomebody in People, who becomes a manager if they aren't one; the owner before stays one."
       },
       "PlanWorkspaceOut": {
         "properties": {
@@ -13396,6 +16608,816 @@
         "title": "SwapSplitOut",
         "description": "An allocation of the role that crossed the period's edges and keeps the part before (or after) it. `new_ids`:\nthe person's new allocation for the part inside, then, when it crossed both edges, the role's for the part\nafter."
       },
+      "TakeBackIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "skip": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "TakeBackIn",
+        "description": "`id`: the client's own for this undo or redo, a new UUID each time; sent again, after a lost connection say, it\ntakes back nothing more.\n\n`skip`: the `change` that the last 409 or 422 named, to leave it out from now on and take the one before it."
+      },
+      "TakenBack": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "revision"
+        ],
+        "title": "TakenBack",
+        "description": "`revision`: null once the history doesn't have that change any more."
+      },
+      "TakenBackOut": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "type": "array",
+            "title": "Tasks"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkOut"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "deleted_tasks": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Deleted Tasks"
+          },
+          "deleted_links": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Deleted Links"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanDatesOut"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeNote"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "can_undo": {
+            "type": "boolean",
+            "title": "Can Undo"
+          },
+          "can_redo": {
+            "type": "boolean",
+            "title": "Can Redo"
+          },
+          "undone": {
+            "$ref": "#/components/schemas/UndoneOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "tasks",
+          "links",
+          "deleted_tasks",
+          "deleted_links",
+          "plan",
+          "notes",
+          "can_undo",
+          "can_redo",
+          "undone"
+        ],
+        "title": "TakenBackOut",
+        "description": "What an undo or a redo did, as for any change, and which change it took back. `notes` is empty."
+      },
+      "TaskAdd": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "task.add",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "after_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "milestone": {
+            "type": "boolean",
+            "title": "Milestone",
+            "default": false
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 121219200.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "unscheduled": {
+            "type": "boolean",
+            "title": "Unscheduled",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id",
+          "name"
+        ],
+        "title": "TaskAdd",
+        "description": "A new task, whose id the client makes. `parent_id`: the group it goes into, or the task that becomes one; null:\nthe top. `after_id`: the task right above it there; null: it comes first; left out: last. `duration`: one unit\nunless given; a milestone has none. `start`: as `task.place`'s. An `unscheduled` task has no dates."
+      },
+      "TaskChange": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "task.change",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 121219200.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "fixed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed"
+          },
+          "deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone"
+          },
+          "milestone_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "end"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone At"
+          },
+          "parked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parked"
+          },
+          "unscheduled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unscheduled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id",
+          "version"
+        ],
+        "title": "TaskChange",
+        "description": "What is sent changes, the rest stays; null is as good as left out, but for `deadline` and `color`, which it\nclears. `fixed`: the task keeps its start. `deadline`: the day it should be finished by, that day included, or a\ntime plan's time. `status` and `progress` keep step: a status of the category `done` is 100 %, and back.\n`unscheduled: true` takes the task's dates away; `false` lets its links place it. A group takes its dates, progress\nand status from its tasks, so only its name, note, color, deadline and `parked` can be changed."
+      },
+      "TaskDelete": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "task.delete",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id",
+          "version"
+        ],
+        "title": "TaskDelete",
+        "description": "Delete the task with everything below it, and their links."
+      },
+      "TaskEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "added",
+              "changed",
+              "deleted"
+            ],
+            "title": "Change"
+          },
+          "moved": {
+            "type": "boolean",
+            "title": "Moved"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "change",
+          "moved",
+          "fields"
+        ],
+        "title": "TaskEntry",
+        "description": "`name`: as it was called after the change. `moved`: it was given another place, in another group (then `fields`\nhas `parent`) or among its neighbours. `fields` is for changed ones."
+      },
+      "TaskMove": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "task.move",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "after_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id",
+          "version"
+        ],
+        "title": "TaskMove",
+        "description": "Another place in the tree, for the task with all below it; `parent_id` and `after_id` as in `task.add`."
+      },
+      "TaskOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "group": {
+            "type": "boolean",
+            "title": "Group"
+          },
+          "milestone": {
+            "type": "boolean",
+            "title": "Milestone"
+          },
+          "milestone_at": {
+            "type": "string",
+            "enum": [
+              "start",
+              "end"
+            ],
+            "title": "Milestone At"
+          },
+          "duration": {
+            "type": "integer",
+            "title": "Duration"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "bound": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bound"
+          },
+          "fixed": {
+            "type": "boolean",
+            "title": "Fixed"
+          },
+          "unscheduled": {
+            "type": "boolean",
+            "title": "Unscheduled"
+          },
+          "parked": {
+            "type": "boolean",
+            "title": "Parked"
+          },
+          "deadline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "progress": {
+            "type": "integer",
+            "title": "Progress"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "slack": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slack"
+          },
+          "critical": {
+            "type": "boolean",
+            "title": "Critical"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "plan",
+                  "own_date",
+                  "link",
+                  "fixed",
+                  "started",
+                  "finished"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held By"
+          },
+          "held_link_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Link Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "parent_id",
+          "position",
+          "name",
+          "note",
+          "group",
+          "milestone",
+          "milestone_at",
+          "duration",
+          "start",
+          "end",
+          "last_day",
+          "bound",
+          "fixed",
+          "unscheduled",
+          "parked",
+          "deadline",
+          "status",
+          "progress",
+          "color",
+          "slack",
+          "critical",
+          "held_by",
+          "held_link_id",
+          "version"
+        ],
+        "title": "TaskOut",
+        "description": "A task. Its dates are as the plan's: `end` is exclusive, `last_day` a day plan's. A day plan's milestone is on\nthe day `start`, which is its `last_day` too; `end` is where it stands on that day: the next day for one at the\n`end` of it (`milestone_at`), the same for one at the `start`. An unscheduled or parked task has no dates, and\nneither has one in a parked group; but one that was fixed or started keeps its `start` there, for when it's back.\n\n`position` orders the tasks with the same `parent_id`; the numbers have gaps. `group`: it has tasks below it, from\nwhich its dates, `duration` and `progress` come; it has no `status`. `bound` is the task's own date: a forward\nplan's \"not before\", as a `start`, or a backward one's \"not after\", as an exclusive end, the end of its day for a\nmilestone. `deadline`: the last day it should be finished on, or a time plan's time. `parked` is the task's own\nmark, not a group's above it.\n\n`held_by`: what holds the task where it is: the `plan`'s start or end, its `own_date`, a `link` (`held_link_id`),\nor that it is `fixed`, `started` or `finished`; null without dates, and for a group. `slack`: how far it can slip,\nin days or minutes, before the plan's end moves; null for a finished task. `critical`: not at all. `version`: what\nan operation on the task sends; it changes with what people change, not when its links move it."
+      },
+      "TaskPlace": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "task.place",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 121219200.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id",
+          "version"
+        ],
+        "title": "TaskPlace",
+        "description": "Where a person puts a task (spec §3.5): `start` alone is a drag, `end` alone or `duration` alone a new length,\ntwo of them both. The task's own date follows: \"not before\" in a forward plan, \"not after\" in a backward one; a\nfixed or started task's start. `start: null` takes the own date away, and a fixed task's `fixed`. A group is dragged\nby its `start` (or `end`): the tasks in it move along."
+      },
       "TimesIn": {
         "properties": {
           "link": {
@@ -13485,6 +17507,50 @@
         "type": "object",
         "title": "TypeAllowanceIn",
         "description": "`delete_unused`: an allowance no type counts against any more may be deleted, which is refused without it.\n`expect`: a dry run's, whose answer, deletions included, this change must still give (409 otherwise)."
+      },
+      "UndoneOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "edit",
+                  "undo",
+                  "redo"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "kind"
+        ],
+        "title": "UndoneOut",
+        "description": "The change that was taken back: for an undo an `edit` or a `redo`, for a redo an `undo`. `revision` and `kind`\nare null if the history doesn't have it any more."
       },
       "VisitCode": {
         "properties": {

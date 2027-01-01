@@ -179,6 +179,7 @@ PARAMETRIZED: dict[str, tuple[str, dict[str, str]]] = {
         "/planning",
         {"client": "{client_id}", "project": "{booking_type_id}", "role": "{role_id}"},
     ),
+    "test_gantt_isolation": ("/gantt", {"plan": "{plan_id}", "user": "{user_id}"}),
 }
 
 _VISITORS = "test_visitors_isolation::"
@@ -217,6 +218,9 @@ ELSEWHERE: dict[tuple[str, str], str] = {
     ("POST", "/planning/projects"): "test_planning_isolation::test_planning_isolation",
     ("POST", "/planning/roles"): "test_planning_isolation::test_lists_and_settings_never_cross",
     ("PUT", "/planning/settings"): "test_planning_isolation::test_lists_and_settings_never_cross",
+    ("GET", "/gantt"): "test_gantt_isolation::test_lists_never_cross",
+    ("GET", "/gantt/plans"): "test_gantt_isolation::test_lists_never_cross",
+    ("POST", "/gantt/plans"): "test_gantt_isolation::test_lists_never_cross",
 }
 
 

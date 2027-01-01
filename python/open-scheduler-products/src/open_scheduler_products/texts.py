@@ -9,7 +9,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
     "en": {
         "products.plugin.name": "Products",
         "products.plugin.about": (
-            "Leave, Equipment & rooms and Resource planning, with the people and locations they share."
+            "Leave, Equipment & rooms, Resource planning and Gantt plans, with the people and locations they share."
         ),
         "products.people_not_ready": "People isn’t set up yet: enter the company’s country and time zone first.",
         "products.location.name": "Location",
@@ -316,11 +316,121 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "An allocation of this open role changed in the meantime, so nothing was moved. Look again and swap once "
             "more."
         ),
+        # Gantt plans (M12 spec §4.1, §5.2)
+        "products.gantt.name": "Gantt plans",
+        "products.gantt.description": (
+            "Project plans with tasks, links between them, milestones and the critical path. Each plan is open to "
+            "everyone here or only to the people you choose."
+        ),
+        "products.gantt.q.first_plan": "First plan",
+        "products.gantt.q.first_plan.help": "Optional: its name. It counts in days and starts today.",
+        "products.gantt.role.member": "Member",
+        "products.gantt.role.planner": "Planner",
+        "products.gantt.page.home": "Plans",
+        "products.permission.gantt_plan_make": "Make Gantt plans",
+        "products.permission.gantt_plan_make.hint": (
+            "Makes new plans, and manages those. Other people’s plans: only where one of their managers adds them."
+        ),
+        "products.gantt_missing": (
+            "Gantt plans aren’t set up here. Ask the organization’s administrators to add Gantt plans."
+        ),
+        "products.not_a_gantt_plan": "There’s no such plan, or you can’t see it.",
+        "products.gantt_not_allowed": "Your role in this plan doesn’t allow this. Ask one of the plan’s managers.",
+        "products.gantt_plan_stale": (
+            "Someone changed this plan in the meantime, so nothing was saved. Look at it again and repeat your change."
+        ),
+        "products.gantt_unit_fixed": (
+            "Whether a plan counts in days or in times is chosen when it’s made. Make a new plan for the other one."
+        ),
+        "products.not_a_gantt_member": "This person isn’t listed in the plan.",
+        "products.gantt_last_manager": "A plan needs a manager: make someone else a manager first.",
+        "products.gantt_owner_stays": "The plan’s owner is always one of its managers: choose another owner first.",
+        "products.gantt_no_candidate": "Choose someone from People who has an account here.",
+        "products.gantt_no_access": (
+            "This person can’t open Gantt plans. Ask the organization’s administrators to give them a role there first."
+        ),
+        # A plan's changes (M12 spec §4.3)
+        "products.gantt_task_changed": (
+            "{inside, select, yes {{count, plural, one {Someone added or changed “{name}” in “{group}” in the "
+            "meantime} other {Someone added or changed # tasks in “{group}” in the meantime, “{name}” among them}}} "
+            "other {{count, plural, one {Someone changed “{name}” in the meantime} other {Someone changed # of "
+            "these tasks in the meantime, “{name}” among them}}}}, so nothing was saved. Look at the plan as it is "
+            "now and repeat your change."
+        ),
+        "products.gantt_id_taken": "Your change couldn’t be saved. Reload the plan and try again.",
+        "products.gantt_change_reused": "Your change couldn’t be saved. Reload the plan and try again.",
+        "products.gantt_archived": (
+            "This plan is archived, so it can’t be changed. One of its managers can bring it back."
+        ),
+        "products.gantt_task_gone": "This task isn’t in the plan any more: someone deleted it.",
+        "products.gantt_place_gone": (
+            "The task to put this one after was moved or deleted in the meantime. Look at the plan again."
+        ),
+        "products.gantt_link_gone": "This link isn’t in the plan any more: someone deleted it.",
+        "products.gantt_ends_before_start": "The end has to be after the start.",
+        "products.gantt_of_its_tasks": "“{name}” is a group: this comes from the tasks in it. Change those instead.",
+        "products.gantt_group_without_dates": (
+            "None of the tasks in “{name}” has dates yet, so the group can’t be moved."
+        ),
+        "products.gantt_move_into_itself": "“{name}” can’t be put into itself or into one of its own tasks.",
+        "products.gantt_link_itself": "A task can’t be linked to itself.",
+        "products.gantt_link_exists": "There’s a link from “{source}” to “{target}” already. Change that one instead.",
+        "products.gantt_link_ancestor": "“{source}” and “{target}” can’t be linked: one of them is in the other.",
+        "products.gantt_link_group_type": (
+            "The link from “{source}” to “{target}” doesn’t work with a group: a link can only leave a group at its "
+            "end and reach it at its start."
+        ),
+        "products.gantt_link_circle": (
+            "These tasks would wait for each other: {names}. Remove one of the links between them."
+        ),
+        "products.gantt_milestone_length": "A milestone is a single moment, so it has no length.",
+        "products.gantt_milestone_progress": "A milestone is either reached (100%) or not (0%).",
+        "products.gantt_status_progress": (
+            "Only a finished task is at 100%, and a finished one always is. Change the status or the progress."
+        ),
+        "products.gantt_status_unknown": "This plan doesn’t have this status any more. Choose another one.",
+        "products.gantt_plan_full": "A plan can have at most {max, number} tasks. Put the others into a second plan.",
+        "products.gantt_too_many_links": "A plan can have at most {max, number} links.",
+        "products.gantt_notes_full": (
+            "The notes of a plan can have at most {max, number} characters together. Shorten some of them."
+        ),
+        "products.gantt_out_of_range": (
+            "“{name}” would be before 1970 or after 2199. A plan’s dates have to be between them."
+        ),
+        "products.gantt_held_by_link": (
+            "“{name}” can’t be there because of its link with “{by}”. It’s now as close as the link allows."
+        ),
+        "products.gantt_held_by_plan": (
+            "“{name}” can’t be there: that’s before the plan starts or after it ends. It’s now as close as the plan "
+            "allows."
+        ),
+        "products.gantt_group_stayed": (
+            "{count, plural, one {# task in “{name}” stayed where it was, because it’s fixed or already started.} "
+            "other {# tasks in “{name}” stayed where they were, because they’re fixed or already started.}}"
+        ),
+        # Undo and redo (M12 spec §4.6)
+        "products.gantt_nothing_to_undo": "There’s nothing of yours to undo in this plan.",
+        "products.gantt_nothing_to_redo": "There’s nothing to redo: you undid nothing, or changed something since.",
+        "products.gantt_undo_changed": (
+            "{who, select, person {{person} has changed or deleted “{name}” since} former {A former user has changed "
+            "or deleted “{name}” since} other {“{name}” has been changed or deleted since}}. So that this isn’t lost, "
+            "everything stays as it is."
+        ),
+        "products.gantt_undo_plan_changed": (
+            "{who, select, person {{person} has changed the plan’s start, end or direction since} former {A former "
+            "user has changed the plan’s start, end or direction since} other {The plan’s start, end or direction has "
+            "been changed since}}. So that this isn’t lost, everything stays as it is."
+        ),
+        "products.gantt_undo_parent_gone": (
+            "“{name}” can’t go back to where it was: {who, select, person {{person} has deleted the group} former {a "
+            "former user has deleted the group} other {the group isn’t there any more}}."
+        ),
+        "products.gantt_changes_gone": "This plan has changed a lot in the meantime. Please load it again.",
     },
     "de": {
         "products.plugin.name": "Produkte",
         "products.plugin.about": (
-            "Urlaub, Geräte & Räume und Ressourcenplanung, mit den gemeinsamen Personen und Standorten."
+            "Urlaub, Geräte & Räume, Ressourcenplanung und Gantt-Pläne, mit den gemeinsamen Personen und Standorten."
         ),
         "products.people_not_ready": "Personen sind noch nicht eingerichtet: Geben Sie zuerst Land und Zeitzone des "
         "Unternehmens an.",
@@ -652,5 +762,146 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "Eine Zuteilung dieser offenen Stelle wurde inzwischen geändert, deshalb wurde nichts verschoben. Sehen "
             "Sie sie erneut an und tauschen Sie noch einmal."
         ),
+        # Gantt-Pläne (M12 spec §4.1, §5.2)
+        "products.gantt.name": "Gantt-Pläne",
+        "products.gantt.description": (
+            "Projektpläne mit Aufgaben, Verknüpfungen zwischen ihnen, Meilensteinen und dem kritischen Pfad. Jeder "
+            "Plan ist für alle hier offen oder nur für die Personen, die Sie auswählen."
+        ),
+        "products.gantt.q.first_plan": "Erster Plan",
+        "products.gantt.q.first_plan.help": "Optional: sein Name. Er rechnet in Tagen und beginnt heute.",
+        "products.gantt.role.member": "Mitglied",
+        "products.gantt.role.planner": "Planer",
+        "products.gantt.page.home": "Pläne",
+        "products.permission.gantt_plan_make": "Gantt-Pläne anlegen",
+        "products.permission.gantt_plan_make.hint": (
+            "Legt neue Pläne an und verwaltet diese. Pläne anderer: nur, wenn deren Verwalter sie hinzufügen."
+        ),
+        "products.gantt_missing": (
+            "Gantt-Pläne sind hier nicht eingerichtet. Bitten Sie die Administratoren der Organisation, die "
+            "Gantt-Pläne hinzuzufügen."
+        ),
+        "products.not_a_gantt_plan": "Diesen Plan gibt es nicht, oder Sie können ihn nicht sehen.",
+        "products.gantt_not_allowed": (
+            "Ihre Rolle in diesem Plan erlaubt das nicht. Wenden Sie sich an einen der Verwalter des Plans."
+        ),
+        "products.gantt_plan_stale": (
+            "Dieser Plan wurde inzwischen geändert, deshalb wurde nichts gespeichert. Sehen Sie ihn erneut an und "
+            "wiederholen Sie Ihre Änderung."
+        ),
+        "products.gantt_unit_fixed": (
+            "Ob ein Plan in Tagen oder in Uhrzeiten rechnet, wird beim Anlegen festgelegt. Legen Sie dafür einen neuen "
+            "Plan an."
+        ),
+        "products.not_a_gantt_member": "Diese Person ist im Plan nicht aufgeführt.",
+        "products.gantt_last_manager": (
+            "Ein Plan braucht einen Verwalter: Machen Sie zuerst eine andere Person zum Verwalter."
+        ),
+        "products.gantt_owner_stays": (
+            "Der Besitzer des Plans gehört immer zu seinen Verwaltern: Wählen Sie zuerst einen anderen Besitzer."
+        ),
+        "products.gantt_no_candidate": "Wählen Sie jemanden aus „Personen“, der hier ein Konto hat.",
+        "products.gantt_no_access": (
+            "Diese Person kann die Gantt-Pläne nicht öffnen. Bitten Sie die Administratoren der Organisation, ihr dort "
+            "zuerst eine Rolle zu geben."
+        ),
+        # A plan's changes (M12 spec §4.3)
+        "products.gantt_task_changed": (
+            "{inside, select, yes {{count, plural, one {In „{group}“ wurde „{name}“ inzwischen hinzugefügt oder "
+            "geändert} other {In „{group}“ wurden # Aufgaben inzwischen hinzugefügt oder geändert, darunter "
+            "„{name}“}}} other {{count, plural, one {„{name}“ wurde inzwischen geändert} other {# dieser Aufgaben "
+            "wurden inzwischen geändert, darunter „{name}“}}}}, deshalb wurde nichts gespeichert. Sehen Sie sich "
+            "den Plan an, wie er jetzt ist, und wiederholen Sie Ihre Änderung."
+        ),
+        "products.gantt_id_taken": (
+            "Ihre Änderung konnte nicht gespeichert werden. Laden Sie den Plan neu und versuchen Sie es noch einmal."
+        ),
+        "products.gantt_change_reused": (
+            "Ihre Änderung konnte nicht gespeichert werden. Laden Sie den Plan neu und versuchen Sie es noch einmal."
+        ),
+        "products.gantt_archived": (
+            "Dieser Plan ist archiviert und kann nicht geändert werden. Einer seiner Verwalter kann ihn zurückholen."
+        ),
+        "products.gantt_task_gone": "Diese Aufgabe ist nicht mehr im Plan: Sie wurde gelöscht.",
+        "products.gantt_place_gone": (
+            "Die Aufgabe, nach der diese stehen soll, wurde inzwischen verschoben oder gelöscht. Sehen Sie sich den "
+            "Plan noch einmal an."
+        ),
+        "products.gantt_link_gone": "Diese Verknüpfung ist nicht mehr im Plan: Sie wurde gelöscht.",
+        "products.gantt_ends_before_start": "Das Ende muss nach dem Beginn liegen.",
+        "products.gantt_of_its_tasks": (
+            "„{name}“ ist eine Gruppe: Das ergibt sich aus ihren Aufgaben. Ändern Sie stattdessen diese."
+        ),
+        "products.gantt_group_without_dates": (
+            "Noch keine Aufgabe in „{name}“ hat Termine, deshalb lässt sich die Gruppe nicht verschieben."
+        ),
+        "products.gantt_move_into_itself": (
+            "„{name}“ kann nicht in sich selbst oder in eine der eigenen Aufgaben verschoben werden."
+        ),
+        "products.gantt_link_itself": "Eine Aufgabe kann nicht mit sich selbst verknüpft werden.",
+        "products.gantt_link_exists": (
+            "Von „{source}“ zu „{target}“ gibt es schon eine Verknüpfung. Ändern Sie stattdessen diese."
+        ),
+        "products.gantt_link_ancestor": (
+            "„{source}“ und „{target}“ können nicht verknüpft werden: Eine gehört zur anderen."
+        ),
+        "products.gantt_link_group_type": (
+            "Die Verknüpfung von „{source}“ zu „{target}“ passt nicht zu einer Gruppe: Eine Verknüpfung kann nur vom "
+            "Ende einer Gruppe ausgehen und nur zu ihrem Beginn führen."
+        ),
+        "products.gantt_link_circle": (
+            "Diese Aufgaben würden aufeinander warten: {names}. Entfernen Sie eine der Verknüpfungen zwischen ihnen."
+        ),
+        "products.gantt_milestone_length": "Ein Meilenstein ist ein einzelner Zeitpunkt und hat deshalb keine Dauer.",
+        "products.gantt_milestone_progress": "Ein Meilenstein ist entweder erreicht (100 %) oder nicht (0 %).",
+        "products.gantt_status_progress": (
+            "Nur eine erledigte Aufgabe steht auf 100 %, und eine erledigte immer. Ändern Sie den Status oder den "
+            "Fortschritt."
+        ),
+        "products.gantt_status_unknown": "Diesen Status gibt es in diesem Plan nicht mehr. Wählen Sie einen anderen.",
+        "products.gantt_plan_full": (
+            "Ein Plan kann höchstens {max, number} Aufgaben haben. Legen Sie für die übrigen einen zweiten Plan an."
+        ),
+        "products.gantt_too_many_links": "Ein Plan kann höchstens {max, number} Verknüpfungen haben.",
+        "products.gantt_notes_full": (
+            "Die Notizen eines Plans können zusammen höchstens {max, number} Zeichen haben. Kürzen Sie einige davon."
+        ),
+        "products.gantt_out_of_range": (
+            "„{name}“ läge vor 1970 oder nach 2199. Die Termine eines Plans müssen dazwischen liegen."
+        ),
+        "products.gantt_held_by_link": (
+            "„{name}“ kann dort wegen der Verknüpfung mit „{by}“ nicht stehen und steht jetzt so nah daran, wie die "
+            "Verknüpfung es erlaubt."
+        ),
+        "products.gantt_held_by_plan": (
+            "„{name}“ kann dort nicht stehen, weil das vor dem Beginn oder nach dem Ende des Plans liegt, und steht "
+            "jetzt so nah daran, wie der Plan es erlaubt."
+        ),
+        "products.gantt_group_stayed": (
+            "{count, plural, one {# Aufgabe in „{name}“ ist stehen geblieben, weil sie fest ist oder schon begonnen "
+            "hat.} other {# Aufgaben in „{name}“ sind stehen geblieben, weil sie fest sind oder schon begonnen "
+            "haben.}}"
+        ),
+        # Undo and redo (M12 spec §4.6)
+        "products.gantt_nothing_to_undo": "Sie haben in diesem Plan nichts, was Sie rückgängig machen können.",
+        "products.gantt_nothing_to_redo": (
+            "Es gibt nichts zu wiederholen: Sie haben nichts rückgängig gemacht oder seitdem etwas geändert."
+        ),
+        "products.gantt_undo_changed": (
+            "{who, select, person {{person} hat „{name}“ inzwischen geändert oder gelöscht} former {Ein ehemaliger "
+            "Benutzer hat „{name}“ inzwischen geändert oder gelöscht} other {„{name}“ wurde inzwischen geändert oder "
+            "gelöscht}}. Damit das nicht verloren geht, bleibt alles, wie es ist."
+        ),
+        "products.gantt_undo_plan_changed": (
+            "{who, select, person {{person} hat Beginn, Ende oder Richtung des Plans inzwischen geändert} former {Ein "
+            "ehemaliger Benutzer hat Beginn, Ende oder Richtung des Plans inzwischen geändert} other {Beginn, Ende "
+            "oder Richtung des Plans wurden inzwischen geändert}}. Damit das nicht verloren geht, bleibt alles, wie es "
+            "ist."
+        ),
+        "products.gantt_undo_parent_gone": (
+            "„{name}“ kann nicht an den alten Platz zurück: {who, select, person {{person} hat die Gruppe gelöscht} "
+            "former {Ein ehemaliger Benutzer hat die Gruppe gelöscht} other {Die Gruppe gibt es nicht mehr}}."
+        ),
+        "products.gantt_changes_gone": "Dieser Plan wurde inzwischen stark geändert. Bitte laden Sie ihn neu.",
     },
 }
