@@ -1,7 +1,7 @@
 [project]
 name = "open-scheduler-products"
 version = "0.2.1.dev0"
-description = "Open Scheduler's products: Leave, Equipment & rooms and Resource planning, and the People directory they share"
+description = "Open Scheduler's products: Leave, Equipment & rooms, Resource planning and Gantt plans, and the People directory they share"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

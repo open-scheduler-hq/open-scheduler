@@ -6,15 +6,16 @@ milestone stands on a day, at its end or its start: `start` is that day, and `fi
 next day's number for one at the end of its day."""
 
 import uuid
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
 from open_scheduler.engine.network import Direction, LinkType
 
+from .settings import PlanSettings, new_settings
 from .units import Unit
 
-__all__ = ["TASK_COLUMNS", "Link", "PlanState", "Status", "Task", "TaskRow", "values_of"]
+__all__ = ["TASK_COLUMNS", "Link", "Period", "PlanState", "Task", "TaskRow", "Totals", "values_of"]
 
 TASK_COLUMNS: Final = (
     "id",
@@ -49,13 +50,16 @@ TaskRow = tuple[Any, ...]
 """The values of `TASK_COLUMNS`."""
 
 Values = dict[str, Any]
+Totals = dict[str, int | float]
+"""What a group or the plan shows for its number fields, by their keys."""
 
 
 @dataclass(slots=True, eq=False)
 class Task:
     """`bound` is the task's own date: "not before" in a forward plan, for its `start`; "not after" in a backward one,
     for its exclusive end, a milestone's being the end of its day. `position` is None until a place in the tree gets
-    its number. A group's `duration` and `progress` are calculated."""
+    its number. A group's `duration`, `progress` and `totals` are calculated; the last aren't stored. `fields`, the
+    values of the plan's own fields, is never changed in place: what the task was before shares it."""
 
     id: uuid.UUID
     name: str
@@ -83,6 +87,7 @@ class Task:
     critical: bool = False
     held_by: str | None = None
     held_link_id: uuid.UUID | None = None
+    totals: Totals = field(default_factory=Totals)
 
     @property
     def group(self) -> bool:
@@ -141,10 +146,18 @@ class Link:
         }
 
 
-@dataclass(frozen=True, slots=True)
-class Status:
-    key: str
-    category: str  # "todo", "doing" or "done"
+@dataclass(slots=True, eq=False)
+class Period:
+    """A marked period. It moves no task. `color`: None for the chart's own."""
+
+    id: uuid.UUID
+    name: str
+    color: str | None
+    start: int
+    finish: int  # exclusive
+
+    def values(self) -> Values:
+        return {"name": self.name, "color": self.color, "start": self.start, "finish": self.finish}
 
 
 @dataclass(slots=True, eq=False)
@@ -154,14 +167,16 @@ class PlanState:
     unit: Unit
     direction: Direction
     anchor: int
-    statuses: Sequence[Status] = ()
+    settings: PlanSettings = field(default_factory=new_settings)
     tasks: dict[uuid.UUID, Task] = field(default_factory=dict[uuid.UUID, Task])
     top: list[Task] = field(default_factory=list[Task])
     links: dict[uuid.UUID, Link] = field(default_factory=dict[uuid.UUID, Link])
     links_at: dict[uuid.UUID, list[Link]] = field(default_factory=dict[uuid.UUID, list[Link]])
+    periods: dict[uuid.UUID, Period] = field(default_factory=dict[uuid.UUID, Period])
     start: int | None = None
     finish: int | None = None
     progress: int = 0
+    totals: Totals = field(default_factory=Totals)
 
     def siblings(self, parent: Task | None) -> list[Task]:
         """The tasks right below `parent` (None: at the top), in their order: the list itself."""

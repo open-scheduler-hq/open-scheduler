@@ -8,11 +8,10 @@ import json
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, timedelta
-from typing import Annotated, Any, Final, Literal, cast
+from typing import Annotated, Final, Literal, cast
 from zoneinfo import ZoneInfo
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
-from pydantic_core import PydanticCustomError
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, select
 from sqlalchemy.orm import Session
 
@@ -25,7 +24,6 @@ from open_scheduler.storage.models import Workspace
 
 from ..access import GANTT_NEW
 from ..models import (
-    DirectoryRow,
     GanttChangeRow,
     GanttLinkRow,
     GanttMemberRow,
@@ -43,19 +41,23 @@ from .access import (
     plan_check,
     role_from,
 )
+from .inputs import Name, Text, When
 from .live import announce
 from .marks import Marks, marks_of
 from .members import check_candidate, names_of, seat
+from .settings import PlanSettings, new_settings, settings_of
+from .store import load
+from .template_rows import Language, fill, find_template, language_of, shared_views
+from .templates import BLANK, Template, TemplateView, build, document_of, without_template
 from .units import Unit, number_of, shown, shown_last_day, to_day, to_minute
 
 __all__ = [
     "MAX_PAGE",
     "OF_A_PLAN",
-    "STATUSES",
     "NextMilestoneOut",
+    "PlanCopyIn",
     "PlanIn",
     "PlanListed",
-    "PlanName",
     "PlanOut",
     "PlanPage",
     "PlanPatch",
@@ -63,14 +65,13 @@ __all__ = [
     "UnitFixed",
     "add_plan",
     "change_plan",
+    "copy_plan",
     "delete_plan",
     "hold_all",
     "list_plans",
     "make_plan",
-    "new_settings",
     "plan_out",
     "plan_version",
-    "storable",
 ]
 
 MAX_PAGE: Final = 200
@@ -88,13 +89,9 @@ OF_A_PLAN: Final[tuple[type[Base], ...]] = (
 """The tables whose rows belong to one plan, by their `plan_id`. Nothing cascades, so what deletes a plan deletes them:
 a table a later part adds goes here."""
 
-STATUSES: Final = {
-    "todo": {"en": "To do", "de": "Offen"},
-    "doing": {"en": "In progress", "de": "In Arbeit"},
-    "done": {"en": "Done", "de": "Erledigt"},
-}
-"""A new plan's statuses (§4.4), by key, which is their category too."""
-_STATUS_COLORS: Final = {"todo": "#8a94a6", "doing": "#4f7cac", "done": "#5b9a78"}
+
+_COPIED: Final = ("workspace_id", "description", "color", "unit", "time_zone", "direction", "access", "settings")
+"""What a plan's copy has of the plan's own row."""
 
 
 class PlanStale(SchedulerError):
@@ -111,25 +108,7 @@ class UnitFixed(SchedulerError):
     default_code = "products.gantt_unit_fixed"
 
 
-def storable(value: str) -> str:
-    """Refuse a NUL, which PostgreSQL's text can't hold."""
-    if "\x00" in value:
-        raise PydanticCustomError("value.invalid", "text can't contain NUL characters", {"reason": "nul_character"})
-    return value
-
-
-def _clean(value: str) -> str:
-    """One line, without spaces around it: what is left of an empty name is refused."""
-    clean = " ".join(value.split())
-    if not clean:
-        raise PydanticCustomError("value.invalid", "a name can't be empty", {"reason": "empty"})
-    return clean
-
-
-Text = AfterValidator(storable)
-PlanName = Annotated[str, Field(min_length=1, max_length=200), Text, AfterValidator(_clean)]
 PlanDescription = Annotated[str, Field(max_length=10_000), Text]
-When = Annotated[str, Field(max_length=40)]
 Access = Literal["open", "restricted"]
 
 
@@ -138,11 +117,18 @@ class PlanIn(BaseModel):
     5 minutes, shown in `time_zone`, the organization's unless given). A `forward` plan runs from its `start`, today or
     the next full hour unless given; a `backward` one runs back from its `end`, which is exclusive, as every `end`: for
     a plan whose last day is 31 May, 1 June. `access`: `open`, for everyone who has Gantt plans, or `restricted`, for
-    its members."""
+    its members.
+
+    `template`: what the plan starts from, by its `id` in `GET /gantt/plan-templates`; none, or `blank`: with nothing
+    in it. Its tasks, links, periods, settings and shared views come along, with every date as far from the plan's
+    start as it is from the template's, or from its end in a backward plan. `unit` and `direction` are then the
+    template's unless given, but for a `start` or an `end` that says the direction; another `unit` is 422
+    `products.gantt_template_unit`. `language`: of the product's own templates and of a new plan's statuses, the
+    organization's unless given."""
 
     model_config = ConfigDict(extra="forbid")
 
-    name: PlanName
+    name: Name
     description: PlanDescription | None = None
     color: Color = COLOR
     unit: Unit = "day"
@@ -151,6 +137,19 @@ class PlanIn(BaseModel):
     start: When | None = None
     end: When | None = None
     access: Access = "open"
+    template: Annotated[str, Field(min_length=1, max_length=64), Text] | None = None
+    language: Language | None = None
+
+
+class PlanCopyIn(BaseModel):
+    """A copy's name and, for a forward plan, its `start` or, for a backward one, its `end` (exclusive); the plan's own
+    unless given."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+    start: When | None = None
+    end: When | None = None
 
 
 class PlanPatch(BaseModel):
@@ -161,7 +160,7 @@ class PlanPatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: PlanName | None = None
+    name: Name | None = None
     description: PlanDescription | None = None
     color: Color | None = None
     unit: Unit | None = None
@@ -196,7 +195,7 @@ class PlanOut(BaseModel):
     owner_id: str | None
     owner_name: str | None
     own_role: Literal["manager", "editor", "viewer"]
-    settings: dict[str, Any]
+    settings: PlanSettings
     revision: int
     version: int
 
@@ -220,16 +219,6 @@ class PlanListed(PlanOut):
 class PlanPage(BaseModel):
     items: list[PlanListed]
     next_cursor: str | None = None
-
-
-def new_settings(language: str) -> dict[str, Any]:
-    """A new plan's settings: its three statuses, named in the organization's language."""
-    said = "de" if language == "de" else "en"
-    statuses = [
-        {"key": key, "name": names[said], "color": _STATUS_COLORS[key], "category": key}
-        for key, names in STATUSES.items()
-    ]
-    return {"statuses": statuses}
 
 
 def _owner_for(plan: GanttPlanRow, role: Role) -> str | None:
@@ -268,7 +257,7 @@ def plan_out(plan: GanttPlanRow, role: Role, names: dict[str, str] | None = None
             "owner_id": _owner_for(plan, role),
             "owner_name": (names or {}).get(plan.owner_id or ""),
             "own_role": role,
-            "settings": plan.settings,
+            "settings": settings_of(plan.settings),
             "revision": plan.revision,
             "version": plan_version(plan, role),
         }
@@ -332,19 +321,25 @@ def list_plans(session: SchedulerSession, *, archived: bool, q: str | None, curs
     return PlanPage(items=[item for item, _ in items], next_cursor=following)
 
 
-def _anchor(session: SchedulerSession, context: GanttContext, data: PlanIn) -> int:
-    """Where the plan runs from: its start, or the exclusive end a backward plan runs back from."""
-    backward = data.direction == "backward"
+def _said_anchor(data: PlanIn | PlanCopyIn, unit: Unit, direction: str) -> int | None:
+    """Where a plan is said to run from: its start, or the exclusive end a backward plan runs back from."""
+    backward = direction == "backward"
     given, other = ("end", "start") if backward else ("start", "end")
     if getattr(data, other) is not None:
         raise ValidationFailed(
             [Issue("value.invalid", (other,), {"reason": "direction"})],
-            f"a {data.direction} plan takes no {other}",
+            f"a {direction} plan takes no {other}",
         )
     text = cast(str | None, getattr(data, given))
-    if text is not None:
-        return number_of(data.unit, text, path=(given,), end=backward)
-    if backward:
+    return None if text is None else number_of(unit, text, path=(given,), end=backward)
+
+
+def _anchor(session: SchedulerSession, context: GanttContext, data: PlanIn) -> int:
+    """Where the plan runs from, if it isn't said: from today, or from the next full hour."""
+    said = _said_anchor(data, data.unit, data.direction)
+    if said is not None:
+        return said
+    if data.direction == "backward":
         raise ValidationFailed(
             [Issue("value.invalid", ("end",), {"reason": "required"})], "a backward plan needs its end"
         )
@@ -381,16 +376,39 @@ def hold_all(s: Session, tenant_id: str) -> None:
     s.execute(product.with_for_update()).all()
 
 
+def _as_template(data: PlanIn, template: Template) -> PlanIn:
+    """The new plan with what it doesn't say itself as its template has it."""
+    document = template.document
+    if "unit" in data.model_fields_set and data.unit != document.unit:
+        raise ValidationFailed(
+            [Issue("products.gantt_template_unit", ("unit",), {"unit": document.unit})],
+            "the template has the other unit",
+        )
+    direction = data.direction
+    if "direction" not in data.model_fields_set:
+        direction = "forward" if data.start else "backward" if data.end else document.direction
+    return data.model_copy(update={"unit": document.unit, "direction": direction})
+
+
+def _edge(direction: str) -> tuple[str]:
+    """What says where a plan of this direction runs from."""
+    return ("end",) if direction == "backward" else ("start",)
+
+
 def make_plan(session: SchedulerSession, data: PlanIn) -> PlanOut:
     """A new plan, for the product's planners and admins; its maker is its owner and its manager. It may join a write,
     so the answer doesn't name them (`names_of` asks the host)."""
     with session.write() as s:
         context = gantt_context(session)
         session.authorize(GANTT_NEW, workspace_id=context.workspace_id)
+        language = data.language or language_of(s)
+        template: Template | None = None
+        if data.template is not None and data.template != BLANK:
+            template = find_template(session, s, context.workspace_id, data.template, language)
+            data = _as_template(data, template)
         _time_zone(data.unit, data.time_zone)
         anchor = _anchor(session, context, data)
         _hold_product(s, context)
-        language = s.scalars(select(DirectoryRow.language)).first() or "en"
         plan = GanttPlanRow(
             workspace_id=context.workspace_id,
             name=data.name,
@@ -402,12 +420,46 @@ def make_plan(session: SchedulerSession, data: PlanIn) -> PlanOut:
             anchor=anchor,
             owner_id=session.user.id,
             access=data.access,
-            settings=new_settings(language),
+            settings=(template.settings if template is not None else new_settings(language)).stored(),
         )
         s.add(plan)
         s.flush()
         seat(s, plan, session.user.id, "manager")
+        if template is not None:
+            _fill(s, plan, template, template.document.views)
         return plan_out(plan, "manager")
+
+
+def _fill(s: Session, plan: GanttPlanRow, template: Template, views: Sequence[TemplateView]) -> None:
+    direction = cast(Literal["forward", "backward"], plan.direction)
+    fill(s, plan, build(template, direction=direction, anchor=plan.anchor, path=_edge(direction)), views)
+
+
+def copy_plan(session: SchedulerSession, plan_id: uuid.UUID, data: PlanCopyIn) -> PlanOut:
+    """A new plan like this one, for whoever sees this one and makes plans: what a template of it has, its notes, and
+    what it says of itself. So nothing is done in it yet, and nobody but its maker is in it."""
+    with session.write() as s:
+        found = plan_check(session, plan_id, "viewer", lock=True)
+        plan = found.plan
+        session.authorize(GANTT_NEW, workspace_id=plan.workspace_id)
+        anchor = _said_anchor(data, cast(Unit, plan.unit), plan.direction)
+        _hold_product(s, found.context)
+        state = load(s, plan)
+        copy = GanttPlanRow(
+            **{key: getattr(plan, key) for key in _COPIED},
+            name=data.name,
+            anchor=plan.anchor if anchor is None else anchor,
+            owner_id=session.user.id,
+        )
+        s.add(copy)
+        s.flush()
+        seat(s, copy, session.user.id, "manager")
+        document = document_of(state, with_notes=True)
+        with without_template():
+            _fill(s, copy, Template(document, state.settings), shared_views(s, plan, state))
+        made = plan_out(copy, "manager")
+    _named(session, [(made, made.owner_id)])
+    return made
 
 
 def add_plan(session: SchedulerSession, data: PlanIn) -> PlanOut:

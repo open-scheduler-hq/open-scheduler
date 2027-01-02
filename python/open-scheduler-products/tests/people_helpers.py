@@ -16,13 +16,14 @@ from open_scheduler.api import create_app
 from open_scheduler.api.routing import STATE_KEY
 from open_scheduler.files import LocalFiles
 from open_scheduler.hooks import FoundPrincipal, User
-from open_scheduler.plugins import Product, hookimpl
+from open_scheduler.plugins import CustomFieldType, Product, hookimpl
 from open_scheduler.schemas import WorkspaceOut
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
 from open_scheduler.storage.models import ResourceType
 from open_scheduler_products import plugin
 from open_scheduler_products.directory import Basics, ensure_directory
+from open_scheduler_products.locations import LOCATION_FIELD
 
 from .helpers import NOW, OWNER, Hooks, call
 
@@ -85,6 +86,11 @@ class PeopleTest:
                 uses_people=True,
             )
         ]
+
+    @hookimpl
+    def field_types(self) -> list[CustomFieldType]:
+        """A type of another plugin, whose values are the organization's locations."""
+        return [CustomFieldType("peopletest.place", LOCATION_FIELD.check, reads=True)]
 
     @hookimpl
     def messages(self) -> dict[str, dict[str, str]]:

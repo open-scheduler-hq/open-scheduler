@@ -8,23 +8,30 @@ its operations, and a plan is calculated once however many there are.
 One operation at fault doesn't hide the next: all are tried, and each that can't be is named. What hangs on a new task
 or link that was refused is passed over."""
 
+import json
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any, Final, Literal
 
-from open_scheduler.engine.fields import Issue
+from open_scheduler.engine.fields import FieldType, Issue
 from open_scheduler.errors import ValidationFailed
 
 from .explain import Applied, Kind, ancestor_issue, group_type_issue
 from .ops import (
     MAX_LINKS,
     MAX_NOTES,
+    MAX_PERIODS,
     MAX_TASKS,
+    GroupCopy,
     IdTaken,
     LinkAdd,
     LinkChange,
     LinkDelete,
     Operation,
+    PeriodAdd,
+    PeriodChange,
+    PeriodDelete,
     PlanChange,
     TaskAdd,
     TaskChange,
@@ -32,7 +39,10 @@ from .ops import (
     TaskMove,
     TaskPlace,
 )
-from .state import Link, PlanState, Task
+from .refit import categories_of, first_status
+from .settings import Category, FieldTypes
+from .standing import Standing
+from .state import Link, Period, PlanState, Task
 from .units import STEP, edges, number_of
 
 __all__ = ["Applied", "apply", "check_whole", "outdated", "over_limits", "settle"]
@@ -62,9 +72,28 @@ def over_limits(state: PlanState) -> list[tuple[str, str, int]]:
     counted = (
         ("task", "plan_full", len(state.tasks), MAX_TASKS),
         ("link", "too_many_links", len(state.links), MAX_LINKS),
-        ("note", "notes_full", sum(len(task.note) for task in state.tasks.values()), MAX_NOTES),
+        ("note", "notes_full", _written(state), MAX_NOTES),
+        ("period", "too_many_periods", len(state.periods), MAX_PERIODS),
     )
     return [(kind, f"products.gantt_{code}", most) for kind, code, count, most in counted if count > most]
+
+
+def _written(state: PlanState) -> int:
+    """The characters of the notes, and of the own fields whose values have no length of their own."""
+    count = sum(len(task.note) for task in state.tasks.values())
+    if keys := _texts(state):
+        count += sum(_length(task, keys) for task in state.tasks.values() if task.fields)
+    return count
+
+
+def _texts(state: PlanState) -> list[str]:
+    bounded = (FieldType.NUMBER, FieldType.BOOLEAN, FieldType.DATE)
+    return [each.key for each in state.settings.fields if each.type not in bounded]
+
+
+def _length(task: Task, keys: Sequence[str]) -> int:
+    values = [value for key in keys if (value := task.fields.get(key)) is not None]
+    return sum(len(value) if isinstance(value, str) else len(json.dumps(value)) for value in values)
 
 
 def outdated(state: PlanState, operations: Sequence[Operation]) -> list[Task]:
@@ -78,10 +107,10 @@ def outdated(state: PlanState, operations: Sequence[Operation]) -> list[Task]:
     return list(found.values())
 
 
-def apply(state: PlanState, operations: Sequence[Operation]) -> Applied:
+def apply(state: PlanState, operations: Sequence[Operation], types: FieldTypes | None = None) -> Applied:
     """Apply them all to `state`, which is of no use any more after a refusal: 422 `ValidationFailed` with every
-    operation at fault, or 409 `IdTaken`."""
-    work = _Work(state)
+    operation at fault, or 409 `IdTaken`. `types`: what the values of own fields are checked with."""
+    work = _Work(state, types)
     issues: list[Issue] = []
     for n, operation in enumerate(operations):
         work.applied.number = n
@@ -89,12 +118,12 @@ def apply(state: PlanState, operations: Sequence[Operation]) -> Applied:
         try:
             work.run(operation)
         except _PassedOver:
-            work.refused.add(getattr(operation, "id", None))
+            work.refused.add(_about(operation))
         except _Refused as refused:
-            work.refused.add(getattr(operation, "id", None))
+            work.refused.add(_about(operation))
             issues.append(Issue(refused.code, ("operations", n, refused.at), refused.params))
         except ValidationFailed as error:  # a date that is none
-            work.refused.add(getattr(operation, "id", None))
+            work.refused.add(_about(operation))
             issues.extend(error.issues)
     if not issues:
         issues = work.check()
@@ -103,11 +132,16 @@ def apply(state: PlanState, operations: Sequence[Operation]) -> Applied:
     return work.applied
 
 
+def _about(operation: Operation) -> uuid.UUID | None:
+    """The task, link or period that isn't there when the operation is refused."""
+    return operation.new_id if isinstance(operation, GroupCopy) else getattr(operation, "id", None)
+
+
 def check_whole(state: PlanState) -> None:
     """What only the whole plan shows, the limits and the links its tree allows, for one that was changed otherwise than
     by operations: an undo (`reverse.py`)."""
     work = _Work(state)
-    work.added_last = {"task": 0, "link": 0}
+    work.added_last = {"task": (0, "id"), "link": (0, "id")}
     if issues := work.check():
         raise ValidationFailed(issues)
 
@@ -122,14 +156,19 @@ def settle(state: PlanState, task: Task) -> None:
 
 
 class _Work:
-    def __init__(self, state: PlanState) -> None:
+    def __init__(self, state: PlanState, types: FieldTypes | None = None) -> None:
         self.state = state
+        self.types = types or FieldTypes()
+        self.numbers = state.settings.numbers()
+        self.texts = _texts(state)
+        self.categories = categories_of(state.settings.statuses)
         self.applied = Applied()
         self.before = frozenset(state.tasks)
         self.links_before = frozenset(state.links)
+        self.periods_before = frozenset(state.periods)
         self.pairs = {(link.source.id, link.target.id) for link in state.links.values()}
         self.refused: set[uuid.UUID | None] = set()
-        self.added_last: dict[str, int] = {}
+        self.added_last: dict[str, tuple[int, str]] = {}  # of each kind, by which operation and at which field
         self.step = 1 if state.unit == "day" else STEP
         first, last = edges(state.unit)
         self.edges = first, last
@@ -142,9 +181,13 @@ class _Work:
             TaskPlace: self.place,
             TaskMove: self.move,
             TaskDelete: self.delete,
+            GroupCopy: self.copy,
             LinkAdd: self.link,
             LinkChange: self.change_link,
             LinkDelete: self.delete_link,
+            PeriodAdd: self.add_period,
+            PeriodChange: self.change_period,
+            PeriodDelete: self.delete_period,
             PlanChange: self.change_plan,
         }
 
@@ -167,6 +210,10 @@ class _Work:
     def date(self, text: str, at: str, *, end: bool = False) -> int:
         return number_of(self.state.unit, text, path=("operations", self.applied.number, at), end=end)
 
+    def deadline(self, text: str) -> int:
+        """A day plan's has that day included."""
+        return self.date(text, "deadline") + int(self.state.unit == "day")
+
     def length(self, value: int, at: str = "duration", *, least: int | None = None) -> int:
         """A length or, with `least`, a lag in the plan's steps and not longer than all the years a plan may have."""
         most = self.edges[1] - self.edges[0]
@@ -186,21 +233,19 @@ class _Work:
 
     def status_for(self, progress: int) -> str | None:
         """The plan's first status that fits a progress."""
-        wanted = ("done",) if progress == 100 else ("doing", "todo") if progress else ("todo",)
-        for category in wanted:
-            for status in self.state.statuses:
-                if status.category == category:
-                    return status.key
-        return None
+        wanted: tuple[Category, ...] = ("done",) if progress == 100 else ("doing", "todo") if progress else ("todo",)
+        return first_status(self.state.settings.statuses, *wanted)
 
-    def category(self, key: str | None) -> str | None:
-        return next((status.category for status in self.state.statuses if status.key == key), None)
+    def category(self, key: str | None) -> Category | None:
+        return self.categories.get(key or "")
 
     def becomes_group(self, task: Task) -> None:
         """Its first child came: what a group takes from its tasks isn't its own any more (spec §3.2)."""
         self.no_date(task)
         task.status = None
         task.fixed = task.unscheduled = task.milestone = False
+        if self.numbers & task.fields.keys():
+            task.fields = {key: value for key, value in task.fields.items() if key not in self.numbers}
 
     def becomes_task(self, task: Task) -> None:
         """Its last child went: it stands where the group stood."""
@@ -232,23 +277,26 @@ class _Work:
             raise IdTaken
         parent = self.task(op.parent_id, "parent_id") if op.parent_id is not None else None
         seat = self.seat(op, parent)
-        task = Task(id=op.id, name=op.name, parent=parent, milestone=op.milestone, duration=self.step)
-        if op.milestone:
-            if op.duration:
-                raise _Refused("duration", "milestone_length")
-            task.duration = 0
-        elif op.duration is not None:
-            task.duration = self.length(op.duration)
+        task = Task(id=op.id, name=op.name, parent=parent, milestone=op.milestone, color=op.color)
+        task.duration = 0 if op.milestone else self.step
+        if op.duration is not None:
+            self._set_length(task, op.duration)
         task.status = self.status_for(0)
-        if op.start is not None:
-            if op.unscheduled:
-                raise _Refused("start", "value.invalid", reason="unscheduled")
-            self._stand_at(task, self.date(op.start, "start"), task.duration, "start", resized=False)
+        self._progress(task, op)
+        if op.deadline is not None:
+            task.deadline = self.deadline(op.deadline)
+        start, end = self._dates(op)
+        if op.unscheduled and (start is not None or end is not None):
+            raise _Refused("start" if start is not None else "end", "value.invalid", reason="unscheduled")
+        if start is not None or end is not None:
+            self._put_at(task, op, start, end)
         task.unscheduled = op.unscheduled
-        self.touch("date", task, "duration", task.duration)
+        if op.fields:
+            self.give(task, op.fields)
+        self.touch("date", task, "duration" if start is None or end is None else "end", task.duration)
         self.put(task, parent, seat)
         self.state.tasks[task.id] = task
-        self.added_last["task"] = self.applied.number
+        self.added_last["task"] = self.applied.number, "id"
 
     def put(self, task: Task, parent: Task | None, seat: int) -> None:
         """Into another parent's tasks."""
@@ -259,6 +307,19 @@ class _Work:
         self.state.siblings(parent).insert(seat, task)
         task.parent = parent
         self.touch("seated", task, "parent_id")
+
+    def give(self, task: Task, given: Mapping[str, Any]) -> None:
+        """Values of the plan's own fields; each that can't be is named."""
+        was = _length(task, self.texts)
+        of_its_tasks = [key for key in given if key in self.numbers and given[key] is not None] if task.group else []
+        issues = [Issue("products.gantt_of_its_tasks", ("fields", key), {"name": task.name}) for key in of_its_tasks]
+        own = {key: value for key, value in given.items() if key not in of_its_tasks}
+        task.fields, wrong = self.types.given(self.state.settings.fields, task.fields, own)
+        if issues := [*issues, *wrong]:
+            at = ("operations", self.applied.number)
+            raise ValidationFailed([Issue(issue.code, (*at, *issue.path), issue.params) for issue in issues])
+        if _length(task, self.texts) > was:
+            self.added_last["note"] = self.applied.number, "fields"
 
     def change(self, op: TaskChange) -> None:
         task = self.task(op.id)
@@ -272,15 +333,16 @@ class _Work:
         was = task.duration
         stood = {name: getattr(task, name) for name in (*_HOLDS, "parked", "unscheduled")}
         if op.note is not None and len(op.note) > len(task.note):
-            self.added_last["note"] = self.applied.number
+            self.added_last["note"] = self.applied.number, "note"
         for name in ("name", "note", "parked"):
             if name in said:
                 setattr(task, name, getattr(op, name))
         if "color" in op.model_fields_set:
             task.color = op.color
         if "deadline" in op.model_fields_set:
-            day = int(self.state.unit == "day")  # that day included
-            task.deadline = None if op.deadline is None else self.date(op.deadline, "deadline") + day
+            task.deadline = self.deadline(op.deadline) if op.deadline is not None else None
+        if op.fields:
+            self.give(task, op.fields)
         self._shape(task, op)
         self._progress(task, op)
         if op.unscheduled:
@@ -311,17 +373,17 @@ class _Work:
             if not task.milestone:
                 task.duration = self.length(op.duration)
             elif op.duration:
-                raise _Refused("duration", "milestone_length")
+                raise _Refused("duration", "milestone_length", name=task.name)
         self.state.stand(task, task.start if task.finish is not None or task.pinned else None)
 
-    def _progress(self, task: Task, op: TaskChange) -> None:
+    def _progress(self, task: Task, op: TaskAdd | TaskChange) -> None:
         """Progress and status keep step (spec §3.8)."""
         if op.status is not None and self.category(op.status) is None:
             raise _Refused("status", "status_unknown")
         progress, done = op.progress, self.category(op.status) == "done"
         if task.milestone:
             if progress is not None and progress not in (0, 100):
-                raise _Refused("progress", "milestone_progress")
+                raise _Refused("progress", "milestone_progress", name=task.name)
             if progress is None and task.progress not in (0, 100):  # it was a task until now
                 task.progress = 0
         if op.status is not None:
@@ -340,10 +402,7 @@ class _Work:
         given = op.model_fields_set
         if op.start is None and op.end is None and op.duration is None and "start" not in given:
             raise _Refused("start", "value.invalid", reason="required")
-        if None not in (op.start, op.end, op.duration):
-            raise _Refused("duration", "value.invalid", reason="too_many")
-        start = self.date(op.start, "start") if op.start is not None else None
-        end = self.date(op.end, "end", end=True) if op.end is not None else None
+        start, end = self._dates(op)
         if task.group:
             self._drag_group(task, op, start, end)
             return
@@ -359,12 +418,23 @@ class _Work:
             if (task.bound, task.fixed) != held:
                 self.touch("date", task, "start")
             return
-        if task.milestone:
-            self._place_milestone(task, op, start, end)
-            return
         if start is None and end is None:
             assert op.duration is not None
             self._set_length(task, op.duration)
+            return
+        self._put_at(task, op, start, end)
+
+    def _dates(self, op: TaskAdd | TaskPlace) -> tuple[int | None, int | None]:
+        """Its `start` and `end`."""
+        if None not in (op.start, op.end, op.duration):
+            raise _Refused("duration", "value.invalid", reason="too_many")
+        start = self.date(op.start, "start") if op.start is not None else None
+        return start, self.date(op.end, "end", end=True) if op.end is not None else None
+
+    def _put_at(self, task: Task, op: TaskAdd | TaskPlace, start: int | None, end: int | None) -> None:
+        """Where the operation says, by one of these at least."""
+        if task.milestone:
+            self._place_milestone(task, op, start, end)
             return
         duration = self.length(op.duration) if op.duration is not None else task.duration
         if end is not None:
@@ -385,23 +455,22 @@ class _Work:
     def _set_length(self, task: Task, duration: int) -> None:
         if task.milestone:
             if duration:
-                raise _Refused("duration", "milestone_length")
+                raise _Refused("duration", "milestone_length", name=task.name)
             return
         was, task.duration = task.duration, self.length(duration)
         if task.duration != was:
             self.touch("date", task, "duration", task.duration - was)
         self.state.stand(task, task.start if task.finish is not None or task.pinned else None)
 
-    def _place_milestone(self, task: Task, op: TaskPlace, start: int | None, end: int | None) -> None:
+    def _place_milestone(self, task: Task, op: TaskAdd | TaskPlace, start: int | None, end: int | None) -> None:
         if op.duration:
-            raise _Refused("duration", "milestone_length")
+            raise _Refused("duration", "milestone_length", name=task.name)
         lead = self.state.lead(task)
-        if start is None and end is not None:
-            start = end - lead
         if start is None:
-            return  # a length of none, as it has
-        if end is not None and end != start + lead:
-            raise _Refused("end", "milestone_length")
+            assert end is not None
+            start = end - lead
+        elif end is not None and end != start + lead:
+            raise _Refused("end", "milestone_length", name=task.name)
         self._stand_at(task, start, 0, "start" if op.start is not None else "end", resized=False)
 
     def _stand_at(
@@ -537,6 +606,50 @@ class _Work:
         if task.parent is not None and not task.parent.children:
             self.becomes_task(task.parent)
 
+    def copy(self, op: GroupCopy) -> None:
+        """Every bar of it stands where the calculated first one does, and after another operation, a copy too, nobody
+        knows yet where that is."""
+        if self.applied.number:
+            raise _Refused("op", "copy_first")
+        first = self.task(op.id)
+        there: list[Task] = []
+        for task in self.state.below([first]):
+            there.append(task)
+            if len(self.state.tasks) + len(there) > MAX_TASKS:
+                raise _Refused("id", "plan_full", max=MAX_TASKS)
+        ids = {task.id: uuid.uuid5(op.new_id, str(task.id)) for task in there} | {first.id: op.new_id}
+        if any(id in self.before or id in self.state.tasks for id in ids.values()):
+            raise IdTaken
+        links = [link for task in there for link in self.state.links_at.get(task.id, ()) if link.source is task]
+        links = [link for link in links if link.target.id in ids]
+        if len(self.state.links) + len(links) > MAX_LINKS:
+            raise _Refused("id", "too_many_links", max=MAX_LINKS)
+        standing = Standing(self.state, ids)
+        made: dict[uuid.UUID, Task] = {}
+        for task in there:
+            made[task.id] = copy = replace(task, id=ids[task.id], children=[], position=None, version=1, shared=False)
+            copy.bound = None if task.children else standing.own_date(task)
+            if not task.children:
+                copy.progress, copy.status = 0, self.status_for(0)
+            if task is not first:
+                assert task.parent is not None
+                copy.parent = made[task.parent.id]
+                copy.parent.children.append(copy)
+        first_copy = made[first.id]
+        first_copy.name = op.name or first.name
+        self.put(first_copy, first.parent, self.state.siblings(first.parent).index(first) + 1)
+        self.state.tasks.update((copy.id, copy) for copy in made.values())
+        for link in links:
+            id = uuid.uuid5(op.new_id, str(link.id))
+            if id in self.links_before or id in self.state.links:
+                raise IdTaken
+            copied = Link(id, made[link.source.id], made[link.target.id], link.type, link.lag)
+            self.pairs.add((copied.source.id, copied.target.id))
+            self.state.add_link(copied)
+            self.touch("linked", copied, "id", link.lag)
+        for kind in ("task", "link", "note"):
+            self.added_last[kind] = self.applied.number, "id"
+
     # --- links --------------------------------------------------------------------------------------------------------
 
     def link(self, op: LinkAdd) -> None:
@@ -553,7 +666,7 @@ class _Work:
         self.led.clear()
         self.touch("linked", link, "target_id", link.lag)
         self.touch("typed", link, "type")
-        self.added_last["link"] = self.applied.number
+        self.added_last["link"] = self.applied.number, "id"
 
     def _lag(self, lag: int) -> int:
         return self.length(lag, "lag", least=self.edges[0] - self.edges[1])
@@ -585,6 +698,41 @@ class _Work:
         self.led.clear()
         self.state.drop_link(link)
         self.pairs.discard((link.source.id, link.target.id))
+
+    # --- periods ------------------------------------------------------------------------------------------------------
+
+    def add_period(self, op: PeriodAdd) -> None:
+        if op.id in self.periods_before or op.id in self.state.periods:
+            raise IdTaken
+        start, finish = self.date(op.start, "start"), self.date(op.end, "end", end=True)
+        if finish <= start:
+            raise _Refused("end", "ends_before_start")
+        self.state.periods[op.id] = Period(op.id, op.name, op.color, start, finish)
+        self.added_last["period"] = self.applied.number, "id"
+
+    def _period(self, id: uuid.UUID) -> Period:
+        found = self.state.periods.get(id)
+        if found is None:
+            if id in self.refused:
+                raise _PassedOver
+            raise _Refused("id", "period_gone")
+        return found
+
+    def change_period(self, op: PeriodChange) -> None:
+        period = self._period(op.id)
+        start = self.date(op.start, "start") if op.start is not None else period.start
+        finish = self.date(op.end, "end", end=True) if op.end is not None else period.finish
+        if finish <= start:
+            raise _Refused("end" if op.end is not None else "start", "ends_before_start")
+        period.start, period.finish = start, finish
+        period.name = op.name or period.name
+        if "color" in op.model_fields_set:
+            period.color = op.color
+
+    def delete_period(self, op: PeriodDelete) -> None:
+        if op.id not in self.state.periods and op.id in self.periods_before:
+            return  # by another operation of this change
+        del self.state.periods[self._period(op.id).id]
 
     # --- the plan -----------------------------------------------------------------------------------------------------
 
@@ -625,7 +773,7 @@ class _Work:
     def check(self) -> list[Issue]:
         """What only shows once all operations are applied."""
         issues = [
-            Issue(code, ("operations", self.added_last[kind], "note" if kind == "note" else "id"), {"max": most})
+            Issue(code, ("operations", *self.added_last[kind]), {"max": most})
             for kind, code, most in over_limits(self.state)
             if kind in self.added_last
         ]

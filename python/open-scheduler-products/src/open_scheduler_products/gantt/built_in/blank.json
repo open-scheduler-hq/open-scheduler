@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": {"en": "Empty plan", "de": "Leerer Plan"},
+  "description": {"en": "An empty plan. You add the tasks yourself.", "de": "Ein leerer Plan. Die Aufgaben legen Sie selbst an."},
+  "unit": "day"
+}

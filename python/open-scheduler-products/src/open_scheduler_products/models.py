@@ -389,7 +389,7 @@ class GanttPeriodRow(Record, Base):
 
     plan_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     name: Mapped[str] = mapped_column(String(200))
-    color: Mapped[str] = mapped_column(String(7))
+    color: Mapped[str | None] = mapped_column(String(7))  # None: the chart's own
     start: Mapped[int] = mapped_column(BigInteger)
     finish: Mapped[int] = mapped_column(BigInteger)  # exclusive
 

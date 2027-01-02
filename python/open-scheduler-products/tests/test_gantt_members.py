@@ -22,6 +22,7 @@ from open_scheduler_products.models import GanttMemberRow, GanttPlanRow
 from .gantt_helpers import API, NOWHERE, PLANS, Gantt, GanttHooks, activate_gantt
 from .helpers import OWNER
 from .people_helpers import PEOPLE, Place, place_at
+from .test_gantt_views import EMPTY
 from .test_planning_capacity_concurrency import holds_up
 
 
@@ -47,6 +48,7 @@ def _staffed(gantt: Gantt, name: str = "Secret", access: str = "restricted") -> 
 # --- the whole table --------------------------------------------------------------------------------------------------
 
 CHANGE: Any = {"id": NOWHERE, "operations": [{"op": "plan.change", "start": "2027-03-01"}], "dry_run": True}
+VIEW: Any = {"name": "Mine", "settings": EMPTY}
 # Every route of one plan, with what a manager, an editor, a viewer, a member who isn't listed and the product's admin
 # get. An unlisted member is a viewer of an open plan, and gets 404 for a restricted one.
 OF_ONE_PLAN: list[tuple[str, str, Any, dict[str, int]]] = [
@@ -65,6 +67,9 @@ OF_ONE_PLAN: list[tuple[str, str, Any, dict[str, int]]] = [
     ("GET", "/history", None, {"manager": 200, "editor": 200, "viewer": 200}),
     ("POST", "/undo", {"id": NOWHERE}, {"manager": 409, "editor": 409, "viewer": 403}),  # nothing to undo
     ("POST", "/redo", {"id": NOWHERE}, {"manager": 409, "editor": 409, "viewer": 403}),
+    ("GET", "/views", None, {"manager": 200, "editor": 200, "viewer": 200}),
+    ("POST", "/views", VIEW, {"manager": 201, "editor": 201, "viewer": 201}),
+    ("POST", "/views", {**VIEW, "shared": True}, {"manager": 201, "editor": 201, "viewer": 403}),
 ]
 
 

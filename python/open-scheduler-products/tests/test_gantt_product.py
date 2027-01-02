@@ -15,6 +15,7 @@ from open_scheduler.storage import Database
 from open_scheduler_products.access import GANTT_MAKE, PERMISSIONS
 from open_scheduler_products.directory import Basics, ensure_directory
 from open_scheduler_products.gantt import gantt_product
+from open_scheduler_products.gantt.templates import BUILT_IN, built_in
 from open_scheduler_products.models import (
     GanttChangeRow,
     GanttLinkRow,
@@ -49,11 +50,12 @@ def _count(place: Place, tenant: str = "acme") -> dict[str, int]:
         }
 
 
-def test_declaration_names_its_page_roles_and_wizard() -> None:
+def test_declaration_names_its_pages_roles_and_wizard() -> None:
     product = gantt_product()
     assert product.id == GANTT and product.uses_people
     assert [(p.id, p.icon, p.delivery["page"], p.permissions) for p in product.pages] == [
-        ("home", "chart", "gantt.home", ())
+        ("home", "chart", "gantt.home", ()),
+        ("templates", "grid", "gantt.templates", (GANTT_MAKE, "workspace.admin")),
     ]
     assert product.home == "home"
     assert [(r.id, r.preset, r.permissions, r.organization_permissions) for r in product.roles] == [
@@ -61,7 +63,11 @@ def test_declaration_names_its_page_roles_and_wizard() -> None:
         ("planner", "viewer", (GANTT_MAKE,), ()),
     ]
     assert product.default_roles is not None and product.default_roles.invited == "member"
-    assert [(q.key, q.kind, q.required) for q in product.wizard] == [("first_plan", "text", False)]
+    assert [(q.key, q.kind, q.required, q.default) for q in product.wizard] == [
+        ("first_plan", "text", False, None),
+        ("template", "choice", False, "blank"),
+    ]
+    assert tuple(option.value for option in product.wizard[1].options) == BUILT_IN
     assert GANTT_MAKE == "products.gantt_plan_make" and GANTT_MAKE in {p.name for p in PERMISSIONS}
 
 
@@ -89,6 +95,31 @@ def test_the_wizards_plan_is_a_day_plan_that_starts_today_where_the_organization
         assert (plan["unit"], plan["direction"], plan["anchor"]) == ("day", "forward", "2027-03-10")
         assert (plan["access"], plan["owner_id"], plan["own_role"]) == ("open", OWNER, "manager")
         assert gantt.seats(plan["id"]) == {OWNER: "manager"}
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_the_wizards_plan_starts_from_a_template(place: Place, language: Any) -> None:
+    place.hooks.language = language
+    with place.session() as session:
+        ensure_directory(session, Basics(country="DE", region=None, time_zone="Europe/Berlin", language=language))
+        session.products.activate(GANTT, {"first_plan": "Elm Street", "template": "construction"}, parameters=BASICS)
+    (plan,) = place.call("GET", PLANS, status=200)["items"]
+    assert (plan["name"], plan["anchor"], plan["start"]) == ("Elm Street", "2027-03-10", "2027-03-10")
+    tasks = place.call("GET", f"{PLANS}/{plan['id']}", status=200)["tasks"]
+    found = built_in("construction", language).template.document
+    assert [task["name"] for task in tasks] == [task.name for task in found.tasks]
+
+
+def test_a_template_without_a_name_gives_the_plan_its_own(place: Place) -> None:
+    """Whoever chose one wants a plan, so it isn't passed over without a word."""
+    assert activate_gantt(place, {"template": "event"}).names(OWNER) == ["Event"]
+
+
+def test_a_template_that_isnt_there_is_refused_at_its_question(place: Place) -> None:
+    place.directory()
+    with place.session() as session, pytest.raises(ValidationFailed) as refused:
+        session.products.activate(GANTT, {"first_plan": "Website", "template": "garden"}, parameters=BASICS)
+    assert [i.path for i in refused.value.issues] == [("answers", "template")]
 
 
 def test_everyone_sees_open_plans_and_planners_make_them(place: Place) -> None:

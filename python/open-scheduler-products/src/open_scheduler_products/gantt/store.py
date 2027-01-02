@@ -1,5 +1,5 @@
-"""Loads a Gantt plan's tasks and links into memory, finds what became different, and saves that (M12 spec §4.3): only
-the rows that changed, with one statement for many.
+"""Loads a Gantt plan's tasks, links and periods into memory, finds what became different, and saves that (M12 spec
+§4.3): only the rows that changed, with one statement for many.
 
 Whoever saves has locked the plan's row (`plan_check`), and every write of a task or a link does, so what was loaded is
 what is there."""
@@ -18,14 +18,17 @@ from open_scheduler.engine.network import Direction
 from open_scheduler.service.batches import in_batches
 from open_scheduler.storage.db import violated
 
-from ..models import GanttLinkRow, GanttPlanRow, GanttTaskRow
+from ..models import GanttLinkRow, GanttPeriodRow, GanttPlanRow, GanttTaskRow
 from .ops import IdTaken
-from .state import TASK_COLUMNS, Link, PlanState, Status, Task, TaskRow, values_of
+from .settings import PlanSettings, settings_of
+from .state import TASK_COLUMNS, Link, Period, PlanState, Task, TaskRow, Totals, Values, values_of
+from .totals import add_up
 from .units import Unit
 
 __all__ = ["Difference", "Snapshot", "compare", "flush_new", "load", "save", "snapshot"]
 
-_Row = TypeVar("_Row", Task, Link)
+_Row = TypeVar("_Row", Task, Link, Period)
+_Stored = type[GanttTaskRow | GanttLinkRow | GanttPeriodRow]
 
 GAP: Final = 1024
 """Between the positions of two neighbours, so that a task put between them changes no row but its own."""
@@ -73,13 +76,13 @@ def _rows(s: Session, plan_id: uuid.UUID) -> tuple[list[Row[Any]], list[Row[Any]
 
 
 def load(s: Session, plan: GanttPlanRow) -> PlanState:
-    """The plan in memory; its tasks and links are from one moment. `plan` was read before them: without its lock, look
-    at its revision again."""
+    """The plan in memory; its tasks and links are from one moment. `plan` was read before them, and the periods after:
+    without the plan's lock, look at its revision again."""
     state = PlanState(
         unit=cast(Unit, plan.unit),
         direction=cast(Direction, plan.direction),
         anchor=plan.anchor,
-        statuses=[Status(each["key"], each["category"]) for each in plan.settings.get("statuses", ())],
+        settings=settings_of(plan.settings),
         start=plan.start,
         finish=plan.finish,
         progress=plan.progress,
@@ -100,6 +103,9 @@ def load(s: Session, plan: GanttPlanRow) -> PlanState:
         source, target = state.tasks[values["source_id"]], state.tasks[values["target_id"]]
         link = Link(row.id, source, target, values["type"], values["lag"], values["broken"])
         state.add_link(link)
+    for row in s.scalars(select(GanttPeriodRow).where(GanttPeriodRow.plan_id == plan.id)):
+        state.periods[row.id] = Period(row.id, row.name, row.color, row.start, row.finish)
+    add_up(state)
     return state
 
 
@@ -112,6 +118,9 @@ class Snapshot:
     after: Mapping[uuid.UUID, uuid.UUID | None]  # the task above it among its siblings
     links: Mapping[uuid.UUID, tuple[dict[str, Any], bool]]  # its values, and whether it was broken
     plan: dict[str, Any]
+    settings: PlanSettings
+    periods: Mapping[uuid.UUID, Values]
+    totals: Mapping[uuid.UUID, Totals]  # of the groups that have some
 
 
 def snapshot(state: PlanState) -> Snapshot:
@@ -121,6 +130,9 @@ def snapshot(state: PlanState) -> Snapshot:
         after=_after(state),
         links={link.id: (link.values(), link.broken) for link in state.links.values()},
         plan=_plan_values(state),
+        settings=state.settings,
+        periods={period.id: period.values() for period in state.periods.values()},
+        totals={task.id: task.totals for task in state.tasks.values() if task.totals},
     )
 
 
@@ -140,7 +152,8 @@ def _after(state: PlanState) -> dict[uuid.UUID, uuid.UUID | None]:
 @dataclass(slots=True)
 class Difference:
     """What a change did. `touched` and `touched_links` are what people changed, added and deleted ones included, in
-    `before` and `after` with all their values (the plan's history); the others were only moved by the calculation."""
+    `before` and `after` with all their values (the plan's history); the others were only moved by the calculation.
+    `totalled`: the groups of which only the totals are different, which aren't stored."""
 
     added: list[Task] = field(default_factory=list[Task])
     changed: list[Task] = field(default_factory=list[Task])
@@ -148,6 +161,10 @@ class Difference:
     links_added: list[Link] = field(default_factory=list[Link])
     links_changed: list[Link] = field(default_factory=list[Link])
     links_deleted: list[uuid.UUID] = field(default_factory=list[uuid.UUID])
+    periods_added: list[Period] = field(default_factory=list[Period])
+    periods_changed: list[Period] = field(default_factory=list[Period])
+    periods_deleted: list[uuid.UUID] = field(default_factory=list[uuid.UUID])
+    totalled: list[Task] = field(default_factory=list[Task])
     touched: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
     touched_links: set[uuid.UUID] = field(default_factory=set[uuid.UUID])
     seated: set[uuid.UUID] = field(default_factory=set[uuid.UUID])  # those that people gave another place
@@ -180,6 +197,8 @@ def compare(state: PlanState, was: Snapshot, moved: set[uuid.UUID]) -> Differenc
         row = task.row()
         regrouped = task.group != (task.id in was.groups)
         if row == old and not regrouped and task.id not in moved:
+            if task.totals != was.totals.get(task.id, {}):
+                found.totalled.append(task)
             continue
         before, now = values_of(old, group=task.id in was.groups), values_of(row, group=task.group)
         if before != now or regrouped or task.id in found.seated:
@@ -187,13 +206,21 @@ def compare(state: PlanState, was: Snapshot, moved: set[uuid.UUID]) -> Differenc
             touch(task.id, before, now)
         if task.id in found.touched or row != old:
             found.changed.append(task)
+        elif task.totals != was.totals.get(task.id, {}):
+            found.totalled.append(task)
     for id, row in was.tasks.items():
         if id not in state.tasks:
             found.deleted.append(id)
             touch(id, values_of(row, group=id in was.groups), None)
     _compare_links(state, was, found)
+    _compare_periods(state, was, found)
     if (plan := _plan_values(state)) != was.plan:
         found.before["plan"], found.after["plan"] = was.plan, plan
+    if state.settings != was.settings:
+        old, now = was.settings.stored(), state.settings.stored()
+        if parts := [part for part in now if old[part] != now[part]]:
+            found.before["settings"] = {part: old[part] for part in parts}
+            found.after["settings"] = {part: now[part] for part in parts}
     return found
 
 
@@ -234,6 +261,22 @@ def _compare_links(state: PlanState, was: Snapshot, found: Difference) -> None:
             touch(id, values, None)
 
 
+def _compare_periods(state: PlanState, was: Snapshot, found: Difference) -> None:
+    before: dict[str, Values | None] = {}
+    after: dict[str, Values | None] = {}
+    for period in state.periods.values():
+        values, old = period.values(), was.periods.get(period.id)
+        if values != old:
+            (found.periods_added if old is None else found.periods_changed).append(period)
+            before[str(period.id)], after[str(period.id)] = old, values
+    for id, old in was.periods.items():
+        if id not in state.periods:
+            found.periods_deleted.append(id)
+            before[str(id)], after[str(id)] = old, None
+    if after:
+        found.before["periods"], found.after["periods"] = before, after
+
+
 def _number(siblings: list[Task]) -> None:
     """Give the tasks with a new place a position between their neighbours'; all of them new ones where there is no
     room."""
@@ -263,8 +306,8 @@ def _number(siblings: list[Task]) -> None:
 
 
 def save(s: Session, plan: GanttPlanRow, state: PlanState, found: Difference) -> None:
-    """Write the difference, and the plan's own dates. 409 `IdTaken` for a new id that another plan or organization
-    has: ids are unique in all of them."""
+    """Write the difference, and the plan's own dates and settings. 409 `IdTaken` for a new id that another plan or
+    organization has: ids are unique in all of them."""
     _delete(s, GanttLinkRow, found.links_deleted)
     _delete(s, GanttTaskRow, found.deleted)
     touched = [task for task in found.changed if task.id in found.touched]
@@ -272,11 +315,17 @@ def save(s: Session, plan: GanttPlanRow, state: PlanState, found: Difference) ->
     others = [task for task in found.changed if task.id not in found.touched]
     _update(s, GanttTaskRow, [_columns(task, ("id", *_CALCULATED)) for task in others])
     _update(s, GanttLinkRow, [_link_columns(link) for link in found.links_changed])
+    _delete(s, GanttPeriodRow, found.periods_deleted)
+    _update(s, GanttPeriodRow, [{"id": period.id, **period.values()} for period in found.periods_changed])
+    if "settings" in found.after:
+        plan.settings = state.settings.stored()
     for name in ("direction", "anchor", "start", "finish", "progress"):
         setattr(plan, name, getattr(state, name))
     # In the order of their ids, so that two changes with the same ones wait for each other, not both for the other.
     flush_new(s, [GanttTaskRow(plan_id=plan.id, **_columns(task, TASK_COLUMNS)) for task in _by_id(found.added)])
     flush_new(s, [GanttLinkRow(plan_id=plan.id, **_link_columns(link)) for link in _by_id(found.links_added)])
+    periods = _by_id(found.periods_added)
+    flush_new(s, [GanttPeriodRow(id=period.id, plan_id=plan.id, **period.values()) for period in periods])
 
 
 def flush_new(s: Session, rows: list[Any]) -> None:
@@ -311,13 +360,13 @@ def _link_columns(link: Link) -> dict[str, Any]:
     }
 
 
-def _update(s: Session, model: type[GanttTaskRow | GanttLinkRow], rows: list[dict[str, Any]]) -> None:
+def _update(s: Session, model: _Stored, rows: list[dict[str, Any]]) -> None:
     """Many rows by their ids, in one statement sent with all of them. The tenant filter doesn't reach this kind; the
     ids are those that were loaded through it."""
     if rows:
         s.execute(update(model), sorted(rows, key=lambda row: row["id"]))
 
 
-def _delete(s: Session, model: type[GanttTaskRow | GanttLinkRow], ids: list[uuid.UUID]) -> None:
+def _delete(s: Session, model: _Stored, ids: list[uuid.UUID]) -> None:
     for some in in_batches(ids):
         s.execute(delete(model).where(model.id.in_(some)).execution_options(synchronize_session=False))

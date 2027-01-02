@@ -221,6 +221,11 @@ ELSEWHERE: dict[tuple[str, str], str] = {
     ("GET", "/gantt"): "test_gantt_isolation::test_lists_never_cross",
     ("GET", "/gantt/plans"): "test_gantt_isolation::test_lists_never_cross",
     ("POST", "/gantt/plans"): "test_gantt_isolation::test_lists_never_cross",
+    ("PATCH", "/gantt/views/{view_id}"): "test_gantt_isolation::test_gantt_isolation",
+    ("DELETE", "/gantt/views/{view_id}"): "test_gantt_isolation::test_gantt_isolation",
+    ("GET", "/gantt/plan-templates"): "test_gantt_isolation::test_gantt_isolation",
+    ("PATCH", "/gantt/plan-templates/{template_id}"): "test_gantt_isolation::test_gantt_isolation",
+    ("DELETE", "/gantt/plan-templates/{template_id}"): "test_gantt_isolation::test_gantt_isolation",
 }
 
 

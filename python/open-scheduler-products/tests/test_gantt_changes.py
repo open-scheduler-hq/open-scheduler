@@ -113,6 +113,8 @@ def test_the_plan_is_answered_whole(plan: Chart) -> None:
         "held_by": "own_date",
         "held_link_id": None,
         "version": 1,
+        "fields": {},
+        "totals": {},
     }
     (link,) = whole["links"]
     assert link == {**link, "source_id": first, "target_id": gate, "type": "fs", "lag": 1, "broken": False}

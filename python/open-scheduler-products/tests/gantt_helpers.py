@@ -1,6 +1,7 @@
 """Helpers of Gantt plans' tests (M12 spec §4.1, §5.2): People's world with the product activated, people with accounts
 in it, and plans made through its routes."""
 
+import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Final
@@ -8,6 +9,7 @@ from typing import Any, Final
 from fastapi import Request
 
 from open_scheduler.hooks import User
+from open_scheduler.schemas import LivePluginOp
 from open_scheduler.storage import Base
 from open_scheduler_products.models import (
     GanttChangeRow,
@@ -117,3 +119,11 @@ def activate_gantt(place: Place, answers: dict[str, Any] | None = None, *, peopl
     gantt.give("planner", "user", "pia")
     place.run_jobs()
     return gantt
+
+
+def heard(gantt: Gantt, user: str) -> list[dict[str, Any]]:
+    """The data of the plans' events that the user's stream of the product sends, the oldest first."""
+    with gantt.place.session(user) as session:
+        sent = session.live.changes(session.live.open(uuid.UUID(gantt.workspace)), 0).items
+    found = [op for _, ops in sent if not isinstance(ops, str) for op in ops if isinstance(op, LivePluginOp)]
+    return [op.data for op in found if op.type == "products.gantt_plan_changed"]

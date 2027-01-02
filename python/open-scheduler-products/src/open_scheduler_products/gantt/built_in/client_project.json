@@ -1,0 +1,103 @@
+{
+  "format": 1,
+  "name": {"en": "Client project", "de": "Kundenprojekt"},
+  "description": {"en": "From the kick-off to the client’s sign-off, in five phases. Shows what you do and what you wait for.", "de": "Vom Kick-off bis zur Abnahme durch den Kunden, in fünf Phasen. Zeigt, was Sie tun und worauf Sie warten."},
+  "unit": "day",
+  "settings": {
+    "fields": [
+      {"key": "side", "type": "select", "label": {"en": "Done by", "de": "Zuständig"}, "options": [
+        {"value": "us", "label": {"en": "Us", "de": "Wir"}},
+        {"value": "client", "label": {"en": "Client", "de": "Kunde"}},
+        {"value": "both", "label": {"en": "Both", "de": "Beide"}}
+      ]},
+      {"key": "effort", "type": "number", "label": {"en": "Effort in days", "de": "Aufwand in Tagen"}}
+    ],
+    "totals": {
+      "effort": "sum"
+    },
+    "statuses": [
+      {"key": "todo", "name": {"en": "To do", "de": "Offen"}, "color": "#8a94a6", "category": "todo"},
+      {"key": "doing", "name": {"en": "In progress", "de": "In Arbeit"}, "color": "#4f7cac", "category": "doing"},
+      {"key": "client", "name": {"en": "With the client", "de": "Beim Kunden"}, "color": "#c08a3e", "category": "doing"},
+      {"key": "done", "name": {"en": "Done", "de": "Erledigt"}, "color": "#5b9a78", "category": "done"}
+    ],
+    "words": {
+      "task": {"en": "work package", "de": "Arbeitspaket"},
+      "tasks": {"en": "work packages", "de": "Arbeitspakete"},
+      "group": {"en": "phase", "de": "Phase"},
+      "groups": {"en": "phases", "de": "Phasen"}
+    }
+  },
+  "views": [
+    {"name": {"en": "Who does what", "de": "Wer macht was"}, "settings": {"columns": [{"key": "number"}, {"key": "name"}, {"key": "field:side"}, {"key": "start"}, {"key": "end"}, {"key": "duration"}, {"key": "field:effort"}, {"key": "progress"}], "colorBy": "field:side", "zoom": "week"}},
+    {"name": {"en": "Waiting for the client", "de": "Warten auf den Kunden"}, "settings": {"columns": [{"key": "name"}, {"key": "start"}, {"key": "end"}, {"key": "deadline"}, {"key": "status"}], "filter": {"text": "", "match": "any", "conditions": [{"key": "status", "op": "is", "value": ["client"]}, {"key": "field:side", "op": "is", "value": ["client"]}]}, "sort": [{"key": "end", "down": false}], "colorBy": "status"}}
+  ],
+  "tasks": [
+    {"ref": "prepare", "name": {"en": "Preparation", "de": "Vorbereitung"}},
+    {"ref": "goals", "parent": "prepare", "name": {"en": "Agree on goals and scope", "de": "Ziele und Umfang abstimmen"}, "duration": 4, "fields": {"side": "both"}},
+    {"ref": "plan", "parent": "prepare", "name": {"en": "Draw up the schedule and budget", "de": "Zeitplan und Budget aufstellen"}, "duration": 3, "fields": {"side": "us", "effort": 2}},
+    {"ref": "contacts", "parent": "prepare", "name": {"en": "Name contacts and set regular meetings", "de": "Ansprechpersonen und feste Termine festlegen"}, "duration": 2, "fields": {"side": "both"}},
+    {"ref": "kickoff", "parent": "prepare", "name": {"en": "Kick-off meeting", "de": "Kick-off-Termin"}, "milestone": true, "fields": {"side": "both"}},
+    {"ref": "analyse", "name": {"en": "Analysis", "de": "Analyse"}},
+    {"ref": "interviews", "parent": "analyse", "name": {"en": "Interview the people who will use it", "de": "Spätere Nutzer befragen"}, "duration": 7, "fields": {"side": "us", "effort": 5}},
+    {"ref": "existing", "parent": "analyse", "name": {"en": "Review existing systems and documents", "de": "Vorhandene Systeme und Unterlagen prüfen"}, "duration": 5, "fields": {"side": "us", "effort": 3}},
+    {"ref": "requirements", "parent": "analyse", "name": {"en": "Write down the requirements", "de": "Anforderungen aufschreiben"}, "duration": 6, "fields": {"side": "us", "effort": 4}},
+    {"ref": "requirements_check", "parent": "analyse", "name": {"en": "Client reviews the requirements", "de": "Kunde prüft die Anforderungen"}, "duration": 5, "fields": {"side": "client"}},
+    {"ref": "requirements_ok", "parent": "analyse", "name": {"en": "Requirements approved", "de": "Anforderungen freigegeben"}, "milestone": true, "fields": {"side": "client"}},
+    {"ref": "concept", "name": {"en": "Concept", "de": "Konzept"}},
+    {"ref": "solution", "parent": "concept", "name": {"en": "Work out the solution", "de": "Lösung ausarbeiten"}, "duration": 10, "fields": {"side": "us", "effort": 8}},
+    {"ref": "draft", "parent": "concept", "name": {"en": "Make a first draft to look at", "de": "Ersten Entwurf zum Anschauen erstellen"}, "duration": 7, "fields": {"side": "us", "effort": 5}},
+    {"ref": "present", "parent": "concept", "name": {"en": "Present the concept", "de": "Konzept vorstellen"}, "duration": 1, "fields": {"side": "both"}},
+    {"ref": "comments", "parent": "concept", "name": {"en": "Work in the client’s comments", "de": "Rückmeldungen des Kunden einarbeiten"}, "duration": 4, "fields": {"side": "us", "effort": 3}},
+    {"ref": "concept_ok", "parent": "concept", "name": {"en": "Concept approved", "de": "Konzept freigegeben"}, "milestone": true, "fields": {"side": "client"}},
+    {"ref": "deliver", "name": {"en": "Delivery", "de": "Umsetzung"}},
+    {"ref": "build", "parent": "deliver", "name": {"en": "Build the first version", "de": "Erste Version umsetzen"}, "duration": 21, "fields": {"side": "us", "effort": 18}},
+    {"ref": "content", "parent": "deliver", "name": {"en": "Client supplies content and data", "de": "Kunde liefert Inhalte und Daten"}, "duration": 14, "fields": {"side": "client"}},
+    {"ref": "fill", "parent": "deliver", "name": {"en": "Add the content and data", "de": "Inhalte und Daten einpflegen"}, "duration": 6, "fields": {"side": "us", "effort": 4}},
+    {"ref": "interim", "parent": "deliver", "name": {"en": "Look at the first version together", "de": "Erste Version gemeinsam ansehen"}, "duration": 1, "fields": {"side": "both"}},
+    {"ref": "finish", "parent": "deliver", "name": {"en": "Finish the remaining work", "de": "Restliche Arbeiten abschließen"}, "duration": 12, "fields": {"side": "us", "effort": 10}},
+    {"ref": "test", "parent": "deliver", "name": {"en": "Test it ourselves", "de": "Selbst testen"}, "duration": 5, "fields": {"side": "us", "effort": 4}},
+    {"ref": "handover", "name": {"en": "Sign-off and handover", "de": "Abnahme und Übergabe"}},
+    {"ref": "client_test", "parent": "handover", "name": {"en": "Client tests", "de": "Kunde testet"}, "duration": 7, "fields": {"side": "client"}},
+    {"ref": "fix", "parent": "handover", "name": {"en": "Fix what was found", "de": "Gefundene Fehler beheben"}, "duration": 5, "fields": {"side": "us", "effort": 4}},
+    {"ref": "manual", "parent": "handover", "name": {"en": "Write the documentation", "de": "Dokumentation schreiben"}, "duration": 5, "fields": {"side": "us", "effort": 4}},
+    {"ref": "training", "parent": "handover", "name": {"en": "Train the users", "de": "Nutzer schulen"}, "duration": 2, "fields": {"side": "both"}},
+    {"ref": "accepted", "parent": "handover", "name": {"en": "Signed off", "de": "Abnahme erteilt"}, "milestone": true, "fields": {"side": "client"}},
+    {"ref": "invoice", "parent": "handover", "name": {"en": "Send the final invoice", "de": "Schlussrechnung stellen"}, "duration": 1, "fields": {"side": "us"}},
+    {"ref": "review", "parent": "handover", "name": {"en": "Look back at the project together", "de": "Gemeinsam auf das Projekt zurückblicken"}, "duration": 1, "fields": {"side": "both"}}
+  ],
+  "links": [
+    {"source": "goals", "target": "plan"},
+    {"source": "goals", "target": "contacts"},
+    {"source": "plan", "target": "kickoff"},
+    {"source": "contacts", "target": "kickoff"},
+    {"source": "kickoff", "target": "interviews"},
+    {"source": "kickoff", "target": "existing"},
+    {"source": "interviews", "target": "requirements", "lag": -2},
+    {"source": "existing", "target": "requirements"},
+    {"source": "requirements", "target": "requirements_check"},
+    {"source": "requirements_check", "target": "requirements_ok"},
+    {"source": "requirements_ok", "target": "solution"},
+    {"source": "solution", "target": "draft", "type": "ss", "lag": 4},
+    {"source": "solution", "target": "present"},
+    {"source": "draft", "target": "present"},
+    {"source": "present", "target": "comments"},
+    {"source": "comments", "target": "concept_ok"},
+    {"source": "concept_ok", "target": "build"},
+    {"source": "concept_ok", "target": "content"},
+    {"source": "build", "target": "fill", "type": "ss", "lag": 12},
+    {"source": "content", "target": "fill"},
+    {"source": "build", "target": "interim"},
+    {"source": "interim", "target": "finish"},
+    {"source": "finish", "target": "test"},
+    {"source": "fill", "target": "test"},
+    {"source": "test", "target": "client_test"},
+    {"source": "client_test", "target": "fix"},
+    {"source": "finish", "target": "manual"},
+    {"source": "manual", "target": "training"},
+    {"source": "fix", "target": "accepted"},
+    {"source": "training", "target": "accepted"},
+    {"source": "accepted", "target": "invoice"},
+    {"source": "accepted", "target": "review", "lag": 6}
+  ]
+}

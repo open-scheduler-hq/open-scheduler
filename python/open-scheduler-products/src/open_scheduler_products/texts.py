@@ -323,10 +323,13 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "everyone here or only to the people you choose."
         ),
         "products.gantt.q.first_plan": "First plan",
-        "products.gantt.q.first_plan.help": "Optional: its name. It counts in days and starts today.",
+        "products.gantt.q.first_plan.help": "Optional: its name. It starts today.",
+        "products.gantt.q.template": "Template for the first plan",
+        "products.gantt.q.template.help": "What the plan starts with. You can change all of it later.",
         "products.gantt.role.member": "Member",
         "products.gantt.role.planner": "Planner",
         "products.gantt.page.home": "Plans",
+        "products.gantt.page.templates": "Templates",
         "products.permission.gantt_plan_make": "Make Gantt plans",
         "products.permission.gantt_plan_make.hint": (
             "Makes new plans, and manages those. Other people’s plans: only where one of their managers adds them."
@@ -367,32 +370,46 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "The task to put this one after was moved or deleted in the meantime. Look at the plan again."
         ),
         "products.gantt_link_gone": "This link isn’t in the plan any more: someone deleted it.",
+        "products.gantt_period_gone": "This marked period isn’t in the plan any more: someone deleted it.",
         "products.gantt_ends_before_start": "The end has to be after the start.",
-        "products.gantt_of_its_tasks": "“{name}” is a group: this comes from the tasks in it. Change those instead.",
-        "products.gantt_group_without_dates": (
-            "None of the tasks in “{name}” has dates yet, so the group can’t be moved."
-        ),
+        "products.gantt_of_its_tasks": "This comes from the tasks in “{name}”. Change those instead.",
+        "products.gantt_group_without_dates": "None of the tasks in “{name}” has dates yet, so it can’t be moved.",
         "products.gantt_move_into_itself": "“{name}” can’t be put into itself or into one of its own tasks.",
         "products.gantt_link_itself": "A task can’t be linked to itself.",
         "products.gantt_link_exists": "There’s a link from “{source}” to “{target}” already. Change that one instead.",
         "products.gantt_link_ancestor": "“{source}” and “{target}” can’t be linked: one of them is in the other.",
         "products.gantt_link_group_type": (
-            "The link from “{source}” to “{target}” doesn’t work with a group: a link can only leave a group at its "
-            "end and reach it at its start."
+            "The link from “{source}” to “{target}” can’t be of this kind, since there are tasks inside one of them: "
+            "a link can only leave such a one at its end and reach it at its start."
         ),
         "products.gantt_link_circle": (
             "These tasks would wait for each other: {names}. Remove one of the links between them."
         ),
-        "products.gantt_milestone_length": "A milestone is a single moment, so it has no length.",
-        "products.gantt_milestone_progress": "A milestone is either reached (100%) or not (0%).",
+        "products.gantt_milestone_length": "“{name}” is a single moment, so it has no length.",
+        "products.gantt_milestone_progress": "“{name}” is either reached (100%) or not (0%).",
         "products.gantt_status_progress": (
             "Only a finished task is at 100%, and a finished one always is. Change the status or the progress."
         ),
         "products.gantt_status_unknown": "This plan doesn’t have this status any more. Choose another one.",
+        "products.gantt_status_used": (
+            "{count, plural, one {# task has the status “{name}”. Choose the status it gets instead.} other {# tasks "
+            "have the status “{name}”. Choose the status they get instead.}}"
+        ),
+        "products.gantt_status_needed": (
+            "{category, select, todo {A plan needs a status for tasks that haven’t been started.} other {A plan needs "
+            "a status for finished tasks.}}"
+        ),
+        "products.gantt_settings_full": (
+            "The plan’s fields, statuses and words can have at most {max, number} characters together. Leave out some "
+            "options, or shorten them."
+        ),
         "products.gantt_plan_full": "A plan can have at most {max, number} tasks. Put the others into a second plan.",
+        "products.gantt_copy_first": "Copy before you make the other changes: they may move what you copy.",
         "products.gantt_too_many_links": "A plan can have at most {max, number} links.",
+        "products.gantt_too_many_periods": "A plan can have at most {max, number} marked periods.",
         "products.gantt_notes_full": (
-            "The notes of a plan can have at most {max, number} characters together. Shorten some of them."
+            "The notes and the other texts of a plan can have at most {max, number} characters together. Shorten some "
+            "of them."
         ),
         "products.gantt_out_of_range": (
             "“{name}” would be before 1970 or after 2199. A plan’s dates have to be between them."
@@ -421,11 +438,43 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "user has changed the plan’s start, end or direction since} other {The plan’s start, end or direction has "
             "been changed since}}. So that this isn’t lost, everything stays as it is."
         ),
+        "products.gantt_undo_settings_changed": (
+            "{who, select, person {{person} has changed the plan’s fields, statuses or words since} former {A former "
+            "user has changed the plan’s fields, statuses or words since} other {The plan’s fields, statuses or words "
+            "have been changed since}}. So that this isn’t lost, everything stays as it is."
+        ),
         "products.gantt_undo_parent_gone": (
-            "“{name}” can’t go back to where it was: {who, select, person {{person} has deleted the group} former {a "
-            "former user has deleted the group} other {the group isn’t there any more}}."
+            "“{name}” can’t go back to where it was: {who, select, person {{person} has deleted what it was in} "
+            "former {a former user has deleted what it was in} other {what it was in isn’t there any more}}."
         ),
         "products.gantt_changes_gone": "This plan has changed a lot in the meantime. Please load it again.",
+        # Saved views (M12 spec §5.1)
+        "products.not_a_gantt_view": "This view isn’t there any more, or it isn’t yours.",
+        "products.gantt_view_name_taken": "There’s a view named “{name}” already. Choose another name.",
+        "products.gantt_view_stays_shared": (
+            "Others may use this view by now, so it stays shared. Save your own view under another name instead."
+        ),
+        "products.gantt_too_many_views": (
+            "There can be at most {max, number} shared views in a plan, and as many of your own. Delete one first."
+        ),
+        # Plan templates (M12 spec §4.5)
+        "products.gantt.template.blank": "Empty plan",
+        "products.gantt.template.client_project": "Client project",
+        "products.gantt.template.construction": "Construction",
+        "products.gantt.template.event": "Event",
+        "products.gantt.template.product_launch": "Product launch",
+        "products.not_a_gantt_template": "This template isn’t there any more. Choose another one.",
+        "products.gantt_template_broken": (
+            "This template can’t be used: {reason, select, format {it was made by a newer version} twice {“{where}” is "
+            "there twice} unknown {“{where}” isn’t there} other {“{where}” isn’t as it has to be}}. Save it again from "
+            "its plan, or choose another one."
+        ),
+        "products.gantt_template_unit": (
+            "{unit, select, time {This template counts in times, and the plan in days.} other {This template counts in "
+            "days, and the plan in times.}} Choose the same for both."
+        ),
+        "products.gantt_template_name_taken": "There’s a template named “{name}” already. Choose another name.",
+        "products.gantt_too_many_templates": "There can be at most {max, number} templates. Delete one first.",
     },
     "de": {
         "products.plugin.name": "Produkte",
@@ -769,10 +818,13 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "Plan ist für alle hier offen oder nur für die Personen, die Sie auswählen."
         ),
         "products.gantt.q.first_plan": "Erster Plan",
-        "products.gantt.q.first_plan.help": "Optional: sein Name. Er rechnet in Tagen und beginnt heute.",
+        "products.gantt.q.first_plan.help": "Optional: sein Name. Er beginnt heute.",
+        "products.gantt.q.template": "Vorlage für den ersten Plan",
+        "products.gantt.q.template.help": "Womit der Plan beginnt. Sie können später alles daran ändern.",
         "products.gantt.role.member": "Mitglied",
         "products.gantt.role.planner": "Planer",
         "products.gantt.page.home": "Pläne",
+        "products.gantt.page.templates": "Vorlagen",
         "products.permission.gantt_plan_make": "Gantt-Pläne anlegen",
         "products.permission.gantt_plan_make.hint": (
             "Legt neue Pläne an und verwaltet diese. Pläne anderer: nur, wenn deren Verwalter sie hinzufügen."
@@ -828,12 +880,11 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "Plan noch einmal an."
         ),
         "products.gantt_link_gone": "Diese Verknüpfung ist nicht mehr im Plan: Sie wurde gelöscht.",
-        "products.gantt_ends_before_start": "Das Ende muss nach dem Beginn liegen.",
-        "products.gantt_of_its_tasks": (
-            "„{name}“ ist eine Gruppe: Das ergibt sich aus ihren Aufgaben. Ändern Sie stattdessen diese."
-        ),
+        "products.gantt_period_gone": "Dieser markierte Zeitraum ist nicht mehr im Plan: Er wurde gelöscht.",
+        "products.gantt_ends_before_start": "Das Ende muss nach dem Start liegen.",
+        "products.gantt_of_its_tasks": "Das ergibt sich aus den Aufgaben in „{name}“. Ändern Sie stattdessen diese.",
         "products.gantt_group_without_dates": (
-            "Noch keine Aufgabe in „{name}“ hat Termine, deshalb lässt sich die Gruppe nicht verschieben."
+            "Noch keine Aufgabe in „{name}“ hat Termine, deshalb lässt sich „{name}“ nicht verschieben."
         ),
         "products.gantt_move_into_itself": (
             "„{name}“ kann nicht in sich selbst oder in eine der eigenen Aufgaben verschoben werden."
@@ -846,25 +897,43 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "„{source}“ und „{target}“ können nicht verknüpft werden: Eine gehört zur anderen."
         ),
         "products.gantt_link_group_type": (
-            "Die Verknüpfung von „{source}“ zu „{target}“ passt nicht zu einer Gruppe: Eine Verknüpfung kann nur vom "
-            "Ende einer Gruppe ausgehen und nur zu ihrem Beginn führen."
+            "Die Verknüpfung von „{source}“ zu „{target}“ kann nicht von dieser Art sein, weil eine von beiden weitere "
+            "Aufgaben enthält: Von ihr kann eine Verknüpfung nur am Ende ausgehen, und zu ihr nur zum Start führen."
         ),
         "products.gantt_link_circle": (
             "Diese Aufgaben würden aufeinander warten: {names}. Entfernen Sie eine der Verknüpfungen zwischen ihnen."
         ),
-        "products.gantt_milestone_length": "Ein Meilenstein ist ein einzelner Zeitpunkt und hat deshalb keine Dauer.",
-        "products.gantt_milestone_progress": "Ein Meilenstein ist entweder erreicht (100 %) oder nicht (0 %).",
+        "products.gantt_milestone_length": "„{name}“ ist ein einzelner Zeitpunkt und hat deshalb keine Dauer.",
+        "products.gantt_milestone_progress": "„{name}“ ist entweder erreicht (100 %) oder nicht (0 %).",
         "products.gantt_status_progress": (
             "Nur eine erledigte Aufgabe steht auf 100 %, und eine erledigte immer. Ändern Sie den Status oder den "
             "Fortschritt."
         ),
         "products.gantt_status_unknown": "Diesen Status gibt es in diesem Plan nicht mehr. Wählen Sie einen anderen.",
+        "products.gantt_status_used": (
+            "{count, plural, one {# Aufgabe hat den Status „{name}“. Wählen Sie den Status, den sie stattdessen "
+            "bekommt.} other {# Aufgaben haben den Status „{name}“. Wählen Sie den Status, den sie stattdessen "
+            "bekommen.}}"
+        ),
+        "products.gantt_status_needed": (
+            "{category, select, todo {Ein Plan braucht einen Status für Aufgaben, die noch offen sind.} other {Ein "
+            "Plan braucht einen Status für erledigte Aufgaben.}}"
+        ),
+        "products.gantt_settings_full": (
+            "Die Felder, Status und Bezeichnungen des Plans können zusammen höchstens {max, number} Zeichen haben. "
+            "Lassen Sie einige Auswahlmöglichkeiten weg, oder kürzen Sie sie."
+        ),
+        "products.gantt_copy_first": (
+            "Kopieren Sie, bevor Sie anderes ändern: Das kann verschieben, was Sie kopieren."
+        ),
         "products.gantt_plan_full": (
             "Ein Plan kann höchstens {max, number} Aufgaben haben. Legen Sie für die übrigen einen zweiten Plan an."
         ),
         "products.gantt_too_many_links": "Ein Plan kann höchstens {max, number} Verknüpfungen haben.",
+        "products.gantt_too_many_periods": "Ein Plan kann höchstens {max, number} markierte Zeiträume haben.",
         "products.gantt_notes_full": (
-            "Die Notizen eines Plans können zusammen höchstens {max, number} Zeichen haben. Kürzen Sie einige davon."
+            "Die Notizen und die anderen Texte eines Plans können zusammen höchstens {max, number} Zeichen haben. "
+            "Kürzen Sie einige davon."
         ),
         "products.gantt_out_of_range": (
             "„{name}“ läge vor 1970 oder nach 2199. Die Termine eines Plans müssen dazwischen liegen."
@@ -874,7 +943,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "Verknüpfung es erlaubt."
         ),
         "products.gantt_held_by_plan": (
-            "„{name}“ kann dort nicht stehen, weil das vor dem Beginn oder nach dem Ende des Plans liegt, und steht "
+            "„{name}“ kann dort nicht stehen, weil das vor dem Start oder nach dem Ende des Plans liegt, und steht "
             "jetzt so nah daran, wie der Plan es erlaubt."
         ),
         "products.gantt_group_stayed": (
@@ -893,15 +962,53 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "gelöscht}}. Damit das nicht verloren geht, bleibt alles, wie es ist."
         ),
         "products.gantt_undo_plan_changed": (
-            "{who, select, person {{person} hat Beginn, Ende oder Richtung des Plans inzwischen geändert} former {Ein "
-            "ehemaliger Benutzer hat Beginn, Ende oder Richtung des Plans inzwischen geändert} other {Beginn, Ende "
+            "{who, select, person {{person} hat Start, Ende oder Richtung des Plans inzwischen geändert} former {Ein "
+            "ehemaliger Benutzer hat Start, Ende oder Richtung des Plans inzwischen geändert} other {Start, Ende "
             "oder Richtung des Plans wurden inzwischen geändert}}. Damit das nicht verloren geht, bleibt alles, wie es "
             "ist."
         ),
+        "products.gantt_undo_settings_changed": (
+            "{who, select, person {{person} hat Felder, Status oder Bezeichnungen des Plans inzwischen geändert} "
+            "former {Ein ehemaliger Benutzer hat Felder, Status oder Bezeichnungen des Plans inzwischen geändert} "
+            "other {Felder, Status oder Bezeichnungen des Plans wurden inzwischen geändert}}. Damit das nicht "
+            "verloren geht, bleibt alles, wie es ist."
+        ),
         "products.gantt_undo_parent_gone": (
-            "„{name}“ kann nicht an den alten Platz zurück: {who, select, person {{person} hat die Gruppe gelöscht} "
-            "former {Ein ehemaliger Benutzer hat die Gruppe gelöscht} other {Die Gruppe gibt es nicht mehr}}."
+            "„{name}“ kann nicht an den alten Platz zurück: {who, select, person {{person} hat den übergeordneten "
+            "Eintrag gelöscht} former {Ein ehemaliger Benutzer hat den übergeordneten Eintrag gelöscht} other {Den "
+            "übergeordneten Eintrag gibt es nicht mehr}}."
         ),
         "products.gantt_changes_gone": "Dieser Plan wurde inzwischen stark geändert. Bitte laden Sie ihn neu.",
+        # Saved views (M12 spec §5.1)
+        "products.not_a_gantt_view": "Diese Ansicht gibt es nicht mehr, oder sie gehört Ihnen nicht.",
+        "products.gantt_view_name_taken": "Es gibt schon eine Ansicht namens „{name}“. Wählen Sie einen anderen Namen.",
+        "products.gantt_view_stays_shared": (
+            "Andere verwenden diese Ansicht vielleicht schon, deshalb bleibt sie eine gemeinsame. Speichern Sie "
+            "stattdessen eine eigene unter einem anderen Namen."
+        ),
+        "products.gantt_too_many_views": (
+            "In einem Plan kann es höchstens {max, number} gemeinsame Ansichten geben und ebenso viele eigene. Löschen "
+            "Sie erst eine."
+        ),
+        # Plan templates (M12 spec §4.5)
+        "products.gantt.template.blank": "Leerer Plan",
+        "products.gantt.template.client_project": "Kundenprojekt",
+        "products.gantt.template.construction": "Bauprojekt",
+        "products.gantt.template.event": "Veranstaltung",
+        "products.gantt.template.product_launch": "Produkteinführung",
+        "products.not_a_gantt_template": "Diese Vorlage gibt es nicht mehr. Wählen Sie eine andere.",
+        "products.gantt_template_broken": (
+            "Diese Vorlage kann nicht verwendet werden: {reason, select, format {sie stammt aus einer neueren Version} "
+            "twice {„{where}“ kommt zweimal vor} unknown {„{where}“ gibt es nicht} other {„{where}“ ist nicht so, wie "
+            "es sein muss}}. Speichern Sie sie noch einmal aus ihrem Plan, oder wählen Sie eine andere."
+        ),
+        "products.gantt_template_unit": (
+            "{unit, select, time {Diese Vorlage rechnet mit Uhrzeiten, der Plan mit Tagen.} other {Diese Vorlage "
+            "rechnet mit Tagen, der Plan mit Uhrzeiten.}} Wählen Sie für beide dasselbe."
+        ),
+        "products.gantt_template_name_taken": (
+            "Es gibt schon eine Vorlage namens „{name}“. Wählen Sie einen anderen Namen."
+        ),
+        "products.gantt_too_many_templates": "Es kann höchstens {max, number} Vorlagen geben. Löschen Sie erst eine.",
     },
 }

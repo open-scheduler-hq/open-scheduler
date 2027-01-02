@@ -13,9 +13,10 @@ from open_scheduler.plugins import Session
 
 from ..planning.access import week_start
 from .access import gantt_context, may_make
-from .changes import ChangeOut, change_tasks
+from .changes import ChangeOut, change_settings, change_tasks
 from .entries import MAX_ENTRIES, GanttHistoryPage, list_history
 from .history import Revision, TakeBackIn, TakenBackOut, changes_since, undo
+from .inputs import storable
 from .members import (
     PlanCandidatesOut,
     PlanMemberChangeOut,
@@ -29,15 +30,38 @@ from .members import (
 from .ops import ChangeIn
 from .plans import (
     MAX_PAGE,
+    PlanCopyIn,
     PlanIn,
     PlanOut,
     PlanPage,
     PlanPatch,
     add_plan,
     change_plan,
+    copy_plan,
     delete_plan,
     list_plans,
-    storable,
+)
+from .settings import SettingsLossOut, SettingsPatch
+from .template_rows import (
+    Language,
+    PlanTemplateIn,
+    PlanTemplateOut,
+    PlanTemplatePatch,
+    PlanTemplatesOut,
+    change_template,
+    delete_template,
+    list_templates,
+    save_template,
+)
+from .views import (
+    PlanViewIn,
+    PlanViewOut,
+    PlanViewPatch,
+    PlanViewsOut,
+    add_view,
+    change_view,
+    delete_view,
+    list_views,
 )
 from .whole import PlanDetailOut, get_plan
 
@@ -98,16 +122,16 @@ def gantt_routes(found: APIRouter) -> None:
 
     @found.post("/gantt/plans", status_code=201)
     def post_gantt_plan(session: Session, body: PlanIn, response: Response) -> PlanOut:
-        """Make a plan, without tasks; for the product's planners and admins (403 otherwise). The caller becomes its
-        owner and its manager."""
+        """Make a plan, empty or from a `template`; for the product's planners and admins (403 otherwise). The caller
+        becomes its owner and its manager."""
         made = add_plan(session, body)
         set_etag(response, made.version)
         return made
 
     @found.get("/gantt/plans/{plan_id}")
     def get_gantt_plan(session: Session, plan_id: uuid.UUID, response: Response) -> PlanDetailOut:
-        """One plan with all its tasks and links. 404 `products.not_a_gantt_plan` for one that isn't there, and the
-        same for one the caller may not see."""
+        """One plan with all its tasks, links and marked periods. 404 `products.not_a_gantt_plan` for one that isn't
+        there, and the same for one the caller may not see."""
         plan = get_plan(session, plan_id)
         set_etag(response, plan.version)
         return plan
@@ -129,13 +153,36 @@ def gantt_routes(found: APIRouter) -> None:
         delete_plan(session, plan_id)
         return Response(status_code=204)
 
+    @found.patch("/gantt/plans/{plan_id}/settings")
+    def patch_gantt_settings(
+        session: Session,
+        plan_id: uuid.UUID,
+        body: SettingsPatch,
+        dry_run: Annotated[bool, Query(description="Save nothing; answer what would be lost.")] = False,
+    ) -> ChangeOut | SettingsLossOut:
+        """Change a plan's own fields, their totals, its statuses and its wording, as one of its managers (403
+        `products.gantt_not_allowed` for its editors and viewers; M12 spec §3.7). It's a change as any other: with one
+        revision, one entry in the history and one undo. Nothing different is no change. Its answer always has the
+        `settings`.
+
+        A field that goes takes its values and its total along, and one with another type or other options the values
+        that don't fit it any more. A status that goes needs another in `replace_statuses` while tasks have it: 409
+        `products.gantt_status_used` (`params`: `key`, `name`, `count`). `dry_run=true` saves nothing and answers how
+        many tasks it is about, so that a page can ask first.
+
+        With `revision`, 412 `products.gantt_plan_stale` when somebody changed the settings since; changes of the tasks
+        don't count. 409 `products.gantt_archived`; 422 names what can't be, `products.gantt_status_needed` for
+        statuses without one of the category `todo` or `done`, and `products.gantt_settings_full` (`params`: `max`)
+        for settings of more than 100,000 characters in all, as the JSON they are kept as."""
+        return change_settings(session, plan_id, body, dry_run=dry_run)
+
     @found.post("/gantt/plans/{plan_id}/changes")
     def post_gantt_change(session: Session, plan_id: uuid.UUID, body: ChangeIn) -> ChangeOut:
-        """Change a plan's tasks, links and dates, as one of its editors or managers: every operation or none, then
-        every date anew (M12 spec §4.3). 409 `products.gantt_task_changed` when somebody changed one of the tasks since
-        (`params.tasks`: as they are now). Send the plan's `revision` as you saw it, and deleting a group is refused the
-        same way when somebody else added, changed or put a task into it since, or when the history doesn't reach back
-        that far; your own changes never stand in the way. Further 409: `products.gantt_id_taken`,
+        """Change a plan's tasks, links, marked periods and dates, as one of its editors or managers: every operation or
+        none, then every date anew (M12 spec §4.3). 409 `products.gantt_task_changed` when somebody changed one of the
+        tasks since (`params.tasks`: as they are now). Send the plan's `revision` as you saw it, and deleting a group is
+        refused the same way when somebody else added, changed or put a task into it since, or when the history doesn't
+        reach back that far; your own changes never stand in the way. Further 409: `products.gantt_id_taken`,
         `products.gantt_change_reused`, `products.gantt_archived`; 422 names each operation at fault at
         `operations.<n>.<field>`."""
         return change_tasks(session, plan_id, body)
@@ -144,10 +191,11 @@ def gantt_routes(found: APIRouter) -> None:
     def get_gantt_changes(
         session: Session, plan_id: uuid.UUID, since: Annotated[Revision, Query(description="The client's revision.")]
     ) -> ChangeOut:
-        """What changed after the revision `since`, for anyone who sees the plan: every task and link that is different,
-        as it is now, and the ids of those that are gone; nothing for the plan's present revision. Put it in as a
-        change's answer, whatever lies between. 410 `products.gantt_changes_gone` when the history doesn't reach back
-        so far, or too much changed: load the plan anew. 422 for a revision the plan doesn't have yet."""
+        """What changed after the revision `since`, for anyone who sees the plan: every task, link and marked period
+        that is different, as it is now, and the ids of those that are gone; nothing for the plan's present revision.
+        Put it in as a change's answer, whatever lies between. 410 `products.gantt_changes_gone` when the history
+        doesn't reach back so far, or too much changed: load the plan anew. 422 for a revision the plan doesn't have
+        yet."""
         return changes_since(session, plan_id, since)
 
     @found.get("/gantt/plans/{plan_id}/history")
@@ -167,8 +215,10 @@ def gantt_routes(found: APIRouter) -> None:
         """Take back the caller's own last change that isn't undone, as one of the plan's editors or managers; others'
         changes after it stay. 409 `products.gantt_nothing_to_undo`; `products.gantt_undo_changed` when somebody else
         changed one of the same values since, `products.gantt_undo_plan_changed` for the plan's dates,
-        `products.gantt_undo_parent_gone` when a task's group is gone (`params`: `name`, `person`, `who`); 422 with an
-        empty `path` when the plan can't be so any more, such as for a circle of links.
+        `products.gantt_undo_settings_changed` for its settings, `products.gantt_undo_parent_gone` when a task's group
+        is gone (`params`: `name`, `person`, `who`); 422 with an empty `path` when the plan can't be so any more, such
+        as for a circle of links. A change of the settings is for the plan's managers to take back: for somebody who
+        isn't one any more the one before it comes next.
 
         The 409 (`params.change`) and the 422 (each error's `params.change`) name the change that can't be taken back:
         send it as `skip` to leave it out from now on and take the one before. `skip` of a change that isn't the next
@@ -208,3 +258,71 @@ def gantt_routes(found: APIRouter) -> None:
         """Whom a plan's managers may add: the people in People who have an account, can open Gantt plans and aren't
         listed yet; `q` searches their names."""
         return candidates(session, plan_id, q=q, limit=limit)
+
+    @found.get("/gantt/plans/{plan_id}/views")
+    def get_gantt_views(session: Session, plan_id: uuid.UUID) -> PlanViewsOut:
+        """A plan's saved views that the caller may use: the shared ones, for anyone who sees the plan, and their own.
+        Somebody else's personal views aren't among them, not for the plan's managers either. What a view says of a
+        field that the plan doesn't have any more is left out."""
+        return list_views(session, plan_id)
+
+    @found.post("/gantt/plans/{plan_id}/views", status_code=201)
+    def post_gantt_view(session: Session, plan_id: uuid.UUID, body: PlanViewIn) -> PlanViewOut:
+        """Save a view: a personal one as anyone who sees the plan, a shared one as one of its editors or managers (403
+        `products.gantt_not_allowed`). It's no change of the plan: there's nothing to undo, and its `revision` stays.
+        409 `products.gantt_view_name_taken` (`params.name`), `products.gantt_too_many_views` (`params.max`) and, for a
+        shared one, `products.gantt_archived`."""
+        return add_view(session, plan_id, body)
+
+    @found.patch("/gantt/views/{view_id}")
+    def patch_gantt_view(session: Session, view_id: uuid.UUID, body: PlanViewPatch) -> PlanViewOut:
+        """Change the caller's own view, also in an archived plan, or a shared one as one of the plan's editors or
+        managers. They can share their own, but not take a shared one back: 409 `products.gantt_view_stays_shared`.
+        404 `products.not_a_gantt_view` for a view that isn't there, for somebody else's personal one and for one of a
+        plan that the caller can't see. Else as for a new one."""
+        return change_view(session, view_id, body)
+
+    @found.delete("/gantt/views/{view_id}", status_code=204)
+    def delete_gantt_view(session: Session, view_id: uuid.UUID) -> Response:
+        """Delete a view, as whoever may change it. It can't be taken back."""
+        delete_view(session, view_id)
+        return Response(status_code=204)
+
+    @found.get("/gantt/plan-templates")
+    def get_gantt_templates(
+        session: Session,
+        workspace_id: Annotated[uuid.UUID, Query(description="Whose templates: `workspace_id` of `GET /gantt`.")],
+        language: Annotated[
+            Language | None, Query(description="Of the product's own; the organization's unless given.")
+        ] = None,
+    ) -> PlanTemplatesOut:
+        """What a new plan can start from (M12 spec §4.5): the product's own templates, then the organization's. For
+        the product's planners and admins (403 otherwise)."""
+        return list_templates(session, workspace_id, language)
+
+    @found.post("/gantt/plans/{plan_id}/template", status_code=201)
+    def post_gantt_template(session: Session, plan_id: uuid.UUID, body: PlanTemplateIn) -> PlanTemplateOut:
+        """Save a plan as a template, as one of its managers who may make plans: its tasks, links, periods, settings and
+        shared views, with every date as the distance from the plan's start. What was done isn't in it, nor who was in
+        the plan. 409 `products.gantt_template_name_taken`, `products.gantt_too_many_templates`."""
+        return save_template(session, plan_id, body)
+
+    @found.patch("/gantt/plan-templates/{template_id}")
+    def patch_gantt_template(session: Session, template_id: uuid.UUID, body: PlanTemplatePatch) -> PlanTemplateOut:
+        """Rename one of the organization's templates, or describe it anew; for the product's planners and admins. 404
+        `products.not_a_gantt_template`."""
+        return change_template(session, template_id, body)
+
+    @found.delete("/gantt/plan-templates/{template_id}", status_code=204)
+    def delete_gantt_template(session: Session, template_id: uuid.UUID) -> None:
+        """Delete one of the organization's templates; the plans made from it stay."""
+        delete_template(session, template_id)
+
+    @found.post("/gantt/plans/{plan_id}/copy", status_code=201)
+    def post_gantt_copy(session: Session, plan_id: uuid.UUID, body: PlanCopyIn, response: Response) -> PlanOut:
+        """Copy a plan that the caller sees, with its notes and its shared views; for the product's planners and
+        admins. In the copy nothing is done yet, and only the caller is in it. It is as open or restricted as the
+        plan."""
+        made = copy_plan(session, plan_id, body)
+        set_etag(response, made.version)
+        return made

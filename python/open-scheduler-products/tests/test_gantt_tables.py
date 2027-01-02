@@ -3,11 +3,12 @@ organization or account (§9)."""
 
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import create_engine, insert, inspect, select, text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import IntegrityError
 
@@ -83,6 +84,30 @@ def test_the_migration_agrees_with_the_models_up_and_down(empty_engine: Engine) 
     assert _names(empty_engine) == before
     _up(empty_engine)
     assert schema_diff(empty_engine, plugin="products") == []
+
+
+def test_a_period_may_have_no_color_from_0008_on(empty_engine: Engine) -> None:
+    """Up, each keeps its own; down, where there is none the chart's own on a light page is written."""
+    plugins, table = Plugins([plugin], load_entry_points=False), "osp_products_gantt_period"
+    _up(empty_engine)
+    downgrade_plugin(empty_engine, plugins, "products", "0007")
+    now = datetime(2027, 1, 2, tzinfo=UTC)
+    row = {"tenant_id": "t", "created_at": now, "updated_at": now, "plan_id": uuid.uuid4(), "start": 1, "finish": 2}
+    add = insert(GanttPeriodRow)
+    with empty_engine.begin() as connection:
+        connection.execute(add, {**row, "id": uuid.uuid4(), "name": "Red", "color": "#aa0000"})
+    with pytest.raises(IntegrityError), empty_engine.begin() as connection:
+        connection.execute(add, {**row, "id": uuid.uuid4(), "name": "Bare", "color": None})
+    _up(empty_engine)
+    with empty_engine.begin() as connection:
+        connection.execute(add, {**row, "id": uuid.uuid4(), "name": "Bare", "color": None})
+    colors = text(f"SELECT name, color FROM {table} ORDER BY name")
+    with empty_engine.connect() as connection:
+        assert [tuple(each) for each in connection.execute(colors)] == [("Bare", None), ("Red", "#aa0000")]
+    downgrade_plugin(empty_engine, plugins, "products", "0007")
+    with empty_engine.connect() as connection:
+        assert [tuple(each) for each in connection.execute(colors)] == [("Bare", "#546e7a"), ("Red", "#aa0000")]
+    assert {each["name"] for each in inspect(empty_engine).get_indexes(table)} == {"ix_osp_products_gantt_period_plan"}
 
 
 @pytest.fixture

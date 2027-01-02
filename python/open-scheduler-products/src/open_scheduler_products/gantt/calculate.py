@@ -7,14 +7,15 @@ from collections.abc import Collection
 from open_scheduler.engine.network import NetLink, NetTask, Pin, Schedule, solve
 
 from .state import PlanState, Task
+from .totals import add_up
 from .units import edges
 
 __all__ = ["beyond", "calculate"]
 
 
 def calculate(state: PlanState) -> None:
-    """Every calculated value of `state`. A task that was fixed or started without having stood anywhere, a new one say,
-    stays where its links put it. Raises the engine's `Circle`."""
+    """Every calculated value of `state`, its totals too. A task that was fixed or started without having stood
+    anywhere, a new one say, stays where its links put it. Raises the engine's `Circle`."""
     nowhere = {task.id for task in state.tasks.values() if task.pinned and task.start is None and not task.unscheduled}
     if nowhere:
         for id, placed in _solve(state, loose=nowhere).tasks.items():
@@ -22,6 +23,7 @@ def calculate(state: PlanState) -> None:
                 task = state.tasks[id]
                 task.start = placed.start - state.lead(task)
     _write(state, _solve(state))
+    add_up(state)
 
 
 def beyond(state: PlanState) -> Task | None:

@@ -1,15 +1,15 @@
-"""A Gantt plan's tasks and links as the API answers them (M12 spec §4.3)."""
+"""A Gantt plan's tasks, links and periods as the API answers them (M12 spec §4.3)."""
 
 import uuid
 from collections.abc import Iterable
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .state import Link, PlanState, Task
+from .state import Link, Period, PlanState, Task
 from .units import shown, shown_last_day
 
-__all__ = ["LinkOut", "TaskOut", "links_out", "task_out", "tasks_out"]
+__all__ = ["LinkOut", "PeriodOut", "TaskOut", "links_out", "periods_out", "task_out", "tasks_out"]
 
 Kind = Literal["fs", "ss", "ff", "sf"]
 
@@ -29,7 +29,11 @@ class TaskOut(BaseModel):
     `held_by`: what holds the task where it is: the `plan`'s start or end, its `own_date`, a `link` (`held_link_id`),
     or that it is `fixed`, `started` or `finished`; null without dates, and for a group. `slack`: how far it can slip,
     in days or minutes, before the plan's end moves; null for a finished task. `critical`: not at all. `version`: what
-    an operation on the task sends; it changes with what people change, not when its links move it."""
+    an operation on the task sends; it changes with what people change, not when its links move it.
+
+    `fields`: the values of the plan's own fields, by their keys; one without a value isn't there. `totals`: what a
+    group shows for its number fields, as the plan's settings say; a field of which no task in it has a value isn't
+    there, and a task has none."""
 
     id: uuid.UUID
     parent_id: uuid.UUID | None
@@ -56,6 +60,8 @@ class TaskOut(BaseModel):
     held_by: Literal["plan", "own_date", "link", "fixed", "started", "finished"] | None
     held_link_id: uuid.UUID | None
     version: int
+    fields: dict[str, Any]
+    totals: dict[str, int | float]
 
 
 class LinkOut(BaseModel):
@@ -67,6 +73,18 @@ class LinkOut(BaseModel):
     type: Kind
     lag: int
     broken: bool
+
+
+class PeriodOut(BaseModel):
+    """A marked period. `color`: null for the chart's own. `end` is exclusive, as everywhere; `last_day`: a day
+    plan's."""
+
+    id: uuid.UUID
+    name: str
+    color: str | None
+    start: str
+    end: str
+    last_day: str | None
 
 
 def task_out(state: PlanState, task: Task) -> TaskOut:
@@ -99,6 +117,8 @@ def task_out(state: PlanState, task: Task) -> TaskOut:
         held_by=task.held_by,
         held_link_id=task.held_link_id,
         version=task.version,
+        fields=task.fields,
+        totals=task.totals,
     )
 
 
@@ -117,4 +137,22 @@ def links_out(links: Iterable[Link]) -> list[LinkOut]:
             broken=link.broken,
         )
         for link in links
+    ]
+
+
+def periods_out(state: PlanState, periods: Iterable[Period]) -> list[PeriodOut]:
+    """In the order of their dates."""
+    unit = state.unit
+    return [
+        PeriodOut.model_validate(
+            {
+                "id": period.id,
+                "name": period.name,
+                "color": period.color,
+                "start": shown(unit, period.start),
+                "end": shown(unit, period.finish),
+                "last_day": shown_last_day(unit, period.finish),
+            }
+        )
+        for period in sorted(periods, key=lambda each: (each.start, each.finish, each.name, each.id))
     ]

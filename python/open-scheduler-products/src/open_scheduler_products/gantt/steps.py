@@ -4,7 +4,7 @@ says. Reads no change's values, so that every answer of a plan can say whether t
 from collections.abc import Iterator
 from typing import Final, TypedDict
 
-from sqlalchemy import Text, cast, select
+from sqlalchemy import Text, cast, false, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import ColumnElement
 
@@ -12,7 +12,7 @@ from ..models import GanttChangeRow, GanttPlanRow
 from .access import Role
 from .reverse import Kind, Step, latest
 
-__all__ = ["Takeable", "changed_something", "next_step", "takeable"]
+__all__ = ["Takeable", "changed_something", "next_step", "of_settings", "takeable"]
 
 _FIRST: Final = 4  # rows read at first: the one that is looked for is mostly among them
 _SOME: Final = 50
@@ -29,19 +29,25 @@ def changed_something() -> ColumnElement[bool]:
     return cast(GanttChangeRow.before, Text).not_in(nothing)
 
 
-def next_step(s: Session, plan: GanttPlanRow, user_id: str, kind: Kind) -> Step | None:
-    return latest(_steps(s, plan, user_id), kind)
+def of_settings() -> ColumnElement[bool]:
+    """Of a change's row: it changed the plan's settings. One from before there were any doesn't say."""
+    return func.coalesce(GanttChangeRow.summary["settings"].as_boolean(), false())
+
+
+def next_step(s: Session, plan: GanttPlanRow, user_id: str, role: Role, kind: Kind) -> Step | None:
+    return latest(_steps(s, plan, user_id, role), kind)
 
 
 def takeable(s: Session, plan: GanttPlanRow, user_id: str, role: Role) -> Takeable:
     """`can_undo` and `can_redo` as an answer says them: there is a change to take back, not that it will succeed."""
     may = role != "viewer" and not plan.archived
-    undo, redo = (may and next_step(s, plan, user_id, kind) is not None for kind in ("undo", "redo"))
+    undo, redo = (may and next_step(s, plan, user_id, role, kind) is not None for kind in ("undo", "redo"))
     return {"can_undo": undo, "can_redo": redo}
 
 
-def _steps(s: Session, plan: GanttPlanRow, user_id: str) -> Iterator[Step]:
-    """A person's changes of the plan, the newest first, read a few at a time."""
+def _steps(s: Session, plan: GanttPlanRow, user_id: str, role: Role) -> Iterator[Step]:
+    """A person's changes of the plan, the newest first, read a few at a time. Only a manager can take back a change of
+    the settings, so for one who isn't any more it counts as left out."""
     mine = (
         select(
             GanttChangeRow.revision,
@@ -49,7 +55,7 @@ def _steps(s: Session, plan: GanttPlanRow, user_id: str) -> Iterator[Step]:
             GanttChangeRow.kind,
             GanttChangeRow.undoes_id,
             changed_something(),
-            GanttChangeRow.skipped,
+            GanttChangeRow.skipped if role == "manager" else or_(GanttChangeRow.skipped, of_settings()),
         )
         .where(GanttChangeRow.plan_id == plan.id, GanttChangeRow.user_id == user_id)
         .order_by(GanttChangeRow.revision.desc())

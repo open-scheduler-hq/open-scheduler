@@ -3,13 +3,13 @@ plans; they are the plugin's rows, not bookings."""
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from pydantic import ValidationError
 from sqlalchemy import delete
 
 from open_scheduler.errors import ValidationFailed
-from open_scheduler.plugins import DefaultRoles, Product, ProductPage, ProductRole, WizardQuestion
+from open_scheduler.plugins import DefaultRoles, Product, ProductPage, ProductRole, WizardOption, WizardQuestion
 from open_scheduler.schemas import Principal, RoleAssignmentIn, WorkspaceOut
 from open_scheduler.service import SchedulerSession
 from open_scheduler.validation import pydantic_issue
@@ -22,6 +22,7 @@ from ..sync import sync_trees
 from .access import GANTT
 from .plans import OF_A_PLAN, PlanIn, hold_all, make_plan
 from .samples import GANTT_SAMPLES_TEMPLATE, make_sample_plans, wants_samples
+from .templates import BLANK, BUILT_IN, built_in
 
 __all__ = ["GANTT_PRODUCT_TEMPLATE", "NAME", "gantt_product", "product_template"]
 
@@ -77,6 +78,15 @@ def gantt_product() -> Product:
                 help="products.gantt.q.first_plan.help",
                 required=False,
             ),
+            WizardQuestion(
+                "template",
+                "choice",
+                "products.gantt.q.template",
+                help="products.gantt.q.template.help",
+                default=BLANK,
+                required=False,
+                options=tuple(WizardOption(id, f"products.gantt.template.{id}") for id in BUILT_IN),
+            ),
         ),
         roles=(
             ProductRole("member", "products.gantt.role.member", preset="viewer"),
@@ -86,31 +96,43 @@ def gantt_product() -> Product:
         uses_people=True,
         pages=(
             ProductPage("home", "products.gantt.page.home", "chart", {"kind": "builtin", "page": "gantt.home"}, ()),
+            ProductPage(
+                "templates",
+                "products.gantt.page.templates",
+                "grid",
+                {"kind": "builtin", "page": "gantt.templates"},
+                (GANTT_MAKE, "workspace.admin"),
+            ),
         ),
         home="home",
     )
 
 
-def _first_plan(name: str) -> PlanIn:
-    """The wizard's plan; 422 at its question for a name no plan can have."""
+def _first_plan(answers: Mapping[str, Any], language: Literal["en", "de"]) -> PlanIn | None:
+    """The wizard's plan: none without a name, unless a template was chosen, whose name it then gets. 422 at its
+    question for a name no plan can have."""
+    name, template = answers.get("first_plan"), answers.get("template") or BLANK
+    if not (isinstance(name, str) and name.strip()):
+        if template == BLANK:
+            return None
+        name = built_in(template, language).name
     try:
-        return PlanIn(name=name)
+        return PlanIn(name=name, template=template, language=language)
     except ValidationError as error:
         issues = [pydantic_issue(problem, ("answers", "first_plan")) for problem in error.errors()]
         raise ValidationFailed(issues) from error
 
 
 def setup(session: SchedulerSession, workspace: WorkspaceOut, answers: Mapping[str, Any]) -> None:
-    """People set up and placed on the product, the first plan when it was named (days, starting today, the activating
-    admin's), the sample plans in a sample organization, and everyone a member (M12 spec §5.2)."""
+    """People set up and placed on the product, the first plan when it was asked for (from its template, starting today,
+    the activating admin's), the sample plans in a sample organization, and everyone a member (M12 spec §5.2)."""
     language = "de" if workspace.name == NAME["de"] else "en"
     ensure_directory(session, replace(basics_of(session, workspace), language=language))
     with session.write() as s:
         lock_directory(s)
         sync_trees(session, None)
-        first = answers.get("first_plan")
-        if isinstance(first, str) and first.strip():
-            make_plan(session, _first_plan(first))
+        if (first := _first_plan(answers, language)) is not None:
+            make_plan(session, first)
         if wants_samples(workspace.metadata):
             make_sample_plans(session, language)
     (member,) = session.roles.list(external_id=f"product:{GANTT}:member", limit=1).items

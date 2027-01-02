@@ -4,11 +4,13 @@ dropped from it after half a year. `changes.keep` writes it; `entries.py` lists 
 Each person goes back through their own changes of a plan, one by one. An undo and a redo are changes themselves: they
 are saved, kept and told of like any other, and take back exactly what the change before them did (`reverse.py`)."""
 
+import logging
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
+from functools import partial
 from time import monotonic
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
@@ -21,15 +23,18 @@ from open_scheduler.plugins import JobKind, Running, Schedule
 from open_scheduler.service import SchedulerSession
 
 from ..models import GanttChangeRow, GanttPlanRow
-from .access import PlanAccess, plan_check
+from .access import PlanAccess, Role, plan_check
 from .apply import over_limits
 from .changes import ChangeOut, answer, as_now, keep, recalculate
 from .entries import one_by_one
 from .explain import Applied
 from .live import announce
 from .members import names_of
+from .missed import Missed, Unreadable, unpack
 from .ops import ChangeReused, PlanArchived
-from .reverse import Change, Kind, Later, Overtaken, cancelled, take_back
+from .reverse import Change, Kind, Later, Overtaken, take_back
+from .settings import FieldTypes
+from .state import PlanState
 from .steps import next_step, takeable
 from .store import compare, load, snapshot
 from .whole import one_moment
@@ -44,6 +49,7 @@ __all__ = [
     "TakenBackOut",
     "UndoChanged",
     "UndoPlanChanged",
+    "UndoSettingsChanged",
     "UndoneOut",
     "changes_since",
     "job_kinds",
@@ -51,6 +57,8 @@ __all__ = [
     "schedules",
     "undo",
 ]
+
+log = logging.getLogger(__name__)
 
 KEPT: Final = timedelta(days=180)
 KEPT_AT_LEAST: Final = 200
@@ -78,8 +86,9 @@ class NothingToRedo(SchedulerError):
 
 
 class UndoChanged(SchedulerError):
-    """Somebody else has changed since what would go back. `params`: the task's `name`, or `source → target` for a link;
-    `person`, and `who`: `person`, `former` for a former user or `unknown`, both without a `person`."""
+    """Somebody else has changed since what would go back. `params`: the task's or the period's `name`, or `source →
+    target` for a link; `person`, and `who`: `person`, `former` for a former user or `unknown`, both without a
+    `person`."""
 
     status = 409
     default_code = "products.gantt_undo_changed"
@@ -90,6 +99,14 @@ class UndoPlanChanged(SchedulerError):
 
     status = 409
     default_code = "products.gantt_undo_plan_changed"
+
+
+class UndoSettingsChanged(SchedulerError):
+    """The same for the plan's settings; no `name`. Also where what would go back needs a field or a status that
+    somebody else has changed or deleted."""
+
+    status = 409
+    default_code = "products.gantt_undo_settings_changed"
 
 
 class ParentGone(SchedulerError):
@@ -157,6 +174,8 @@ def undo(
     former = overtaken.known and (by is None or session.gone_user(by))
     params: dict[str, str | None] = {"person": person, "who": "person" if person else "former" if former else "unknown"}
     params["change"] = str(overtaken.change)
+    if overtaken.settings:
+        raise UndoSettingsChanged("somebody changed the plan's settings since", params=params)
     if overtaken.name is None:
         raise UndoPlanChanged("somebody changed the plan's dates since", params=params)
     params["name"] = overtaken.name
@@ -169,7 +188,8 @@ def _leave_out(session: SchedulerSession, plan_id: uuid.UUID, id: uuid.UUID, kin
     """Keep the caller's next change for `kind` out of it from now on; 409 if `skip` isn't that one. A write of its
     own, so that it holds when the one before can't be taken back either."""
     with session.write() as s:
-        plan = plan_check(session, plan_id, "editor", lock=True).plan
+        access = plan_check(session, plan_id, "editor", lock=True)
+        plan = access.plan
         here = GanttChangeRow.plan_id == plan.id
         if s.scalars(select(GanttChangeRow.id).where(GanttChangeRow.id == id, here)).first() is not None:
             return  # sent again: `_take_back` says what it did
@@ -182,7 +202,7 @@ def _leave_out(session: SchedulerSession, plan_id: uuid.UUID, id: uuid.UUID, kin
             )
             if s.scalars(since.where(GanttChangeRow.revision > row.revision).limit(1)).first() is None:
                 return  # asked again, as after a lost answer: it is left out already
-        step = next_step(s, plan, session.user.id, kind)
+        step = next_step(s, plan, session.user.id, access.role, kind)
         if row is None or step is None or step.id != skip:
             raise _nothing(kind)
         row.skipped = True
@@ -206,20 +226,17 @@ def _take_back(session: SchedulerSession, plan_id: uuid.UUID, id: uuid.UUID, kin
             return _taken(as_now(load(s, plan), plan, [known.summary], can), known.undoes_id, before)
         if plan.archived:
             raise PlanArchived("an archived plan can't be changed")
-        step = next_step(s, plan, session.user.id, kind)
+        step = next_step(s, plan, session.user.id, access.role, kind)
         if step is None:
             raise _nothing(kind)
         row = s.scalars(select(GanttChangeRow).where(GanttChangeRow.id == step.id, here)).one()
         state = load(s, plan)
         was = snapshot(state)
-        since = select(GanttChangeRow.id, GanttChangeRow.undoes_id).where(here, GanttChangeRow.revision > row.revision)
-        pairs = [(other, undoes) for other, undoes in s.execute(since.order_by(GanttChangeRow.revision))]
-        later = Later(state, session.user.id, cancelled(pairs))
-        for change in _changes_after(s, plan, row.revision):
-            later.add(change)
         try:
+            later = _later(s, plan, state, row, session.user.id, access.role)
             # A task's version is never above the plan's revision, so this one is above all it had.
-            moved = take_back(state, _change(row), later, version=plan.revision + 1)
+            types = FieldTypes(session.field_types)  # what a value looks up may be gone: it goes back all the same
+            moved = take_back(state, later.change, later, version=plan.revision + 1, types=types)
             recalculate(state, Applied())
             if full := over_limits(state):  # somebody used the room that a deletion had made
                 raise ValidationFailed([Issue(code, (), {"max": most}) for _, code, most in full])
@@ -231,10 +248,41 @@ def _take_back(session: SchedulerSession, plan_id: uuid.UUID, id: uuid.UUID, kin
             raise ValidationFailed(issues, refused.detail) from refused
         found = compare(state, was, moved)
         dated = row.summary["dated"]
-        keep(session, s, plan, state, was, found, id=id, kind=kind, operations=kind, dated=dated, undoes_id=row.id)
+        said: dict[str, Any] = {"operations": kind, "dated": dated, "undoes_id": row.id, "missed": later.missed}
+        keep(session, s, plan, state, was, found, id=id, kind=kind, **said)
         announce(session, plan)
         can = takeable(s, plan, session.user.id, access.role)
         return _taken(answer(state, plan, found, can), row.id, row)
+
+
+def _later(s: Session, plan: GanttPlanRow, state: PlanState, row: GanttChangeRow, me: str, role: Role) -> Later:
+    """What happened in the plan after one of its changes."""
+    here = GanttChangeRow.plan_id == plan.id
+    since = select(GanttChangeRow.id, GanttChangeRow.undoes_id).where(here, GanttChangeRow.revision > row.revision)
+    pairs = [(other, undoes) for other, undoes in s.execute(since.order_by(GanttChangeRow.revision))]
+    undone = select(GanttChangeRow.after["missed"]).where(here, GanttChangeRow.id == row.undoes_id)
+    known = _missed(row.undoes_id, s.scalars(undone).first()) if row.undoes_id is not None else None
+
+    def since_then(id: uuid.UUID) -> Later:
+        older = s.scalars(select(GanttChangeRow).where(here, GanttChangeRow.id == id)).one()
+        return _later(s, plan, state, older, "", role)  # nobody's own: everybody's changes count
+
+    earlier = partial(_back_to, s, plan, row.revision, role)
+    later = Later(state, me, pairs, _change(row, role), earlier, since_then, known)
+    for change in _changes_after(s, plan, row.revision, role):
+        later.add(change)
+    return later
+
+
+def _back_to(s: Session, plan: GanttPlanRow, before: int, role: Role, id: uuid.UUID | None) -> Iterator[Change]:
+    """The changes from before a revision, the newest first: back to the one with this id, none if it was dropped; or
+    all."""
+    some = select(GanttChangeRow.id).where(GanttChangeRow.plan_id == plan.id, GanttChangeRow.revision < before)
+    if id is not None:
+        first = select(GanttChangeRow.revision).where(GanttChangeRow.plan_id == plan.id, GanttChangeRow.id == id)
+        some = some.where(GanttChangeRow.revision >= first.scalar_subquery())
+    for row in one_by_one(s, s.scalars(some.order_by(GanttChangeRow.revision.desc())).all()):
+        yield _change(row, role)
 
 
 def _taken(said: ChangeOut, undone: uuid.UUID, row: GanttChangeRow | None) -> TakenBackOut:
@@ -244,15 +292,41 @@ def _taken(said: ChangeOut, undone: uuid.UUID, row: GanttChangeRow | None) -> Ta
     )
 
 
-def _changes_after(s: Session, plan: GanttPlanRow, revision: int) -> Iterator[Change]:
+def _changes_after(s: Session, plan: GanttPlanRow, revision: int, role: Role) -> Iterator[Change]:
     """The newest first."""
     later = select(GanttChangeRow.id).where(GanttChangeRow.plan_id == plan.id, GanttChangeRow.revision > revision)
     for row in one_by_one(s, s.scalars(later.order_by(GanttChangeRow.revision.desc())).all()):
-        yield _change(row)
+        yield _change(row, role)
 
 
-def _change(row: GanttChangeRow) -> Change:
-    return Change(row.id, row.user_id, row.before, row.after, frozenset(row.summary["seated"]), row.skipped)
+def _change(row: GanttChangeRow, role: Role) -> Change:
+    """`role`: the caller's. Somebody who isn't a manager any more can't take back what they changed in the settings, so
+    that stays, as if they had left it out (`steps.py`)."""
+    skipped = row.skipped or (role != "manager" and "settings" in row.before)
+    seated, instead = frozenset(row.summary["seated"]), row.summary.get("instead", {})
+    redo = row.kind == "redo"
+    return Change(
+        row.id,
+        row.user_id,
+        row.before,
+        row.after,
+        seated,
+        skipped,
+        row.undoes_id,
+        redo,
+        instead,
+        _missed(row.id, row.after.get("missed")),
+    )
+
+
+def _missed(id: uuid.UUID, kept: Any) -> Missed:
+    """What the plan's settings did meanwhile to what the change `id` brought back. Without it nobody could say what
+    else would be lost: no change from before that one is taken back any more."""
+    try:
+        return unpack(kept)
+    except Unreadable:
+        log.warning("what the change %s of a Gantt plan says of the plan's settings can't be read", id)
+        raise Overtaken(None, (None, False), settings=True) from None
 
 
 # --- what changed since -----------------------------------------------------------------------------------------------

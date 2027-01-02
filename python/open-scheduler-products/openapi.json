@@ -6715,7 +6715,7 @@
           "plugin:products"
         ],
         "summary": "Post Gantt Plan",
-        "description": "Make a plan, without tasks; for the product's planners and admins (403 otherwise). The caller becomes its\nowner and its manager.",
+        "description": "Make a plan, empty or from a `template`; for the product's planners and admins (403 otherwise). The caller\nbecomes its owner and its manager.",
         "operationId": "products_post_gantt_plan",
         "requestBody": {
           "required": true,
@@ -6797,7 +6797,7 @@
           "plugin:products"
         ],
         "summary": "Get Gantt Plan",
-        "description": "One plan with all its tasks and links. 404 `products.not_a_gantt_plan` for one that isn't there, and the\nsame for one the caller may not see.",
+        "description": "One plan with all its tasks, links and marked periods. 404 `products.not_a_gantt_plan` for one that isn't\nthere, and the same for one the caller may not see.",
         "operationId": "products_get_gantt_plan",
         "parameters": [
           {
@@ -7060,13 +7060,127 @@
         }
       }
     },
+    "/v1/plugins/products/gantt/plans/{plan_id}/settings": {
+      "patch": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Patch Gantt Settings",
+        "description": "Change a plan's own fields, their totals, its statuses and its wording, as one of its managers (403\n`products.gantt_not_allowed` for its editors and viewers; M12 spec §3.7). It's a change as any other: with one\nrevision, one entry in the history and one undo. Nothing different is no change. Its answer always has the\n`settings`.\n\nA field that goes takes its values and its total along, and one with another type or other options the values\nthat don't fit it any more. A status that goes needs another in `replace_statuses` while tasks have it: 409\n`products.gantt_status_used` (`params`: `key`, `name`, `count`). `dry_run=true` saves nothing and answers how\nmany tasks it is about, so that a page can ask first.\n\nWith `revision`, 412 `products.gantt_plan_stale` when somebody changed the settings since; changes of the tasks\ndon't count. 409 `products.gantt_archived`; 422 names what can't be, `products.gantt_status_needed` for\nstatuses without one of the category `todo` or `done`, and `products.gantt_settings_full` (`params`: `max`)\nfor settings of more than 100,000 characters in all, as the JSON they are kept as.",
+        "operationId": "products_patch_gantt_settings",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Save nothing; answer what would be lost.",
+              "default": false,
+              "title": "Dry Run"
+            },
+            "description": "Save nothing; answer what would be lost."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ChangeOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SettingsLossOut"
+                    }
+                  ],
+                  "title": "Response Products Patch Gantt Settings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins/products/gantt/plans/{plan_id}/changes": {
       "post": {
         "tags": [
           "plugin:products"
         ],
         "summary": "Post Gantt Change",
-        "description": "Change a plan's tasks, links and dates, as one of its editors or managers: every operation or none, then\nevery date anew (M12 spec §4.3). 409 `products.gantt_task_changed` when somebody changed one of the tasks since\n(`params.tasks`: as they are now). Send the plan's `revision` as you saw it, and deleting a group is refused the\nsame way when somebody else added, changed or put a task into it since, or when the history doesn't reach back\nthat far; your own changes never stand in the way. Further 409: `products.gantt_id_taken`,\n`products.gantt_change_reused`, `products.gantt_archived`; 422 names each operation at fault at\n`operations.<n>.<field>`.",
+        "description": "Change a plan's tasks, links, marked periods and dates, as one of its editors or managers: every operation or\nnone, then every date anew (M12 spec §4.3). 409 `products.gantt_task_changed` when somebody changed one of the\ntasks since (`params.tasks`: as they are now). Send the plan's `revision` as you saw it, and deleting a group is\nrefused the same way when somebody else added, changed or put a task into it since, or when the history doesn't\nreach back that far; your own changes never stand in the way. Further 409: `products.gantt_id_taken`,\n`products.gantt_change_reused`, `products.gantt_archived`; 422 names each operation at fault at\n`operations.<n>.<field>`.",
         "operationId": "products_post_gantt_change",
         "parameters": [
           {
@@ -7158,7 +7272,7 @@
           "plugin:products"
         ],
         "summary": "Get Gantt Changes",
-        "description": "What changed after the revision `since`, for anyone who sees the plan: every task and link that is different,\nas it is now, and the ids of those that are gone; nothing for the plan's present revision. Put it in as a\nchange's answer, whatever lies between. 410 `products.gantt_changes_gone` when the history doesn't reach back\nso far, or too much changed: load the plan anew. 422 for a revision the plan doesn't have yet.",
+        "description": "What changed after the revision `since`, for anyone who sees the plan: every task, link and marked period\nthat is different, as it is now, and the ids of those that are gone; nothing for the plan's present revision.\nPut it in as a change's answer, whatever lies between. 410 `products.gantt_changes_gone` when the history\ndoesn't reach back so far, or too much changed: load the plan anew. 422 for a revision the plan doesn't have\nyet.",
         "operationId": "products_get_gantt_changes",
         "parameters": [
           {
@@ -7388,7 +7502,7 @@
           "plugin:products"
         ],
         "summary": "Post Gantt Undo",
-        "description": "Take back the caller's own last change that isn't undone, as one of the plan's editors or managers; others'\nchanges after it stay. 409 `products.gantt_nothing_to_undo`; `products.gantt_undo_changed` when somebody else\nchanged one of the same values since, `products.gantt_undo_plan_changed` for the plan's dates,\n`products.gantt_undo_parent_gone` when a task's group is gone (`params`: `name`, `person`, `who`); 422 with an\nempty `path` when the plan can't be so any more, such as for a circle of links.\n\nThe 409 (`params.change`) and the 422 (each error's `params.change`) name the change that can't be taken back:\nsend it as `skip` to leave it out from now on and take the one before. `skip` of a change that isn't the next\none: 409 `products.gantt_nothing_to_undo`, and nothing changes.",
+        "description": "Take back the caller's own last change that isn't undone, as one of the plan's editors or managers; others'\nchanges after it stay. 409 `products.gantt_nothing_to_undo`; `products.gantt_undo_changed` when somebody else\nchanged one of the same values since, `products.gantt_undo_plan_changed` for the plan's dates,\n`products.gantt_undo_settings_changed` for its settings, `products.gantt_undo_parent_gone` when a task's group\nis gone (`params`: `name`, `person`, `who`); 422 with an empty `path` when the plan can't be so any more, such\nas for a circle of links. A change of the settings is for the plan's managers to take back: for somebody who\nisn't one any more the one before it comes next.\n\nThe 409 (`params.change`) and the 422 (each error's `params.change`) name the change that can't be taken back:\nsend it as `skip` to leave it out from now on and take the one before. `skip` of a change that isn't the next\none: 409 `products.gantt_nothing_to_undo`, and nothing changes.",
         "operationId": "products_post_gantt_undo",
         "parameters": [
           {
@@ -7908,6 +8022,816 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PlanCandidatesOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/views": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Gantt Views",
+        "description": "A plan's saved views that the caller may use: the shared ones, for anyone who sees the plan, and their own.\nSomebody else's personal views aren't among them, not for the plan's managers either. What a view says of a\nfield that the plan doesn't have any more is left out.",
+        "operationId": "products_get_gantt_views",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanViewsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Gantt View",
+        "description": "Save a view: a personal one as anyone who sees the plan, a shared one as one of its editors or managers (403\n`products.gantt_not_allowed`). It's no change of the plan: there's nothing to undo, and its `revision` stays.\n409 `products.gantt_view_name_taken` (`params.name`), `products.gantt_too_many_views` (`params.max`) and, for a\nshared one, `products.gantt_archived`.",
+        "operationId": "products_post_gantt_view",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanViewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanViewOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/views/{view_id}": {
+      "patch": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Patch Gantt View",
+        "description": "Change the caller's own view, also in an archived plan, or a shared one as one of the plan's editors or\nmanagers. They can share their own, but not take a shared one back: 409 `products.gantt_view_stays_shared`.\n404 `products.not_a_gantt_view` for a view that isn't there, for somebody else's personal one and for one of a\nplan that the caller can't see. Else as for a new one.",
+        "operationId": "products_patch_gantt_view",
+        "parameters": [
+          {
+            "name": "view_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "View Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanViewPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanViewOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Delete Gantt View",
+        "description": "Delete a view, as whoever may change it. It can't be taken back.",
+        "operationId": "products_delete_gantt_view",
+        "parameters": [
+          {
+            "name": "view_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "View Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plan-templates": {
+      "get": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Get Gantt Templates",
+        "description": "What a new plan can start from (M12 spec §4.5): the product's own templates, then the organization's. For\nthe product's planners and admins (403 otherwise).",
+        "operationId": "products_get_gantt_templates",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Whose templates: `workspace_id` of `GET /gantt`.",
+              "title": "Workspace Id"
+            },
+            "description": "Whose templates: `workspace_id` of `GET /gantt`."
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "en",
+                    "de"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Of the product's own; the organization's unless given.",
+              "title": "Language"
+            },
+            "description": "Of the product's own; the organization's unless given."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanTemplatesOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/template": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Gantt Template",
+        "description": "Save a plan as a template, as one of its managers who may make plans: its tasks, links, periods, settings and\nshared views, with every date as the distance from the plan's start. What was done isn't in it, nor who was in\nthe plan. 409 `products.gantt_template_name_taken`, `products.gantt_too_many_templates`.",
+        "operationId": "products_post_gantt_template",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanTemplateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanTemplateOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plan-templates/{template_id}": {
+      "patch": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Patch Gantt Template",
+        "description": "Rename one of the organization's templates, or describe it anew; for the product's planners and admins. 404\n`products.not_a_gantt_template`.",
+        "operationId": "products_patch_gantt_template",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanTemplatePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanTemplateOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Delete Gantt Template",
+        "description": "Delete one of the organization's templates; the plans made from it stay.",
+        "operationId": "products_delete_gantt_template",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/products/gantt/plans/{plan_id}/copy": {
+      "post": {
+        "tags": [
+          "plugin:products"
+        ],
+        "summary": "Post Gantt Copy",
+        "description": "Copy a plan that the caller sees, with its notes and its shared views; for the product's planners and\nadmins. In the copy nothing is done yet, and only the caller is in it. It is as open or restricted as the\nplan.",
+        "operationId": "products_post_gantt_copy",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanCopyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
                 }
               }
             }
@@ -10033,6 +10957,9 @@
                   "$ref": "#/components/schemas/TaskDelete"
                 },
                 {
+                  "$ref": "#/components/schemas/GroupCopy"
+                },
+                {
                   "$ref": "#/components/schemas/LinkAdd"
                 },
                 {
@@ -10042,15 +10969,28 @@
                   "$ref": "#/components/schemas/LinkDelete"
                 },
                 {
+                  "$ref": "#/components/schemas/PeriodAdd"
+                },
+                {
+                  "$ref": "#/components/schemas/PeriodChange"
+                },
+                {
+                  "$ref": "#/components/schemas/PeriodDelete"
+                },
+                {
                   "$ref": "#/components/schemas/PlanChange"
                 }
               ],
               "discriminator": {
                 "propertyName": "op",
                 "mapping": {
+                  "group.copy": "#/components/schemas/GroupCopy",
                   "link.add": "#/components/schemas/LinkAdd",
                   "link.change": "#/components/schemas/LinkChange",
                   "link.delete": "#/components/schemas/LinkDelete",
+                  "period.add": "#/components/schemas/PeriodAdd",
+                  "period.change": "#/components/schemas/PeriodChange",
+                  "period.delete": "#/components/schemas/PeriodDelete",
                   "plan.change": "#/components/schemas/PlanChange",
                   "task.add": "#/components/schemas/TaskAdd",
                   "task.change": "#/components/schemas/TaskChange",
@@ -10160,6 +11100,31 @@
             "type": "array",
             "title": "Deleted Links"
           },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/PeriodOut"
+            },
+            "type": "array",
+            "title": "Periods"
+          },
+          "deleted_periods": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Deleted Periods"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "plan": {
             "$ref": "#/components/schemas/PlanDatesOut"
           },
@@ -10186,13 +11151,16 @@
           "links",
           "deleted_tasks",
           "deleted_links",
+          "periods",
+          "deleted_periods",
+          "settings",
           "plan",
           "notes",
           "can_undo",
           "can_redo"
         ],
         "title": "ChangeOut",
-        "description": "What a change did: every task and link that is different now, those the calculation moved included, and the ids\nof those that are gone. `revision` is the plan's after it. Whoever has the plan at the revision before puts this in;\nat an earlier one, others changed the plan meanwhile, so read their changes too.\n\n`can_undo`, `can_redo`: whether the caller has a change of this plan to take back or to make again; false for\nviewers. It may still be refused then.\n\nA change sent again is answered with the same tasks and links as they are now, the plan's revision of now and\nwithout `notes`."
+        "description": "What a change did: every task, link and marked period that is different now, those the calculation moved\nincluded, and the ids of those that are gone. `settings`: the plan's, if they changed, else null. `revision` is the\nplan's after it. Whoever has the plan at the revision before puts this in; at an earlier one, others changed the\nplan meanwhile, so read their changes too.\n\n`can_undo`, `can_redo`: whether the caller has a change of this plan to take back or to make again; false for\nviewers. It may still be refused then.\n\nA change sent again is answered with the same tasks and links as they are now, the plan's revision of now and\nwithout `notes`."
       },
       "ClientIn": {
         "properties": {
@@ -10715,11 +11683,44 @@
             "type": "string",
             "title": "Field"
           },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "before": {
             "title": "Before"
           },
           "after": {
             "title": "After"
+          },
+          "before_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Label"
+          },
+          "after_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Label"
           }
         },
         "type": "object",
@@ -10729,7 +11730,7 @@
           "after"
         ],
         "title": "FieldChange",
-        "description": "One value. `field` of a task: as in `TaskOut`, but `parent` (a task's id and name, null: the top) for its group,\n`group` (true once it has tasks below it; what it loses or gets by that isn't listed), `start` only where the task\nis fixed or started, and for its own date `not_before` (a day or time) or, in a backward plan, `not_after`, a day\nplan's last day or a time plan's end. `deadline` is a day plan's last day, as everywhere. A `note` is cut after 200\ncharacters. Of a link: `type`, `lag`. Of the plan: `direction`, and `start` or, in a backward plan, `last_day` (a\ntime plan: `end`)."
+        "description": "One value. `field` of a task: as in `TaskOut`, but `parent` (a task's id and name, null: the top) for its group,\n`group` (true once it has tasks below it; what it loses or gets by that isn't listed), `start` only where the task\nis fixed or started, and for its own date `not_before` (a day or time) or, in a backward plan, `not_after`, a day\nplan's last day or a time plan's end. `deadline` is a day plan's last day, as everywhere. A `note` is cut after 200\ncharacters. Of a link: `type`, `lag`. Of a marked period: `name`, `color`, `start`, `last_day` (a time plan: `end`).\nOf the plan: `direction`, and `start` or, in a backward plan, `last_day` (a time plan: `end`).\n\nThe value of one of the plan's own fields is `field:<key>`, with the field's name in `label`; a long text is cut as\na note. `before_label` and `after_label`: what a status or the chosen options are called, several of them with\ncommas between. All of these as they are called now, or as they were last, if they are gone; null where there is\nnone."
       },
       "FieldDef": {
         "properties": {
@@ -11279,6 +12280,47 @@
         "title": "GanttOut",
         "description": "Gantt plans as the caller sees them: the workspace whose live stream tells of changes, what they may do, their\nown account's id, the organization's time zone and its `today`, and the first day of its weeks (1 Monday … 7\nSunday)."
       },
+      "GroupCopy": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "group.copy",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "new_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "New Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id",
+          "new_id"
+        ],
+        "title": "GroupCopy",
+        "description": "Copy a group with everything below it and the links among these, or a single task, right after itself. Nothing is\ndone in the copy, and every bar stands where the first one does: with an own date where a link that isn't copied\nheld it. It's the first operation of its change (else 422 `products.gantt_copy_first`), as any before it may move\nwhat it copies; those after it may already change the copy. `new_id`: the copy's, which the client makes; what is\nbelow it gets the UUID v5 of the old id in the namespace `new_id`, and so do its links. `name`: the copy's, the same\none unless given."
+      },
       "HistoryEntry": {
         "properties": {
           "id": {
@@ -11362,12 +12404,30 @@
             "type": "integer",
             "title": "Link Count"
           },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/PeriodEntry"
+            },
+            "type": "array",
+            "title": "Periods"
+          },
+          "period_count": {
+            "type": "integer",
+            "title": "Period Count"
+          },
           "plan": {
             "items": {
               "$ref": "#/components/schemas/FieldChange"
             },
             "type": "array",
             "title": "Plan"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsEntry"
+            },
+            "type": "array",
+            "title": "Settings"
           }
         },
         "type": "object",
@@ -11384,10 +12444,13 @@
           "task_count",
           "links",
           "link_count",
-          "plan"
+          "periods",
+          "period_count",
+          "plan",
+          "settings"
         ],
         "title": "HistoryEntry",
-        "description": "One change. `user_name`: null for a former user. `user_id` is for the plan's managers, null for anyone else;\n`own`: the caller made it. `undoes`: what an `undo` or a `redo` took back. At most 50 tasks and 50 links are listed;\n`task_count` and `link_count` say how many the change had, also in the history of one task. What only moved with\nthem, by the links, isn't counted."
+        "description": "One change. `user_name`: null for a former user. `user_id` is for the plan's managers, null for anyone else;\n`own`: the caller made it. `undoes`: what an `undo` or a `redo` took back. At most 50 tasks, 50 links and 50 marked\nperiods are listed; `task_count`, `link_count` and `period_count` say how many the change had, also in the history\nof one task. What only moved with them, by the links, isn't counted."
       },
       "HolidayRegionIn": {
         "properties": {
@@ -13323,6 +14386,243 @@
         "title": "PeopleImportIn",
         "description": "`csv`: the file, comma or semicolon; `columns`: its own headers mapped to the import's (`name`, `field.email`,\n`field.location`, …); `dry_run`: check everything, keep nothing."
       },
+      "PeriodAdd": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "period.add",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "End"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id",
+          "name",
+          "start",
+          "end"
+        ],
+        "title": "PeriodAdd",
+        "description": "A marked period, which is drawn behind the tasks and moves none of them. `end` is exclusive. Without a `color`\nit has the chart's own."
+      },
+      "PeriodChange": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "period.change",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id"
+        ],
+        "title": "PeriodChange",
+        "description": "What is sent changes, the rest stays; null is as good as left out, but for `color`, which it clears."
+      },
+      "PeriodDelete": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "period.delete",
+            "title": "Op"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "id"
+        ],
+        "title": "PeriodDelete"
+      },
+      "PeriodEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "added",
+              "changed",
+              "deleted"
+            ],
+            "title": "Change"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "change",
+          "fields"
+        ],
+        "title": "PeriodEntry",
+        "description": "`name`: as it was called after the change. `fields` of an added one: all it has, with `before` null; of a deleted\none all it had."
+      },
+      "PeriodOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "title": "End"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "color",
+          "start",
+          "end",
+          "last_day"
+        ],
+        "title": "PeriodOut",
+        "description": "A marked period. `color`: null for the chart's own. `end` is exclusive, as everywhere; `last_day`: a day\nplan's."
+      },
       "PermissionApprovers": {
         "properties": {
           "permission": {
@@ -13861,6 +15161,47 @@
         "title": "PlanChange",
         "description": "Where the plan runs from. A `forward` plan takes a `start`, a `backward` one an exclusive `end`. With another\n`direction` and no date, it's where the plan starts or ends now."
       },
+      "PlanCopyIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "PlanCopyIn",
+        "description": "A copy's name and, for a forward plan, its `start` or, for a backward one, its `end` (exclusive); the plan's own\nunless given."
+      },
       "PlanDatesOut": {
         "properties": {
           "direction": {
@@ -13911,6 +15252,20 @@
           "progress": {
             "type": "integer",
             "title": "Progress"
+          },
+          "totals": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Totals"
           }
         },
         "type": "object",
@@ -13920,7 +15275,8 @@
           "start",
           "end",
           "last_day",
-          "progress"
+          "progress",
+          "totals"
         ],
         "title": "PlanDatesOut",
         "description": "What a change may make of the plan itself; each as in `PlanOut`."
@@ -14063,9 +15419,7 @@
             "title": "Own Role"
           },
           "settings": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Settings"
+            "$ref": "#/components/schemas/PlanSettings"
           },
           "revision": {
             "type": "integer",
@@ -14096,6 +15450,27 @@
             },
             "type": "array",
             "title": "Links"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/PeriodOut"
+            },
+            "type": "array",
+            "title": "Periods"
+          },
+          "totals": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Totals"
           }
         },
         "type": "object",
@@ -14123,10 +15498,12 @@
           "can_undo",
           "can_redo",
           "tasks",
-          "links"
+          "links",
+          "periods",
+          "totals"
         ],
         "title": "PlanDetailOut",
-        "description": "The whole plan: its tasks, each before those below it and in the order the table shows, and its links.\n`can_undo`, `can_redo`: as in `ChangeOut`."
+        "description": "The whole plan: its tasks, each before those below it and in the order the table shows, its links, and its marked\nperiods by their dates. `totals`: what the plan's own fields add up to, as in `TaskOut`. `can_undo`, `can_redo`: as\nin `ChangeOut`."
       },
       "PlanIn": {
         "properties": {
@@ -14220,6 +15597,34 @@
             ],
             "title": "Access",
             "default": "open"
+          },
+          "template": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "de"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
           }
         },
         "additionalProperties": false,
@@ -14228,7 +15633,7 @@
           "name"
         ],
         "title": "PlanIn",
-        "description": "A new plan. `unit`, fixed once made: `day` (dates, in the organization's time zone) or `time` (times in steps of\n5 minutes, shown in `time_zone`, the organization's unless given). A `forward` plan runs from its `start`, today or\nthe next full hour unless given; a `backward` one runs back from its `end`, which is exclusive, as every `end`: for\na plan whose last day is 31 May, 1 June. `access`: `open`, for everyone who has Gantt plans, or `restricted`, for\nits members."
+        "description": "A new plan. `unit`, fixed once made: `day` (dates, in the organization's time zone) or `time` (times in steps of\n5 minutes, shown in `time_zone`, the organization's unless given). A `forward` plan runs from its `start`, today or\nthe next full hour unless given; a `backward` one runs back from its `end`, which is exclusive, as every `end`: for\na plan whose last day is 31 May, 1 June. `access`: `open`, for everyone who has Gantt plans, or `restricted`, for\nits members.\n\n`template`: what the plan starts from, by its `id` in `GET /gantt/plan-templates`; none, or `blank`: with nothing\nin it. Its tasks, links, periods, settings and shared views come along, with every date as far from the plan's\nstart as it is from the template's, or from its end in a backward plan. `unit` and `direction` are then the\ntemplate's unless given, but for a `start` or an `end` that says the direction; another `unit` is 422\n`products.gantt_template_unit`. `language`: of the product's own templates and of a new plan's statuses, the\norganization's unless given."
       },
       "PlanListed": {
         "properties": {
@@ -14368,9 +15773,7 @@
             "title": "Own Role"
           },
           "settings": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Settings"
+            "$ref": "#/components/schemas/PlanSettings"
           },
           "revision": {
             "type": "integer",
@@ -14674,9 +16077,7 @@
             "title": "Own Role"
           },
           "settings": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Settings"
+            "$ref": "#/components/schemas/PlanSettings"
           },
           "revision": {
             "type": "integer",
@@ -14854,6 +16255,370 @@
         "type": "object",
         "title": "PlanPatch",
         "description": "What a plan says of itself; each left out (or null) stays as it is, and an empty `description` removes it. Its\ndates and direction change with its tasks, not here. `unit` can't change: another one is 409\n`products.gantt_unit_fixed`. `time_zone`: a time plan's; only what is shown changes. `owner_id`: an account of\nsomebody in People, who becomes a manager if they aren't one; the owner before stays one."
+      },
+      "PlanSettings": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldDef"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "sum",
+                "average",
+                "min",
+                "max"
+              ]
+            },
+            "type": "object",
+            "title": "Totals"
+          },
+          "statuses": {
+            "items": {
+              "$ref": "#/components/schemas/PlanStatus"
+            },
+            "type": "array",
+            "title": "Statuses"
+          },
+          "words": {
+            "$ref": "#/components/schemas/Words"
+          },
+          "own_tasks": {
+            "type": "boolean",
+            "title": "Own Tasks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fields",
+          "totals",
+          "statuses",
+          "words",
+          "own_tasks"
+        ],
+        "title": "PlanSettings",
+        "description": "A plan's settings. `fields`: its own, in the order they're shown, as the core defines fields; a task's values are\nin its `fields`. `totals`: what a group and the plan show for a number field. `statuses` in their order: a new task\ngets the first of the category `todo`. `words`: the plan's own wording. `own_tasks`: somebody who has a task may\nchange its status and progress without being an editor."
+      },
+      "PlanStatus": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "doing",
+              "done"
+            ],
+            "title": "Category"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "color",
+          "category"
+        ],
+        "title": "PlanStatus",
+        "description": "A status a task can have. `category` says what it means: with one of `done` a task is at 100 %, and only then."
+      },
+      "PlanTemplateIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "with_notes": {
+            "type": "boolean",
+            "title": "With Notes",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "PlanTemplateIn",
+        "description": "A plan as a template. Its `name` is there once among the organization's own, whatever its case. `with_notes`:\nthe tasks' notes go along, which may say more than others should read."
+      },
+      "PlanTemplateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "day",
+              "time"
+            ],
+            "title": "Unit"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward"
+            ],
+            "title": "Direction"
+          },
+          "tasks": {
+            "type": "integer",
+            "title": "Tasks"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "built_in": {
+            "type": "boolean",
+            "title": "Built In"
+          },
+          "broken": {
+            "type": "boolean",
+            "title": "Broken",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "unit",
+          "direction",
+          "tasks",
+          "days",
+          "built_in"
+        ],
+        "title": "PlanTemplateOut",
+        "description": "`id`: what a new plan's `template` takes: a word for the product's own (`built_in`), which nobody can change.\n`tasks`: its tasks and milestones, without the groups. `days`: how long it takes, of a time plan each begun 24\nhours. `direction`: which way its plan ran; a new plan may run the other. `broken`: what is stored can't be read, so\nthe four say nothing (`day`, `forward`, 0 and 0) and no plan can start from it; it's there to be deleted."
+      },
+      "PlanTemplatePatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PlanTemplatePatch",
+        "description": "What is left out (or null) stays as it is, and an empty `description` removes it."
+      },
+      "PlanTemplatesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanTemplateOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PlanTemplatesOut",
+        "description": "The product's own first, the blank one before all, then the organization's by their names."
+      },
+      "PlanViewIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "shared": {
+            "type": "boolean",
+            "title": "Shared",
+            "default": false
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ViewSettings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "settings"
+        ],
+        "title": "PlanViewIn",
+        "description": "A new view. Its `name` is there once among the person's own, or among the `shared` ones, whatever its case. Its\n`settings` have at most 20,000 characters as JSON."
+      },
+      "PlanViewOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "shared": {
+            "type": "boolean",
+            "title": "Shared"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ViewSettings"
+          },
+          "mine": {
+            "type": "boolean",
+            "title": "Mine"
+          },
+          "can_change": {
+            "type": "boolean",
+            "title": "Can Change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "shared",
+          "settings",
+          "mine",
+          "can_change"
+        ],
+        "title": "PlanViewOut",
+        "description": "`mine`: it's the caller's own, which nobody else sees; a shared one is nobody's. `can_change`: whether the caller\nmay change and delete it."
+      },
+      "PlanViewPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "shared": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PlanViewPatch",
+        "description": "What is sent changes, the rest stays; `settings` are sent whole. `shared: true` makes a personal view everybody's\nwho sees the plan, for good."
+      },
+      "PlanViewsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanViewOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PlanViewsOut",
+        "description": "The shared ones first, then the caller's own, each by their names."
       },
       "PlanWorkspaceOut": {
         "properties": {
@@ -16454,6 +18219,73 @@
         "title": "RulesIn",
         "description": "The notice and length rules; null: none of that kind."
       },
+      "SettingsEntry": {
+        "properties": {
+          "part": {
+            "type": "string",
+            "enum": [
+              "field",
+              "fields",
+              "totals",
+              "status",
+              "statuses",
+              "words",
+              "own_tasks"
+            ],
+            "title": "Part"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "added",
+              "changed",
+              "deleted"
+            ],
+            "title": "Change",
+            "default": "changed"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChange"
+            },
+            "type": "array",
+            "title": "Fields",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "part",
+          "key",
+          "name",
+          "change",
+          "fields"
+        ],
+        "title": "SettingsEntry",
+        "description": "What became of a part of the plan's settings. `part`:\n\n- `field`, `status`: one of the plan's own fields or statuses, with `key` and `name`. `fields` of a changed field:\n  `label`, `description`, `type`, `options` (their names), `multiple`, `settings`; of a status: `name`, `color`,\n  `category`;\n- `fields`, `statuses`: those that were there before and still are have another order;\n- `totals`: `fields` has each field whose total is another, with `sum`, `average`, `min`, `max` or null;\n- `words`: `fields` has each word that is another, `task` to `milestones`, null for our own;\n- `own_tasks`: `fields` has the one, `own_tasks`."
+      },
       "SettingsIn": {
         "properties": {
           "default_allocation": {
@@ -16470,6 +18302,130 @@
         ],
         "title": "SettingsIn",
         "description": "`default_allocation`: the hours a day an allocation of a new project takes; projects made before keep theirs."
+      },
+      "SettingsLossOut": {
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Fields"
+          },
+          "statuses": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Statuses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fields",
+          "statuses"
+        ],
+        "title": "SettingsLossOut",
+        "description": "What new settings would take from the plan's tasks. `fields`: for each field that goes, how many tasks have a\nvalue in it, and for each whose new type or options don't take every value, how many lose theirs. `statuses`: for\neach status that goes, how many tasks have it; any but 0 needs its entry in `replace_statuses`."
+      },
+      "SettingsPatch": {
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldDef"
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "sum",
+                    "average",
+                    "min",
+                    "max"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totals"
+          },
+          "statuses": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlanStatus"
+                },
+                "type": "array",
+                "maxItems": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statuses"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Words"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "own_tasks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Tasks"
+          },
+          "replace_statuses": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Replace Statuses"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SettingsPatch",
+        "description": "New settings. Each part is sent whole, and one left out (or null) stays as it is. `replace_statuses`: for each\nstatus that goes while tasks have it, the one they get instead. `revision`: the plan's as the client saw it."
       },
       "SwapIn": {
         "properties": {
@@ -16699,6 +18655,31 @@
             "type": "array",
             "title": "Deleted Links"
           },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/PeriodOut"
+            },
+            "type": "array",
+            "title": "Periods"
+          },
+          "deleted_periods": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Deleted Periods"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "plan": {
             "$ref": "#/components/schemas/PlanDatesOut"
           },
@@ -16728,6 +18709,9 @@
           "links",
           "deleted_tasks",
           "deleted_links",
+          "periods",
+          "deleted_periods",
+          "settings",
           "plan",
           "notes",
           "can_undo",
@@ -16809,10 +18793,84 @@
             ],
             "title": "Start"
           },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
           "unscheduled": {
             "type": "boolean",
             "title": "Unscheduled",
             "default": false
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
           }
         },
         "additionalProperties": false,
@@ -16823,7 +18881,7 @@
           "name"
         ],
         "title": "TaskAdd",
-        "description": "A new task, whose id the client makes. `parent_id`: the group it goes into, or the task that becomes one; null:\nthe top. `after_id`: the task right above it there; null: it comes first; left out: last. `duration`: one unit\nunless given; a milestone has none. `start`: as `task.place`'s. An `unscheduled` task has no dates."
+        "description": "A new task, whose id the client makes. `parent_id`: the group it goes into, or the task that becomes one; null:\nthe top. `after_id`: the task right above it there; null: it comes first; left out: last.\n\n`start`, `end` and `duration` say where it stands, two of them at most, each as in `task.place`: with `start` alone\nor `end` alone it's one unit long, and a milestone, which has no length, is there. They give the task its own date,\nin a forward plan \"not before\" its `start`, in a backward one \"not after\" its `end`, whichever of them is sent: what\nthe plan or a link asks for beyond that still moves it. Without `start` and `end` the plan and its links place it.\nAn `unscheduled` task has no dates, but may have a `duration`.\n\n`status`, `progress`, `deadline`, `color` and `fields`: as in `task.change`. A started or finished task keeps its\nstart. Null is as good as left out. What a group takes from its tasks goes as soon as a task is put into this one:\nits dates, length, progress, status and numbers."
       },
       "TaskChange": {
         "properties": {
@@ -16989,6 +19047,18 @@
               }
             ],
             "title": "Unscheduled"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
           }
         },
         "additionalProperties": false,
@@ -16999,7 +19069,7 @@
           "version"
         ],
         "title": "TaskChange",
-        "description": "What is sent changes, the rest stays; null is as good as left out, but for `deadline` and `color`, which it\nclears. `fixed`: the task keeps its start. `deadline`: the day it should be finished by, that day included, or a\ntime plan's time. `status` and `progress` keep step: a status of the category `done` is 100 %, and back.\n`unscheduled: true` takes the task's dates away; `false` lets its links place it. A group takes its dates, progress\nand status from its tasks, so only its name, note, color, deadline and `parked` can be changed."
+        "description": "What is sent changes, the rest stays; null is as good as left out, but for `deadline` and `color`, which it\nclears. `fixed`: the task keeps its start. `deadline`: the day it should be finished by, that day included, or a\ntime plan's time. `status` and `progress` keep step: a status of the category `done` is 100 %, and back.\n`unscheduled: true` takes the task's dates away; `false` lets its links place it. `fields`: values of the plan's own\nfields; the keys that aren't sent stay, and null, an empty text or an empty list takes a value away. A group takes\nits dates, progress, status and numbers from its tasks, so only its name, note, color, deadline, `parked` and the\nother own fields can be changed."
       },
       "TaskDelete": {
         "properties": {
@@ -17319,6 +19389,25 @@
           "version": {
             "type": "integer",
             "title": "Version"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Fields"
+          },
+          "totals": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Totals"
           }
         },
         "type": "object",
@@ -17347,10 +19436,12 @@
           "critical",
           "held_by",
           "held_link_id",
-          "version"
+          "version",
+          "fields",
+          "totals"
         ],
         "title": "TaskOut",
-        "description": "A task. Its dates are as the plan's: `end` is exclusive, `last_day` a day plan's. A day plan's milestone is on\nthe day `start`, which is its `last_day` too; `end` is where it stands on that day: the next day for one at the\n`end` of it (`milestone_at`), the same for one at the `start`. An unscheduled or parked task has no dates, and\nneither has one in a parked group; but one that was fixed or started keeps its `start` there, for when it's back.\n\n`position` orders the tasks with the same `parent_id`; the numbers have gaps. `group`: it has tasks below it, from\nwhich its dates, `duration` and `progress` come; it has no `status`. `bound` is the task's own date: a forward\nplan's \"not before\", as a `start`, or a backward one's \"not after\", as an exclusive end, the end of its day for a\nmilestone. `deadline`: the last day it should be finished on, or a time plan's time. `parked` is the task's own\nmark, not a group's above it.\n\n`held_by`: what holds the task where it is: the `plan`'s start or end, its `own_date`, a `link` (`held_link_id`),\nor that it is `fixed`, `started` or `finished`; null without dates, and for a group. `slack`: how far it can slip,\nin days or minutes, before the plan's end moves; null for a finished task. `critical`: not at all. `version`: what\nan operation on the task sends; it changes with what people change, not when its links move it."
+        "description": "A task. Its dates are as the plan's: `end` is exclusive, `last_day` a day plan's. A day plan's milestone is on\nthe day `start`, which is its `last_day` too; `end` is where it stands on that day: the next day for one at the\n`end` of it (`milestone_at`), the same for one at the `start`. An unscheduled or parked task has no dates, and\nneither has one in a parked group; but one that was fixed or started keeps its `start` there, for when it's back.\n\n`position` orders the tasks with the same `parent_id`; the numbers have gaps. `group`: it has tasks below it, from\nwhich its dates, `duration` and `progress` come; it has no `status`. `bound` is the task's own date: a forward\nplan's \"not before\", as a `start`, or a backward one's \"not after\", as an exclusive end, the end of its day for a\nmilestone. `deadline`: the last day it should be finished on, or a time plan's time. `parked` is the task's own\nmark, not a group's above it.\n\n`held_by`: what holds the task where it is: the `plan`'s start or end, its `own_date`, a `link` (`held_link_id`),\nor that it is `fixed`, `started` or `finished`; null without dates, and for a group. `slack`: how far it can slip,\nin days or minutes, before the plan's end moves; null for a finished task. `critical`: not at all. `version`: what\nan operation on the task sends; it changes with what people change, not when its links move it.\n\n`fields`: the values of the plan's own fields, by their keys; one without a value isn't there. `totals`: what a\ngroup shows for its number fields, as the plan's settings say; a field of which no task in it has a value isn't\nthere, and a task has none."
       },
       "TaskPlace": {
         "properties": {
@@ -17551,6 +19642,224 @@
         ],
         "title": "UndoneOut",
         "description": "The change that was taken back: for an undo an `edit` or a `redo`, for a redo an `undo`. `revision` and `kind`\nare null if the history doesn't have it any more."
+      },
+      "ViewColumn": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^(?:number|name|start|end|duration|progress|status|deadline|slack|critical|late|parked|milestone|field:[a-z][a-z0-9_]{0,63})$",
+            "title": "Key"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0
+              },
+              {
+                "type": "number",
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0
+              }
+            ],
+            "title": "Width",
+            "ge": 10,
+            "le": 5000
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "ViewColumn",
+        "description": "`width` in pixels; left out: as wide as the page makes it."
+      },
+      "ViewCondition": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^(?:number|name|start|end|duration|progress|status|deadline|slack|critical|late|parked|milestone|field:[a-z][a-z0-9_]{0,63})$",
+            "title": "Key"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "is",
+              "isNot",
+              "contains",
+              "before",
+              "after",
+              "less",
+              "more",
+              "empty",
+              "notEmpty"
+            ],
+            "title": "Op"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer",
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0
+              },
+              {
+                "type": "number",
+                "maximum": 1000000000000000.0,
+                "minimum": -1000000000000000.0
+              },
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                "type": "array",
+                "maxItems": 200
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "op"
+        ],
+        "title": "ViewCondition",
+        "description": "`is` and `isNot` take one value or several; `empty` and `notEmpty` none. `before` and `after` take a date,\n`less` and `more` a number, and none of them means the value itself."
+      },
+      "ViewFilter": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Text"
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "all",
+              "any"
+            ],
+            "title": "Match"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ViewCondition"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Conditions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "match",
+          "conditions"
+        ],
+        "title": "ViewFilter",
+        "description": "What is shown: what has `text` in its name, and meets `all` of the `conditions` or `any` of them."
+      },
+      "ViewOrder": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^(?:number|name|start|end|duration|progress|status|deadline|slack|critical|late|parked|milestone|field:[a-z][a-z0-9_]{0,63})$",
+            "title": "Key"
+          },
+          "down": {
+            "type": "boolean",
+            "title": "Down"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "down"
+        ],
+        "title": "ViewOrder"
+      },
+      "ViewSettings": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ViewColumn"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Columns"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/ViewFilter"
+          },
+          "sort": {
+            "items": {
+              "$ref": "#/components/schemas/ViewOrder"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Sort"
+          },
+          "groupBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:status|critical|late|field:[a-z][a-z0-9_]{0,63})$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groupby"
+          },
+          "colorBy": {
+            "type": "string",
+            "pattern": "^(?:none|status|critical|field:[a-z][a-z0-9_]{0,63})$",
+            "title": "Colorby"
+          },
+          "zoom": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Zoom"
+          },
+          "critical": {
+            "type": "boolean",
+            "title": "Critical"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "columns",
+          "filter",
+          "sort",
+          "groupBy",
+          "colorBy",
+          "zoom",
+          "critical"
+        ],
+        "title": "ViewSettings",
+        "description": "What a view shows, each part always there. `columns` in their order; none: the page's own choice. `sort`: by\nthese, the first before the next. `groupBy`: under a heading for each value of this; null: as the plan's own tree.\n`colorBy`: what the bars' color comes from. `critical`: the critical path stands out.\n\nThe keys are columns of ours or `field:<key>`, one of the plan's own fields. What names a field that the plan\ndoesn't have (any more) isn't refused, and no answer has it."
       },
       "VisitCode": {
         "properties": {
@@ -17937,6 +20246,50 @@
           "weeks"
         ],
         "title": "WeeksIn"
+      },
+      "Words": {
+        "properties": {
+          "task": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Task"
+          },
+          "tasks": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Tasks"
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Group"
+          },
+          "groups": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Groups"
+          },
+          "milestone": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Milestone"
+          },
+          "milestones": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Milestones"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Words",
+        "description": "What the plan calls its tasks, groups and milestones, one and several. What isn't there has our own word."
       },
       "WorkingTimeRuleIn": {
         "properties": {

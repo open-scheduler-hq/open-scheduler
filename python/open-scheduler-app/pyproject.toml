@@ -23,8 +23,8 @@ classifiers = [
 ]
 dependencies = [
     "open-scheduler[jwt,server,secrets]==0.2.1.dev0",  # the versions move together (CLAUDE.md §4.10)
-    # The products, Leave, Equipment & rooms and Resource planning (M10 spec §2), offered at setup and under Admin →
-    # Products, and their templates under Advanced → Workspaces.
+    # The products, Leave, Equipment & rooms, Resource planning and Gantt plans (M10 spec §2), offered at setup and under
+    # Admin → Products, and their templates under Advanced → Workspaces.
     "open-scheduler-products==0.2.1.dev0",
     # The optional AI with the admin's own key (M9 spec §2.1), off until turned on; both providers' SDKs.
     "open-scheduler-ai[anthropic,openai]==0.2.1.dev0",

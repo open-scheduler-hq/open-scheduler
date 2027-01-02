@@ -60,6 +60,12 @@ def history(plan: Chart, *, user: str = "pia", **params: Any) -> Any:
     return plan.gantt.call("GET", f"{PLANS}/{plan.id}/history", status=200, user=user, params=params)
 
 
+def told(field: str, before: Any, after: Any) -> Any:
+    """The change of a value that speaks for itself."""
+    labels = dict.fromkeys(("label", "before_label", "after_label"))
+    return {"field": field, "before": before, "after": after, **labels}
+
+
 def change(id: str, version: int = 1, **said: Any) -> Operation:
     return {"op": "task.change", "id": id, "version": version, **said}
 
@@ -103,6 +109,18 @@ def test_undo_and_redo_go_back_and_forth(plan: Chart) -> None:
     redo(plan)
     refused = redo(plan, status=409)
     assert refused["code"] == "products.gantt_nothing_to_redo"
+
+
+def test_a_parked_task_that_is_fixed_again_has_no_day_yet(plan: Chart) -> None:
+    """It was added so, before it ever stood anywhere: where it stood meanwhile says nothing."""
+    a, b = plan.add("Dig", 2), adding("Pour", 1)
+    plan.change(b, change(b["id"], 1, parked=True, fixed=True), linking(a, b["id"]))
+    plan.change(change(b["id"], 1, parked=False, fixed=False))
+    assert plan.task(b["id"])["start"] == "2027-03-03"
+    undo(plan)
+    plan.change(change(a, 1, duration=4))
+    plan.change(change(b["id"], 3, parked=False))
+    assert plan.task(b["id"])["start"] == "2027-03-05"
 
 
 def test_an_edit_after_an_undo_ends_what_can_be_redone(plan: Chart) -> None:
@@ -531,8 +549,10 @@ def test_the_history_says_who_changed_what(plan: Chart) -> None:
         "not_before": (None, "2027-03-04"),
     }
     assert tasks[b]["moved"] is True
-    parent = {"field": "parent", "before": None, "after": {"id": group, "name": "Phase"}}
-    assert tasks[b]["fields"] == [parent]
+    assert tasks[b]["fields"] == [told("parent", None, {"id": group, "name": "Phase"})]
+    assert [each for each in tasks[a]["fields"] if each["after_label"]] == [
+        {**told("status", "todo", "doing"), "before_label": "To do", "after_label": "In progress"}
+    ]
     (said,) = linked["links"]
     assert said == {
         "id": link["id"],
@@ -541,7 +561,7 @@ def test_the_history_says_who_changed_what(plan: Chart) -> None:
         "change": "added",
         "fields": [],
     }
-    assert linked["plan"] == [{"field": "start", "before": "2027-03-01", "after": "2027-02-01"}] and linked["own"]
+    assert linked["plan"] == [told("start", "2027-03-01", "2027-02-01")] and linked["own"]
     assert (back["kind"], back["undoes"]) == ("undo", {"id": linked["id"], "revision": 5})
     assert back["links"][0]["change"] == "deleted"
     made = next(task for task in added[1]["tasks"] if task["id"] == a)
@@ -553,7 +573,7 @@ def test_a_task_that_becomes_a_group_says_only_that(plan: Chart) -> None:
     plan.add("Dig", 3, group)
     (entry, *_) = history(plan)["items"]
     became = next(task for task in entry["tasks"] if task["id"] == group)
-    assert became["fields"] == [{"field": "group", "before": False, "after": True}]
+    assert became["fields"] == [told("group", False, True)]
 
 
 def test_a_plan_that_runs_the_other_way(plan: Chart) -> None:
@@ -562,11 +582,11 @@ def test_a_plan_that_runs_the_other_way(plan: Chart) -> None:
     plan.change(place(a, 2, start="2027-03-10"))
     dragged, turned, _ = history(plan)["items"]
     assert turned["tasks"] == [] and turned["plan"] == [
-        {"field": "direction", "before": "forward", "after": "backward"},
-        {"field": "start", "before": "2027-03-01", "after": None},
-        {"field": "last_day", "before": None, "after": "2027-03-31"},
+        told("direction", "forward", "backward"),
+        told("start", "2027-03-01", None),
+        told("last_day", None, "2027-03-31"),
     ]
-    assert dragged["tasks"][0]["fields"] == [{"field": "not_after", "before": "2027-03-06", "after": "2027-03-12"}]
+    assert dragged["tasks"][0]["fields"] == [told("not_after", "2027-03-06", "2027-03-12")]
 
 
 def test_only_managers_learn_the_accounts(plan: Chart) -> None:

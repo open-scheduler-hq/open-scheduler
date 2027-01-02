@@ -2,6 +2,7 @@
 table and every rule about groups, milestones, parked and unscheduled tasks, in day plans and time plans, forwards and
 backwards. Dates are short here: `12` is 12 March 2027."""
 
+import random
 import uuid
 from collections.abc import Sequence
 from datetime import date
@@ -13,12 +14,15 @@ from open_scheduler.engine.network import Circle
 from open_scheduler.errors import ValidationFailed
 from open_scheduler_products.gantt.apply import apply, outdated
 from open_scheduler_products.gantt.calculate import calculate
+from open_scheduler_products.gantt.changes import recalculate
 from open_scheduler_products.gantt.explain import Applied, circle_issue, notes
 from open_scheduler_products.gantt.ops import ChangeIn, IdTaken
-from open_scheduler_products.gantt.state import PlanState, Status, Task
+from open_scheduler_products.gantt.state import PlanState, Task
+
+from .gantt_chart import settings, status
 
 MARCH = date(2027, 3, 1).toordinal() - 1  # so `MARCH + 12` is 12 March
-STATUSES = (Status("todo", "todo"), Status("doing", "doing"), Status("done", "done"), Status("billed", "done"))
+STATUSES = (status("todo", "todo"), status("doing", "doing"), status("done", "done"), status("billed", "done"))
 
 
 def day(number: int) -> str:
@@ -37,7 +41,7 @@ class Sheet:
             unit="day",
             direction="forward" if backward is None else "backward",
             anchor=MARCH + (start if backward is None else backward),
-            statuses=STATUSES,
+            settings=settings(*STATUSES),
         )
 
     def ops(self, *operations: dict[str, Any]) -> ChangeIn:
@@ -353,6 +357,116 @@ def test_a_task_added_in_the_table_is_one_day_at_the_plans_start(sheet: Sheet) -
     sheet.add("Paint")
     assert (sheet.at("Paint"), sheet.own("Paint"), sheet.task("Paint").held_by) == ((1, 1), None, "plan")
     assert sheet.task("Paint").status == "todo"
+
+
+@pytest.mark.parametrize(
+    ("where", "forward", "backward"),
+    [
+        ({"start": day(3), "end": day(6)}, ((3, 5), 3), ((3, 5), 6)),
+        ({"start": day(3)}, ((3, 3), 3), ((3, 3), 4)),
+        ({"end": day(6)}, ((5, 5), 5), ((5, 5), 6)),
+        ({"end": day(6), "duration": 2}, ((4, 5), 4), ((4, 5), 6)),
+        ({"start": day(3), "duration": 2}, ((3, 4), 3), ((3, 4), 5)),
+        ({"start": day(3), "milestone": True}, ((3, 3), 3), ((3, 3), 4)),
+        ({"start": day(3), "end": day(4), "milestone": True}, ((3, 3), 3), ((3, 3), 4)),
+        ({"end": day(4), "milestone": True}, ((3, 3), 3), ((3, 3), 4)),
+    ],
+)
+def test_a_task_is_added_where_two_of_start_end_and_duration_say(
+    sheet: Sheet, back: Sheet, where: Any, forward: Any, backward: Any
+) -> None:
+    """`end` is exclusive, as everywhere; the own date is the plan's side of the bar."""
+    for plan, wanted in (sheet, forward), (back, backward):
+        plan.add("Paint", **where)
+        assert (plan.at("Paint"), plan.own("Paint")) == wanted
+
+
+def test_a_task_is_added_with_its_state() -> None:
+    sheet = Sheet()
+    more: dict[str, Any] = {"status": "doing", "progress": 40, "deadline": day(9), "color": "#112233"}
+    sheet.add("Paint", start=day(3), end=day(6), **more)
+    task = sheet.task("Paint")
+    assert (task.status, task.progress, task.color, task.deadline) == ("doing", 40, "#112233", MARCH + 10)
+    assert (sheet.at("Paint"), task.held_by) == ((3, 5), "started")
+    sheet.add("Done", status="billed")
+    sheet.add("Half", progress=50)
+    sheet.add("Whole", progress=100)
+    sheet.add("Nothing", status=None, progress=None, deadline=None, color=None, start=None, end=None)
+    names = ("Done", "Half", "Whole", "Nothing")
+    assert [(sheet.task(name).progress, sheet.task(name).status) for name in names] == [
+        *((100, "billed"), (50, "todo"), (100, "done"), (0, "todo")),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("more", "problem"),
+    [
+        ({"start": day(3), "end": day(6), "duration": 3}, ("value.invalid", "duration")),
+        ({"start": day(3), "end": day(3)}, ("ends_before_start", "end")),
+        ({"end": day(3), "unscheduled": True}, ("value.invalid", "end")),
+        ({"start": day(3), "end": day(5), "milestone": True}, ("milestone_length", "end")),
+        ({"end": "soon"}, ("value.invalid", "end")),
+        ({"end": "1970-01-01"}, ("value.invalid", "end")),
+        ({"end": "1970-01-02", "duration": 5}, ("out_of_range", "end")),
+        ({"deadline": "soon"}, ("value.invalid", "deadline")),
+        ({"status": "late"}, ("status_unknown", "status")),
+        ({"status": "done", "progress": 50}, ("status_progress", "progress")),
+        ({"status": "todo", "progress": 100}, ("status_progress", "progress")),
+        ({"progress": 50, "milestone": True}, ("milestone_progress", "progress")),
+    ],
+)
+def test_a_task_that_cannot_be_added(sheet: Sheet, more: Any, problem: tuple[str, str]) -> None:
+    found = sheet.refused({"op": "task.add", "id": "Paint", "name": "Paint", **more})
+    assert found == [(problem[0], (0, problem[1]))]
+
+
+def test_a_task_that_is_added_too_long_is_refused_at_its_end(sheet: Sheet) -> None:
+    far = {"op": "task.add", "id": "Paint", "name": "Paint", "start": "2199-12-30", "end": "2200-01-01"}
+    sheet.do(far)
+    after = {"id": "l", "source_id": "Build", "target_id": "Long"}
+    long = [{**far, "id": "Long", "start": "1970-01-01"}, {"op": "link.add", **after}]
+    with pytest.raises(ValidationFailed) as caught:
+        recalculate(sheet.state, apply(sheet.state, sheet.ops(*long).operations))
+    assert [issue.path for issue in caught.value.issues] == [("operations", 0, "end")]
+
+
+def test_what_a_group_has_not_goes_when_a_task_is_added_into_it(sheet: Sheet) -> None:
+    sheet.do(
+        {
+            **{"op": "task.add", "id": "Paint", "name": "Paint", "start": day(3), "end": day(6)},
+            **{"status": "doing", "progress": 40, "deadline": day(9), "color": "#112233"},
+        },
+        {"op": "task.add", "id": "Walls", "name": "Walls", "parent_id": "Paint", "start": day(8), "progress": 100},
+    )
+    group = sheet.task("Paint")
+    assert (group.status, group.progress, group.color, group.deadline) == (None, 100, "#112233", MARCH + 10)
+    assert (sheet.at("Paint"), sheet.own("Paint")) == ((8, 8), None)
+
+
+@pytest.mark.parametrize("backward", [None, 16])
+def test_added_at_once_is_as_added_changed_and_placed(backward: int | None) -> None:
+    rolls, refused = random.Random(7), 0
+    for _ in range(400):
+        said = {"status": rolls.choice(["todo", "doing", "done", "late"]), "progress": rolls.choice([0, 0, 40, 100])}
+        said |= {"deadline": day(rolls.randint(1, 20)), "color": "#112233"}
+        where = {"start": day(rolls.randint(-3, 9)), "end": day(rolls.randint(2, 20)), "duration": rolls.randint(0, 6)}
+        said, where = ({k: v for k, v in each.items() if rolls.random() < 0.5} for each in (said, where))
+        new = {"op": "task.add", "id": "Paint", "name": "Paint", "milestone": rolls.random() < 0.3}
+        steps = [new, {"op": "task.change", "id": "Paint", "version": 1, **said}]
+        if where:
+            steps.append({"op": "task.place", "id": "Paint", "version": 1, **where})
+        found: list[Any] = []
+        for operations in ([{**new, **said, **where}], steps):
+            plan = Sheet(backward=backward)
+            try:
+                plan.do(*operations)
+                found.append(plan.task("Paint").row())
+            except ValidationFailed as wrong:
+                assert len(operations) > 1 or len(wrong.issues) == 1
+                found.append("refused")
+        refused += found[0] == "refused"
+        assert found[0] == found[1], (said, where)
+    assert 100 < refused < 300
 
 
 def test_clearing_the_date_goes_back_to_what_links_ask(sheet: Sheet) -> None:

@@ -51,7 +51,7 @@ def _issues(problem: Any) -> list[tuple[str, list[str | int]]]:
 def _opened(plan: Any) -> Any:
     """A plan without tasks as GET of it answers, from what a list or its making said."""
     plan = {key: value for key, value in plan.items() if key not in ("next_milestone", "late")}  # the list's own
-    return {**plan, "tasks": [], "links": [], "can_undo": False, "can_redo": False}
+    return {**plan, "tasks": [], "links": [], "periods": [], "totals": {}, "can_undo": False, "can_redo": False}
 
 
 def test_a_plan_needs_only_a_name(gantt: Gantt) -> None:

@@ -15,17 +15,21 @@ from open_scheduler.hooks import User
 from open_scheduler.storage import Database
 from open_scheduler_products.gantt import whole as gantt_whole
 from open_scheduler_products.gantt.calculate import calculate
-from open_scheduler_products.gantt.changes import change_tasks
+from open_scheduler_products.gantt.changes import change_settings, change_tasks
 from open_scheduler_products.gantt.ops import ChangeIn
-from open_scheduler_products.gantt.plans import delete_plan
+from open_scheduler_products.gantt.plans import PlanCopyIn, copy_plan, delete_plan
+from open_scheduler_products.gantt.settings import SettingsPatch
 from open_scheduler_products.gantt.state import PlanState
 from open_scheduler_products.gantt.store import load
-from open_scheduler_products.models import GanttPlanRow
+from open_scheduler_products.gantt.template_rows import PlanTemplateIn, save_template
+from open_scheduler_products.gantt.views import PlanViewIn, add_view
+from open_scheduler_products.models import GanttPlanRow, GanttTemplateRow
 
-from .gantt_chart import Chart, adding, linking
+from .gantt_chart import Chart, adding, changing, field, linking, marking
 from .gantt_helpers import BASICS, GANTT, OF_A_PLAN, PLANS, Gantt, GanttHooks, activate_gantt
 from .helpers import OWNER
 from .people_helpers import place_at
+from .test_gantt_views import EMPTY
 from .test_planning_capacity_concurrency import holds_up
 
 
@@ -122,7 +126,7 @@ def test_another_change_with_the_same_id_at_once_is_refused(plan: Chart) -> None
     assert waited and (status, answer["code"]) == (409, "products.gantt_change_reused")
 
 
-@pytest.mark.parametrize("same", ["task", "link", "change"])
+@pytest.mark.parametrize("same", ["task", "link", "period", "change"])
 @pytest.mark.parametrize("tenant", ["acme", "globex"])
 def test_the_same_new_id_in_two_plans_at_once_is_one_plans(plan: Chart, tenant: str, same: str) -> None:
     gantt = plan.gantt
@@ -141,12 +145,16 @@ def test_the_same_new_id_in_two_plans_at_once_is_one_plans(plan: Chart, tenant: 
             link["id"] = ids["link"]
         if "task" in ids:
             a["id"] = link["source_id"] = ids["task"]
-        return chart.body(a, b, link, id=ids.get("change"))
+        period = marking()
+        if "period" in ids:
+            period["id"] = ids["period"]
+        return chart.body(a, b, link, period, id=ids.get("change"))
 
     theirs = body(other)
     shared = {
         "task": theirs["operations"][0]["id"],
         "link": theirs["operations"][2]["id"],
+        "period": theirs["operations"][3]["id"],
         "change": theirs["id"],
     }
     ours = body(plan, **{same: shared[same]})
@@ -169,6 +177,20 @@ def test_the_same_new_ids_in_opposite_order_at_once_do_not_block_each_other(plan
         (200, None),
         (409, "products.gantt_id_taken"),
     ]
+
+
+def test_a_task_changed_while_the_settings_change_is_checked_by_the_new_ones(plan: Chart) -> None:
+    a = plan.add("Dig", 3)
+    plan.settle(fields=[field("budget", "number")])
+
+    def without(session: Any, _: Session) -> Any:
+        return change_settings(session, uuid.UUID(plan.id), SettingsPatch(fields=[]), dry_run=False)
+
+    body = plan.body(changing(a, 1, fields={"budget": 5}))
+    waited, _, (status, answer) = _meanwhile(plan.gantt, without, lambda: _post(plan, body))
+    assert waited and status == 422
+    (fault,) = answer["errors"]
+    assert (fault["code"], fault["path"]) == ("field.unknown", ["operations", 0, "fields", "budget"])
 
 
 def _delete_plan(plan: Chart) -> None:
@@ -207,6 +229,63 @@ def test_a_change_that_waits_while_its_plan_goes_finds_nothing(plan: Chart) -> N
     )
     assert waited and (status, answer["code"]) == (404, "products.not_a_gantt_plan")
     assert _left(plan.gantt) == []
+
+
+NEW = pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (f"{PLANS}/{{}}/views", {"name": "Mine", "settings": EMPTY}),
+        (f"{PLANS}/{{}}/template", {"name": "House"}),
+        (f"{PLANS}/{{}}/copy", {"name": "House"}),
+    ],
+)
+
+
+@DELETIONS
+@NEW
+def test_what_is_made_of_a_plan_while_it_goes_leaves_nothing_behind(
+    plan: Chart, remove: Callable[[Chart], None], path: str, body: dict[str, Any]
+) -> None:
+    """A template and a copy outlive the plan, but not the product."""
+    plan.chain(("Dig", 3), ("Pour", 2))
+    id = uuid.UUID(plan.id)
+    makes: dict[str, Callable[[Any], Any]] = {
+        "views": lambda session: add_view(session, id, PlanViewIn.model_validate(body)),
+        "template": lambda session: save_template(session, id, PlanTemplateIn.model_validate(body)),
+        "copy": lambda session: copy_plan(session, id, PlanCopyIn.model_validate(body)),
+    }
+    kind = path.rsplit("/", 1)[-1]
+    waited, _, _ = _meanwhile(plan.gantt, lambda session, _: makes[kind](session), lambda: remove(plan))
+    assert waited
+    if remove is not _delete_plan:
+        assert _left(plan.gantt) == [] and _templates(plan.gantt) == 0
+    elif kind == "copy":
+        assert plan.gantt.names(OWNER) == ["House"]
+    else:
+        assert _left(plan.gantt) == [] and _templates(plan.gantt) == int(kind == "template")
+
+
+def _templates(gantt: Gantt) -> int:
+    with gantt.place.scheduler.db.engine.connect() as connection:
+        return len(connection.execute(select(GanttTemplateRow.__table__.c.id)).all())
+
+
+def test_two_of_one_name_at_once_are_one(plan: Chart) -> None:
+    """Templates of two plans, which don't wait for each other else, and views of one."""
+    other = plan.gantt.plan("Second")["id"]
+    view = {"name": "All", "shared": True, "settings": EMPTY}
+
+    def post(path: str, body: dict[str, Any]) -> tuple[int, Any]:
+        answer = plan.gantt.place.client.post(f"/v1{PLANS}/{path}", json=body, headers={"X-User": "pia"})
+        return answer.status_code, answer.json().get("code")
+
+    for paths, body, code in (
+        ((f"{plan.id}/template", f"{other}/template") * 4, {"name": "House"}, "gantt_template_name_taken"),
+        ((f"{plan.id}/views",) * 8, view, "gantt_view_name_taken"),
+    ):
+        with ThreadPoolExecutor(8) as pool:
+            answers = [each.result() for each in [pool.submit(post, path, body) for path in paths]]
+        assert sorted(answers, key=str) == [(201, None), *[(409, f"products.{code}")] * 7]
 
 
 @DELETIONS

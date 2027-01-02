@@ -16,17 +16,17 @@ from open_scheduler_products.gantt.calculate import calculate
 from open_scheduler_products.gantt.changes import recalculate
 from open_scheduler_products.gantt.explain import notes
 from open_scheduler_products.gantt.ops import ChangeIn
-from open_scheduler_products.gantt.state import PlanState, Status
+from open_scheduler_products.gantt.state import PlanState
 from open_scheduler_products.gantt.store import compare, snapshot
 from open_scheduler_products.gantt.units import Unit, number_of, shown
 
-from .gantt_chart import Chart
+from .gantt_chart import Chart, settings
 from .gantt_helpers import GanttHooks, activate_gantt
 from .people_helpers import place_at
 
 KINDS = (
     *("task.add", "task.change", "task.place", "task.place", "task.move", "link.add", "link.add"),
-    *("link.change", "link.delete", "task.delete", "plan.change"),
+    *("link.change", "link.delete", "task.delete", "plan.change", "group.copy"),
 )
 
 
@@ -53,7 +53,12 @@ class Hand:
 
     def adds(self, tasks: dict[str, int]) -> dict[str, Any]:
         parent = {"parent_id": self.random.choice(list(tasks))} if tasks and self.random.random() < 0.4 else {}
-        return {"op": "task.add", "id": self.id(), "name": "T", "duration": self.length(1), **parent}
+        said: dict[str, Any] = {"duration": self.length(1)}
+        if self.random.random() < 0.3:
+            status, progress = self.random.choice([("todo", 0), ("doing", 30), ("done", 100), ("done", 30)])
+            said |= self.some({"start": self.when(), "end": self.when(), "deadline": self.when()}, 0.3)
+            said |= self.some({"status": status, "progress": progress, "color": "#112233"}, 0.6)
+        return {"op": "task.add", "id": self.id(), "name": "T", **said, **parent}
 
     def operation(self, tasks: dict[str, int], links: list[str]) -> dict[str, Any]:
         """`tasks`: the versions by id."""
@@ -74,6 +79,8 @@ class Hand:
         if kind.startswith("link"):
             change = {"type": pick(["fs", "ss", "ff"]), "lag": self.length()} if kind == "link.change" else {}
             return {"op": kind, "id": pick(links or [self.id()]), **self.some(change, 0.5)}
+        if kind == "group.copy":
+            return {"op": kind, "id": task, "new_id": self.id()}
         said: dict[str, Any] = {}
         if kind == "task.place":
             said = self.some({"start": pick([None, self.when()]), "end": self.when(), "duration": self.length()}, 0.45)
@@ -91,11 +98,10 @@ class Hand:
 @pytest.mark.parametrize("unit", ["day", "time"])
 def test_any_change_is_applied_or_refused(unit: Unit, direction: Any) -> None:
     start = number_of(unit, "2027-03-01" if unit == "day" else "2027-03-01T08:00:00Z", path=())
-    statuses = [Status(key, key) for key in ("todo", "doing", "done")]
     done = 0
     for seed in range(25):
         hand = Hand(seed, unit, start)
-        state = PlanState(unit=unit, direction=direction, anchor=start, statuses=statuses)
+        state = PlanState(unit=unit, direction=direction, anchor=start, settings=settings())
         for n in range(60):
             tasks = {str(task.id): task.version for task in state.tasks.values()}
             links = [str(id) for id in state.links]

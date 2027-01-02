@@ -1,0 +1,113 @@
+{
+  "format": 1,
+  "name": {"en": "Product launch", "de": "Produkteinführung"},
+  "description": {"en": "From the first customer interviews to the review after the launch, for product, marketing, sales and support.", "de": "Von den ersten Kundengesprächen bis zur Auswertung nach dem Start, für Produkt, Marketing, Vertrieb und Service."},
+  "unit": "day",
+  "settings": {
+    "fields": [
+      {"key": "team", "type": "select", "label": {"en": "Team", "de": "Team"}, "options": [
+        {"value": "product", "label": {"en": "Product", "de": "Produkt"}},
+        {"value": "marketing", "label": {"en": "Marketing", "de": "Marketing"}},
+        {"value": "sales", "label": {"en": "Sales", "de": "Vertrieb"}},
+        {"value": "support", "label": {"en": "Support", "de": "Service"}},
+        {"value": "legal", "label": {"en": "Legal", "de": "Recht"}}
+      ]},
+      {"key": "budget", "type": "number", "label": {"en": "Budget", "de": "Budget"}}
+    ],
+    "totals": {
+      "budget": "sum"
+    },
+    "statuses": [
+      {"key": "todo", "name": {"en": "To do", "de": "Offen"}, "color": "#8a94a6", "category": "todo"},
+      {"key": "doing", "name": {"en": "In progress", "de": "In Arbeit"}, "color": "#4f7cac", "category": "doing"},
+      {"key": "review", "name": {"en": "In review", "de": "In Abstimmung"}, "color": "#c08a3e", "category": "doing"},
+      {"key": "done", "name": {"en": "Done", "de": "Erledigt"}, "color": "#5b9a78", "category": "done"}
+    ],
+    "words": {
+      "task": {"en": "activity", "de": "Aktivität"},
+      "tasks": {"en": "activities", "de": "Aktivitäten"},
+      "group": {"en": "phase", "de": "Phase"},
+      "groups": {"en": "phases", "de": "Phasen"}
+    }
+  },
+  "views": [
+    {"name": {"en": "By team", "de": "Nach Team"}, "settings": {"columns": [{"key": "name"}, {"key": "start"}, {"key": "end"}, {"key": "status"}, {"key": "progress"}], "groupBy": "field:team", "sort": [{"key": "start", "down": false}], "colorBy": "field:team", "zoom": "week"}},
+    {"name": {"en": "Budget", "de": "Budget"}, "settings": {"columns": [{"key": "number"}, {"key": "name"}, {"key": "field:team"}, {"key": "field:budget"}, {"key": "start"}, {"key": "end"}], "colorBy": "field:team", "zoom": "month"}}
+  ],
+  "tasks": [
+    {"ref": "groundwork", "name": {"en": "Groundwork", "de": "Grundlagen"}},
+    {"ref": "interviews", "parent": "groundwork", "name": {"en": "Talk to customers", "de": "Mit Kunden sprechen"}, "duration": 12, "fields": {"team": "product"}},
+    {"ref": "competitors", "parent": "groundwork", "name": {"en": "Compare competing products", "de": "Produkte des Wettbewerbs vergleichen"}, "duration": 7, "fields": {"team": "marketing"}},
+    {"ref": "message", "parent": "groundwork", "name": {"en": "Decide on audience and message", "de": "Zielgruppe und Botschaft festlegen"}, "duration": 5, "fields": {"team": "marketing"}},
+    {"ref": "price", "parent": "groundwork", "name": {"en": "Set the price", "de": "Preis festlegen"}, "duration": 6, "fields": {"team": "sales"}},
+    {"ref": "goals", "parent": "groundwork", "name": {"en": "Agree on goals, date and budget", "de": "Ziele, Termin und Budget abstimmen"}, "duration": 4, "fields": {"team": "product"}},
+    {"ref": "approved", "parent": "groundwork", "name": {"en": "Launch plan approved", "de": "Einführungsplan freigegeben"}, "milestone": true, "fields": {"team": "product"}},
+    {"ref": "preparation", "name": {"en": "Preparation", "de": "Vorbereitung"}},
+    {"ref": "finish", "parent": "preparation", "name": {"en": "Finish the product", "de": "Produkt fertigstellen"}, "duration": 35, "fields": {"team": "product"}},
+    {"ref": "beta", "parent": "preparation", "name": {"en": "Let selected customers try it", "de": "Ausgewählte Kunden testen lassen"}, "duration": 21, "fields": {"team": "product"}},
+    {"ref": "legal", "parent": "preparation", "name": {"en": "Check the trademark and the legal texts", "de": "Marke und Rechtstexte prüfen"}, "duration": 14, "fields": {"team": "legal"}},
+    {"ref": "page", "parent": "preparation", "name": {"en": "Write the product page", "de": "Produktseite schreiben"}, "duration": 8, "fields": {"team": "marketing"}},
+    {"ref": "photos", "parent": "preparation", "name": {"en": "Take photos and make the video", "de": "Fotos und Video erstellen"}, "duration": 10, "fields": {"team": "marketing"}},
+    {"ref": "campaign_plan", "parent": "preparation", "name": {"en": "Plan the campaign and book the ads", "de": "Kampagne planen und Anzeigen buchen"}, "duration": 10, "fields": {"team": "marketing"}},
+    {"ref": "sales_material", "parent": "preparation", "name": {"en": "Prepare the sales material", "de": "Verkaufsunterlagen vorbereiten"}, "duration": 8, "fields": {"team": "sales"}},
+    {"ref": "help", "parent": "preparation", "name": {"en": "Write help pages and common questions", "de": "Hilfeseiten und häufige Fragen schreiben"}, "duration": 8, "fields": {"team": "support"}},
+    {"ref": "training", "parent": "preparation", "name": {"en": "Train sales and support", "de": "Vertrieb und Service schulen"}, "duration": 3, "fields": {"team": "sales"}},
+    {"ref": "press", "parent": "preparation", "name": {"en": "Inform the press in advance", "de": "Presse vorab informieren"}, "duration": 7, "fields": {"team": "marketing"}},
+    {"ref": "launch", "name": {"en": "Launch", "de": "Markteinführung"}},
+    {"ref": "final_check", "parent": "launch", "name": {"en": "Go through the final checklist", "de": "Abschließende Checkliste durchgehen"}, "duration": 2, "fields": {"team": "product"}},
+    {"ref": "go", "parent": "launch", "name": {"en": "Go or no-go", "de": "Entscheidung zum Start"}, "milestone": true, "fields": {"team": "product"}},
+    {"ref": "publish", "parent": "launch", "name": {"en": "Publish the product page and open orders", "de": "Produktseite und Bestellung freischalten"}, "duration": 1, "fields": {"team": "marketing"}},
+    {"ref": "launch_day", "parent": "launch", "name": {"en": "On sale", "de": "Verkaufsstart"}, "milestone": true, "fields": {"team": "sales"}},
+    {"ref": "newsletter", "parent": "launch", "name": {"en": "Send the newsletter", "de": "Newsletter versenden"}, "duration": 1, "fields": {"team": "marketing"}},
+    {"ref": "campaign", "parent": "launch", "name": {"en": "Run the campaign", "de": "Kampagne durchführen"}, "duration": 28, "fields": {"team": "marketing"}},
+    {"ref": "demo", "parent": "launch", "name": {"en": "Show the product to customers", "de": "Produkt bei Kunden vorstellen"}, "duration": 14, "fields": {"team": "sales"}},
+    {"ref": "afterwards", "name": {"en": "Follow-up", "de": "Nach dem Start"}},
+    {"ref": "watch", "parent": "afterwards", "name": {"en": "Watch orders and questions every day", "de": "Bestellungen und Anfragen täglich verfolgen"}, "duration": 14, "fields": {"team": "support"}},
+    {"ref": "repairs", "parent": "afterwards", "name": {"en": "Fix the first problems", "de": "Erste Probleme beheben"}, "duration": 14, "fields": {"team": "product"}},
+    {"ref": "feedback", "parent": "afterwards", "name": {"en": "Ask the first buyers what they think of it", "de": "Erste Käufer nach ihren Erfahrungen fragen"}, "duration": 10, "fields": {"team": "product"}},
+    {"ref": "review", "parent": "afterwards", "name": {"en": "Review the results and decide what’s next", "de": "Ergebnisse auswerten und nächste Schritte festlegen"}, "duration": 2, "fields": {"team": "product"}}
+  ],
+  "links": [
+    {"source": "interviews", "target": "message"},
+    {"source": "competitors", "target": "message"},
+    {"source": "competitors", "target": "price"},
+    {"source": "interviews", "target": "price"},
+    {"source": "message", "target": "goals"},
+    {"source": "price", "target": "goals"},
+    {"source": "goals", "target": "approved"},
+    {"source": "approved", "target": "finish"},
+    {"source": "approved", "target": "legal"},
+    {"source": "finish", "target": "beta", "type": "ss", "lag": 14},
+    {"source": "finish", "target": "photos", "lag": -7},
+    {"source": "approved", "target": "page"},
+    {"source": "approved", "target": "campaign_plan"},
+    {"source": "campaign_plan", "target": "sales_material"},
+    {"source": "beta", "target": "help", "type": "ss", "lag": 7},
+    {"source": "photos", "target": "page", "type": "ff"},
+    {"source": "help", "target": "training"},
+    {"source": "sales_material", "target": "training"},
+    {"source": "page", "target": "press"},
+    {"source": "legal", "target": "press"},
+    {"source": "finish", "target": "final_check"},
+    {"source": "beta", "target": "final_check"},
+    {"source": "legal", "target": "final_check"},
+    {"source": "training", "target": "final_check"},
+    {"source": "page", "target": "final_check"},
+    {"source": "press", "target": "final_check"},
+    {"source": "final_check", "target": "go"},
+    {"source": "go", "target": "publish"},
+    {"source": "publish", "target": "launch_day"},
+    {"source": "launch_day", "target": "newsletter"},
+    {"source": "launch_day", "target": "campaign"},
+    {"source": "campaign_plan", "target": "campaign"},
+    {"source": "launch_day", "target": "demo"},
+    {"source": "launch_day", "target": "watch"},
+    {"source": "watch", "target": "repairs", "type": "ss", "lag": 2},
+    {"source": "launch_day", "target": "feedback", "lag": 14},
+    {"source": "campaign", "target": "review"},
+    {"source": "demo", "target": "review"},
+    {"source": "watch", "target": "review"},
+    {"source": "repairs", "target": "review"},
+    {"source": "feedback", "target": "review"}
+  ]
+}

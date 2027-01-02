@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
+from open_scheduler_products.gantt.settings import PlanSettings, settings_of
+
 from .gantt_helpers import PLANS, Gantt
 
 
@@ -20,6 +22,34 @@ def adding(name: str, duration: int | None = None, parent: str | None = None, **
 
 def linking(source: str, target: str, type: str = "fs", lag: int = 0) -> dict[str, Any]:
     return {"op": "link.add", "id": new_id(), "source_id": source, "target_id": target, "type": type, "lag": lag}
+
+
+def changing(id: str, version: int = 1, **said: Any) -> dict[str, Any]:
+    return {"op": "task.change", "id": id, "version": version, **said}
+
+
+def deleting(id: str, version: int = 1) -> dict[str, Any]:
+    return {"op": "task.delete", "id": id, "version": version}
+
+
+def marking(name: str = "Freeze", start: str = "2027-03-10", end: str = "2027-03-13", **more: Any) -> dict[str, Any]:
+    return {"op": "period.add", "id": new_id(), "name": name, "color": "#aa3311", "start": start, "end": end, **more}
+
+
+def field(key: str, type: str = "text", label: str | None = None, **more: Any) -> dict[str, Any]:
+    """An own field of a plan, as its settings take it; `options` of a select as their labels."""
+    options = {"options": [{"value": o.lower(), "label": o} for o in more.pop("options")]} if "options" in more else {}
+    return {"key": key, "type": type, "label": label or key.title(), **options, **more}
+
+
+def status(key: str, category: str, name: str | None = None, color: str = "#112233") -> dict[str, Any]:
+    return {"key": key, "name": name or key.title(), "color": color, "category": category}
+
+
+def settings(*statuses: dict[str, Any], **more: Any) -> PlanSettings:
+    """A plan's settings without a database: these statuses, or one of each category."""
+    each = statuses or [status(key, key) for key in ("todo", "doing", "done")]
+    return settings_of({"statuses": each, **more})
 
 
 @dataclass
@@ -69,3 +99,23 @@ class Chart:
 
     def task(self, id: str) -> Any:
         return next(task for task in self.read()["tasks"] if task["id"] == id)
+
+    def settle(
+        self, *, dry_run: bool = False, status: int = 200, user: str = "pia", tenant: str | None = None, **said: Any
+    ) -> Any:
+        """Change the plan's settings."""
+        path = f"{PLANS}/{self.id}/settings{'?dry_run=true' if dry_run else ''}"
+        return self.gantt.call("PATCH", path, said, status=status, user=user, tenant=tenant or self.tenant)
+
+    def back(self, kind: str = "undo", *, user: str = "pia", status: int = 200, **said: Any) -> Any:
+        body = {"id": new_id(), **said}
+        return self.gantt.call("POST", f"{PLANS}/{self.id}/{kind}", body, status=status, user=user, tenant=self.tenant)
+
+    def since(self, revision: int, *, user: str = "pia") -> Any:
+        path = f"{PLANS}/{self.id}/changes?since={revision}"
+        return self.gantt.call("GET", path, status=200, user=user, tenant=self.tenant)
+
+    def history(self, *, user: str = "pia", **params: Any) -> list[Any]:
+        """The entries of the history, the newest first."""
+        path = f"{PLANS}/{self.id}/history"
+        return list(self.gantt.call("GET", path, status=200, user=user, tenant=self.tenant, params=params)["items"])
