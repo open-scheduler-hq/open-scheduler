@@ -457,15 +457,20 @@ export class Hands {
     if (!action) return;
     if (focus.id === ADD_ROW) {
       if (action.do !== 'edit' && action.do !== 'type') return;
-      if (action.do === 'edit') eat(event); // what is typed goes on into the editor
-      chart.edit(ADD_ROW, 'osg-name');
+      const types = action.do === 'type'; // what is typed goes on into the editor
+      if (chart.edit(ADD_ROW, 'osg-name', types ? event.key : '') || !types) eat(event);
       return;
     }
     const task = this.#plan.task(focus.id);
     if (!task || (action.do === 'fold' && !chart.folds(task.id))) return;
     const column = chart.column(focus.columnId);
     const types = action.do === 'type' && column && !chart.settings.readOnly && canEdit(task, column);
-    if (!types) eat(event); // else it goes on into the editor
+    if (types && focus.columnId !== undefined) {
+      // It goes on into the editor.
+      if (chart.edit(task.id, focus.columnId, event.key)) eat(event);
+      return;
+    }
+    eat(event);
     this.#do(action, task, focus.columnId, event.key);
   }
 

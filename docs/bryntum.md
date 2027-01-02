@@ -844,6 +844,9 @@ chart only shows it and asks ([M12 spec](specs/2027-01-01-m12-gantt.md) §5).
   doesn't scroll to its `centerDate`, as it takes the ticks for stretched: 5 minutes at 40 px a day made days of 288 px and an
   empty view. `zoom.ts` gives each zoom a step of at least a pixel. `snapRelativeToEventStartDate` keeps the time of day;
   it does nothing for the unit `week`, which goes to the week's first day, so a week is 7 days.
+- **A feature's methods are copied onto the widget** (`pluginConfig.assign`, bound when it is made). Replacing
+  `features.cellEdit.startEditing` later leaves `gantt.startEditing` the old one: letters typed while rows were drawn were
+  lost that way. `typing.ts` opens each editor itself.
 - **A link pulled within 200 ms of the one before** can go to a bar's wrong end. `DependencyCreation` removes the old
   line by a timer, also in the middle of the new pull, and without a line `onOverNewTargetWhileCreating` passes over the
   next thing the pointer enters. We take the old line away when the next pull begins (`hands.ts`).

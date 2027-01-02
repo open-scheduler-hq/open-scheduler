@@ -5,10 +5,15 @@
  *
  * It does the same for whatever a key moves the focus to: Firefox forgets the margin for what stands in a line that
  * scrolls itself, as the administration's sections do, and Bryntum scrolls a plan's rows alone, not the page.
+ *
+ * In a dialog it is the dialog's fields that scroll. There Safari brings only the cursor's line into view, so a field of
+ * several lines reached with Tab would end under the buttons.
  */
 import { useEffect } from 'react';
 
 const FIELD = 'input, textarea, select, [contenteditable="true"]';
+/** What scrolls in a dialog (`ui/dialog.tsx`). */
+const DIALOG = '.dialog-body';
 const PLAN = 'os-timeline, os-calendar, os-list';
 
 /** What has the focus: in a plan, the part inside it. */
@@ -22,6 +27,18 @@ function focused(): Element | null {
 function marginOf(part: Element): { top: number; bottom: number } {
   const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(part);
   return { top: Number.parseFloat(scrollMarginTop) || 0, bottom: Number.parseFloat(scrollMarginBottom) || 0 };
+}
+
+/** Scrolls a dialog's fields until `field` stands clear of its title and its buttons, by the padding they keep. */
+function clearIn(body: Element, field: HTMLElement): void {
+  const room = body.getBoundingClientRect();
+  const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(body);
+  const { top, bottom } = field.getBoundingClientRect();
+  const above = top - room.top - (Number.parseFloat(scrollPaddingTop) || 0);
+  const below = bottom - room.bottom + (Number.parseFloat(scrollPaddingBottom) || 0);
+  // A field higher than the room shows its beginning.
+  if (above < 0) body.scrollTop += above;
+  else if (below > 0) body.scrollTop += Math.min(above, below);
 }
 
 /** Moves the page until `part` stands clear of the bars, by the margins of `field`: itself, or the plan it is in. */
@@ -65,7 +82,10 @@ export function useClearFields(): void {
       // The browser's own scrolling comes first, with the next frame.
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
-          if (document.activeElement === field) clear(field, focused() ?? field);
+          if (document.activeElement !== field) return;
+          const body = field.closest(DIALOG);
+          if (body) clearIn(body, field);
+          else clear(field, focused() ?? field);
         });
       });
     };
@@ -75,7 +95,8 @@ export function useClearFields(): void {
       left = null;
       // Under a mouse button held down the page stays: the press would end beside the field.
       if (back || pressed || !(target instanceof HTMLElement)) return;
-      if (target.matches(FIELD) ? target.closest('main') : keyed && marginOf(target).top > 0) soon(target);
+      const asked = target.closest(DIALOG) ? keyed : target.closest('main');
+      if (target.matches(FIELD) ? asked : keyed && marginOf(target).top > 0) soon(target);
     };
     // Which part of a plan has the focus is the plan's own matter, and no event says it out here: the key let go does.
     // Only a key that moved it: a booking that was clicked, and scrolled away from, stays where it is.

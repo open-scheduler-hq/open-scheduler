@@ -14,7 +14,12 @@ import { GANTT_WORKSPACE, type GanttWorld, ganttWorld, PLAN, taskId } from './ga
 
 const ONE = '/api/v1/plugins/products/gantt/plans/{plan_id}';
 
+const realTimeout = globalThis.setTimeout;
+/** The requests without an answer yet. */
+let asked = 0;
+
 beforeEach(() => {
+  asked = 0;
   vi.useFakeTimers();
 });
 
@@ -23,14 +28,39 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+/** `fetch`, with what is under way counted. */
+function counted(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
+  return async (...request) => {
+    asked += 1;
+    try {
+      return await fetch(...request);
+    } finally {
+      asked -= 1;
+    }
+  };
+}
+
+/**
+ * Lets `ms` go by. The clock stands still while an answer is under way: with `OS_TEST_LATE` (fake-api.ts) it comes late
+ * by the real clock, and may lead to the next request.
+ */
+async function pass(ms: number): Promise<void> {
+  const answered = async () => {
+    while (asked > 0) await act(() => new Promise((resolve) => realTimeout(resolve, 5)));
+  };
+  await answered();
+  for (let left = ms; left > 0; left -= 500) {
+    await act(() => vi.advanceTimersByTimeAsync(Math.min(left, 500)));
+    await answered();
+  }
+}
 
 function open(options: GanttWorld = {}, down = false) {
   const api = ganttWorld(options);
   api.stream.down = down;
   const wrapper = (props: { children: ReactNode }) => (
     <MemoryRouter>
-      <AppProviders fetchImpl={api.fetch}>{props.children}</AppProviders>
+      <AppProviders fetchImpl={counted(api.fetch)}>{props.children}</AppProviders>
     </MemoryRouter>
   );
   const hook = renderHook(() => usePlan(GANTT_WORKSPACE, PLAN), { wrapper, reactStrictMode: true });
@@ -118,10 +148,10 @@ describe('a plan without a stream', () => {
     plan.api.stream.down = false;
     await pass(31_000); // the stream's next try
     expect(plan.reads()).toBe(2);
-    const asked = plan.asks();
+    const before = plan.asks();
     await pass(90_000);
     // The fake stream never pings, so it counts as lost after 45 quiet seconds and comes back at once.
-    expect(plan.asks()).toBeLessThanOrEqual(asked + 1);
+    expect(plan.asks()).toBeLessThanOrEqual(before + 1);
   });
 });
 
@@ -177,7 +207,7 @@ describe('a page that follows bookings', () => {
     const changed = vi.fn();
     const wrapper = (props: { children: ReactNode }) => (
       <MemoryRouter>
-        <AppProviders fetchImpl={api.fetch}>{props.children}</AppProviders>
+        <AppProviders fetchImpl={counted(api.fetch)}>{props.children}</AppProviders>
       </MemoryRouter>
     );
     renderHook(() => useChanges(GANTT_WORKSPACE, true, changed), { wrapper });

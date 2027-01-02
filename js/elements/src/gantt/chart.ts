@@ -467,7 +467,10 @@ export class Chart {
     if (!this.gantt.isDestroyed) this.gantt.scrollable.y = top;
   }
 
-  /** Puts the keyboard on a task: on its bar, or on its name if it has none. */
+  /**
+   * Puts the keyboard on a task: on its bar, or on its name if it has none. Not while somebody types, who may have begun
+   * while the row was brought into view: what they type next would be lost.
+   */
   async focusOn(id: string, columnId?: string): Promise<void> {
     const record = this.record(id);
     if (!record) return;
@@ -475,6 +478,9 @@ export class Chart {
     await this.gantt.scrollRowIntoView(record, { block: 'nearest', animate: false });
     if (columnId === undefined) {
       if (record.startDate) await this.gantt.scrollTaskIntoView(record, { block: 'nearest', animate: false });
+    }
+    if (this.editing) return;
+    if (columnId === undefined) {
       const bar = this.bar(id);
       if (bar) return bar.focus();
     }
@@ -482,10 +488,10 @@ export class Chart {
     this.#cell({ id, columnId: columnId ?? 'osg-name' })?.focus();
   }
 
-  /** Opens a cell's editor. */
-  edit(id: string, columnId: string): void {
+  /** Opens a cell's editor, `text` being the letter it is opened by. Returns whether it took the key (`Typing.edit`). */
+  edit(id: string, columnId: string, text = ''): boolean {
     const record = this.record(id);
-    if (record) void this.gantt.startEditing({ record, columnId });
+    return record !== undefined && this.#typing.edit(record, columnId, text);
   }
 
   #cell({ id, columnId }: { id: string; columnId: string }): HTMLElement | null | undefined {

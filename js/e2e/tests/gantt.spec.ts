@@ -1406,6 +1406,42 @@ test.describe('by keyboard alone', () => {
     await expect(live(page)).toHaveText('Held by others can’t be changed here.');
   });
 
+  test('the keyboard is never taken out of a cell somebody types into', async ({ page }) => {
+    await open(page, 'columns');
+    await cell(page, 'osg-add-a-task', 'name').click();
+    await page.keyboard.type('Cl');
+    // As after each change, when the chart puts the keyboard back where it was.
+    await page.evaluate(() => window.page.gantt.focusTask('held'));
+    await still(page);
+    await page.keyboard.type('ean');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('os-gantt .b-grid-row', { hasText: 'Clean' })).toBeVisible();
+  });
+
+  test('what is typed while another row is being drawn is all there', async ({ page }) => {
+    await open(page, 'columns');
+    await cell(page, 'osg-add-a-task', 'name').click();
+    await page.evaluate(() => {
+      const { gantt } = window.page;
+      const root = gantt.shadowRoot as ShadowRoot;
+      // It hears of the new row before the chart goes on: the moment when no editor may open yet.
+      const drawn = new MutationObserver(() => {
+        if (!root.querySelector('.b-grid-row[data-id="paint"]')) return;
+        drawn.disconnect();
+        for (const key of ['C', 'l', 'e', 'a', 'n', 'Enter']) {
+          root.activeElement?.dispatchEvent(
+            new KeyboardEvent('keydown', { key, bubbles: true, composed: true, cancelable: true }),
+          );
+        }
+      });
+      drawn.observe(root, { subtree: true, childList: true, attributes: true });
+      const task = gantt.tasks.find((one) => one.id === 'live');
+      gantt.apply({ tasks: [{ ...task, id: 'paint', name: 'Paint' } as (typeof gantt.tasks)[number]] });
+    });
+    await expect(page.locator('os-gantt .b-grid-row', { hasText: 'Clean' })).toBeVisible();
+    await expect(row(page, 'paint')).toContainText('Paint');
+  });
+
   test('Enter edits, F2 edits, Tab goes on, Escape leaves, Delete deletes', async ({ page }) => {
     await open(page, 'columns');
     await cell(page, 'texts', 'name').click();

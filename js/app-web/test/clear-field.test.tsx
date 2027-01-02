@@ -110,6 +110,61 @@ it('moves the page for a link a key went to, by the margin it keeps, and not for
   expect(scrolled).toHaveBeenCalledTimes(1);
 });
 
+describe('a dialog', () => {
+  /** A dialog's fields scroll between 100 and 400 px, and keep 32 px from both edges. Its field stands at `top`. */
+  function dialog(top: number, height = 90): { body: HTMLElement; note: HTMLElement; moved: () => number } {
+    const body = document.body.appendChild(document.createElement('div'));
+    body.className = 'dialog-body';
+    body.style.scrollPaddingTop = '32px';
+    body.style.scrollPaddingBottom = '32px';
+    body.getBoundingClientRect = () => new DOMRect(0, 100, 300, 300);
+    const note = body.appendChild(document.createElement('textarea'));
+    note.getBoundingClientRect = () => new DOMRect(0, top, 200, height);
+    body.scrollTop = 500;
+    return { body, note, moved: () => body.scrollTop - 500 };
+  }
+  afterEach(() => document.querySelector('.dialog-body')?.remove());
+  const tab = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+
+  it('scrolls for the whole of a field a key went to, and the page stays', async () => {
+    const { note, moved } = dialog(333);
+    tab();
+    note.focus();
+    await frames();
+    expect(moved()).toBe(55); // its end, 423, comes to 368
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it('scrolls back for a field above, and for one higher than the room shows its beginning', async () => {
+    const above = dialog(92);
+    tab();
+    above.note.focus();
+    await frames();
+    expect(above.moved()).toBe(-40);
+    above.body.remove();
+    const high = dialog(200, 600);
+    tab();
+    high.note.focus();
+    await frames();
+    expect(high.moved()).toBe(68); // its top, 200, comes to 132
+  });
+
+  it('stays for a field in sight, and for one that was touched', async () => {
+    const seen = dialog(200);
+    tab();
+    seen.note.focus();
+    await frames();
+    expect(seen.moved()).toBe(0);
+    seen.body.remove();
+    const touched = dialog(333);
+    window.dispatchEvent(new Event('pointerdown'));
+    window.dispatchEvent(new Event('pointerup'));
+    touched.note.focus();
+    await frames();
+    expect(touched.moved()).toBe(0);
+  });
+});
+
 describe('a plan', () => {
   /** A plan 100 px over the window's edge, with a booking 60 px over it and one in sight. */
   function plan(): Record<'host' | 'high' | 'low', HTMLElement> {

@@ -45,6 +45,8 @@ export class Typing {
   #changing: Promise<void> | undefined;
   /** While the editor is away for that: the keys pressed meanwhile, up to the one that ends typing. */
   #held: { text: string; last?: KeyboardEvent } | undefined;
+  /** The cell somebody began to type into while rows change. */
+  #wanted: { record: TaskModel; columnId: string } | undefined;
 
   constructor(gantt: Gantt) {
     this.#gantt = gantt;
@@ -59,6 +61,21 @@ export class Typing {
     for (const name of STEPS) this.#watch(name);
     gantt.element.addEventListener('keydown', (event) => this.#hold(event), true);
     gantt.element.addEventListener('focusout', ({ relatedTarget }) => void this.#left(relatedTarget), true);
+  }
+
+  /**
+   * Opens a cell's editor for a key pressed on the cell. Returns whether it took the key: while rows change, the editor
+   * opens once they're there, with what was typed since. Else the key goes on into the editor by itself.
+   * Not by the chart's `startEditing`: that is Bryntum's own, copied there before `#watch`.
+   */
+  edit(record: TaskModel, columnId: string, text: string): boolean {
+    if (!this.#changing) {
+      void this.#edit.startEditing({ record, columnId });
+      return false;
+    }
+    this.#wanted = { record, columnId };
+    this.#held = { text };
+    return true;
   }
 
   /** Whether an editor has the keyboard, or is about to have it again. */
@@ -91,9 +108,7 @@ export class Typing {
     });
     const { record, columnId, column } = this.#edit.editorContext ?? {};
     const at = columnId ?? column?.id;
-    const typed = this.#inputs().map(
-      (input): Typed => ({ value: input.value, caret: caretOf(input), focused: input === this.#active() }),
-    );
+    const typed = this.#typed();
     const back = this.open && record !== undefined && at !== undefined;
     if (back) this.#held = { text: '' };
     try {
@@ -101,11 +116,13 @@ export class Typing {
       await change();
     } finally {
       const held = this.#held;
+      const opens = back ? { record, columnId: at } : this.#wanted;
+      this.#wanted = undefined;
       this.#changing = undefined;
       try {
-        if (back && this.#has(record)) {
-          await this.#edit.startEditing({ record, columnId: at });
-          this.#restore(typed, held?.text ?? '');
+        if (opens && this.#has(opens.record)) {
+          await this.#edit.startEditing(opens);
+          this.#restore(back ? typed : this.#typed(), held?.text ?? '');
         }
       } finally {
         this.#held = undefined; // whatever went wrong, the keyboard isn't lost
@@ -177,6 +194,11 @@ export class Typing {
     if (event.key === 'Escape') return this.#edit.cancelEditing();
     if (event.key === 'Enter') return this.#edit.finishEditing();
     return event.shiftKey ? this.#edit.finishAndEditPrevCell(event) : this.#edit.finishAndEditNextCell(event);
+  }
+
+  #typed(): Typed[] {
+    const active = this.#active();
+    return this.#inputs().map((input) => ({ value: input.value, caret: caretOf(input), focused: input === active }));
   }
 
   #inputs(): HTMLInputElement[] {
