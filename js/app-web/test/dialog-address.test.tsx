@@ -3,7 +3,7 @@
  * in the history, and an address opened by itself closes to the page under it. With the browser's own history.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -127,6 +127,7 @@ function Views() {
         Four, then none
       </Link>
       <Link to="/views?week=4">Fourth</Link>
+      <Link to="/late">Late page</Link>
       <button type="button" onClick={() => setSearch((now) => withChosen(now, { view: 'month' }))}>
         Month
       </button>
@@ -135,19 +136,31 @@ function Views() {
   );
 }
 
+/** A page that takes long to draw: until it is there, the page before it stays. */
+let arrive = () => {};
+const Late = lazy(
+  () =>
+    new Promise<{ default: () => React.ReactNode }>((done) => {
+      arrive = () => done({ default: () => <p>the late page</p> });
+    }),
+);
+
 function at(address: string) {
   window.history.replaceState(null, '', '/before');
   window.history.pushState(null, '', address);
   render(
     <BrowserRouter>
-      <Routes>
-        <Route path="/before" element={<p>before</p>} />
-        <Route path="/list" element={<Query />} />
-        <Route path="/views" element={<Views />} />
-        <Route path="/hooks/:hook?" element={<Routed />} />
-        <Route path="/labs/new?" element={<Adding />} />
-        <Route path="/labs/:lab" element={<p>a page</p>} />
-      </Routes>
+      <Suspense>
+        <Routes>
+          <Route path="/before" element={<p>before</p>} />
+          <Route path="/list" element={<Query />} />
+          <Route path="/views" element={<Views />} />
+          <Route path="/hooks/:hook?" element={<Routed />} />
+          <Route path="/labs/new?" element={<Adding />} />
+          <Route path="/labs/:lab" element={<p>a page</p>} />
+          <Route path="/late" element={<Late />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>,
   );
 }
@@ -359,6 +372,20 @@ describe('a page that writes its own query', () => {
     await screen.findByText('week: none');
     press('Month');
     await waitFor(() => expect(where()).toBe('/views?view=month'));
+  });
+
+  it('writes nothing any more once a link has led away, though it stays until the next page is drawn', async () => {
+    at('/views');
+    await says('none');
+    follow('Late page');
+    expect(where()).toBe('/late');
+    press('Month'); // as a calendar does by itself, when its width has changed
+    await act(async () => {});
+    expect(where()).toBe('/late');
+    await act(async () => arrive());
+    await screen.findByText('the late page');
+    await back();
+    expect(where()).toBe('/views');
   });
 
   it('makes a choice from the page that a link led to, whatever was written before it at once', async () => {

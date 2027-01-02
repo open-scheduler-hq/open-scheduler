@@ -278,6 +278,27 @@ test('the sidebar is collapsed to its icons, which stay where they are, and the 
   expect(await nav.getByRole('link').allTextContents()).toEqual(before.names);
 });
 
+test('a page that is being left calls nobody back', async ({ page }, info) => {
+  test.skip((page.viewportSize()?.width ?? 1400) < 600, 'a phone shows the calendar as a list');
+  const organization = await leaveOrganization(`Weiter ${info.project.name}${info.retry}-${info.repeatEachIndex}`);
+  await signIn(page, PEOPLE.alice, t);
+  await page.goto(`/o/${organization}/leave/calendar`);
+  const calendar = page.locator('os-timeline');
+  await expect(calendar.locator('.os-period')).toBeVisible();
+
+  // The calendar tells its period, which the page writes into its address, in the moment the link is pressed: as it
+  // does by itself a little after its width has changed.
+  const people = await pages(page)
+    .getByRole('link', { name: t('app.nav.people'), exact: true })
+    .elementHandle();
+  await calendar.evaluate((timeline, link) => {
+    (link as HTMLElement).click();
+    timeline.dispatchEvent(new CustomEvent('os-view-change', { detail: { view: 'week', date: '2027-03-01' } }));
+  }, people);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('app.people.title'));
+  await expect(page).toHaveURL(/\/people$/);
+});
+
 test.describe('on a tablet, with a finger', () => {
   test.use({ viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true });
 
