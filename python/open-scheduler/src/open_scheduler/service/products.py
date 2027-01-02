@@ -73,9 +73,9 @@ class Products:
     # --- the declarations ---------------------------------------------------------------------------------------------
 
     def declared(self) -> list[ProductOut]:
-        """The products the active plugins offer, by id. Asks no permission: they are the installation's."""
+        """The active plugins' products, in the order people see. Asks no permission: they are the installation's."""
         plugins = self._ctx.plugins
-        return [_product_out(plugins.product_plugins[pid], plugins.products[pid]) for pid in sorted(plugins.products)]
+        return [_product_out(plugins.product_plugins[pid], plugins.products[pid]) for pid in plugins.products]
 
     def wizard(self, product_id: str, basics: Mapping[str, Any] | None = None) -> list[WizardQuestionOut]:
         """The product's wizard questions, their defaults those of the organization's `basics` (`country`,

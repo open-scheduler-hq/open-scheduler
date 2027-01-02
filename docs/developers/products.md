@@ -132,10 +132,10 @@ tenant-wide records (calendars, resource types, resources) stay, so a later acti
 finds them by their external ids; that's why the template must give them one. Write `setup` the same way: find
 tenant-wide records by their external ids before making them.
 
-`session.products.declared()` lists the installation's products, `session.products.wizard(product_id, basics)` gives
-a product's questions with the defaults for the basics, `session.products.workspace_of(product_id)` the tenant's
-workspace of it, and `session.products.workspaces(uses_people=True)` the workspaces of the products whose
-`uses_people` is set.
+`session.products.declared()` lists the installation's products (plugins by name, each one's in the order `products()`
+returns them, which is the order people see), `session.products.wizard(product_id, basics)` gives a product's questions
+with the defaults for the basics, `session.products.workspace_of(product_id)` the tenant's workspace of it, and
+`session.products.workspaces(uses_people=True)` the workspaces of the products whose `uses_people` is set.
 
 ## People
 

@@ -32,7 +32,7 @@ async function openSample(page: Page): Promise<string> {
   const made = await tryIt.isVisible();
   await (made ? tryIt : open).click();
   // Made now, it opens on Resource planning's Schedule. Opened again, the landing opens a product: the one used last,
-  // else the first by id (Equipment & rooms, then Leave).
+  // else the first of the list (Equipment & rooms, then Leave).
   const landed = made ? /\/o\/[^/]+\/planning$/ : /\/o\/[^/]+\/(p\/shelf\.(board|desk)|equipment|leave|planning)$/;
   await expect(page).toHaveURL(landed, { timeout: 30_000 });
   return decodeURIComponent(new URL(page.url()).pathname.split('/')[2] ?? '');

@@ -877,7 +877,7 @@ class Plugins:
         from ..notices.texts import check_texts  # the notices package imports this one
 
         self.products: dict[str, Product] = {}
-        """The active plugins' products, by id."""
+        """The active plugins' products, by id, in the order people see: plugins by name, each as it lists them."""
         self.product_plugins: dict[str, str] = {}
         """Each product's plugin, whose messages hold its texts."""
         self.product_notice_texts: dict[str, dict[str, str]] = {}

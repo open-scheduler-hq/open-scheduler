@@ -3,7 +3,7 @@
  * per installation, for those who may create organizations. Its members open it; others who may make one learn whom
  * to ask; everyone else sees nothing. Once made, it opens on Resource planning's Schedule, the one timeline for people
  * and their leave (kept as the product used last: the organization's page goes there while Planning shows, else to
- * the first product by id).
+ * the first product of the list).
  */
 import ArrowForwardOutlined from '@mui/icons-material/ArrowForwardOutlined';
 import Button from '@mui/material/Button';

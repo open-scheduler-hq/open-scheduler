@@ -48,10 +48,10 @@ def left_out(plugins: Plugins) -> dict[str, list[str]]:
 
 
 def offered(state: AppState) -> dict[str, Product]:
-    """The products the installation offers, by id: the active plugins' declarations the app can show."""
+    """The products the installation offers, in the plugins' order: their declarations that the app can show."""
     products = state.scheduler.plugins.products
     missing = left_out(state.scheduler.plugins)
-    return {product_id: products[product_id] for product_id in sorted(products) if product_id not in missing}
+    return {product_id: products[product_id] for product_id in products if product_id not in missing}
 
 
 def log_left_out(state: AppState) -> None:

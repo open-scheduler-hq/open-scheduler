@@ -2878,7 +2878,7 @@
           "products"
         ],
         "summary": "List Products",
-        "description": "Every product the installation offers, by id, and the organization's: added, on, and its workspace (null for\nsomeone who may not view it).",
+        "description": "Every product the installation offers, in the order people see them, and the organization's: added, on, and its\nworkspace (null for someone who may not view it).",
         "operationId": "list_products",
         "responses": {
           "200": {

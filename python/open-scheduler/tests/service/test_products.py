@@ -2,6 +2,7 @@
 external id `product:<id>`, makes its roles and runs its `setup` with the checked answers; a second activation finds
 the workspace and changes nothing; a product's roles are given only in their scope (§3.2)."""
 
+import dataclasses
 import threading
 import uuid
 from collections.abc import Iterator, Mapping
@@ -12,7 +13,7 @@ import pytest
 from open_scheduler.errors import Forbidden, NotFound, ProductActive, ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.permissions import PRESETS
-from open_scheduler.plugins import WizardQuestion
+from open_scheduler.plugins import Product, WizardQuestion, hookimpl
 from open_scheduler.schemas import Principal, RoleAssignmentIn, RoleIn, WorkspaceIn, WorkspaceOut
 from open_scheduler.service import Scheduler, SchedulerSession
 from open_scheduler.storage import Database
@@ -171,6 +172,15 @@ def test_remove_works_when_the_plugin_is_gone(db: Database) -> None:
     plain = Scheduler(db, load_entry_points=False).session("acme", ALICE).__enter__()
     plain.products.remove(DESK)
     assert plain.workspaces.list().items == []
+
+
+def test_products_keep_the_order_their_plugin_declares_them_in(db: Database) -> None:
+    class Two(Shelf):
+        @hookimpl
+        def products(self) -> list[Product]:
+            return [dataclasses.replace(self.product, id="shelf.zebra"), self.product]
+
+    assert [product.id for product in session(db, Two()).products.declared()] == ["shelf.zebra", DESK]
 
 
 def test_declared_and_the_workspaces_that_hold_people(db: Database) -> None:

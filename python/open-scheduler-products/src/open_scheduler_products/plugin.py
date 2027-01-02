@@ -187,7 +187,7 @@ class ProductsPlugin:
 
     @hookimpl
     def products(self) -> list[Product]:
-        return [leave_product(), equipment_product(), planning_product(), gantt_product()]
+        return [equipment_product(), leave_product(), planning_product(), gantt_product()]  # the order people see
 
     @hookimpl
     def migrations(self) -> Path:

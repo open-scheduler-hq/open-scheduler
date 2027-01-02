@@ -174,7 +174,7 @@ describe('the sample company (M10 spec §8.2)', () => {
     const before = sessions;
     fireEvent.click(within(panel).getByRole('button', { name: 'Try it with sample data' }));
     await waitFor(() => expect(app.location()).toBe('/o/o-sample'));
-    // It opens on Resource planning's Schedule: the product it starts with, while it shows (else the first by id).
+    // It opens on Resource planning's Schedule: the product it starts with, while it shows (else the first of the list).
     expect(window.localStorage.getItem('os.product.u-alice.o-sample')).toBe('products.planning');
     expect(sessions).toBeGreaterThan(before);
     expect(

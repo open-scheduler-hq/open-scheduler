@@ -1365,8 +1365,8 @@ export interface paths {
         };
         /**
          * List Products
-         * @description Every product the installation offers, by id, and the organization's: added, on, and its workspace (null for
-         *     someone who may not view it).
+         * @description Every product the installation offers, in the order people see them, and the organization's: added, on, and its
+         *     workspace (null for someone who may not view it).
          */
         get: operations["list_products"];
         put?: never;

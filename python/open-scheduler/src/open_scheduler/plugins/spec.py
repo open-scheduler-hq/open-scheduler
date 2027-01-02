@@ -236,7 +236,8 @@ class HookSpec:
 
     @hookspec
     def products(self) -> list[Product]:
-        """The plugin's products (M10 spec §2.1), each named `<plugin>.<name>`, checked when plugins load."""
+        """The plugin's products (M10 spec §2.1), each named `<plugin>.<name>`, checked when plugins load. People see
+        them in the order of this list."""
         raise NotImplementedError
 
     @hookspec

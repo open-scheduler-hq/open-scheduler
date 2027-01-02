@@ -94,8 +94,8 @@ def _sees(ss: SchedulerSession, workspace_id: uuid.UUID) -> bool:
 
 @product_routes.get("")
 def list_products(state: State, caller: OrgMember) -> list[ProductStateOut]:
-    """Every product the installation offers, by id, and the organization's: added, on, and its workspace (null for
-    someone who may not view it)."""
+    """Every product the installation offers, in the order people see them, and the organization's: added, on, and its
+    workspace (null for someone who may not view it)."""
     rows = _rows(state, _organization(caller))
     with _library(state, caller) as ss:
         workspaces = {product: id for product, id in ss.products.workspace_ids().items() if _sees(ss, id)}

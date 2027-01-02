@@ -123,6 +123,11 @@ def test_the_wizard_and_the_product_take_the_organizations_basics(
         problem(acme.call("POST", f"/{DESK}", {"parameters": {"country": "FR"}}), 422, "validation_failed")
 
 
+def test_the_list_keeps_the_declared_order_with_gantt_plans_last(acme: Org) -> None:
+    shipped = [product for product in acme.listed() if product.startswith("products.")]
+    assert shipped == ["products.equipment", "products.leave", "products.planning", "products.gantt"]
+
+
 def test_a_member_sees_the_list_but_cant_add(acme: Org) -> None:
     bob = acme.member("bob@x.example")
     shipped = {"products.leave", "products.equipment", "products.planning", "products.gantt"}
