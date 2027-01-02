@@ -33,7 +33,8 @@ const STOPS =
   'a, button, input, select, textarea, summary, nav, h1, h2, h3, [tabindex], [id], os-timeline, os-calendar, os-list';
 const clearOfBars = (narrow: boolean) => ({
   [`& :is(${STOPS})`]: {
-    scrollMarginTop: HEADER_HEIGHT + CLEAR,
+    // And of what a page keeps under the header while it scrolls, as high as that says it is.
+    scrollMarginTop: `calc(${HEADER_HEIGHT + CLEAR}px + var(--app-over, 0px))`,
     scrollMarginBottom: narrow
       ? `calc(${PHONE_BAR_HEIGHT + SECOND_LINE + CLEAR}px + env(safe-area-inset-bottom, 0px))`
       : CLEAR,

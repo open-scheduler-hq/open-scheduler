@@ -80,7 +80,9 @@ type Sample = Record<
   | 'category'
   | 'project'
   | 'plan'
+  | 'phase'
   | 'task'
+  | 'template'
   | 'invitation'
   | 'link'
   | 'visit',
@@ -205,6 +207,7 @@ const PRODUCTS: Record<string, Record<string, readonly string[]>> = {
       '?plan=:plan&task=:task',
       '?plan=:plan&view=list&task=new',
     ],
+    templates: ['', '?from=:template'],
   },
   'shelf.desk': { home: [''], book: [''], keep: [''] },
   'shelf.board': { home: [''] },
@@ -337,9 +340,10 @@ async function sampleOf(alice: Api, name: string): Promise<Sample> {
     resources: [{ resource_id: bobRow, amount: 60 }],
   });
 
-  // A plan with a group, a link, a milestone and a task without a date.
+  // A plan with a group, a link, a milestone, a task without a date, a parked one and a marked period.
   const plan = await library('POST', `${plugin}/gantt/plans`, { name: 'Website relaunch' });
   const [phase, first, second] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const parked = crypto.randomUUID();
   await library('POST', `${plugin}/gantt/plans/${plan.id}/changes`, {
     id: crypto.randomUUID(),
     operations: [
@@ -348,8 +352,27 @@ async function sampleOf(alice: Api, name: string): Promise<Sample> {
       { op: 'task.add', id: second, parent_id: phase, name: 'Plan the site structure', duration: 3 },
       { op: 'task.add', id: crypto.randomUUID(), name: 'Concept approved', milestone: true },
       { op: 'task.add', id: crypto.randomUUID(), name: 'Team photos', unscheduled: true },
+      { op: 'task.add', id: parked, name: 'Podcast' },
       { op: 'link.add', id: crypto.randomUUID(), source_id: first, target_id: second, type: 'fs', lag: 1 },
+      {
+        op: 'period.add',
+        id: crypto.randomUUID(),
+        name: 'Trade fair',
+        color: '#c0392b',
+        start: monday,
+        end: addDays(monday, 5),
+      },
     ],
+  });
+
+  await library('POST', `${plugin}/gantt/plans/${plan.id}/changes`, {
+    id: crypto.randomUUID(),
+    operations: [{ op: 'task.change', id: parked, version: 1, parked: true }],
+  });
+
+  const template = await library('POST', `${plugin}/gantt/plans/${plan.id}/template`, {
+    name: 'Our relaunch',
+    description: 'How we renew a website, from the first talk to the approval.',
   });
 
   // What an administrator keeps.
@@ -393,7 +416,9 @@ async function sampleOf(alice: Api, name: string): Promise<Sample> {
     category: camera.category,
     project: project.booking_type_id,
     plan: plan.id,
+    phase,
     task: second,
+    template: template.id,
     invitation: new URL(link).hash.replace(/^#code=/, ''),
     link: linkCode,
     visit: new URL(linkIn(mail?.text ?? '', '/visit')).hash.replace(/^#visit=/, ''),
@@ -681,11 +706,20 @@ const productVisits = Object.entries(PRODUCTS).flatMap(([product, pages]) => {
 
 /** An entry of the menu of the plan on the page, by the words of the English account. */
 const inPlanMenu = (entry: string) => async (page: Page) => {
-  await page.getByRole('button', { name: /^More for/ }).click();
+  await page.getByRole('button', { name: 'More for Website relaunch' }).click();
   await page.getByRole('menuitem', { name: entry }).click();
 };
 
-/** The dialogs of Gantt plans that a button opens: a plan's settings, from the list and from the plan, and its people. */
+/** An entry of the menu "View" of the plan on the page. */
+const inViewMenu = (entry: string) => async (page: Page) => {
+  await page.getByRole('button', { name: /^View: / }).click();
+  await page.getByRole('menuitem', { name: entry }).click();
+};
+
+/**
+ * The dialogs of Gantt plans that a button opens: a plan's settings, from the list and from the plan, its people, what
+ * a view of it consists of, its marked periods, what is made from it, the copy of a group, and a template's name.
+ */
 const GANTT_DIALOGS: readonly Address[] = [
   {
     name: 'plans, Edit',
@@ -694,6 +728,51 @@ const GANTT_DIALOGS: readonly Address[] = [
   },
   { name: 'plan, Edit', path: '/o/:org/gantt?plan=:plan', open: inPlanMenu('Edit') },
   { name: 'plan, People', path: '/o/:org/gantt?plan=:plan', open: inPlanMenu('People') },
+  {
+    name: 'plan, Filter',
+    path: '/o/:org/gantt?plan=:plan',
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Filter', exact: true }).click();
+      const add = page.getByRole('button', { name: 'Add a condition' });
+      await add.click();
+      await add.click();
+    },
+  },
+  ...['Columns…', 'Sorting and grouping…', 'Color by…', 'Save as…'].map((entry) => ({
+    name: `plan, ${entry}`,
+    path: '/o/:org/gantt?plan=:plan',
+    open: inViewMenu(entry),
+  })),
+  { name: 'plan, Marked periods', path: '/o/:org/gantt?plan=:plan', open: inPlanMenu('Marked periods') },
+  {
+    name: 'plan, Edit a period',
+    path: '/o/:org/gantt?plan=:plan&view=list',
+    open: async (page) => {
+      await page.getByRole('button', { name: 'Edit marked periods' }).click();
+      await page.getByRole('button', { name: 'Edit “Trade fair”' }).click();
+    },
+  },
+  { name: 'plan, Save as a template', path: '/o/:org/gantt?plan=:plan', open: inPlanMenu('Save as a template') },
+  { name: 'plan, Copy plan', path: '/o/:org/gantt?plan=:plan', open: inPlanMenu('Copy plan') },
+  ...['Concept', 'Task\tStart\tCost\nConcept\t3/4/2027\tsoon\nTests\t4/5/2020\t'].map((text, n) => ({
+    name: `plan, Paste tasks…, ${n === 0 ? 'a name' : 'with what can’t be read, and a date before the plan'}`,
+    path: '/o/:org/gantt?plan=:plan',
+    open: async (page: Page) => {
+      await inPlanMenu('Paste tasks…')(page);
+      await page.getByRole('textbox', { name: 'Copied rows' }).fill(text);
+      await page.getByRole('table', { name: 'What is added' }).waitFor();
+    },
+  })),
+  {
+    name: 'plan, Duplicate group',
+    path: '/o/:org/gantt?plan=:plan&view=list&task=:phase',
+    open: (page) => page.getByRole('button', { name: 'Duplicate group' }).click(),
+  },
+  {
+    name: 'templates, Edit',
+    path: '/o/:org/gantt/templates',
+    open: (page) => page.getByRole('button', { name: /^Edit Our relaunch/ }).click(),
+  },
 ];
 
 const AREAS: Record<string, readonly Visit[]> = {

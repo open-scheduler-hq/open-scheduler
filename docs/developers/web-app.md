@@ -174,6 +174,11 @@ serve it. What it does instead:
   `chart-data.ts` turns a plan into its data and a gesture into an operation; it needs no browser.
 - **One store for a plan** (`plan-store.ts`, used through `use-plan.ts`) sends changes one after another, sends one again
   with the same id when no answer came, and reads what others changed.
+- **What of a plan shows** is worked out in the page, without the server: `rows.ts` filters, sorts and groups (5,000 tasks
+  in under 50 ms), `chosen-view.ts` holds the view and what the reader changed in it, and the chart only gets the rows.
+- **Pasted text** is read by `paste-read.ts` and turned into one change by `paste-make.ts`. Both are plain functions.
+- **Words of the plan's own:** a text that speaks of a task, a group or a milestone takes the plan's word (`{task}`,
+  `{tasks}` and so on, filled in by `words.ts`). A test fails where a new text names one itself.
 - **Live updates** come from the workspace's stream: `follow()` of `src/reads/live.ts` gives `onPlugin` the plugin's
   event, and the store asks for the changes since its revision. Without a stream it asks every 30 seconds.
 - The tables, rights and routes are the plugin's: [Writing a product plugin](products.md#a-fourth-example-gantt-plans).

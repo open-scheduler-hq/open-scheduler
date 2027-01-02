@@ -837,6 +837,8 @@ chart only shows it and asks ([M12 spec](specs/2027-01-01-m12-gantt.md) §5).
 - **A bar gripped while it still glides back** from the drag before, and let go without a change, stays where it was
   gripped. Put it back at `taskDragReset` and `taskDragAbortFinalized`.
 - A view preset's `timeResolution` decides what a drag snaps to, whatever the ticks are.
+- **Bryntum makes `contextmenu` events of its own,** after Shift+F10 and a held finger. They aren't `composed`, a
+  browser's are. `<os-gantt>` asks for a row's menu itself at the key and the hold, and stops Bryntum's (`menu.ts`).
 
 ### The time axis
 
@@ -855,6 +857,16 @@ chart only shows it and asks ([M12 spec](specs/2027-01-01-m12-gantt.md) §5).
 - **`zoomTo({ preset })` with an object does nothing and says nothing,** as smooth zoom, on by default, looks it up by
   id. Give the widget its `presets`, and `zoomTo` the record (`presets.getById(id)`). An id alone fails too where every
   preset has `useForSmoothZoom: false`.
+- **Dates drawn on a row count the steps from the start of the axis,** dragged ones with `snapRelativeToEventStartDate`
+  from where the bar is, both by the clock on the wall. Our own gestures do the same (`stepped` in `zoom.ts`).
+- **The header can hold something of ours.** `.b-grid-headers-normal` is what scrolls sideways there, `position: sticky`
+  works in it, and its content is made only once. The names of marked periods are a strip at its foot, which its
+  `padding-bottom` makes room for (`overlay.ts`); a stretch of it that is wider than the axis would let the header
+  scroll further than the rows.
+- **A new axis moves everything of ours that stands on it:** place it again at `timeAxisViewModel`'s `update`
+  (`Chart.pin`). Bars that Bryntum holds for an answer (`context.async`) it places itself.
+- **An axis that grows to the left moves the view,** also with `setTimeSpan`'s `maintainVisibleStart`: it scrolls while
+  the chart is as wide as it was, so often not far enough. `Chart.#setAxis` sets `scrollLeft` afterwards.
 - Dependency lines are drawn a moment after the bars. Their arrowheads use `context-stroke`, which WebKit doesn't know.
 
 ### The table
@@ -864,12 +876,45 @@ chart only shows it and asks ([M12 spec](specs/2027-01-01-m12-gantt.md) §5).
   what was typed and leave a row half drawn, also while an editor is only just opening or closing: all its steps
   (`startEditing`, `finishEditing`, Tab's `finishAndEditNextCell`) are async. `<os-gantt>` waits for them, closes the
   editor, changes the rows and opens it again with the same in it (`typing.ts`).
+- **`finishEditing` needs the chart in the page:** it does nothing once its editor can't be seen, and takes several
+  steps before `finalizeCellEdit`. Where the element leaves the page we read the editor's own `inputField.value`.
+- **What an editor wrote comes back late.** Bryntum puts it on the record, and the store says so only once the engine is
+  ready: an editor opened on the same cell by then gets the old text back. We turn `CellEdit`'s `onStoreUpdate` off, as
+  our cells don't read the record.
+- **A number's editor refuses letters at `keydown`,** so the one it is opened by, pressed on the cell, gets in. We ask
+  the editor at `beforeinput`.
+- **When a row goes, the next one counts as focused before the keyboard is there** (`focusedCell`): an Enter or Delete
+  pressed in between would be for that one, so `<os-gantt>` drops it (`Chart.focusGoes`). The element with the focus
+  says nothing either: it's another row's as soon as the rows are drawn anew.
+- **Bryntum moves the keyboard by itself in two places:** to the last row when rows at the end go (`matchRowCount`), and
+  to the column's header when its row is scrolled away (`onFocusedRowDerender`). `<os-gantt>` wraps both: any other move
+  while a change is drawn is the reader's or the page's, and is left alone (`Chart.stays`).
+- **A task's name begins before its group's:** a leaf gets the indent of its level, but no room for the arrow it doesn't
+  have. `gantt.css` adds that room (`--osg-arrow`), and an editor stands where the name does.
 - **An editor left with an invalid value** stays open for good, without the keyboard: cancel it when the focus leaves.
+- **A row that is folded away stays in `gantt.selectedRecords`,** where nobody sees it: take only those that are still in
+  `taskStore.records` before doing something with the chosen ones (`Chart.selected`).
 - **Escape never closes a combo's cell editor** unless the column has `revertOnEscape: false`.
 - While `finalizeCellEdit` is pending, the next editor waits, and what is typed is lost: return `true` at once.
 - **A DateField takes 30 February for 2 March, and "19 Feb" for 19 January,** also with `strictParsing`. Its picker
   throws for the year 202, which everybody types on the way to 2027. `<os-gantt>` reads dates itself (`day-field.ts`).
+- **Only the cells of the columns in view are in the DOM,** and after a scroll those that come are drawn on the scroll
+  event. To put the focus on one, await `scrollColumnIntoView` and then call `subGrid.header.syncIntersections()`.
+- **A table as wide as all its columns leaves no chart:** Bryntum gives a sub-grid the width it's told, up to all of the
+  widget's. Ours gets at most 60 % of the box, and again when the box gets wider or narrower; not while either half is
+  folded (`subGrid.collapsed`), whose width Bryntum keeps itself.
 - `position: sticky` has no effect down the time axis, as each half of the grid is a scroller of its own.
+
+### Taking it away
+
+`gantt.destroy()` leaves much behind, and each of these keeps a removed element in memory:
+
+- **The project and its stores,** unless the widget has `destroyStores: true`.
+- **The cell editors:** one for each column that was typed into, at `column.data.cellEditor`.
+- **What Bryntum makes once for a shadow root:** the focus listeners, which it gives back only once no widget is left on
+  the whole page (`GlobalEvents.detachFocusListeners(root)`), the shared tooltips in `root.bryntum`, and
+  `root.floatRoot`, which `Widget.removeFloatRoot` forgets. `leave-root.ts` does all three once the last widget of the
+  root is gone; the next one there gets new ones. Bryntum's own `WidgetTag` clears away the tooltips and the float root.
 
 ### Styles
 
@@ -921,3 +966,5 @@ chart only shows it and asks ([M12 spec](specs/2027-01-01-m12-gantt.md) §5).
 | 2026-12-24 | 8.0.3 | The width changing while a bar is dragged, resized or drawn, in the week, month and year views | Read in the 8.0.3 sources (DragBase, EventResize, DragCreateBase, DragHelper, DragContext); Playwright against the demo host, headless Chromium (`drag-width.spec.ts`) | **A bar held in a year lands months away without our guard**, as in "A new width in the middle of one"; `abort()` ends all three, and the next gesture works as any other |
 | 2026-12-31 | 8.0.4 | The update from 8.0.3: what changed in the packages, and what we build on | The two versions' sources of Core, Grid and Scheduler and their CSS compared; the end-to-end suites on Playwright 1.66 (Chromium and WebKit) and the unit tests | **All pass, nothing to change on our side.** Bryntum now HTML-encodes server messages and checks a tree row's `href`; we show our own messages and set no `href`. A tree cell's string is written as the column's `htmlEncode` says, on by default and in ours. `Scroller` waits for a synced scroll's own event; an event's `resources` names each resource once |
 | 2027-01-01 | 8.0.4 | M12: Gantt Community in a shadow root: dragging, drawing dates, links, cell editing, zooming, keys, other people's changes during all of them; 1,000 tasks with 1,500 links | Read in the 8.0.4 sources; `gantt.spec.ts` on a plain page, and random sessions of gestures, typing and changes, in Chromium, Firefox and WebKit | The faults listed under Gantt Community, each worked around and tested. 300 of 1,000 tasks change on screen in about 40 to 65 ms |
+| 2027-01-02 | 8.0.4 | M12: bands of our own behind the bars and a strip of names in the header; letting the chart scroll while bars wait for their answer; keys pressed while rows change, pressed again afterwards | Read in the 8.0.4 sources (CellEdit, NumberField, `timeAxis.roundDate`); `gantt.spec.ts` in Chromium, Firefox and WebKit | **All as above.** Found: the store's late word of what an editor wrote, the letter a number's editor lets in, the focus that goes on before the keyboard does |
+| 2027-01-02 | 8.0.4 | M12: what a destroyed Gantt leaves in memory; the axis growing to the left; a table narrower than its columns | Read in the 8.0.4 sources (Widget, WidgetTag, Tooltip, GlobalEvents, SubGrid, GridNavigation); heap snapshots after 20 swapped elements (Chromium); `gantt.spec.ts` in Chromium, Firefox and WebKit | **Nothing of a removed `<os-gantt>` stays** once we clean up as in "Taking it away". Without that every one did |

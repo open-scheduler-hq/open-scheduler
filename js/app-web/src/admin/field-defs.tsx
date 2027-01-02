@@ -228,6 +228,15 @@ const Definition = styled('div')({
   },
 });
 
+/** Without the checkboxes, for a thing that has neither: with enough room the label, the type and what is beside it. */
+const Plain = styled(Definition)({
+  '& > div': {
+    '@container definition (min-width: 44rem)': {
+      gridTemplateColumns: 'minmax(0, 5fr) minmax(14rem, 4fr) minmax(0, 5fr)',
+    },
+  },
+});
+
 const FoldLine = styled('div')(({ theme }) => ({
   color: (theme.vars ?? theme).palette.text.secondary,
   display: 'flex',
@@ -298,9 +307,20 @@ export function FieldDefsEditor(props: {
    * Its key and type are still sent (hidden inputs: a disabled control isn't). The server has the last word.
    */
   kept?: { types: Readonly<Record<string, string>>; hint: string };
+  /**
+   * For what is no resource and no booking (a Gantt plan's tasks): nothing is required or private there. `beside`
+   * stands after the type, for a control of the page's own whose name begins with `at` (`field_defs.2`); `def` is what
+   * is saved.
+   */
+  plain?: {
+    multipleHint: string;
+    keyHint: string;
+    beside(row: { at: string; type: string; def: FieldDef | undefined }): ReactNode;
+  };
 }) {
   const off = props.disabled ?? false;
   const { t } = useI18n();
+  const Parts = props.plain ? Plain : Definition;
   const next = useRef(props.defaultValue.length);
   const [rows, setRows] = useState<Row[]>(() =>
     props.defaultValue.map((def, index) => ({ id: index, origin: index, def, type: def.type, edited: false })),
@@ -408,7 +428,7 @@ export function FieldDefsEditor(props: {
               </>
             )}
             {typeFixed && <input type="hidden" name={`${at}.type`} value={row.type} />}
-            <Definition>
+            <Parts>
               <div>
                 <Field
                   name={`${at}.label`}
@@ -431,19 +451,25 @@ export function FieldDefsEditor(props: {
                   disabled={off || typeFixed}
                   onChange={(value) => update(row.id, { type: value, edited: true })}
                 />
-                <CheckboxField
-                  name={`${at}.required`}
-                  label={t('app.fieldDefs.required')}
-                  defaultChecked={def?.required ?? false}
-                  disabled={off}
-                />
-                <CheckboxField
-                  name={`${at}.private`}
-                  label={t('app.fieldDefs.private')}
-                  hint={t('app.fieldDefs.privateHint')}
-                  defaultChecked={def?.private ?? false}
-                  disabled={off}
-                />
+                {props.plain ? (
+                  props.plain.beside({ at, type: row.type, def })
+                ) : (
+                  <>
+                    <CheckboxField
+                      name={`${at}.required`}
+                      label={t('app.fieldDefs.required')}
+                      defaultChecked={def?.required ?? false}
+                      disabled={off}
+                    />
+                    <CheckboxField
+                      name={`${at}.private`}
+                      label={t('app.fieldDefs.private')}
+                      hint={t('app.fieldDefs.privateHint')}
+                      defaultChecked={def?.private ?? false}
+                      disabled={off}
+                    />
+                  </>
+                )}
                 <Extra hidden={row.type !== 'select'}>
                   <TextAreaField
                     name={`${at}.options`}
@@ -456,7 +482,7 @@ export function FieldDefsEditor(props: {
                   <CheckboxField
                     name={`${at}.multiple`}
                     label={t('app.fieldDefs.multiple')}
-                    hint={t('app.fieldDefs.multipleHint')}
+                    hint={props.plain?.multipleHint ?? t('app.fieldDefs.multipleHint')}
                     defaultChecked={def?.multiple ?? false}
                     disabled={off}
                   />
@@ -491,9 +517,10 @@ export function FieldDefsEditor(props: {
                   <Field
                     name={`${at}.key`}
                     label={t('app.fieldDefs.key')}
-                    hint={[t('app.fieldDefs.keyAbout'), ...(def && !keyFixed ? [t('app.fieldDefs.keyHint')] : [])].join(
-                      ' ',
-                    )}
+                    hint={[
+                      t('app.fieldDefs.keyAbout'),
+                      ...(def && !keyFixed ? [props.plain?.keyHint ?? t('app.fieldDefs.keyHint')] : []),
+                    ].join(' ')}
                     defaultValue={def?.key ?? ''}
                     autoComplete="off"
                     spellCheck={false}
@@ -506,7 +533,7 @@ export function FieldDefsEditor(props: {
                   />
                 </More>
               </div>
-            </Definition>
+            </Parts>
           </RowFrame>
         );
       })}

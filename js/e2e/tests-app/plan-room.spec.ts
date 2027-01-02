@@ -434,6 +434,7 @@ for (const language of ['en', 'de'] as const) {
           const first = page.getByRole('group', { name: group, exact: true });
           // The elements' own bar is the group; the pages' is what holds the group of the moves.
           const bar = path.startsWith('w/') ? first : first.locator('..');
+          await expect(bar.locator('button').first()).toBeVisible(); // the plan has its place before it has its bar
           const parts = await bar.locator('button:visible, select:visible, h2:visible').evaluateAll((all) =>
             all.map((part) => {
               const { top, height } = part.getBoundingClientRect();

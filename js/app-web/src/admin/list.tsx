@@ -52,6 +52,8 @@ export function AdminList<T>(props: {
   columns: readonly Column<T>[];
   rowKey(row: T): string;
   actions?(row: T): ReactNode;
+  /** What a row says that is a heading over those after it: one cell over all columns; undefined for any other row. */
+  heading?(row: T): ReactNode | undefined;
   empty: string;
   /** The button for a list with nothing in it, under `empty` (ui/add-button.tsx). */
   start?: ReactNode;
@@ -75,6 +77,14 @@ export function AdminList<T>(props: {
     <Listing label={props.caption} columns={columns}>
       {props.rows.map((row) => {
         const key = props.rowKey(row);
+        const heading = props.heading?.(row);
+        if (heading !== undefined) {
+          return (
+            <ListRow key={key} rowKey={key}>
+              <ListCell span={columns.length}>{heading}</ListCell>
+            </ListRow>
+          );
+        }
         return (
           <ListRow key={key} rowKey={key}>
             {props.columns.map((column) => {
@@ -272,11 +282,20 @@ export function RowActions(props: { name?: string; menu?: boolean; children: Rea
 /**
  * Where the focus goes when the row `key` of the list holding `from` leaves (decision 13): the next row's first
  * button that isn't off (one that is takes no focus), else the previous row's, else `fallback`. Read it before the row
- * goes.
+ * goes. `stays`: where others leave with it, whether the row of that key is still there then.
  */
-export function focusAfterRow(from: Element | null, fallback: HTMLElement | null): () => void {
+export function focusAfterRow(
+  from: Element | null,
+  fallback: HTMLElement | null,
+  stays: (key: string) => boolean = () => true,
+): () => void {
   const row = from?.closest('tr[data-row]');
-  const next = row?.nextElementSibling ?? row?.previousElementSibling ?? null;
+  const beside = (way: 'nextElementSibling' | 'previousElementSibling'): Element | null => {
+    let at = row?.[way] ?? null;
+    while (at instanceof HTMLElement && at.dataset.row !== undefined && !stays(at.dataset.row)) at = at[way];
+    return at;
+  };
+  const next = beside('nextElementSibling') ?? beside('previousElementSibling');
   const target = next?.querySelector<HTMLElement>('button:not(:disabled), a[href]') ?? fallback;
   return () => target?.focus();
 }

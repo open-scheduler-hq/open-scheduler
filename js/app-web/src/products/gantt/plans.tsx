@@ -3,13 +3,14 @@
  * tasks are late, searched by name, the
  * archived ones on their own; planners add one with New plan, and a plan's managers change what it says of itself. A
  * product page has no sub-path, so its views are named in its query: `?plan=<id>` one plan, `?plan=new` the list with
- * the form over it; without either, the list.
+ * the form over it (`&template=<id>`: with that template chosen); without either, the list. Without a plan, the list
+ * offers the templates to start from.
  */
 import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { AdminList } from '../../admin/list';
 import { SearchBox } from '../../admin/search';
 import { StatusLine } from '../../admin/status-line';
@@ -27,16 +28,14 @@ import { useFocusRow } from '../../ui/focus-row';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Page } from '../../ui/page';
 import { Tag } from '../../ui/tag';
-import { productBase } from '../addresses';
 import type { BuiltinPageProps } from '../builtin';
-import { GANTT, type GanttOut, type ListedPlan, PLANS, type Plan, useGantt } from './data';
+import { plansHref } from './addresses';
+import { type GanttOut, type ListedPlan, PLANS, type Plan, useGantt } from './data';
+import { NewPlanDialog } from './new-plan';
 import { PlanView } from './plan';
 import { PlanDialog } from './plan-form';
+import { FirstTemplates } from './template-row';
 import { percent, planDates, type Words, when } from './words';
-
-/** Plans (`?plan=<id>`, `?plan=new`, or the list without a query). */
-const plansHref = (organization: string, plan?: string) =>
-  `${productBase(organization, GANTT)}${plan === undefined ? '' : `?plan=${encodeURIComponent(plan)}`}`;
 
 export function PlansPage(props: BuiltinPageProps) {
   const gantt = useGantt(props.organization, props.workspace);
@@ -66,11 +65,11 @@ function PlanList(props: BuiltinPageProps & { gantt: GanttOut }) {
   const { t, tag } = useI18n();
   const { products } = useClients();
   const { gantt, organization } = props;
-  const dialog = useQueryDialog('plan');
+  const dialog = useQueryDialog('plan', ['template']);
+  const template = new URLSearchParams(useLocation().search).get('template');
   const [query, setQuery] = useState('');
   const [archived, setArchived] = useState(false);
   const [editing, setEditing] = useState<Plan | null>(null);
-  const navigate = useNavigate();
   // What a plan's page left to be said here: it was deleted, or left.
   const [said, setSaid] = useState<string | null>((useLocation().state as { said?: string } | null)?.said ?? null);
   const line = useRef<HTMLParagraphElement>(null);
@@ -178,7 +177,16 @@ function PlanList(props: BuiltinPageProps & { gantt: GanttOut }) {
       <Loaded loading={paged.loading && paged.items === undefined} problem={paged.problem} reload={paged.reload}>
         {paged.items &&
           (paged.items.length === 0 && !narrowed ? (
-            <Empty title={t('app.gantt.plans.empty')} action={add} />
+            <>
+              <Empty
+                title={t('app.gantt.plans.empty')}
+                {...(gantt.can.make && { text: t('app.gantt.plans.emptyText') })}
+                action={add}
+              />
+              {gantt.can.make && (
+                <FirstTemplates workspace={gantt.workspace_id} startOf={(id) => dialog.link('new', { template: id })} />
+              )}
+            </>
           ) : (
             <AdminList
               rows={paged.items}
@@ -203,15 +211,7 @@ function PlanList(props: BuiltinPageProps & { gantt: GanttOut }) {
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>
       {dialog.value === 'new' && (
-        <PlanDialog
-          gantt={gantt}
-          onClose={dialog.close}
-          // The plan opens in the place of the form's address; so the dialog isn't to close itself.
-          onSaved={(_, plan) => {
-            if (plan) navigate(plansHref(organization, plan.id), { replace: true });
-            return false;
-          }}
-        />
+        <NewPlanDialog organization={organization} gantt={gantt} template={template} onClose={dialog.close} />
       )}
       {edited && (
         <PlanDialog

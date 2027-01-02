@@ -102,6 +102,171 @@ test('an open cell never goes over a change that came meanwhile, and the next on
   expect((await one(ids.Dig)).name).toBe('Theirs');
 });
 
+test('what is typed in a row that a filter or a deletion takes away isn’t lost without a word', async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  const { organization, plan, ids, change, one } = await setUp(page, info, 'Rows');
+  await page.goto(`/o/${organization}/gantt?plan=${plan}`);
+  const filter = page.getByRole('button', { name: new RegExp(`^${t('app.gantt.filter.title')}`) });
+  const looking = async (words: string) => {
+    await filter.click();
+    const panel = page.getByRole('dialog', { name: t('app.gantt.filter.title') });
+    await panel.getByRole('searchbox').fill(words);
+    await expect(filter).toHaveAccessibleName(new RegExp(`${words ? '\\(1\\)' : 'Filter'}$`));
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+  };
+  /** Types `words` into the name of a task, as far as that goes before somebody else's change is there. */
+  const typing = async (id: string, words: string) => {
+    await cell(page, id, 'name').dblclick();
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(words);
+  };
+  const names = page.locator('os-gantt .b-grid-sub-grid-locked .b-grid-row [data-column="osg-name"]');
+  await expect(names.filter({ hasText: 'Dig' })).toBeVisible();
+
+  /** What the page says of it stays until it's closed, or for some seconds. */
+  const refused = async (name: string) => {
+    const said = page.locator('os-gantt .os-toast').filter({ hasText: `changed “${name}” in the meantime` });
+    await expect(said).toBeVisible();
+    await said.getByRole('button').click();
+    await expect(said).toHaveCount(0);
+  };
+
+  // Pour and Roof have an "o"; then Pour gets another name from somebody else, and Roof is still there.
+  await looking('o');
+  await expect(names).toHaveText([/Pour/, /Roof/]);
+  await typing(ids.Pour, 'Pour more');
+  await change([{ op: 'task.change', id: ids.Pour, version: (await one(ids.Pour)).version, name: 'Cast' }]);
+  await expect(cell(page, ids.Pour, 'name')).toHaveCount(0);
+  await page.keyboard.type(' still'); // goes nowhere, and not into Roof
+  await refused('Cast');
+  await expect(editor(page)).toHaveCount(0);
+  await expect(names).toHaveText([/Roof/]);
+
+  // The same for the last row that the filter found.
+  await looking('i');
+  await expect(names).toHaveText([/Dig/]);
+  await typing(ids.Dig, 'Dig deeper');
+  await change([{ op: 'task.change', id: ids.Dig, version: (await one(ids.Dig)).version, name: 'Scoop' }]);
+  await expect(page.getByText(t('app.gantt.view.nothing'))).toBeVisible();
+  await refused('Scoop');
+
+  // What its column doesn't take can't even be refused: the chart says so itself, though it is hidden by then.
+  await looking('cast');
+  await expect(names).toHaveText([/Cast/]);
+  await cell(page, ids.Pour, 'duration').dblclick();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('soon');
+  await change([{ op: 'task.change', id: ids.Pour, version: (await one(ids.Pour)).version, name: 'Fill' }]);
+  await expect(page.getByText(t('app.gantt.view.nothing'))).toBeVisible();
+  const lost = page.locator('os-gantt .os-toast').filter({ hasText: '“soon” doesn’t fit in “Duration”' });
+  await expect(lost).toHaveCount(1);
+  await expect(lost).toBeVisible();
+  await lost.getByRole('button').click();
+  await expect(lost).toHaveCount(0);
+
+  // And for a task that was deleted.
+  await looking('');
+  await expect(names.filter({ hasText: 'Roof' })).toBeVisible();
+  await typing(ids.Roof, 'Roof of slate');
+  await change([{ op: 'task.delete', id: ids.Roof, version: (await one(ids.Roof)).version }]);
+  await expect(cell(page, ids.Roof, 'name')).toHaveCount(0);
+  await page.keyboard.type(' or tiles');
+  await expect(page.locator('os-gantt .os-toast-text')).toHaveText(/isn’t in the plan any more: someone deleted it/);
+  await expect(names.filter({ hasText: /tiles|slate|still|deeper/ })).toHaveCount(0);
+  expect([(await one(ids.Dig)).name, (await one(ids.Pour)).name]).toEqual(['Scoop', 'Fill']);
+});
+
+test('what is typed as its column or the chart goes is saved, or the page says what is lost', async ({
+  page,
+}, info) => {
+  test.setTimeout(150_000);
+  const { alice, organization, plan, ids, one } = await setUp(page, info, 'Columns');
+  const library = <Answer>(method: string, path: string, body: unknown) =>
+    alice.library<Answer>(method, `${PLANS}${path}`, body, organization);
+  const cost = { key: 'cost', label: 'Cost', type: 'number' };
+  const fields = (given: object[]) => library('PATCH', `/${plan}/settings`, { fields: given });
+  await fields([cost]);
+  const settings = (...keys: string[]) => ({
+    columns: keys.map((key) => ({ key })),
+    filter: { text: '', match: 'all', conditions: [] },
+    sort: [],
+    groupBy: null,
+    colorBy: 'status',
+    zoom: 'week',
+    critical: false,
+  });
+  const all = settings('name', 'duration', 'field:cost');
+  const view = (await library<{ id: string }>('POST', `/${plan}/views`, { name: 'Team', shared: true, settings: all }))
+    .id;
+  const columns = (given: object) =>
+    alice.library('PATCH', `/plugins/products/gantt/views/${view}`, { settings: given }, organization);
+  const costOf = async (id: string) => ((await one(id)) as Task & { fields: { cost?: number } }).fields.cost;
+
+  await page.goto(`/o/${organization}/gantt?plan=${plan}`);
+  await page.getByRole('button', { name: new RegExp(`^${t('app.gantt.view.named', { name: '' })}`) }).click();
+  await page.getByRole('menuitemradio', { name: /^Team/ }).click();
+  await expect(cell(page, ids.Dig, 'field:cost')).toBeVisible();
+  const typing = async (id: string, key: string, words: string) => {
+    await cell(page, id, key).dblclick();
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(words);
+  };
+  const said = async (words: string | RegExp) => {
+    const toast = page.locator('os-gantt .os-toast').filter({ hasText: words });
+    await expect(toast).toBeVisible();
+    await toast.getByRole('button').click();
+    await expect(toast).toHaveCount(0);
+  };
+
+  // Somebody saves the shared view with another column: the cell stays, and what was typed is in it.
+  await typing(ids.Dig, 'name', 'Dig deep');
+  await columns(settings('name', 'start', 'duration', 'field:cost'));
+  await expect(cell(page, ids.Dig, 'start')).toBeVisible();
+  await expect(cell(page, ids.Dig, 'name')).toHaveText('Dig deep');
+  await expect.poll(async () => (await one(ids.Dig)).name).toBe('Dig deep');
+  await expect(editor(page)).toHaveCount(0);
+
+  // And without the very column: it's saved all the same, and said.
+  await typing(ids.Dig, 'field:cost', '1200');
+  await columns(settings('name', 'duration'));
+  await expect(cell(page, ids.Dig, 'field:cost')).toHaveCount(0);
+  await said('Dig deep: Cost changed');
+  expect(await costOf(ids.Dig)).toBe(1200);
+
+  // The field itself is deleted in the plan's settings.
+  await columns(all);
+  await typing(ids.Pour, 'field:cost', '88');
+  await fields([]);
+  await said('“Cost” is no longer shown, and “88” wasn’t saved.');
+  await expect(cell(page, ids.Pour, 'field:cost')).toHaveCount(0);
+
+  // The window gets narrow, and the page shows its list.
+  await typing(ids.Pour, 'name', 'Pour twice');
+  await page.setViewportSize({ width: 420, height: 800 });
+  await expect(page.locator('tr[data-row]').filter({ hasText: 'Pour twice' })).toBeVisible();
+  expect((await one(ids.Pour)).name).toBe('Pour twice');
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await expect(cell(page, ids.Pour, 'name')).toHaveText('Pour twice');
+  await typing(ids.Pour, 'duration', 'half a day');
+  await page.setViewportSize({ width: 420, height: 800 });
+  await expect(page.getByText('“half a day” doesn’t fit in “Duration”, and wasn’t saved.')).toBeVisible();
+  await page.setViewportSize({ width: 1500, height: 900 });
+
+  // The plan is archived: nothing can be saved any more.
+  await typing(ids.Roof, 'name', 'Roof of slate');
+  await library('PATCH', `/${plan}`, { archived: true });
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.locator('os-gantt .os-toast')).toHaveText(/archived|can’t be changed any more/);
+  await expect(cell(page, ids.Roof, 'name')).toHaveText('Roof');
+  expect((await one(ids.Roof)).name).toBe('Roof');
+});
+
 /** Renames Dig while the server can't be reached: the change is kept. `back`: it can be again. */
 async function waiting(page: Page, organization: string, plan: string) {
   let down = true;

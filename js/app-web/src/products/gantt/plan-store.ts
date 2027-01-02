@@ -21,9 +21,12 @@ import {
   type Change,
   type ChangeNote,
   newId,
+  type OpenPlan,
   type Operation,
+  type Period,
   type Plan,
   type PlanApi,
+  type SettingsPatch,
   type TakenBack,
   type Task,
   type TaskLink,
@@ -41,15 +44,22 @@ export interface PlanState {
    */
   readonly phase: 'loading' | 'failed' | 'missing' | 'gone' | 'ready';
   readonly problem: Problem | null;
-  readonly plan: Plan | null;
+  readonly plan: OpenPlan | null;
   /** In the order of the table: each group before what is in it. */
   readonly tasks: readonly Task[];
   readonly links: readonly TaskLink[];
   readonly byId: ReadonlyMap<string, Task>;
+  /** The marked periods, by their start. */
+  readonly periods: readonly Period[];
   readonly revision: number;
   /** Whether the reader has something to take back, or to make again. */
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  /**
+   * Whether the plan's last change is the one that was sent from here last: then an undo takes back just that. False
+   * too where nobody can tell. Whose a later change is, nothing says: it may be the reader's, made in another tab.
+   */
+  readonly ownLast: boolean;
   /** Whether something they changed isn't saved yet. */
   readonly saving: boolean;
   /** Whether the last request got no answer: it is tried again by itself. */
@@ -77,6 +87,8 @@ export interface Conflict {
 
 export interface Saved {
   readonly ok: true;
+  /** What the server changed with it, as it is now; only the operations' own tasks where nothing else moved. */
+  readonly tasks: readonly Task[];
   /** What to tell the person: a task that couldn't go where it was dropped. */
   readonly notes: readonly ChangeNote[];
   /** What an undo or a redo took back. */
@@ -107,6 +119,8 @@ export interface PlanStore {
    * plan may have gone on since.
    */
   send(operations: readonly Operation[], seen?: number): Promise<Result>;
+  /** The plan's own settings: a change in the same line, which one undo takes back. */
+  settings(body: SettingsPatch): Promise<Result>;
   /** `skip`: the change that a refusal named (`stuck`), left out from now on for the one before it. */
   undo(skip?: string): Promise<Result>;
   redo(skip?: string): Promise<Result>;
@@ -125,8 +139,10 @@ export interface PlanStore {
 
 interface Job {
   readonly id: string;
-  readonly kind: 'change' | 'undo' | 'redo';
+  readonly kind: 'change' | 'settings' | 'undo' | 'redo';
   readonly operations: readonly Operation[];
+  /** What `settings` sends. */
+  readonly settings: SettingsPatch;
   readonly skip: string | undefined;
   /** The plan's revision that the person had before them. */
   readonly seen: number;
@@ -140,9 +156,11 @@ const NOTHING: PlanState = {
   tasks: [],
   links: [],
   byId: new Map(),
+  periods: [],
   revision: 0,
   canUndo: false,
   canRedo: false,
+  ownLast: false,
   saving: false,
   offline: false,
 };
@@ -176,7 +194,6 @@ export function inOrder(tasks: Iterable<Task>): Task[] {
   return ordered;
 }
 
-/** A refusal in the page's terms. */
 /** As the server refuses what this tab sends after somebody else signed in in another one. */
 const SOMEBODY_ELSE: Problem = {
   status: 403,
@@ -186,6 +203,10 @@ const SOMEBODY_ELSE: Problem = {
   params: {},
 };
 
+const byStart = (periods: Iterable<Period>): Period[] =>
+  [...periods].sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.name.localeCompare(b.name));
+
+/** A refusal in the page's terms. */
 function refusalOf(problem: Problem | null): NotSaved {
   const params = problem?.params ?? {};
   const conflict =
@@ -245,6 +266,9 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
   /** Whether a whole read is on its way. */
   let coming = false;
 
+  /** The revision that the last change sent from here made, null where that isn't known or it was an undo. */
+  let own: number | null = null;
+
   /** By task: the version a change of the reader's own found, and the one it made of it. */
   const raised = new Map<string, Map<number, number>>();
 
@@ -254,7 +278,8 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
   let later: ReturnType<typeof setTimeout> | undefined;
 
   const update = (next: Partial<PlanState>) => {
-    now = { ...now, ...next };
+    const revision = next.revision ?? now.revision;
+    now = { ...now, ...next, ownLast: own !== null && own === revision };
     if (closed) return;
     shown = now;
     for (const listener of [...listeners]) listener();
@@ -282,7 +307,7 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
   }
 
   function putWhole(plan: WholePlan): void {
-    const { tasks, links, can_undo, can_redo, ...head } = plan;
+    const { tasks, links, periods, can_undo, can_redo, ...head } = plan;
     update({
       phase: 'ready',
       problem: null,
@@ -290,6 +315,7 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
       tasks,
       links,
       byId: new Map(tasks.map((task) => [task.id, task])),
+      periods: byStart(periods),
       revision: head.revision,
       canUndo: can_undo,
       canRedo: can_redo,
@@ -307,12 +333,21 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
     const links = new Map(now.links.map((link) => [link.id, link]));
     for (const link of change.links) links.set(link.id, link);
     for (const id of change.deleted_links) links.delete(id);
+    const periods = new Map(now.periods.map((period) => [period.id, period]));
+    for (const period of change.periods) periods.set(period.id, period);
+    for (const id of change.deleted_periods) periods.delete(id);
     const moved = change.tasks.length > 0 || change.deleted_tasks.length > 0;
     update({
-      plan: { ...now.plan, ...change.plan, revision: change.revision },
+      plan: {
+        ...now.plan,
+        ...change.plan,
+        ...(change.settings && { settings: change.settings }),
+        revision: change.revision,
+      },
       tasks: moved ? inOrder(byId.values()) : now.tasks,
       links: change.links.length > 0 || change.deleted_links.length > 0 ? [...links.values()] : now.links,
       byId,
+      periods: change.periods.length > 0 || change.deleted_periods.length > 0 ? byStart(periods.values()) : now.periods,
       revision: change.revision,
       canUndo: change.can_undo,
       canRedo: change.can_redo,
@@ -400,10 +435,13 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
 
   async function perform(job: Job): Promise<Result> {
     const operations = versioned(job.operations);
-    const sent = (signal: AbortSignal): Promise<Change & Partial<Pick<TakenBack, 'undone'>>> =>
-      job.kind === 'change'
-        ? api.change({ id: job.id, revision: job.seen, operations, dry_run: false }, signal)
-        : api[job.kind]({ id: job.id, ...(job.skip !== undefined && { skip: job.skip }) }, signal);
+    const sent = (signal: AbortSignal): Promise<Change & Partial<Pick<TakenBack, 'undone'>>> => {
+      if (job.kind === 'change') {
+        return api.change({ id: job.id, revision: job.seen, operations, dry_run: false }, signal);
+      }
+      if (job.kind === 'settings') return api.settings(job.settings, signal);
+      return api[job.kind]({ id: job.id, ...(job.skip !== undefined && { skip: job.skip }) }, signal);
+    };
     let answer: Awaited<ReturnType<typeof sent>>;
     for (let tries = 1; ; tries += 1) {
       const signedIn = same();
@@ -417,6 +455,9 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
       }
       try {
         answer = await within(sent);
+        // One that is sent again is answered with the plan's revision of by then, which may be somebody else's.
+        const known = job.kind === 'change' && (tries === 1 || answer.revision === now.revision + 1);
+        own = known ? answer.revision : null;
         if (now.offline) update({ offline: false });
         keepRaised(answer, operations, tries > 1);
         break;
@@ -433,17 +474,19 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
         await sleep(tries);
       }
     }
-    if (answer.revision === now.revision + 1) putChange(answer);
+    // Settings go without an id. Those that are so already, as this or somebody else's save made them, are answered
+    // without what that did to the tasks, and nothing in the answer tells: what changed is read.
+    if (answer.revision === now.revision + 1 && job.kind !== 'settings') putChange(answer);
     wanted = Math.max(wanted, answer.revision);
     if (!closed && behind()) await read();
-    return { ok: true, notes: answer.notes, undone: answer.undone ?? null };
+    return { ok: true, tasks: answer.tasks, notes: answer.notes, undone: answer.undone ?? null };
   }
 
   /** After a refusal: the plan isn't what the page shows, or the reader's part in it isn't. */
   async function lookAgain(problem: Problem): Promise<void> {
     if (closed) return;
     if (noPlan(problem) || problem.code === 'products.gantt_archived') whole = true;
-    else if (problem.status === 409 || problem.status === 422) changes = true;
+    else if ([409, 412, 422].includes(problem.status)) changes = true;
     else return;
     await read();
   }
@@ -477,15 +520,23 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
 
   function enqueue(
     kind: Job['kind'],
-    operations: readonly Operation[],
-    skip?: string,
-    seen = now.revision,
+    {
+      operations = [],
+      settings = {},
+      skip,
+      seen = now.revision,
+    }: {
+      operations?: readonly Operation[];
+      settings?: SettingsPatch;
+      skip?: string | undefined;
+      seen?: number | undefined;
+    },
   ): Promise<Result> {
     if (ended) return Promise.resolve(over());
     if (closed || now.phase !== 'ready') return Promise.resolve(refusalOf(now.problem));
     return new Promise((done) => {
       const kept = operations.map((operation) => ({ ...operation }));
-      queue.push({ id: newId(), kind, operations: kept, skip, seen, done });
+      queue.push({ id: newId(), kind, operations: kept, settings: structuredClone(settings), skip, seen, done });
       if (!now.saving) update({ saving: true });
       void run();
     });
@@ -499,14 +550,16 @@ export function createPlanStore(api: PlanApi, same: () => boolean | null = () =>
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    send: (operations, seen) => enqueue('change', operations, undefined, seen),
-    undo: (skip) => enqueue('undo', [], skip),
-    redo: (skip) => enqueue('redo', [], skip),
+    send: (operations, seen) => enqueue('change', { operations, seen }),
+    settings: (settings) => enqueue('settings', { settings }),
+    undo: (skip) => enqueue('undo', { skip }),
+    redo: (skip) => enqueue('redo', { skip }),
     put(plan) {
       if (!now.plan || now.plan.id !== plan.id) return;
-      // Its dates and revision are the tasks' matter, and may be newer or older than those here.
-      const { direction, anchor, start, end, last_day, progress, revision } = now.plan;
-      update({ plan: { ...plan, direction, anchor, start, end, last_day, progress, revision } });
+      // Its dates, its settings and its revision come with the changes, and may be newer or older than those here.
+      const { direction, anchor, start, end, last_day, progress, totals, settings, revision } = now.plan;
+      const kept = { direction, anchor, start, end, last_day, progress, totals, settings, revision };
+      update({ plan: { ...plan, ...kept } });
       wanted = Math.max(wanted, plan.revision);
       // What is being read may be from before.
       if (coming) whole = true;

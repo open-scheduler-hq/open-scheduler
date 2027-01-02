@@ -3,8 +3,9 @@
  * takes them, and each thing the planner's hand did as an operation. Nothing here needs a browser.
  */
 import type { GanttChanges, GanttLink, GanttTask } from '@open-scheduler/elements/gantt';
-import type { Operation, Plan, Task, TaskLink } from './data';
-import { isParked, late, type Words } from './words';
+import type { Operation, Plan, Settings, Task, TaskLink } from './data';
+import { type Key, type Row, valueReader } from './rows';
+import { duration, isParked, late, ownText, totalOf, type Words } from './words';
 
 type Unit = Plan['unit'];
 
@@ -15,46 +16,177 @@ export interface ChartData {
 
 const DAY_MS = 86_400_000;
 
+/**
+ * How wide the column of the numbers must be for the longest of `tasks`, which come in the plan's order: "3" in a plan
+ * without groups, "10.12.3" further down in another. In steps, as the chart is drawn anew for another width.
+ */
+export function numberWidth(tasks: readonly Pick<Task, 'id' | 'parent_id'>[]): number {
+  const numbers = new Map<string | null, string>();
+  const counts = new Map<string | null, number>();
+  let longest = 0;
+  for (const { id, parent_id } of tasks) {
+    const count = (counts.get(parent_id) ?? 0) + 1;
+    counts.set(parent_id, count);
+    const above = parent_id === null ? '' : `${numbers.get(parent_id) ?? ''}.`;
+    const number = above + count;
+    numbers.set(id, number);
+    const dots = number.split('.').length - 1;
+    longest = Math.max(longest, (number.length - dots) * 9.2 + dots * 4.5);
+  }
+  return Math.max(52, 28 + Math.ceil(longest / 8) * 8);
+}
+
+/** A column of one of the plan's own fields is called so, with the field's key behind it. */
+export const OWN = 'field:';
+
+/** What one of the plan's own fields is typed with in the table; the others are read there and edited in the dialog. */
+export function editorOf(field: Settings['fields'][number]): 'text' | 'number' | 'date' | 'select' | undefined {
+  if (field.type === 'boolean') return 'select';
+  if (field.type === 'select') return field.multiple ? undefined : 'select';
+  return field.type === 'text' || field.type === 'number' || field.type === 'date' ? field.type : undefined;
+}
+
+/** The cells that the element reads here and not in the task: its status, and the values of the plan's own fields. */
+function cellsOf(task: Task, settings: Settings, words: Words): Record<string, string> {
+  const cells: Record<string, string> = task.status === null || task.group ? {} : { status: task.status };
+  for (const field of settings.fields) {
+    const total = task.group && field.type === 'number';
+    const value = total ? totalOf(settings, field.key, task.totals) : task.fields[field.key];
+    if (value === undefined || value === null) continue;
+    // As its editor has it, which the element writes as people read it; the rest is written here.
+    cells[OWN + field.key] = editorOf(field) ? String(value) : ownText(words, field, value);
+  }
+  return cells;
+}
+
+/** The cells of what a view may show besides, to be read there: a task's slack, and a "Yes" for what is marked. */
+function marksOf(
+  task: Pick<GanttTask, 'critical' | 'late' | 'parked' | 'milestone'>,
+  slack: number | null,
+  columns: readonly Key[],
+  words: Words,
+): Record<string, string> {
+  const cells: Record<string, string> = {};
+  for (const key of ['critical', 'late', 'parked', 'milestone'] as const) {
+    if (task[key] && columns.includes(key)) cells[key] = words.t('app.gantt.value.yes');
+  }
+  if (slack !== null && columns.includes('slack')) cells.slack = duration(words, slack);
+  return cells;
+}
+
+/** The cells that nobody can type into in a group: the number fields, which show their totals, and the status. */
+const lockedIn = (settings: Settings): string[] => [
+  'status',
+  ...settings.fields.flatMap((field) => (field.type === 'number' ? [OWN + field.key] : [])),
+];
+
+/** How a view has the plan; without one, every task has its row, in the color of its status. */
+export interface Look {
+  /** Null: every task, in the plan's own tree and order. */
+  rows: readonly Row[] | null;
+  /** Whether a filter says which rows there are: then the groups above what it finds are open. */
+  filtered: boolean;
+  color(task: Task): string | null;
+  columns: readonly Key[];
+}
+
+/** A heading's row, so that no task's id is like it. */
+const HEADING = 'heading:';
+
+const headingRow = (row: Extract<Row, { kind: 'heading' }>, position: number, words: Words): GanttTask => ({
+  id: HEADING + row.key,
+  parentId: null,
+  name: words.t('app.gantt.view.heading.count', { name: row.label, count: row.count }),
+  heading: true,
+  group: true,
+  milestone: false,
+  start: null,
+  end: null,
+  duration: 0,
+  progress: 0,
+  critical: false,
+  late: false,
+  parked: false,
+  editable: false,
+  color: null,
+  deadline: null,
+  position,
+});
+
 export function ganttData(
   tasks: readonly Task[],
   links: readonly TaskLink[],
   editable: boolean,
-  now: Pick<Words, 'unit' | 'today'>,
+  words: Words,
+  settings: Settings,
+  look?: Look,
 ): ChartData {
   const byId = new Map(tasks.map((task) => [task.id, task]));
+  const colors = new Map(settings.statuses.map((status) => [status.key, status.color]));
+  // Its own one, else its status's: a group has none of its own.
+  const ofStatus = (task: Task) =>
+    task.color ?? (task.group || task.status === null ? null : (colors.get(task.status) ?? null));
+  const color = look?.color ?? ofStatus;
+  const locked = lockedIn(settings);
+  const rows: readonly Row[] = look?.rows ?? tasks.map((task) => ({ kind: 'task', task, dimmed: false, depth: 0 }));
+  // With rows of its own, the plan's numbers and places aren't the rows' any more.
+  const read = look?.rows && valueReader(tasks, words);
+  let heading: string | null = null;
+  const there = new Set<string>();
   return {
-    tasks: tasks.map((task) => {
+    tasks: rows.map((row, place): GanttTask => {
+      if (row.kind === 'heading') {
+        heading = HEADING + row.key;
+        return headingRow(row, place, words);
+      }
+      const { dimmed } = row;
+      const task = row.task as Task;
+      there.add(task.id);
       const dated = task.start !== null && task.end !== null;
       // A milestone is one moment: where it stands on its day.
       const start = dated ? (task.milestone ? task.end : task.start) : null;
+      const marks = {
+        critical: task.critical,
+        late: late(words, task),
+        parked: isParked(task, byId),
+        milestone: task.milestone,
+      };
       return {
         id: task.id,
-        parentId: task.parent_id,
+        parentId: heading ?? task.parent_id,
         name: task.name,
-        milestone: task.milestone,
         group: task.group,
         start,
         end: dated ? task.end : null,
         duration: task.duration,
         progress: task.progress,
-        critical: task.critical,
-        late: late(now, task),
-        parked: isParked(task, byId),
+        ...marks,
         editable,
-        color: task.color,
+        color: color(task),
+        cells: {
+          ...cellsOf(task, settings, words),
+          ...(look && marksOf(marks, task.slack, look.columns, words)),
+        },
+        ...(task.group && { locked }),
         deadline: task.deadline,
-        position: task.position,
+        position: read ? place : task.position,
         ...(task.milestone && { milestoneAt: task.milestone_at }),
+        ...(read && { number: String(read(task, 'number') ?? '') }),
+        ...(dimmed && { dimmed }),
+        ...(look?.filtered && task.group && { unfolded: true }),
       };
     }),
-    links: links.map((link) => ({
-      id: link.id,
-      source: link.source_id,
-      target: link.target_id,
-      type: link.type,
-      lag: link.lag,
-      broken: link.broken,
-    })),
+    // One to a task that isn't shown leads nowhere.
+    links: (read ? links.filter((link) => there.has(link.source_id) && there.has(link.target_id)) : links).map(
+      (link) => ({
+        id: link.id,
+        source: link.source_id,
+        target: link.target_id,
+        type: link.type,
+        lag: link.lag,
+        broken: link.broken,
+      }),
+    ),
   };
 }
 
@@ -105,10 +237,27 @@ export function placeOperation(
   return duration === undefined ? { ...at, ...(end !== undefined && { end }) } : { ...at, duration };
 }
 
-/** A typed cell; null for a column that no operation stands for. */
-export function editOperation(task: Task, key: string, value: string | number | null, unit: Unit): Operation | null {
+/** A typed cell; null for a column that no operation stands for. `fields`: the plan's own. */
+export function editOperation(
+  task: Task,
+  key: string,
+  value: string | number | null,
+  unit: Unit,
+  fields: Settings['fields'] = [],
+): Operation | null {
   const change = { op: 'task.change' as const, id: task.id, version: task.version };
+  if (key.startsWith(OWN)) {
+    const field = fields.find((each) => OWN + each.key === key);
+    if (!field) return null;
+    return {
+      ...change,
+      fields: { [field.key]: field.type === 'boolean' && value !== null ? value === 'true' : value },
+    };
+  }
   switch (key) {
+    case 'status':
+      // A task always has one: an emptied cell goes back to it.
+      return value === null ? null : { ...change, status: String(value) };
     case 'name':
       return { ...change, name: String(value ?? '') };
     case 'progress':
@@ -169,4 +318,15 @@ export function deleteOperations(ids: readonly string[], byId: ReadonlyMap<strin
     group: roots.find((task) => task.group),
     inside: [...byId.values()].filter((task) => under(task, gone)).length,
   };
+}
+
+/** What is said of it once it's done. `hidden`: how many of them had no row, which whoever deleted them didn't see. */
+export function saidOfDeleting(
+  { t }: Pick<Words, 't'>,
+  { operations, first, inside }: Pick<ReturnType<typeof deleteOperations>, 'operations' | 'first' | 'inside'>,
+  hidden: number,
+): string {
+  // What was in a deleted group went with it.
+  const said = t('app.gantt.chart.deleted', { count: operations.length + inside, name: first?.name ?? '' });
+  return hidden > 0 ? `${said} ${t('app.gantt.view.wasHidden', { count: hidden })}` : said;
 }

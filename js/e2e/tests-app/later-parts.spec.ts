@@ -150,6 +150,8 @@ test('a booking over its room, both opened by the address: Escape closes one and
   await expect(page).toHaveURL(`${home}?resource=${room}`);
   await expect(dialog(page)).toHaveAccessibleName('Ada');
   await expect.poll(() => focusInDialog(page)).toBe(true);
+  // The first one fades out for a moment, and as long as it does it is the one that Escape is for (MUI's `useModal`).
+  await expect(page.locator('.MuiDialog-root')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(home);

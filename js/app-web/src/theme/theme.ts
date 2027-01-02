@@ -41,7 +41,7 @@ const READ_ONLY = {
   color: 'var(--mui-palette-text-secondary)',
   backgroundColor: 'var(--mui-palette-background-side)',
 };
-const FLOAT =
+export const FLOAT =
   '0 0 0 1px var(--mui-palette-divider), 0 8px 28px -6px rgb(15 18 28 / 0.18), 0 2px 6px rgb(15 18 28 / 0.06)';
 
 const look: ThemeOptions = {

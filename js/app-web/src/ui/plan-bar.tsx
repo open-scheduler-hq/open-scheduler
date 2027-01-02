@@ -9,6 +9,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import { styled } from '@mui/material/styles';
+import Tooltip from '@mui/material/Tooltip';
 import type { ReactNode } from 'react';
 import { NARROWEST } from './plan-page';
 
@@ -32,12 +33,20 @@ export const Bar = styled('div')(({ theme }) => ({
   [`@media ${NARROWEST}`]: { gap: 6, '& .MuiButton-root, & .MuiToggleButton-root': { paddingInline: 9 } },
 }));
 
-/** A picture as a button among the others of the bar. Its name shows under the mouse. */
+/**
+ * A picture as a button among the others of the bar. Its name shows under the mouse as that of every picture in the
+ * app, and while it is off too: what is around the button hears the mouse then.
+ */
 export function BarIcon(props: { label: string; disabled?: boolean; onClick(): void; children: ReactNode }) {
   return (
-    <IconButton aria-label={props.label} title={props.label} disabled={props.disabled ?? false} onClick={props.onClick}>
-      {props.children}
-    </IconButton>
+    <Tooltip title={props.label}>
+      {/* The button has the name; the tooltip would give it to what is around it as well. */}
+      <Box component="span" aria-label={undefined} sx={{ display: 'inline-flex', flex: 'none' }}>
+        <IconButton aria-label={props.label} disabled={props.disabled ?? false} onClick={props.onClick}>
+          {props.children}
+        </IconButton>
+      </Box>
+    </Tooltip>
   );
 }
 

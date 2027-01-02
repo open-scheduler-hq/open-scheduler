@@ -205,8 +205,9 @@ for (const run of RUNS) {
       }).toPass();
       await page.mouse.move(0, 0);
 
-      // The critical path.
-      await page.getByRole('button', { name: t('app.gantt.chart.critical') }).click();
+      // The critical path: in a window of this width it is in the menu "View".
+      await page.getByRole('button', { name: t('app.gantt.view.named', { name: t('app.gantt.view.all') }) }).click();
+      await page.getByRole('menuitemcheckbox', { name: t('app.gantt.chart.critical') }).click();
       await expect(bar(page, build).locator('.osg-mark-critical')).toBeVisible();
 
       // The drag is taken back, for both.

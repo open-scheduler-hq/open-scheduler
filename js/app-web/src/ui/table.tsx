@@ -119,11 +119,17 @@ export function ListTable(props: {
   /** Its name for a screen reader. */
   label: string;
   columns: readonly ListColumn[];
+  /**
+   * It scrolls by itself, in the height that `className` gives it: so what it scrolls in is a stop for the keyboard, by
+   * this name, and the table in it keeps its own.
+   */
+  scrolls?: string;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <Frame
+      {...(props.scrolls && { tabIndex: 0, role: 'group', 'aria-label': props.scrolls })}
       className={props.className}
       data-many={props.columns.length >= MANY || undefined}
       sx={{ maxWidth: widthOf(props.columns.length) }}

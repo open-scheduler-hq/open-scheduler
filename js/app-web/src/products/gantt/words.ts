@@ -1,15 +1,45 @@
 /**
- * Dates, durations and a plan's history in words (M12 spec §3.1, §4.6). A day plan's values are days; a time plan's
+ * Dates, durations, a plan's own fields and its history in words, with what the plan calls its tasks, groups and
+ * milestones (M12 spec §3.1, §4.4, §4.6). A day plan's values are days; a time plan's
  * are moments, shown in the plan's zone, and its durations minutes.
  */
+import { fieldTypeName } from '../../admin/field-defs';
 import { formatDay } from '../../admin/numbers';
 import { localOf } from '../times';
-import type { HistoryEntry, Plan, Task, TaskLink } from './data';
+import type { HistoryEntry, OwnWords, Period, Plan, Settings, Task, TaskLink } from './data';
 import { addDays } from './task-form';
 
 export type T = (key: string, params?: Record<string, unknown>) => string;
 
+/** What a plan may call in its own way: one of each and several of them. */
+export const TERMS = ['task', 'tasks', 'group', 'groups', 'milestone', 'milestones'] as const;
+export type Term = (typeof TERMS)[number];
+
+export const ourWord = (t: T, term: Term): string => t(`app.gantt.word.${term}`);
+
+/** Stands before each word of the plan's until the text is whole: no keyboard has it. */
+const MARK = '\uE000';
+/** Texts that stand in the middle of a sentence, whatever they begin with. */
+const MIDDLE = 'app.gantt.history.field.';
+
+/**
+ * `t` for a plan that calls its tasks, groups and milestones as `own` says, and as we do where it says nothing: in a
+ * text `{task}` is the word as it was typed, with a capital where the text begins with it. No case, no article and no
+ * gender is made of a word, so the texts need none.
+ */
+export function withWords(t: T, tag: string, own: OwnWords): T {
+  const words = Object.fromEntries(TERMS.map((term) => [term, `${MARK}${own[term] || ourWord(t, term)}`]));
+  return (key, params) => {
+    const text = t(key, { ...words, ...params });
+    if (!text.includes(MARK)) return text;
+    const [first = '', ...rest] = text.startsWith(MARK) ? text.slice(1) : text;
+    const begun = text.startsWith(MARK) && !key.startsWith(MIDDLE) ? first.toLocaleUpperCase(tag) : first;
+    return (begun + rest.join('')).replaceAll(MARK, '');
+  };
+}
+
 export interface Words {
+  /** Knows what the plan calls its tasks (`withWords`): what is said of a plan goes through it. */
   t: T;
   /** The reader's language, for `Intl`. */
   tag: string;
@@ -38,6 +68,12 @@ function between(words: Words, first: string, last: string): string {
   });
   return format.formatRange(new Date(first), new Date(last));
 }
+
+/** A marked period's first and last day; in a plan of times its two moments. */
+export const periodDates = (
+  words: Words,
+  { start, end, last_day }: Pick<Period, 'start' | 'end' | 'last_day'>,
+): string => between(words, start, words.unit === 'day' ? (last_day ?? start) : end);
 
 /** The months in view, for the chart's bar; the days of them where it shows hours. */
 export function periodText(words: Words, start: string, end: string, hours: boolean): string {
@@ -140,6 +176,57 @@ export function isParked(task: Task, byId: ReadonlyMap<string, Task>): boolean {
   return false;
 }
 
+type FieldDef = Settings['fields'][number];
+
+/** A value of a type that only its plugin knows, as it is. */
+const plain = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
+
+/** A value of one of the plan's own fields as people read it; '' for none. */
+export function ownText(words: Words, field: FieldDef, value: unknown): string {
+  if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) return '';
+  switch (field.type) {
+    case 'number':
+      return new Intl.NumberFormat(words.tag, { maximumFractionDigits: 20 }).format(Number(value));
+    case 'boolean':
+      return words.t(value ? 'app.gantt.value.yes' : 'app.gantt.value.no');
+    case 'date':
+      return DAY.test(String(value)) ? when(words, String(value)) : plain(value);
+    case 'select': {
+      const labels = new Map((field.options ?? []).map((option) => [option.value, option.label]));
+      const chosen = Array.isArray(value) ? value : [value];
+      return chosen.map((each) => labels.get(String(each)) ?? String(each)).join(', ');
+    }
+  }
+  return plain(value);
+}
+
+/**
+ * What `totals` has for a number field, as it is shown: an average, which nobody typed, with two decimals at most, and
+ * a small one with three digits.
+ */
+export function totalOf(
+  settings: Pick<Settings, 'totals'>,
+  key: string,
+  totals: Readonly<Record<string, number>>,
+): number | undefined {
+  const total = totals[key];
+  if (total === undefined || settings.totals[key] !== 'average') return total;
+  return Number(Math.abs(total) < 1 ? total.toPrecision(3) : total.toFixed(2));
+}
+
+/** What `totals` has for the plan's number fields, each with its field's name and what kind of a total it is. */
+export function settingsTotals(
+  words: Words,
+  settings: Pick<Settings, 'fields' | 'totals'>,
+  totals: Readonly<Record<string, number>>,
+): string[] {
+  return settings.fields.flatMap((field) => {
+    const [kind, total] = [settings.totals[field.key], totalOf(settings, field.key, totals)];
+    if (kind === undefined || total === undefined) return [];
+    return [words.t(`app.gantt.total.${kind}`, { field: field.label, value: ownText(words, field, total) })];
+  });
+}
+
 const STATUSES = ['todo', 'doing', 'done'];
 const LINKS = ['fs', 'ss', 'ff', 'sf'];
 
@@ -150,6 +237,7 @@ function value(words: Words, field: string, of: unknown): string {
     const parent = of as { name: string | null } | null;
     return parent ? quoted(words, parent.name) : t('app.gantt.history.top');
   }
+  if (of === null && field === 'color') return t('app.gantt.history.ownColor');
   if (of === null || of === '') return t('app.gantt.history.none');
   if (typeof of === 'boolean') return t(of ? 'app.gantt.history.yes' : 'app.gantt.history.no');
   const text = String(of);
@@ -168,7 +256,16 @@ function value(words: Words, field: string, of: unknown): string {
 const NOTE = 200;
 
 /** What differs in `now` from `was` that a task's dates, length and progress don't say: "note “Rock”, fixed yes". */
-export function changedBesides(words: Words, direction: Plan['direction'], was: Task, now: Task): string | null {
+export function changedBesides(
+  words: Words,
+  { direction, settings }: Pick<Plan, 'direction' | 'settings'>,
+  was: Task,
+  now: Task,
+): string | null {
+  const statusName = (key: string | null) => {
+    const known = settings.statuses.find((status) => status.key === key);
+    return known && quoted(words, known.name);
+  };
   // A backward day plan's own date is the day after its last one.
   const bound = (day: string | null) =>
     day !== null && direction === 'backward' && words.unit === 'day' ? addDays(day, -1) : day;
@@ -185,27 +282,118 @@ export function changedBesides(words: Words, direction: Plan['direction'], was: 
   const differing = shown(now).filter(([field, of], n) =>
     field === 'note' ? was.note !== now.note : of !== before[n]?.[1],
   );
-  if (differing.length === 0) return null;
-  return differing
-    .map(([field, of]) => `${words.t(`app.gantt.history.field.${field}`)} ${value(words, field, of)}`)
-    .join(', ');
+  const own = settings.fields
+    .filter(({ key }) => JSON.stringify(was.fields[key] ?? null) !== JSON.stringify(now.fields[key] ?? null))
+    .map(
+      (field) => `${field.label}: ${ownText(words, field, now.fields[field.key]) || words.t('app.gantt.history.none')}`,
+    );
+  const said = differing.map(([field, of]) => {
+    const now = (field === 'status' && statusName(of as string | null)) || value(words, field, of);
+    return `${words.t(`app.gantt.history.field.${field}`)} ${now}`;
+  });
+  return [...said, ...own].join(', ') || null;
 }
 
 const quoted = ({ t }: Words, name: string | null): string =>
   name === null ? t('app.gantt.history.unnamed') : t('app.gantt.history.quoted', { text: name });
 
 type Fields = HistoryEntry['plan'];
+type FieldChange = Fields[number];
+
+/** The plan's own fields in a history: `field:` and the field's key. */
+const OWN = 'field:';
+
+/** A value of an own field there. The field may be gone by now, so the value speaks for itself. */
+function ownValue(words: Words, of: unknown, label: string | null | undefined): string {
+  if (label) return label;
+  if (Array.isArray(of) && of.length > 0) return of.map(plain).join(', ');
+  if (of === null || of === '' || Array.isArray(of)) return words.t('app.gantt.history.none');
+  if (typeof of === 'number') return new Intl.NumberFormat(words.tag, { maximumFractionDigits: 20 }).format(of);
+  if (typeof of === 'string') return DAY.test(of) ? when(words, of) : of;
+  return typeof of === 'boolean' ? value(words, 'own', of) : plain(of);
+}
+
+/** "Cost: 2,400 → 3,000". */
+const ownChange = (words: Words, field: string, before: string, after: string): string =>
+  words.t('app.gantt.history.own', { field, before, after });
 
 const changes = (words: Words, fields: Fields, of: 'field' | 'planField' = 'field'): string =>
   fields
-    .map((each) =>
-      words.t('app.gantt.history.fromTo', {
+    .map((each) => {
+      if (each.field.startsWith(OWN)) {
+        const [before, after] = [
+          ownValue(words, each.before, each.before_label),
+          ownValue(words, each.after, each.after_label),
+        ];
+        return ownChange(words, each.label ?? each.field.slice(OWN.length), before, after);
+      }
+      // A status by its name now; one without says what it is by itself.
+      const said = (of: unknown, label: string | null | undefined) =>
+        label ? quoted(words, label) : value(words, each.field, of);
+      return words.t('app.gantt.history.fromTo', {
         field: words.t(`app.gantt.history.${of}.${each.field}`),
-        before: value(words, each.field, each.before),
-        after: value(words, each.field, each.after),
-      }),
-    )
+        before: said(each.before, each.before_label),
+        after: said(each.after, each.after_label),
+      });
+    })
     .join('; ');
+
+/** One value of a field's or a status's definition. */
+function partValue(words: Words, { field }: FieldChange, of: unknown): string {
+  if (of !== null && field === 'type') return fieldTypeName(words.t, String(of));
+  if (of !== null && field === 'category') return words.t(`app.gantt.status.${String(of)}`);
+  if (Array.isArray(of)) return quoted(words, of.map(plain).join(', '));
+  if (of !== null && typeof of === 'object') return JSON.stringify(of);
+  return value(words, field, of);
+}
+
+/** What became of the plan's fields, statuses, totals or words. */
+function settingsLine(words: Words, entry: HistoryEntry['settings'][number]): string {
+  const { t } = words;
+  const { part, fields } = entry;
+  const at = `app.gantt.history.settings.${part}`;
+  switch (part) {
+    case 'field':
+    case 'status': {
+      const parts = fields.map((each) =>
+        t('app.gantt.history.fromTo', {
+          field: t(`app.gantt.history.part.${each.field}`),
+          before: partValue(words, each, each.before),
+          after: partValue(words, each, each.after),
+        }),
+      );
+      return t(`${at}.${entry.change}`, { name: quoted(words, entry.name ?? entry.key), changes: parts.join('; ') });
+    }
+    case 'totals': {
+      const kind = (of: unknown) =>
+        of === null ? t('app.gantt.history.none') : t(`app.gantt.total.kind.${String(of)}`);
+      const totals = fields.map((each) => ownChange(words, each.label ?? '', kind(each.before), kind(each.after)));
+      return t(at, { changes: totals.join('; ') });
+    }
+    case 'words': {
+      // The word itself, and for none of the plan's own the one of ours.
+      const word = (each: FieldChange, of: unknown) => quoted(words, String(of ?? ourWord(t, each.field as Term)));
+      const renamed = fields.map((each) => `${word(each, each.before)} → ${word(each, each.after)}`);
+      return t(at, { changes: renamed.join('; ') });
+    }
+    case 'own_tasks':
+      return t('app.gantt.history.settings.ownTasks', { on: fields[0]?.after === true ? 'yes' : 'no' });
+  }
+  return t(at);
+}
+
+/** What became of a marked period; one that came or went, with when it is. */
+function periodLine(words: Words, { name, change, fields }: HistoryEntry['periods'][number]): string {
+  const had = (field: string) => {
+    const of = fields.find((each) => each.field === field);
+    return String((change === 'added' ? of?.after : of?.before) ?? '');
+  };
+  const said =
+    change === 'changed'
+      ? { changes: changes(words, fields) }
+      : { dates: periodDates(words, { start: had('start'), end: had('end'), last_day: had('last_day') }) };
+  return words.t(`app.gantt.history.period.${change}`, { name: quoted(words, name), ...said });
+}
 
 /** What one change did, a sentence each. */
 export function historyLines(words: Words, entry: HistoryEntry, oneTask: boolean): string[] {
@@ -228,6 +416,10 @@ export function historyLines(words: Words, entry: HistoryEntry, oneTask: boolean
     else if (link.change === 'deleted') lines.push(t('app.gantt.history.unlinked', ends));
     else lines.push(t('app.gantt.history.relinked', { ...ends, changes: changes(words, link.fields) }));
   }
+  for (const period of entry.periods) lines.push(periodLine(words, period));
+  const morePeriods = entry.period_count - entry.periods.length;
+  if (morePeriods > 0) lines.push(t('app.gantt.history.morePeriods', { count: morePeriods }));
   if (entry.plan.length > 0) lines.push(`${changes(words, entry.plan, 'planField')}.`);
+  for (const part of entry.settings) lines.push(settingsLine(words, part));
   return lines;
 }

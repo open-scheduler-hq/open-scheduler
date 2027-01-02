@@ -5,13 +5,15 @@
 
 import type { GanttChanges, GanttLink, GanttTask } from '@open-scheduler/elements/gantt';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAppTranslator } from '../src/i18n';
 import {
   dataChanges,
   deleteOperations,
   drawOperation,
   editOperation,
   ganttData,
+  numberWidth,
   placeOperation,
 } from '../src/products/gantt/chart-data';
 import { newId } from '../src/products/gantt/data';
@@ -19,7 +21,7 @@ import { periodText, type Words } from '../src/products/gantt/words';
 import { NARROW_QUERY } from '../src/shell/narrow';
 import { mouse } from './controls';
 import { json } from './fake-api';
-import { type GanttWorld, ganttWorld, PLAN, PlanServer, taskId, taskOut } from './gantt';
+import { type GanttWorld, ganttWorld, PLAN, PlanServer, STATUSES, settingsOut, taskId, taskOut } from './gantt';
 import { mediaOf } from './pointer';
 import { renderApp } from './render';
 
@@ -33,10 +35,16 @@ interface Stand extends HTMLElement {
   scrolled: string[];
   paged: number[];
   editing?: boolean;
+  /** What the element does when it's told to end what is being typed: asks for it, or returns why it can't. */
+  finishEditing?: () => string | undefined;
 }
 
 vi.mock('@open-scheduler/elements/gantt', () => {
   class Element extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' });
+    }
     apply(changes: GanttChanges) {
       const own = this as unknown as Stand;
       own.applied ??= [];
@@ -65,26 +73,33 @@ const house = taskOut(4, { name: 'House', group: true });
 const wall = taskOut(5, { name: 'Wall', parent_id: taskId(4) });
 const link = { id: taskId(70), source_id: taskId(1), target_id: taskId(2), type: 'fs' as const, lag: 0, broken: true };
 
-const now = { unit: 'day' as const, today: '2027-03-04' };
+const now: Words = {
+  t: createAppTranslator('en').t,
+  tag: 'en',
+  unit: 'day',
+  zone: 'UTC',
+  today: '2027-03-04',
+};
+const none = settingsOut();
 
 const server = (overrides = {}) => new PlanServer(overrides, [dig, pour, roof, house, wall], [link]);
 
 describe('from the store to the element', () => {
   it('gives dates as they are, and says what is late, parked and editable', () => {
     const parked = taskOut(6, { parent_id: taskId(4), start: null, end: null, last_day: null });
-    const { tasks, links } = ganttData([dig, { ...house, parked: true }, parked, roof], [link], true, now);
+    const { tasks, links } = ganttData([dig, { ...house, parked: true }, parked, roof], [link], true, now, none);
     expect(tasks[0]).toMatchObject({ start: '2027-03-01', end: '2027-03-04', late: true, editable: true });
     expect(tasks[0]?.milestoneAt).toBeUndefined();
     expect(tasks[2]).toMatchObject({ parentId: taskId(4), parked: true, start: null, end: null });
     // A milestone stands at one moment.
     expect(tasks[3]).toMatchObject({ start: '2027-03-09', end: '2027-03-09', milestoneAt: 'end' });
     expect(links).toEqual([{ id: taskId(70), source: taskId(1), target: taskId(2), type: 'fs', lag: 0, broken: true }]);
-    expect(ganttData([dig], [], false, now).tasks[0]?.editable).toBe(false);
+    expect(ganttData([dig], [], false, now, none).tasks[0]?.editable).toBe(false);
   });
 
   it('calls late what isn’t finished and is over or ends after its deadline, as the list of plans counts it', () => {
     const lateOn = (today: string, task: object, unit: 'day' | 'time' = 'day') =>
-      ganttData([{ ...pour, ...task }], [], true, { unit, today }).tasks[0]?.late;
+      ganttData([{ ...pour, ...task }], [], true, { ...now, unit, today }, none).tasks[0]?.late;
     expect(lateOn('2027-03-06', {})).toBe(false); // its last day
     expect(lateOn('2027-03-07', {})).toBe(true);
     expect(lateOn('2027-03-07', { progress: 100 })).toBe(false);
@@ -98,14 +113,65 @@ describe('from the store to the element', () => {
     expect(lateOn('2027-03-04T09:00:00Z', timed, 'time')).toBe(true);
   });
 
+  const COST = { key: 'cost', label: 'Cost', type: 'number' };
+  const own = settingsOut({
+    statuses: STATUSES,
+    fields: [
+      COST,
+      { key: 'ready', label: 'Ready', type: 'boolean' },
+      { key: 'tags', label: 'Tags', type: 'select', multiple: true, options: [{ value: 'a', label: 'Roof' }] },
+      { key: 'place', label: 'Place', type: 'text' },
+    ],
+  });
+
+  it('gives each cell of the plan’s own fields as its editor has it, and a group its totals, which are locked', () => {
+    const filled = { ...dig, status: 'doing', fields: { cost: 2400.5, ready: false, tags: ['a'] } };
+    const group = { ...house, status: null, fields: { place: 'North' }, totals: { cost: 9000 } };
+    const { tasks } = ganttData([filled, group], [], true, now, own);
+    expect(tasks[0]?.cells).toEqual({
+      status: 'doing',
+      'field:cost': '2400.5',
+      'field:ready': 'false',
+      // No editor for several: it's read there.
+      'field:tags': 'Roof',
+    });
+    expect(tasks[0]?.locked).toBeUndefined();
+    expect(tasks[1]?.cells).toEqual({ 'field:cost': '9000', 'field:place': 'North' });
+    expect(tasks[1]?.locked).toEqual(['status', 'field:cost']);
+  });
+
+  it('gives a group an average with few digits, and a typed number with all', () => {
+    const settings = { ...own, totals: { cost: 'average' as const } };
+    const group = { ...house, totals: { cost: 550 / 3 } };
+    const { tasks } = ganttData([{ ...dig, fields: { cost: 0.12345 } }, group], [], true, now, settings);
+    expect(tasks.map((task) => task.cells?.['field:cost'])).toEqual(['0.12345', '183.33']);
+  });
+
+  it('makes the column of the numbers as wide as the longest of them needs', () => {
+    const rows = (count: number, parent: string | null, from: number) =>
+      Array.from({ length: count }, (_, n) => ({ id: taskId(from + n), parent_id: parent }));
+    expect(numberWidth(rows(9, null, 1))).toBe(52); // 9
+    expect(numberWidth([...rows(2, null, 1), ...rows(3, taskId(2), 10)])).toBe(52); // 2.3
+    const deep = [...rows(10, null, 1), ...rows(12, taskId(10), 20), ...rows(3, taskId(31), 40)];
+    expect(numberWidth(deep)).toBe(84); // 10.12.3
+  });
+
+  it('colors a bar by its status, if it has no color of its own', () => {
+    const color = (task: object) => ganttData([{ ...dig, ...task }], [], true, now, own).tasks[0]?.color;
+    expect(color({ status: 'doing' })).toBe('#4f7cac');
+    expect(color({ status: 'doing', color: '#ff0000' })).toBe('#ff0000');
+    expect(color({ status: 'gone' })).toBeNull();
+    expect(color({ status: 'done', group: true })).toBeNull();
+  });
+
   it('gives after a change only what changed, and again what was asked for', () => {
-    const before = ganttData([dig, pour], [link], true, now);
-    const after = ganttData([dig, { ...pour, name: 'Concrete' }], [], true, now);
+    const before = ganttData([dig, pour], [link], true, now, none);
+    const after = ganttData([dig, { ...pour, name: 'Concrete' }], [], true, now, none);
     expect(dataChanges(before, after)).toEqual({ tasks: [after.tasks[1]], deletedLinks: [taskId(70)] });
     expect(dataChanges(before, before)).toBeNull();
     // A drop the server put back where it was: the bar has to hear that.
     expect(dataChanges(before, before, [taskId(1)])).toEqual({ tasks: [before.tasks[0]] });
-    expect(dataChanges(before, ganttData([dig], [link], true, now))).toEqual({ deletedTasks: [taskId(2)] });
+    expect(dataChanges(before, ganttData([dig], [link], true, now, none))).toEqual({ deletedTasks: [taskId(2)] });
   });
 });
 
@@ -139,6 +205,21 @@ describe('what the hand does', () => {
     expect(editOperation(dig, 'start', null, 'day')).toEqual({ ...at, start: null });
     expect(editOperation(dig, 'end', '2027-03-06', 'day')).toEqual({ ...at, end: '2027-03-06' });
     expect(editOperation(dig, 'duration', 4, 'day')).toEqual({ ...at, duration: 4 });
+  });
+
+  it('turns a typed cell of the plan’s own fields, and a chosen status, into its operation', () => {
+    const change = { op: 'task.change', id: taskId(1), version: dig.version };
+    const fields = [
+      { key: 'cost', label: 'Cost', type: 'number' },
+      { key: 'ready', label: 'Ready', type: 'boolean' },
+    ];
+    expect(editOperation(dig, 'field:cost', 12.5, 'day', fields)).toEqual({ ...change, fields: { cost: 12.5 } });
+    expect(editOperation(dig, 'field:cost', null, 'day', fields)).toEqual({ ...change, fields: { cost: null } });
+    expect(editOperation(dig, 'field:ready', 'false', 'day', fields)).toEqual({ ...change, fields: { ready: false } });
+    expect(editOperation(dig, 'field:gone', 'x', 'day', fields)).toBeNull();
+    expect(editOperation(dig, 'status', 'done', 'day')).toEqual({ ...change, status: 'done' });
+    // A task always has a status.
+    expect(editOperation(dig, 'status', null, 'day')).toBeNull();
   });
 
   it('draws a date for a task without any, or a new task', () => {
@@ -219,13 +300,20 @@ describe('the chart', () => {
     await open();
     expect(screen.getByRole('button', { name: 'Chart' }).getAttribute('aria-pressed')).toBe('true');
     const chart = element() as unknown as { columns: { key: string }[]; tooltip(id: string): string };
-    expect(chart.columns.map((column) => column.key)).toEqual(['number', 'name', 'start', 'duration', 'progress']);
+    expect(chart.columns.map((column) => column.key)).toEqual([
+      'number',
+      'name',
+      'start',
+      'duration',
+      'progress',
+      'status',
+    ]);
     expect(element().getAttribute('unit')).toBe('day');
     expect(element().getAttribute('today')).toBe('2027-03-10');
     expect(element().hasAttribute('read-only')).toBe(false);
-    for (const name of ['Today', 'Critical path', 'Undo', 'Redo'])
-      expect(screen.getByRole('button', { name })).toBeTruthy();
-    press('Critical path');
+    for (const name of ['Today', 'Undo', 'Redo']) expect(screen.getByRole('button', { name })).toBeTruthy();
+    press('View: All tasks');
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Critical path' }));
     expect(element().hasAttribute('show-critical')).toBe(true);
     press('Today');
     // The day itself, not the task nearest to it.
@@ -259,7 +347,9 @@ describe('the chart', () => {
 
   it('has one line of buttons for the chart, the list and the history', async () => {
     await open();
-    const bar = screen.getByRole('button', { name: 'Undo' }).parentElement?.parentElement as HTMLElement;
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    // Around the button what hears the mouse, the group at the line's end, and the line.
+    const bar = undo.parentElement?.parentElement?.parentElement as HTMLElement;
     const names = () =>
       within(bar)
         .getAllByRole('button')
@@ -268,7 +358,8 @@ describe('the chart', () => {
       'Today',
       'Back',
       'Forward',
-      'Critical path',
+      'View: All tasks',
+      'Filter',
       'Chart',
       'List',
       'History',
@@ -280,7 +371,11 @@ describe('the chart', () => {
     press('List');
     // The same button: it keeps the keyboard.
     expect(screen.getByRole('button', { name: 'List' })).toBe(list);
-    expect(names()).toEqual(['Chart', 'List', 'History', 'Undo', 'Redo', expect.stringMatching(/^More/)]);
+    const rest = ['Chart', 'List', 'History', 'Undo', 'Redo', expect.stringMatching(/^More/)];
+    expect(names()).toEqual(['View: All tasks', 'Filter', ...rest]);
+    // A history shows no plan: nothing there is filtered or has columns.
+    press('History');
+    expect(names()).toEqual(rest);
   });
 
   it('keeps the table narrow, with “End” only where the chart has room', async () => {
@@ -288,11 +383,12 @@ describe('the chart', () => {
       (element() as unknown as { columns: { key: string; width: number }[] }).columns.map((c) => [c.key, c.width]);
     const first = await open();
     expect(widths()).toEqual([
-      ['number', 44],
-      ['name', 190],
+      ['number', 52],
+      ['name', 198],
       ['start', 134],
-      ['duration', 104],
-      ['progress', 88],
+      ['duration', 92],
+      ['progress', 108],
+      ['status', 112],
     ]);
     first.unmount();
     vi.stubGlobal(
@@ -312,6 +408,54 @@ describe('the chart', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('has the status and the plan’s own fields behind ours, each with its editor', async () => {
+    const options = [{ value: 's', label: 'Small' }];
+    const fields = [
+      { key: 'cost', label: 'Cost', type: 'number' },
+      { key: 'size', label: 'Size', type: 'select', options },
+      { key: 'tags', label: 'Tags', type: 'select', options, multiple: true },
+      { key: 'ready', label: 'Ready', type: 'boolean' },
+    ];
+    await open({ server: server({ settings: settingsOut({ fields, statuses: STATUSES }) }) });
+    const { columns } = element() as unknown as { columns: object[] };
+    expect(columns.slice(5)).toEqual([
+      {
+        key: 'status',
+        label: 'Status',
+        width: 112,
+        editor: 'select',
+        options: STATUSES.map(({ key, name }) => ({ value: key, label: name })),
+      },
+      { key: 'field:cost', label: 'Cost', width: 104, editor: 'number' },
+      { key: 'field:size', label: 'Size', width: 124, editor: 'select', options },
+      { key: 'field:tags', label: 'Tags', width: 124 },
+      {
+        key: 'field:ready',
+        label: 'Ready',
+        width: 88,
+        editor: 'select',
+        options: [
+          { value: 'true', label: 'Yes' },
+          { value: 'false', label: 'No' },
+        ],
+      },
+    ]);
+  });
+
+  it('sends a typed value, and lets nobody type a group’s number', async () => {
+    const fields = [{ key: 'cost', label: 'Cost', type: 'number' }];
+    const settings = settingsOut({ fields, totals: { cost: 'sum' }, statuses: STATUSES });
+    const { api } = await open({ server: server({ settings }) });
+    const done = fire('os-gantt-edit', { id: taskId(5), key: 'field:cost', value: 300 });
+    await waitFor(() => expect(done).toHaveBeenCalledWith(true, undefined));
+    expect(operations(api)).toEqual([
+      [{ op: 'task.change', id: taskId(5), version: wall.version, fields: { cost: 300 } }],
+    ]);
+    const given = element().applied.flatMap((changes) => changes.tasks ?? []);
+    expect(given.find((task) => task.id === taskId(4))?.cells).toMatchObject({ 'field:cost': '300' });
+    expect(element().tasks.map((task) => task.locked)).toContainEqual(['status', 'field:cost']);
   });
 
   it('gives the dates and lengths of a time plan room for their times', async () => {
@@ -388,6 +532,8 @@ describe('the chart', () => {
         links: [],
         deleted_tasks: [],
         deleted_links: [],
+        periods: [],
+        deleted_periods: [],
         plan: server().plan,
         notes: [{ code: 'products.gantt_held_by_link', params: { name: 'Pour', by: 'Dig' } }],
         can_undo: true,
@@ -455,7 +601,7 @@ describe('the chart', () => {
       element().dispatchEvent(new CustomEvent('os-gantt-delete', { detail: { ids: [taskId(4)] } }));
     });
     const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toContain('Delete the group “House” and the 1 task in it?');
+    expect(dialog.textContent).toContain('Delete “House” with everything in it (1 task)?');
     expect(operations(api)).toEqual([]);
     press('Yes, delete it');
     await waitFor(() => expect(operations(api)).toHaveLength(1));
@@ -470,7 +616,7 @@ describe('the chart', () => {
     act(() => {
       element().dispatchEvent(new CustomEvent('os-gantt-delete', { detail: { ids: [taskId(4)] } }));
     });
-    await screen.findByText(/the 1 task in it/);
+    await screen.findByText(/everything in it \(1 task\)/);
     plan.change('u-ben', taskId(800), [
       { op: 'task.add', id: taskId(9), parent_id: taskId(4), name: 'Ben’s', milestone: false, unscheduled: false },
     ]);
@@ -508,7 +654,7 @@ describe('the chart', () => {
     /** The table's editors are in the element's shadow, whose focus the page hears nothing of. */
     async function editing() {
       const { api, plan } = await open();
-      const shadow = element().attachShadow({ mode: 'open' });
+      const shadow = element().shadowRoot as ShadowRoot;
       shadow.innerHTML = `<button>Row</button>
         <div class="b-editor"><input id="day" /><input id="time" /><button id="pick">Calendar</button></div>
         <div class="b-editor"><input id="next" /></div>
@@ -579,6 +725,104 @@ describe('the chart', () => {
       await refused(edit(), 'Concrete');
       const moved = fire('os-gantt-place', { id: taskId(2), start: '2027-03-05' });
       await waitFor(() => expect(moved).toHaveBeenCalledWith(true, undefined));
+    });
+  });
+
+  describe('as the window gets narrow, which shows the list', () => {
+    /** A cell is open, and `ends` is what the element then does with what was typed into it. */
+    async function typing(options: GanttWorld, ends: () => string | undefined) {
+      const changed = new Set<() => void>();
+      let narrow = false;
+      vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+        const list = mediaOf((asked) => narrow && asked === NARROW_QUERY)(query);
+        if (query !== NARROW_QUERY) return list;
+        const hears = (_: string, listener: () => void) => void changed.add(listener);
+        return { ...list, addEventListener: hears as typeof list.addEventListener };
+      });
+      const world = await open(options);
+      element().finishEditing = ends;
+      const turn = (to = true) => {
+        narrow = to;
+        act(() => {
+          for (const listener of changed) listener();
+        });
+      };
+      return { ...world, turn };
+    }
+    afterEach(() => void vi.restoreAllMocks());
+    const edit = () => {
+      fire('os-gantt-edit', { id: taskId(2), key: 'name', value: 'Concrete' });
+      return undefined;
+    };
+
+    it('sends what was typed', async () => {
+      const { api, turn } = await typing({}, edit);
+      turn();
+      await waitFor(() => expect(document.querySelector('tr[data-row]')).toBeTruthy());
+      expect(element()).toBeNull();
+      await waitFor(() => expect(screen.getByRole('table').textContent).toContain('Concrete'));
+      expect(operations(api)).toEqual([
+        [{ op: 'task.change', id: taskId(2), version: pour.version, name: 'Concrete' }],
+      ]);
+    });
+
+    it('says on the page why it was refused', async () => {
+      const plan = server();
+      const { turn } = await typing({ server: plan }, edit);
+      plan.change('u-ben', taskId(800), [{ op: 'task.change', id: taskId(2), version: pour.version, name: 'Cement' }]);
+      turn();
+      expect((await screen.findByRole('alert')).textContent).toMatch(/Now: “Cement”/);
+    });
+
+    it('and what can’t be sent', async () => {
+      const sentence = '“half a day” doesn’t fit in “Duration”, and wasn’t saved.';
+      const { api, turn } = await typing({}, () => sentence);
+      turn();
+      expect(await screen.findByText(sentence)).toBeTruthy();
+      expect(operations(api)).toEqual([]);
+    });
+
+    describe('with the keyboard on the chart as the window gets narrow', () => {
+      /** The chart has the focus, with this row chosen; then the list takes its place. */
+      async function on(selected: string[], focused = true) {
+        const { turn } = await typing({}, () => undefined);
+        const chart = element();
+        Object.assign(chart, { selected, tabIndex: -1 });
+        if (focused) chart.focus();
+        else screen.getByRole('button', { name: 'More for New website' }).focus();
+        turn();
+        await waitFor(() => expect(document.querySelector('tr[data-row]')).toBeTruthy());
+      }
+
+      it('leads it to the task’s row in the list', async () => {
+        await on([taskId(2)]);
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pour' }));
+      });
+
+      it('leads it to the page’s title where no row has it', async () => {
+        await on([]);
+        expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+      });
+
+      it('leaves it alone where it is elsewhere', async () => {
+        await on([taskId(2)], false);
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More for New website' }));
+      });
+    });
+
+    it('takes back that something typed wasn’t saved as soon as a cell is opened again, and nothing else', async () => {
+      const { turn } = await typing({}, () => '“1/” doesn’t fit in “Start”, and wasn’t saved.');
+      turn();
+      await screen.findByText(/doesn’t fit in “Start”/);
+      turn(false);
+      await waitFor(() => expect(element()).toBeTruthy());
+      const shadow = element().shadowRoot as ShadowRoot;
+      shadow.innerHTML = '<button>Row</button><div class="b-editor"><input /></div>';
+      await screen.findByText(/doesn’t fit in “Start”/);
+      await act(async () => shadow.querySelector('button')?.focus());
+      expect(screen.queryByText(/doesn’t fit in “Start”/)).toBeTruthy();
+      await act(async () => shadow.querySelector('input')?.focus());
+      expect(screen.queryByText(/doesn’t fit in “Start”/)).toBeNull();
     });
   });
 

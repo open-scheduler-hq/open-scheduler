@@ -17,6 +17,8 @@ export function Loaded(props: {
   reload(): void;
   /** Whether it was read before: `list.data !== undefined`, for a list with a dialog over it. */
   kept?: boolean;
+  /** What the page says itself where the server had a fault: what it couldn't read. Without it, one sentence for all. */
+  unread?: string;
   /** One grey line, for a read whose answer is a line itself. */
   line?: boolean;
   children: ReactNode;
@@ -27,7 +29,12 @@ export function Loaded(props: {
       <>
         {props.problem && (
           <Box sx={{ mb: 2 }}>
-            <Loaded loading={false} problem={props.problem} reload={props.reload}>
+            <Loaded
+              loading={false}
+              problem={props.problem}
+              reload={props.reload}
+              {...(props.unread !== undefined && { unread: props.unread })}
+            >
               {null}
             </Loaded>
           </Box>
@@ -47,7 +54,7 @@ export function Loaded(props: {
           </Button>
         }
       >
-        {translator.formatProblem(props.problem)}
+        {(props.problem.status >= 500 && props.unread) || translator.formatProblem(props.problem)}
       </Notice>
     );
   }

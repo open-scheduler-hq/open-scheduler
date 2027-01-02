@@ -41,6 +41,9 @@ const FULL_LINE = `@media (min-width: ${LINE}em) and (max-width: ${ROOM - 0.01}e
 /** Whether the tools have a line of their own, under the title and the buttons. */
 export const useToolsUnder = () => useMediaQuery(NO_LINE, { noSsr: true });
 
+/** Whether the one line has room for every button. */
+export const useRoomyLine = () => useMediaQuery(`@media (min-width: ${ROOM}em)`, { noSsr: true });
+
 /** Whether the one line is just long enough for what must be in it. */
 export const useFullLine = () => useMediaQuery(FULL_LINE, { noSsr: true });
 

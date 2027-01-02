@@ -3,9 +3,11 @@
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Operation, Plan } from '../src/products/gantt/data';
 import { NARROW_QUERY } from '../src/shell/narrow';
 import { choose, dayOf, mouse, setDay } from './controls';
-import { type GanttWorld, ganttWorld, PLAN, PlanServer, taskId, taskOut } from './gantt';
+import { json, refused } from './fake-api';
+import { type GanttWorld, ganttWorld, PLAN, PlanServer, settingsOut, taskId, taskOut } from './gantt';
 import { mediaOf } from './pointer';
 import { renderApp } from './render';
 
@@ -22,6 +24,7 @@ vi.mock('@open-scheduler/elements/gantt', () => {
 });
 
 const PAGE = `/o/a/gantt?plan=${PLAN}&view=list`;
+const CHANGES = 'POST /api/v1/plugins/products/gantt/plans/{plan_id}/changes';
 
 const dig = taskOut(1, { name: 'Dig', deadline: '2027-03-09', note: 'Deep', bound: '2027-03-01', held_by: 'own_date' });
 const pour = taskOut(2, { name: 'Pour', start: '2027-03-04', end: '2027-03-07', last_day: '2027-03-06' });
@@ -38,14 +41,18 @@ const someday = taskOut(6, {
 const asleep = taskOut(7, { name: 'Asleep', parked: true, start: null, end: null, last_day: null, held_by: null });
 const link = { id: taskId(70), source_id: taskId(1), target_id: taskId(2), type: 'fs' as const, lag: 0, broken: false };
 
-const STATUSES = [
+const STATUSES: Plan['settings']['statuses'] = [
   { key: 'todo', name: 'To do', color: '#888888', category: 'todo' },
   { key: 'doing', name: 'Under way', color: '#3366ff', category: 'doing' },
   { key: 'done', name: 'Finished', color: '#33aa55', category: 'done' },
 ];
 
 const server = (overrides = {}) =>
-  new PlanServer({ settings: { statuses: STATUSES }, ...overrides }, [dig, pour, house, wall, someday, asleep], [link]);
+  new PlanServer(
+    { settings: settingsOut({ statuses: STATUSES }), ...overrides },
+    [dig, pour, house, wall, someday, asleep],
+    [link],
+  );
 
 const loaded = () => waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
 
@@ -89,7 +96,7 @@ afterEach(() => void vi.restoreAllMocks());
 describe('a task’s dialog', () => {
   it('says why the task is where it is, and shows what it has', async () => {
     const { dialog } = await dialogOf(1);
-    expect(dialog.textContent).toContain('Not before Mar 1, 2027, as set on the task.');
+    expect(dialog.textContent).toContain('Not before Mar 1, 2027, as set here.');
     expect(dayOf(day(/^Last day/))).toBe('2027-03-03');
     expect((screen.getByLabelText(/^Note/) as HTMLTextAreaElement).value).toBe('Deep');
   });
@@ -102,7 +109,7 @@ describe('a task’s dialog', () => {
   it('sends one change with only what was changed', async () => {
     const { api } = await dialogOf(1);
     type(/^Name/, 'Excavate');
-    type(/^Done/, '40');
+    type(/^Progress/, '40');
     check('Fixed');
     check('Parked');
     type(/^Note/, 'Deeper');
@@ -166,9 +173,49 @@ describe('a task’s dialog', () => {
   });
 
   it('leaves a status alone that the plan doesn’t offer any more', async () => {
-    const { api } = await dialogOf(2, { server: server({ settings: { statuses: [] } }) });
+    const { api } = await dialogOf(2, { server: server({ settings: settingsOut({ statuses: [] }) }) });
     type(/^Name/, 'Fill');
     expect(await saved(api)).toEqual([[{ op: 'task.change', ...ofTask(2), name: 'Fill' }]]);
+  });
+
+  const GONE = { statuses: STATUSES.filter(({ key }) => key !== 'doing'), replace_statuses: { doing: 'done' } };
+  /** The dialog of a task that is under way, and its status as it shows there. */
+  const underWay = async () => {
+    const plans = server();
+    Object.assign(plans.tasks.get(taskId(2)) as object, { status: 'doing' });
+    const page = await dialogOf(2, { server: plans });
+    return { ...page, plans, status: () => screen.getByRole('combobox', { name: /^Status/ }) };
+  };
+
+  it('shows the status a task got instead of one that went meanwhile, and sends none that nobody chose', async () => {
+    const { api, plans, status } = await underWay();
+    expect(status().textContent).toBe('Under way');
+    plans.settings('u-ben', GONE);
+    act(() => api.stream.heard(PLAN, { revision: 2 }));
+    await waitFor(() => expect(status().textContent).toBe('Finished'));
+    type(/^Note/, 'Deep');
+    press('Save');
+    await screen.findByText(/Also changed: status “Finished”/);
+    press('Save');
+    await closed();
+    expect(operations(api)).toEqual([
+      [{ op: 'task.change', ...ofTask(2), note: 'Deep' }],
+      [{ op: 'task.change', id: taskId(2), version: 2, note: 'Deep' }],
+    ]);
+    expect(plans.tasks.get(taskId(2))).toMatchObject({ status: 'done', progress: 100 });
+  });
+
+  it('sends the status that somebody chose after theirs had gone', async () => {
+    const { api, plans, status } = await underWay();
+    plans.settings('u-ben', GONE);
+    act(() => api.stream.heard(PLAN, { revision: 2 }));
+    await waitFor(() => expect(status().textContent).toBe('Finished'));
+    await choose(status(), 'To do');
+    press('Save');
+    await screen.findByText(/Now: “Pour”/);
+    press('Save');
+    await closed();
+    expect(operations(api).at(-1)).toEqual([{ op: 'task.change', id: taskId(2), version: 2, status: 'todo' }]);
   });
 
   it('takes a time plan’s times in its zone, and hours for its duration', async () => {
@@ -183,11 +230,85 @@ describe('a task’s dialog', () => {
     ]);
   });
 
+  const FIELDS = [
+    { key: 'cost', label: 'Cost', type: 'number' },
+    { key: 'ready', label: 'Ready', type: 'boolean' },
+    { key: 'place', label: 'Place', type: 'text' },
+  ];
+  const withFields = () => {
+    const settings = settingsOut({ statuses: STATUSES, fields: FIELDS, totals: { cost: 'sum' } });
+    const plans = server({ settings });
+    Object.assign(plans.tasks.get(taskId(5)) as object, { fields: { cost: 2400, place: 'North' } });
+    plans.change('u-ben', taskId(900), []); // calculated with them
+    return plans;
+  };
+
+  it('has the plan’s own fields below ours, and sends only those that were changed', async () => {
+    const { api } = await dialogOf(5, { server: withFields() });
+    const [note, cost] = [screen.getByLabelText(/^Note/), await screen.findByLabelText('Cost')];
+    expect(note.compareDocumentPosition(cost) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect((cost as HTMLInputElement).value).toBe('2400');
+    fireEvent.change(cost, { target: { value: '3000' } });
+    fireEvent.change(screen.getByLabelText('Place'), { target: { value: '' } });
+    expect(await saved(api)).toEqual([[{ op: 'task.change', ...ofTask(5), fields: { cost: 3000, place: null } }]]);
+  });
+
+  it('says which of them somebody has removed meanwhile, and saves the rest', async () => {
+    const plans = withFields();
+    const { api, dialog } = await dialogOf(5, { server: plans });
+    fireEvent.change(await screen.findByLabelText('Place'), { target: { value: 'In the yard' } });
+    fireEvent.change(screen.getByLabelText('Cost'), { target: { value: '12' } });
+    expect(dialog.textContent).not.toContain('removed the field');
+    plans.settings('u-ben', { fields: FIELDS.filter(({ key }) => key !== 'place') });
+    act(() => api.stream.heard(PLAN, { revision: plans.plan.revision }));
+    await waitFor(() =>
+      expect(dialog.textContent).toContain('Somebody has removed the field “Place” in the meantime.'),
+    );
+    expect(screen.queryByLabelText('Place')).toBeNull();
+    expect((screen.getByLabelText('Cost') as HTMLInputElement).value).toBe('12');
+    press('Save');
+    await waitFor(() => expect(operations(api)).toHaveLength(1));
+    expect(operations(api)[0]).toEqual([{ op: 'task.change', ...ofTask(5), fields: { cost: 12 } }]);
+  });
+
+  it('shows what the server finds wrong with a value at its field', async () => {
+    const errors = [{ code: 'field.invalid_type', path: ['body', 'operations', 0, 'fields', 'cost'], params: {} }];
+    const path = 'POST /api/v1/plugins/products/gantt/plans/{plan_id}/changes';
+    await dialogOf(5, {
+      server: withFields(),
+      more: { [path]: () => refused(422, 'validation_failed', { errors }) },
+    });
+    fireEvent.change(await screen.findByLabelText('Cost'), { target: { value: '3000' } });
+    press('Save');
+    await waitFor(() => expect(screen.getByLabelText('Cost').getAttribute('aria-invalid')).toBe('true'));
+  });
+
+  it('shows of a group what its tasks’ numbers come to, and lets it have the rest itself', async () => {
+    const { api, dialog } = await dialogOf(4, { server: withFields() });
+    expect(dialog.textContent).toContain('Its dates, progress and totals come from the tasks in it.');
+    expect(dialog.textContent).toContain('Cost: 2,400');
+    const place = await screen.findByLabelText('Place');
+    expect(screen.queryByLabelText('Cost')).toBeNull();
+    fireEvent.change(place, { target: { value: 'South' } });
+    expect(await saved(api)).toEqual([[{ op: 'task.change', ...ofTask(4), fields: { place: 'South' } }]]);
+  });
+
+  it('says what somebody else made of them meanwhile', async () => {
+    const plans = withFields();
+    const { dialog } = await dialogOf(5, { server: plans });
+    plans.change('u-ben', taskId(901), [
+      { op: 'task.change', id: taskId(5), version: 1, fields: { cost: 9000 }, status: 'doing' },
+    ]);
+    type(/^Name/, 'Brick wall');
+    press('Save');
+    await waitFor(() => expect(dialog.textContent).toContain('Also changed: status “Under way”, Cost: 9,000.'));
+  });
+
   it('doesn’t offer a group what it gets from its tasks', async () => {
     const { dialog } = await dialogOf(4);
-    expect(dialog.textContent).toContain('A group takes its dates and progress from its tasks.');
+    expect(dialog.textContent).toContain('Its dates and progress come from the tasks in it.');
     expect(dialog.textContent).toMatch(/Mar 1\s–\s3, 2027/);
-    for (const label of [/^Duration/, /^Done/]) expect(screen.queryByLabelText(label)).toBeNull();
+    for (const label of [/^Duration/, /^Progress/]) expect(screen.queryByLabelText(label)).toBeNull();
     expect(screen.queryByRole('group', { name: /^Start/ })).toBeNull();
     for (const name of ['Fixed', 'Milestone']) expect(screen.queryByRole('checkbox', { name })).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Parked' })).toBeTruthy();
@@ -214,7 +335,7 @@ describe('a task’s dialog', () => {
         });
       });
     const invalid = () => document.querySelector('[aria-invalid="true"]')?.closest('[data-field]');
-    await choose(screen.getByRole('combobox', { name: /^Add a task after/ }), 'WallHouse');
+    await choose(screen.getByRole('combobox', { name: /^Add task after/ }), 'WallHouse');
     refusing(0, 'source_id');
     press('Save');
     await waitFor(() => expect(invalid()?.getAttribute('data-field')).toMatch(/^link\..*\.type$/));
@@ -271,7 +392,7 @@ describe('a task’s dialog', () => {
     });
     type(/^Name/, 'Excavate');
     press('Save');
-    await screen.findByText('No answer yet: your change is kept and sent again.');
+    await screen.findByText(/^No answer yet: your change is kept and sent again\./);
     // The corner's button and the one at the foot, which stands for “Cancel” now.
     fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
     await closed();
@@ -280,6 +401,196 @@ describe('a task’s dialog', () => {
     act(() => void window.dispatchEvent(new Event('online')));
     expect((await screen.findByText(/“Dig” wasn’t saved/)).textContent).toContain('archived');
   });
+
+  describe('without a connection', () => {
+    const WAITS = 'No answer yet: your change is kept and sent again. Until then, you can only read here.';
+    const CHANGE = 'POST /api/v1/plugins/products/gantt/plans/{plan_id}/changes';
+    /** What is sent is lost until the connection is `back`; then `answer` is the server's, or its own. */
+    function cutOff(api: World, answer?: () => Response) {
+      let lost = true;
+      api.route(CHANGE, (request) => {
+        if (lost) throw new TypeError('Failed to fetch');
+        if (answer) return answer();
+        const { id, operations: sent } = request.body as { id: string; operations: Operation[] };
+        return json(api.server.change('u-alice', id, sent));
+      });
+      return () => {
+        lost = false;
+        act(() => void window.dispatchEvent(new Event('online')));
+      };
+    }
+    const isOff = (control: HTMLElement) =>
+      control.hasAttribute('disabled') || control.getAttribute('aria-disabled') === 'true';
+    /** What can be changed or pressed between the dialog's head and its foot. */
+    const usable = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[role="dialog"] form :is(input:not([type="hidden"]), textarea, button, [role="combobox"], [role="spinbutton"])',
+        ),
+      ].filter((control) => !control.closest('[aria-hidden="true"], .form-actions') && !isOff(control));
+
+    it('is only to read while its change waits, and refused then, can be changed again with all that is in it', async () => {
+      const { api } = await dialogOf(5, { server: withFields() });
+      const before = usable().length;
+      fireEvent.change(await screen.findByLabelText('Place'), { target: { value: 'In the yard' } });
+      type(/^Note/, 'Deep');
+      await choose(screen.getByRole('combobox', { name: /^Status/ }), 'Under way');
+      await choose(screen.getByRole('combobox', { name: /^Add task before/ }), 'Dig');
+      type(/^Lag/, '2');
+      const errors = [{ code: 'value.invalid', path: ['body', 'operations', 0, 'note'], params: {} }];
+      const back = cutOff(api, () => refused(422, 'validation_failed', { errors }));
+      press('Save');
+      await screen.findByText(WAITS);
+      expect(usable().map((control) => control.outerHTML)).toEqual([]);
+      back();
+      await waitFor(() => expect(screen.getByLabelText(/^Note/).getAttribute('aria-invalid')).toBe('true'));
+      expect(screen.queryByText(WAITS)).toBeNull();
+      expect(screen.queryByText(/wasn’t saved/)).toBeNull();
+      expect(usable().length).toBeGreaterThan(before);
+      const held = (label: RegExp | string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+      expect([held(/^Note/), held('Place'), held(/^Lag/)]).toEqual(['Deep', 'In the yard', '2']);
+      expect(screen.getByRole('combobox', { name: /^Status/ }).textContent).toBe('Under way');
+      cutOff(api)();
+      press('Save');
+      await closed();
+      expect(operations(api).at(-1)).toMatchObject([
+        { op: 'task.change', note: 'Deep', status: 'doing', fields: { place: 'In the yard' } },
+        { op: 'link.add', source_id: taskId(1), target_id: taskId(5), lag: 2 },
+      ]);
+      expect(operations(api).at(-1)).toEqual(operations(api)[0]);
+    });
+
+    it('closes once its change is saved', async () => {
+      const { api, plan } = await dialogOf(1);
+      const back = cutOff(api);
+      type(/^Name/, 'Excavate');
+      press('Save');
+      await screen.findByText(WAITS);
+      back();
+      await closed();
+      expect(plan.tasks.get(taskId(1))?.name).toBe('Excavate');
+    });
+
+    it('keeps what was typed when it was moved meanwhile, and says what came of that', async () => {
+      const { api } = await dialogOf(2);
+      const back = cutOff(api);
+      type(/^Note/, 'Deep');
+      press('Move up');
+      await screen.findByText(WAITS);
+      expect((screen.getByLabelText(/^Note/) as HTMLTextAreaElement).disabled).toBe(true);
+      back();
+      await screen.findByText('Moved.');
+      expect(screen.queryByText(WAITS)).toBeNull();
+      expect((screen.getByLabelText(/^Note/) as HTMLTextAreaElement).value).toBe('Deep');
+      press('Save');
+      await closed();
+      expect(operations(api).at(-1)).toMatchObject([{ op: 'task.change', note: 'Deep' }]);
+    });
+
+    it.each([
+      ['done', undefined],
+      ['refused', () => refused(409, 'products.gantt_archived')],
+    ])('waits with a deletion, too, and it is %s later', async (_, answer) => {
+      const { api, plan } = await dialogOf(1);
+      const back = cutOff(api, answer);
+      type(/^Note/, 'Deep');
+      press('Delete task');
+      await screen.findByText(WAITS);
+      expect(usable()).toEqual([]);
+      back();
+      if (answer) {
+        await screen.findByText(/“Dig” wasn’t saved/);
+        await waitFor(() => expect((screen.getByLabelText(/^Note/) as HTMLTextAreaElement).disabled).toBe(false));
+        expect((screen.getByLabelText(/^Note/) as HTMLTextAreaElement).value).toBe('Deep');
+        expect(screen.queryByText(WAITS)).toBeNull();
+      } else await closed();
+      expect(plan.tasks.has(taskId(1))).toBe(answer !== undefined);
+    });
+
+    it('says on the page what the plan doesn’t take any more, and lets what was typed be read', async () => {
+      const { api, plan } = await dialogOf(1);
+      const back = cutOff(api, () => refused(409, 'products.gantt_archived'));
+      type(/^Name/, 'Excavate');
+      press('Save');
+      await screen.findByText(WAITS);
+      plan.plan.archived = true;
+      back();
+      expect((await screen.findByText(/“Dig” wasn’t saved/)).textContent).toContain('archived');
+      expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe('Excavate');
+    });
+
+    it('keeps the name of a new task, too', async () => {
+      const { api } = await open();
+      fireEvent.click(screen.getByRole('link', { name: 'Add task' }));
+      await screen.findByRole('dialog');
+      type(/^Name/, 'Later');
+      const errors = [{ code: 'value.invalid', path: ['body', 'operations', 0, 'name'], params: {} }];
+      const back = cutOff(api, () => refused(422, 'validation_failed', { errors }));
+      press('Add');
+      await screen.findByText(WAITS);
+      expect(usable()).toEqual([]);
+      back();
+      const name = () => screen.getByLabelText(/^Name/) as HTMLInputElement;
+      await waitFor(() => expect(name().getAttribute('aria-invalid')).toBe('true'));
+      expect([name().value, name().disabled]).toEqual(['Later', false]);
+    });
+
+    describe('a copy', () => {
+      const COPIED = '“House” duplicated as “Garage”, with everything in it (1 task).';
+      const named = () => screen.getByLabelText(/^Name/) as HTMLInputElement;
+      /** A copy of House is asked for, and waits. */
+      async function waiting(answer?: () => Response) {
+        const page = await dialogOf(4);
+        const back = cutOff(page.api, answer);
+        press('Duplicate group');
+        await waitFor(() => expect(named().value).toBe('House (copy)'));
+        type(/^Name/, 'Garage');
+        press('Duplicate');
+        await screen.findByText(WAITS);
+        expect(usable()).toEqual([]);
+        expect(named().value).toBe('Garage');
+        return { ...page, back };
+      }
+      const ids = (api: World) => operations(api).map(([each]) => (each as { new_id: string }).new_id);
+
+      it('is said once it is there, with Undo, and has the focus', async () => {
+        const { back } = await waiting();
+        back();
+        await closed();
+        const line = (await screen.findByText(COPIED)).closest('.MuiAlert-root') as HTMLElement;
+        expect(within(line).getByRole('button', { name: 'Undo' })).toBeTruthy();
+        await waitFor(() => expect(document.activeElement?.textContent).toBe('Garage'));
+      });
+
+      it('is said, too, when its dialog was closed meanwhile, and leads nobody away', async () => {
+        const { back } = await waiting();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
+        await closed();
+        const other = screen.getByRole('button', { name: 'Dig' });
+        other.focus();
+        back();
+        const line = (await screen.findByText(COPIED)).closest('.MuiAlert-root') as HTMLElement;
+        expect(within(line).getByRole('button', { name: 'Undo' })).toBeTruthy();
+        expect(await screen.findByRole('button', { name: 'Garage' })).toBeTruthy();
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dig' }));
+      });
+
+      it('refused then, can be asked for again with the name that was typed, as the same one', async () => {
+        const full = { code: 'products.gantt_plan_full', path: ['body', 'operations', 0, 'id'], params: { max: 2000 } };
+        const { api, back } = await waiting(() => refused(422, 'validation_failed', { errors: [full] }));
+        back();
+        expect((await screen.findByRole('alert')).textContent).toContain('A plan can have at most 2,000 tasks.');
+        expect(screen.queryByText(WAITS)).toBeNull();
+        expect(screen.queryByText(/wasn’t saved/)).toBeNull();
+        expect([named().value, named().disabled]).toEqual(['Garage', false]);
+        cutOff(api)();
+        press('Duplicate');
+        await closed();
+        expect(await screen.findByText(COPIED)).toBeTruthy();
+        expect(new Set(ids(api)).size).toBe(1);
+      });
+    });
+  });
 });
 
 describe('links', () => {
@@ -287,7 +598,7 @@ describe('links', () => {
     const { api, dialog } = await dialogOf(2);
     expect(dialog.textContent).toContain('“Pour” starts after “Dig” ends.');
     press('Remove the link with “Dig”');
-    await choose(screen.getByRole('combobox', { name: /^Add a task after/ }), 'WallHouse');
+    await choose(screen.getByRole('combobox', { name: /^Add task after/ }), 'WallHouse');
     await choose(
       screen.getByRole('combobox', { name: /^Type of the link with “Wall”/ }),
       '“Wall” ends after “Pour” ends.',
@@ -313,7 +624,7 @@ describe('links', () => {
 
   it('finds the task to link by typing, adds one at a time, and is empty for the next', async () => {
     const { api } = await dialogOf(2);
-    const field = () => screen.getByRole('combobox', { name: /^Add a task after/ }) as HTMLInputElement;
+    const field = () => screen.getByRole('combobox', { name: /^Add task after/ }) as HTMLInputElement;
     act(() => field().focus());
     fireEvent.change(field(), { target: { value: 'ou' } });
     await waitFor(() =>
@@ -392,6 +703,115 @@ describe('tasks without a date', () => {
   });
 });
 
+describe('copying from the dialog', () => {
+  const copied = (api: World) => operations(api).flat() as { op: string; id: string; new_id: string; name: string }[];
+
+  it('copies a group under a name, right after it, and one Undo takes all of it away', async () => {
+    const { api, plan } = await dialogOf(4);
+    press('Duplicate group');
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('Everything in it is duplicated too'));
+    expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe('House (copy)');
+    type(/^Name/, 'Garage');
+    press('Duplicate');
+    await closed();
+    const [operation] = copied(api);
+    expect(operation).toEqual({ op: 'group.copy', id: taskId(4), new_id: expect.any(String), name: 'Garage' });
+    expect(await screen.findByText('“House” duplicated as “Garage”, with everything in it (1 task).')).toBeTruthy();
+    const names = plan.read('u-alice').tasks.map((task) => task.name);
+    expect(names.slice(names.indexOf('House'), names.indexOf('House') + 4)).toEqual([
+      'House',
+      'Wall',
+      'Garage',
+      'Wall',
+    ]);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Garage'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Undo' }).at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Garage' })).toBeNull());
+    expect(screen.getAllByRole('button', { name: 'Wall' })).toHaveLength(1);
+  });
+
+  it('copies a single task, and a milestone, each called what it is', async () => {
+    const { api } = await dialogOf(1);
+    press('Duplicate task');
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(/^Name/).value).toBe('Dig (copy)'));
+    press('Duplicate');
+    await closed();
+    expect(copied(api)[0]).toMatchObject({ id: taskId(1), name: 'Dig (copy)' });
+    expect(await screen.findByText('“Dig” duplicated as “Dig (copy)”.')).toBeTruthy();
+  });
+
+  it('asks before what was typed in the task’s dialog is lost', async () => {
+    const { api } = await dialogOf(1);
+    type(/^Name/, 'Excavate');
+    press('Duplicate task');
+    expect(await screen.findByText('Discard your changes?')).toBeTruthy();
+    press('Keep editing');
+    expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe('Excavate');
+    expect(operations(api)).toEqual([]);
+  });
+
+  it('says what refuses the copy, and tries again as the same one', async () => {
+    const full = { code: 'products.gantt_plan_full', path: ['operations', 0, 'id'], params: { max: 2000 } };
+    const { api } = await dialogOf(4);
+    press('Duplicate group');
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(/^Name/).value).toBe('House (copy)'));
+    api.route(CHANGES, () => refused(422, 'validation_failed', { errors: [full] }));
+    press('Duplicate');
+    expect((await screen.findByRole('alert')).textContent).toContain('A plan can have at most 2,000 tasks.');
+    press('Duplicate');
+    await waitFor(() => expect(copied(api)).toHaveLength(2));
+    expect(copied(api)[1]?.new_id).toBe(copied(api)[0]?.new_id);
+  });
+
+  it('says that the group is gone when somebody deleted it meanwhile', async () => {
+    const { api, plan } = await dialogOf(4);
+    press('Duplicate group');
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(/^Name/).value).toBe('House (copy)'));
+    plan.change('u-ben', taskId(800), [{ op: 'task.delete', id: taskId(4), version: 1 }]);
+    press('Duplicate');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/isn’t there any more|deleted/);
+    expect(copied(api)).toHaveLength(1);
+  });
+
+  it('doesn’t come back by itself once the browser’s Forward has opened the group again', async () => {
+    const { go } = await dialogOf(4);
+    press('Duplicate group');
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(/^Name/).value).toBe('House (copy)'));
+    act(() => void go(1));
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>(/^Name/).value).toBe('House'));
+    press('Cancel');
+    await closed();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('has short words on a phone beside Delete’s, and the whole ones for who can’t see them', async () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(mediaOf((query) => query === NARROW_QUERY));
+    const words = { group: 'Bauphase', task: 'Vorgang' };
+    const first = await dialogOf(4, { language: 'de', server: server({ settings: settingsOut({ words }) }) });
+    expect(screen.getByRole('button', { name: 'Bauphase duplizieren' }).textContent).toBe('Duplizieren');
+    expect(screen.getByRole('button', { name: 'Bauphase löschen' }).textContent).toBe('Löschen');
+    press('Bauphase löschen');
+    // Asked, it is the whole question, and it deletes what it says.
+    expect(first.dialog.textContent).toContain('House');
+    first.unmount();
+    await dialogOf(1);
+    expect(screen.getByRole('button', { name: 'Duplicate task' }).textContent).toBe('Duplicate');
+    expect(screen.getByRole('button', { name: 'Delete task' }).textContent).toBe('Delete');
+  });
+
+  it('has the whole words where there is room', async () => {
+    await dialogOf(4);
+    expect(screen.getByRole('button', { name: 'Duplicate group' }).textContent).toBe('Duplicate group');
+    expect(screen.getByRole('button', { name: 'Delete group' }).textContent).toBe('Delete group');
+  });
+
+  it('is not for a viewer', async () => {
+    await dialogOf(4, { server: server({ own_role: 'viewer' }) });
+    expect(screen.queryByRole('button', { name: 'Duplicate group' })).toBeNull();
+  });
+});
+
 describe('without the chart', () => {
   const add = async (noDate: boolean) => {
     const { api } = await open();
@@ -420,15 +840,15 @@ describe('without the chart', () => {
     const move = { op: 'task.move', ...ofTask(2) };
     expect(await moved(2, 'Move up')).toEqual([{ ...move, parent_id: null, after_id: null }]);
     expect(await moved(2, 'Move down')).toEqual([{ ...move, parent_id: null, after_id: taskId(4) }]);
-    expect(await moved(2, 'Move into the task above')).toEqual([{ ...move, parent_id: taskId(1) }]);
-    expect(await moved(5, 'Move out of the group')).toEqual([
+    expect(await moved(2, 'Move into the one above')).toEqual([{ ...move, parent_id: taskId(1) }]);
+    expect(await moved(5, 'Move out one level')).toEqual([
       { op: 'task.move', ...ofTask(5), parent_id: null, after_id: taskId(4) },
     ]);
   });
 
   it('offers only the moves there are', async () => {
     const { dialog } = await dialogOf(1);
-    for (const name of ['Move up', 'Move into the task above', 'Move out of the group']) {
+    for (const name of ['Move up', 'Move into the one above', 'Move out one level']) {
       expect((within(dialog).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
     }
   });
@@ -471,8 +891,8 @@ describe('without the chart', () => {
 
   it('asks before it deletes a group, and says how many go with it', async () => {
     const { api, dialog } = await dialogOf(4);
-    press('Delete task');
-    expect(dialog.textContent).toContain('Delete the group “House” and the 1 task in it?');
+    press('Delete group');
+    expect(dialog.textContent).toContain('Delete “House” with everything in it (1 task)?');
     expect(operations(api)).toEqual([]);
     press('Delete');
     await closed();

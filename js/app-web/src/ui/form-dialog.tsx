@@ -34,7 +34,7 @@
  *   question. A button in it that leads to something else in its place goes through `useDialogLeave()`, which asks first;
  *   links do by themselves.
  * - An address can name what is gone: `gone` says so in the place of the form. Where there can be no form yet (nobody to
- *   choose), `instead` says why, with its own buttons.
+ *   choose), `instead` says why, with its own buttons, which stay in view as `foot`.
  * - While there is nothing to send (what was entered is sent, and goes on elsewhere), `submit` is null: the only button
  *   then reads "Close", and nothing is asked.
  * - A dialog over it only for what is needed to go on (a new category for a new item): beside it, not in its children.
@@ -62,9 +62,10 @@ import { useLeaving } from './leaving';
 import { Loaded } from './loaded';
 
 /** The ways out of the dialog for a part of it. */
-const Ways = createContext<{ done(): void; leave(go: () => void): void }>({
+const Ways = createContext<{ done(): void; leave(go: () => void): void; asks: boolean }>({
   done: () => undefined,
   leave: (go) => go(),
+  asks: false,
 });
 
 /** Closes the dialog around what calls it, without a question: what it did leaves nothing to save. */
@@ -72,6 +73,9 @@ export const useDialogDone = (): (() => void) => useContext(Ways).done;
 
 /** For what leads away from the form in the dialog around it: runs `go`, after the question when something was entered. */
 export const useDialogLeave = (): ((go: () => void) => void) => useContext(Ways).leave;
+
+/** Whether a question stands in the place of the buttons of the dialog around it: nothing is sent until it is answered. */
+export const useDialogAsks = (): boolean => useContext(Ways).asks;
 
 /** "Cancel", or "Close" with nothing to cancel; off while the form is sent, as what was sent can't be taken back. */
 function Cancel(props: { nothing?: boolean; onClick(): void }) {
@@ -113,6 +117,8 @@ export function FormDialog(
     gone?: string | false | undefined;
     /** In the place of the form and its buttons: why there can be none yet, with the ways on. */
     instead?: ReactNode;
+    /** The buttons that belong to `instead`, in the dialog's foot. */
+    foot?: ReactNode;
     /** A second way to act, in the foot at the other end from the saving button. */
     more?: ReactNode;
     children: ReactNode;
@@ -121,7 +127,7 @@ export function FormDialog(
     'submit' | 'about' | 'disabled' | 'codeFields' | 'notes' | 'onProblem' | 'className'
   >,
 ) {
-  const { title, onClose, onSubmit, maxWidth, reading, gone, instead, more, children, ...form } = props;
+  const { title, onClose, onSubmit, maxWidth, reading, gone, instead, foot, more, children, ...form } = props;
   const { t } = useI18n();
   const body = useRef<HTMLDivElement>(null);
   const changed = useRef(false);
@@ -162,7 +168,7 @@ export function FormDialog(
     if (body.current && !body.current.contains(document.activeElement)) firstControl(body.current)?.focus();
   }, [ready, here, nothing, withdraw]);
 
-  const ways = { done, leave };
+  const ways = { done, leave, asks: asked };
 
   return (
     <Dialog
@@ -225,9 +231,12 @@ export function FormDialog(
           <Ways value={ways}>{children}</Ways>
         </Form>
       ) : instead ? (
-        <DialogBody>
-          <div ref={body}>{instead}</div>
-        </DialogBody>
+        <>
+          <DialogBody foot={Boolean(foot)}>
+            <div ref={body}>{instead}</div>
+          </DialogBody>
+          {foot && <DialogFoot>{foot}</DialogFoot>}
+        </>
       ) : (
         <>
           <DialogBody foot>

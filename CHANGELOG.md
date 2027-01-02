@@ -11,23 +11,38 @@ packages, the npm packages, the container images and the Helm chart share one ve
 
 - **Gantt plans, a fourth product.** Plans of tasks and groups with links, milestones, deadlines, progress and the
   critical path, in days or in times of day, planned forward from a start or back from an end. The server calculates the
-  dates and says why each task is where it is. A Chart, a List and a History of each plan, undo and redo of your own
-  changes, and each change live for everyone who has the plan open. A plan is open to everyone in the organization or
-  only to those it lists. Add it under Products. Products migration 0007.
+  dates and says why each task is where it is. Add it under Products; its guide is
+  [Gantt plans](docs/products/gantt.md). Products migrations 0007 and 0008.
+  - Each plan has a Chart, a List and a History. Everyone who has it open sees each change as it happens, and undo and
+    redo take back your own changes. A plan is open to everyone in the organization or only to those it lists.
+  - A plan can have fields of its own, with totals for groups and the whole plan, its own statuses, and its own words for
+    a task, a group and a milestone.
+  - Filter, sort, group and color a plan, choose its columns, and save all of that as a view for yourself or for
+    everybody.
+  - Start a plan from a template: a client project, a construction job, an event or a product launch, or one that you
+    saved from a plan of your own. Copy whole plans, and duplicate groups within one.
+  - Copy and paste tasks within a plan, between plans, and from and to a spreadsheet. What can't be read is listed before
+    anything is saved.
+  - Mark periods such as a trade fair behind the bars, and park tasks to see what the plan is like without them.
 - **`<os-gantt>`**, a new element in `@open-scheduler/elements/gantt`, with `<Gantt>` in `@open-scheduler/react/gantt`.
-  It shows the tasks and links it is given and reports what the user does. It needs `@bryntum/gantt-community`, an
+  It shows the tasks, links and marked periods it is given, with columns of your own, and reports what the user does, also
+  where they ask for a row's menu. It loads nothing and calculates no dates. It needs `@bryntum/gantt-community`, an
   optional peer dependency.
 - A plugin can add events of its own to the log: it declares them with the new hook `event_kinds()`, with who may hear
   of each, and its writes add them with `session.announce()`. They reach `GET /v1/events`, a workspace's live stream (as
   the new op `plugin`, which `subscribe()` of `@open-scheduler/core` hands to `onPlugin`), webhooks and other plugins'
   handlers; `GET /v1/event-types` lists them. **A webhook or a handler for `*` gets them too**, those a plugin marks as
   private only with `include_private`. An older `@open-scheduler/core` skips the new op.
+- `SchedulerSession.field_types`, a read-only view of the active plugins' field types by name, so that a plugin can have
+  custom fields on its own records and check them as the library does.
 
 ### Changed
 
 - The email and the notice that a request was approved at one stage say who it waits for now: "Waiting for: HR".
 - HR's own leave that waits for approval is sent with "Request leave", not "Record leave".
 - "Products" asks where the company is before a product is added: its days follow the company's time zone.
+- The messages of the elements, such as why a change was refused, are seen even while the page hides an element with
+  `visibility: hidden`. With `display: none` they aren't, as before.
 
 ### Fixed
 

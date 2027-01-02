@@ -5,10 +5,11 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { HistoryEntry } from '../src/products/gantt/data';
+import { fitting } from '../src/products/gantt/facts';
 import { duration } from '../src/products/gantt/words';
-import { choose, mouse, setDay } from './controls';
-import { refused } from './fake-api';
-import { type GanttWorld, ganttWorld, PLAN, PlanServer, taskId, taskOut } from './gantt';
+import { choose, dayOf, mouse, setDay } from './controls';
+import { json, refused } from './fake-api';
+import { type GanttWorld, ganttWorld, PLAN, PlanServer, STATUSES, settingsOut, taskId, taskOut } from './gantt';
 import { renderApp } from './render';
 
 const PAGE = `/o/a/gantt?plan=${PLAN}`;
@@ -57,7 +58,7 @@ describe('the head and the list', () => {
     expect(screen.getByText('Mar 1 – 9, 2027 · 40% done')).toBeTruthy();
     expect(cell(1, 'Dates')).toBe('Mar 1 – 3, 2027');
     expect(cell(1, 'Duration')).toBe('8 days');
-    expect(cell(1, 'Done')).toBe('60%');
+    expect(cell(1, 'Progress')).toBe('60%');
     expect(cell(1, 'Marks')).toBe('Critical, Late');
     expect(cell(2, 'Dates')).toBe('Mar 1, 2027');
     expect(cell(2, 'Duration')).toBe('1 day');
@@ -84,6 +85,73 @@ describe('the head and the list', () => {
     expect(cell(2, 'Marks')).toBe('');
   });
 
+  it('shows the status and the plan’s own fields, of a group its totals, and the plan’s in its line', async () => {
+    const fields = [
+      { key: 'cost', label: 'Cost', type: 'number' },
+      { key: 'ready', label: 'Ready', type: 'boolean' },
+      { key: 'on', label: 'Delivery', type: 'date' },
+    ];
+    const settings = settingsOut({ fields, totals: { cost: 'sum' }, statuses: STATUSES });
+    await open({
+      server: new PlanServer({ settings }, [
+        taskOut(1, { name: 'Design' }),
+        taskOut(2, {
+          name: 'Concept',
+          parent_id: taskId(1),
+          status: 'doing',
+          fields: { cost: 1250.5, ready: true, on: '2027-03-09' },
+        }),
+        taskOut(3, { name: 'Build', status: 'gone', fields: { cost: 1000 } }),
+      ]),
+    });
+    expect([cell(2, 'Status'), cell(2, 'Cost'), cell(2, 'Ready'), cell(2, 'Delivery')]).toEqual([
+      'In progress',
+      '1,250.5',
+      'Yes',
+      'Mar 9, 2027',
+    ]);
+    expect([cell(1, 'Status'), cell(1, 'Cost'), cell(1, 'Ready')]).toEqual(['', '1,250.5', '']);
+    expect(cell(3, 'Status')).toBe('');
+    expect(screen.getByText(/% done · Cost: 2,250\.5$/)).toBeTruthy();
+  });
+
+  it('shows an average with few digits wherever it stands', async () => {
+    const settings = settingsOut({
+      fields: [{ key: 'cost', label: 'Cost', type: 'number' }],
+      totals: { cost: 'average' },
+    });
+    const inside = [100, 200, 250].map((cost, n) =>
+      taskOut(2 + n, { name: `Part ${n}`, parent_id: taskId(1), fields: { cost } }),
+    );
+    await open({ server: new PlanServer({ settings }, [taskOut(1, { name: 'Design' }), ...inside]) });
+    expect(screen.getByText(/% done · Cost: 183\.33 on average$/)).toBeTruthy();
+    expect(cell(1, 'Cost')).toBe('183.33');
+    fireEvent.click(screen.getByRole('button', { name: 'Design' }));
+    expect((await screen.findByRole('dialog')).textContent).toContain('Cost: 183.33 on average');
+  });
+
+  it('shows as many of its facts as have room, and leaves the rest a sign', () => {
+    const ends = [100, 180, 300, 420];
+    expect(fitting(ends, 420)).toBe(4);
+    // The last one doesn't fit, and its sign takes the room of the one before.
+    expect(fitting(ends, 419)).toBe(3);
+    expect(fitting(ends, 340)).toBe(2);
+    // The first always shows.
+    expect(fitting(ends, 50)).toBe(1);
+    expect(fitting([], 50)).toBe(0);
+  });
+
+  it('shows what each picture in the bar does under the mouse, also while it is off', async () => {
+    await open();
+    const undo = screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement;
+    expect(undo.disabled).toBe(true);
+    expect(undo.title).toBe('');
+    fireEvent.mouseOver(undo.parentElement as HTMLElement);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Undo');
+    // The name is the button's alone.
+    expect(undo.parentElement?.getAttribute('aria-label')).toBeNull();
+  });
+
   it('says all of it in German, and a time plan’s times in its zone', async () => {
     const server = new PlanServer({ unit: 'time', time_zone: 'Asia/Tokyo' }, [
       taskOut(1, { critical: true, duration: 150, start: '2027-03-01T00:00:00Z', end: '2027-03-01T02:30:00Z' }),
@@ -100,7 +168,7 @@ describe('the head and the list', () => {
   });
 
   it('offers a viewer nothing that changes something', async () => {
-    await open({ server: plan({ own_role: 'viewer' }) });
+    await open({ server: plan({ own_role: 'viewer' }), make: false });
     for (const name of ['Undo', 'Redo', 'More for New website', 'Edit Design']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
@@ -108,10 +176,29 @@ describe('the head and the list', () => {
   });
 
   it('gives an editor the tasks but not the plan', async () => {
-    await open({ server: plan({ own_role: 'editor' }) });
+    await open({ server: plan({ own_role: 'editor' }), make: false });
     expect(screen.getByRole('link', { name: 'Add task' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Design' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'More for New website' })).toBeNull();
+    press('More for New website');
+    const entries = within(await screen.findByRole('menu')).getAllByRole('menuitem');
+    expect(entries.map((entry) => entry.textContent)).toEqual(['Paste tasks…', 'Marked periods']);
+  });
+
+  it('has what is done with the tasks before what is done with the plan', async () => {
+    await open();
+    press('More for New website');
+    const entries = within(await screen.findByRole('menu')).getAllByRole('menuitem');
+    expect(entries.map((entry) => entry.textContent)).toEqual([
+      'Paste tasks…',
+      'Marked periods',
+      'People',
+      'Edit',
+      'Plan settings',
+      'Save as a template',
+      'Copy plan',
+      'Archive',
+      'Delete',
+    ]);
   });
 
   it('changes nothing of an archived plan but what its managers say of it', async () => {
@@ -246,6 +333,38 @@ describe('the plan’s menu', () => {
     await waitFor(() => expect(named()).toEqual([`"${began}"`, `"${began + 1}"`]));
   });
 
+  it('shows an archived plan’s direction and start to read, and saves what else its managers change', async () => {
+    const { api } = await open({ server: plan({ archived: true }) });
+    await menu('Edit');
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('combobox', { name: /^Planned/ }).getAttribute('aria-disabled')).toBe('true');
+    for (const part of within(dateOf(/^Start/)).getAllByRole('spinbutton')) {
+      expect(part.getAttribute('aria-disabled')).toBe('true');
+    }
+    expect(dialog.getByText('This plan is archived, so its dates can’t be changed.')).toBeTruthy();
+    type(/^Name/, 'Website 2');
+    press('Save');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent(api, 'PATCH').map((request) => request.body)).toEqual([{ name: 'Website 2' }]);
+    expect(operations(api)).toEqual([]);
+  });
+
+  it('gives a start up that was chosen before somebody else archived the plan', async () => {
+    const { api } = await open();
+    await menu('Edit');
+    const dialog = within(await screen.findByRole('dialog'));
+    await choose(dialog.getByRole('combobox', { name: /^Planned/ }), 'Back from its end');
+    type(/^Name/, 'Website 2');
+    Object.assign(api.server.plan, { archived: true });
+    act(() => api.stream.heard(PLAN, { revision: api.server.plan.revision }));
+    await dialog.findByText('This plan is archived, so its dates can’t be changed.');
+    expect(dateOf(/^Start/)).toBeTruthy();
+    press('Save');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent(api, 'PATCH').map((request) => request.body)).toEqual([{ name: 'Website 2' }]);
+    expect(operations(api)).toEqual([]);
+  });
+
   it('moves where the plan starts, as a change of the plan', async () => {
     const { api } = await open();
     await menu('Edit');
@@ -255,6 +374,135 @@ describe('the plan’s menu', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(operations(api)).toEqual([[{ op: 'plan.change', start: '2027-03-08' }]]);
     expect(sent(api, 'PATCH')).toEqual([]);
+  });
+
+  describe('without a connection', () => {
+    const WAITS = /^No answer yet: your change is kept and sent again\. Until then, you can only read here\.$/;
+    const CHANGE = `POST ${ONE}/changes`;
+    /** The plan's start is changed, and the change waits; `name`: that is changed too. */
+    async function waiting(name?: string, answer?: () => Response) {
+      const page = await open();
+      let lost = true;
+      page.api.route(CHANGE, (request) => {
+        if (lost) throw new TypeError('Failed to fetch');
+        if (answer) return answer();
+        const { id, operations: sent } = request.body as { id: string; operations: never[] };
+        return json(page.api.server.change('u-alice', id, sent));
+      });
+      await menu('Edit');
+      await screen.findByRole('dialog');
+      if (name) type(/^Name/, name);
+      await setDay(dateOf(/^Start/), '2027-03-08');
+      press('Save');
+      await screen.findByText(WAITS);
+      const back = () => {
+        lost = false;
+        act(() => void window.dispatchEvent(new Event('online')));
+      };
+      return { ...page, back };
+    }
+    const named = () => screen.getByLabelText(/^Name/) as HTMLInputElement;
+    const usable = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[role="dialog"] form :is(input:not([type="hidden"]), textarea, button, [role="combobox"], [role="spinbutton"])',
+        ),
+      ].filter(
+        (control) =>
+          !control.closest('[aria-hidden="true"], .form-actions') &&
+          !control.hasAttribute('disabled') &&
+          control.getAttribute('aria-disabled') !== 'true',
+      );
+    const noDialog = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    it('the plan’s dialog is only to read, and closes once its change is saved', async () => {
+      const { api, back } = await waiting();
+      expect(usable().map((control) => control.outerHTML)).toEqual([]);
+      expect(screen.queryByText('Saved.')).toBeNull();
+      back();
+      await noDialog();
+      expect(await screen.findByText('Saved.')).toBeTruthy();
+      expect(sent(api, 'PATCH')).toEqual([]);
+    });
+
+    it('sends the rest once the start is saved, and asks before that is given up', async () => {
+      const { api, back } = await waiting('Website 2');
+      expect(sent(api, 'PATCH')).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByText('Discard your changes?')).toBeTruthy();
+      press('Keep editing');
+      back();
+      await noDialog();
+      expect(sent(api, 'PATCH').map((request) => request.body)).toEqual([{ name: 'Website 2' }]);
+      expect(new Set(operations(api).map((each) => JSON.stringify(each))).size).toBe(1);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Website 2' })).toBeTruthy();
+    });
+
+    it('a late refusal stands in the dialog, with everything typed', async () => {
+      const errors = [{ code: 'value.invalid', path: ['body', 'operations', 0, 'start'], params: {} }];
+      const { api, back } = await waiting('Website 2', () => refused(422, 'validation_failed', { errors }));
+      back();
+      await waitFor(() =>
+        expect(document.querySelector('[role="dialog"] [data-field="start"] [aria-invalid="true"]')).toBeTruthy(),
+      );
+      expect(screen.queryByText(WAITS)).toBeNull();
+      expect([named().value, named().disabled, dayOf(dateOf(/^Start/))]).toEqual(['Website 2', false, '2027-03-08']);
+      expect(sent(api, 'PATCH')).toEqual([]);
+    });
+
+    describe('the answer comes while it asks whether to discard the rest', () => {
+      const KEEP = [
+        ['“Keep editing”', () => press('Keep editing')],
+        ['Escape', () => void fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })],
+      ] as const;
+      /** The question stands, and the answer is there: nothing goes on behind it. */
+      async function asked(answer?: () => Response) {
+        const page = await waiting('Website 2', answer);
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await screen.findByText('Discard your changes?');
+        page.back();
+        await waitFor(() => expect(screen.queryByText(WAITS)).toBeNull());
+        await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+        expect(screen.getByText('Discard your changes?')).toBeTruthy();
+        expect(sent(page.api, 'PATCH')).toEqual([]);
+        return page;
+      }
+
+      it.each(KEEP)('%s sends the rest at once', async (_, keep) => {
+        const { api } = await asked();
+        keep();
+        await noDialog();
+        expect(sent(api, 'PATCH').map((request) => request.body)).toEqual([{ name: 'Website 2' }]);
+        expect(await screen.findByText('Saved.')).toBeTruthy();
+      });
+
+      it.each(KEEP)('%s shows at once what was refused', async (_, keep) => {
+        const errors = [{ code: 'value.invalid', path: ['body', 'operations', 0, 'start'], params: {} }];
+        const { api } = await asked(() => refused(422, 'validation_failed', { errors }));
+        keep();
+        await waitFor(() =>
+          expect(document.querySelector('[role="dialog"] [data-field="start"] [aria-invalid="true"]')).toBeTruthy(),
+        );
+        expect(named().value).toBe('Website 2');
+        expect(sent(api, 'PATCH')).toEqual([]);
+      });
+
+      it('“Discard” sends nothing more', async () => {
+        const { api } = await asked();
+        press('Discard');
+        await noDialog();
+        await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+        expect(sent(api, 'PATCH')).toEqual([]);
+      });
+    });
+
+    it('a refusal is said on the page when the dialog was closed meanwhile', async () => {
+      const { back } = await waiting(undefined, () => refused(409, 'products.gantt_archived'));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
+      await noDialog();
+      back();
+      expect((await screen.findByText(/archived/)).closest('[role="alert"]')).toBeTruthy();
+    });
   });
 
   it('turns the plan to count back from its last day: the server gets the day after it', async () => {
@@ -353,7 +601,10 @@ describe('the history', () => {
     task_count: 0,
     links: [],
     link_count: 0,
+    periods: [],
+    period_count: 0,
     plan: [],
+    settings: [],
     ...more,
   });
   const history = [
@@ -425,7 +676,7 @@ describe('a new plan', () => {
     mouse();
     const api = ganttWorld({ server: plan(), plans: [] });
     const view = renderApp('/o/a/gantt?plan=new', api, { strict: true });
-    await screen.findByRole('dialog');
+    await screen.findByLabelText(/^Name/);
     type(/^Name/, 'Shutdown');
     await choose(screen.getByLabelText(/^Counted in/), 'Times of day');
     await choose(screen.getByLabelText(/^Time zone/), 'Asia/Tokyo');

@@ -61,8 +61,8 @@ them; the library activates one per tenant in one write, and a workspace records
 
 **Gantt plans** (M12, [spec](docs/specs/2027-01-01-m12-gantt.md)) is a fourth product: plans of tasks, links, milestones
 and the critical path. Its plans are the plugin's own rows, not bookings, and its dates are calculated on the server
-([its guide](docs/products/gantt.md)). Its first delivery is built; own fields, views, plan templates and copy and paste
-come next.
+([its guide](docs/products/gantt.md)). Part A is built, with own fields, views, plan templates and copy and paste;
+assigning people and things (B), tracking (C) and a view of many plans (D) come next.
 
 **Critical-path platform code** (Bryntum Community lacks it): availability blocks, filtering, tree grouping, recurrence
 expanded on the server, and time zones. Staffing also needs a custom utilization row.

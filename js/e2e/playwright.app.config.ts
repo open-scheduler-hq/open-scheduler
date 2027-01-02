@@ -23,8 +23,12 @@
  * plan-room.spec.ts, the height a plan has, and every-page.spec.ts, every page's contrast, names, order and width in
  * Chromium, the long forms in the other two. Gantt plans' ways through a plan (gantt-plan.spec.ts,
  * gantt-flows.spec.ts, gantt-together.spec.ts) run in `chromium`, `firefox` and `webkit`, a desktop Safari for them
- * alone; gantt-phone.spec.ts on the two phones. The support servers' AI stub stands for an OpenAI-compatible provider
- * (M9 part A).
+ * alone, and so do plan-paste.spec.ts and plan-row-menu.spec.ts, as each browser has a clipboard of its own and lets a
+ * page copy in its own way; those two run on the two phones too;
+ * gantt-phone.spec.ts on the two phones; plan-templates.spec.ts in `chromium`, and how its pages fit on `phone`;
+ * plan-settings.spec.ts, plan-views.spec.ts, plan-periods.spec.ts and plan-own-words.spec.ts, the one way through all of
+ * them, set their own screen and language, in `chromium` alone.
+ * The support servers' AI stub stands for an OpenAI-compatible provider (M9 part A).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,7 +65,7 @@ process.env.OS_APP_E2E_CONTROL = `http://127.0.0.1:${idpPort}/control`;
 const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 800 } };
 const MAIN_FLOW = /booking-approval\.spec\.ts/;
 /** Gantt plans' ways through a plan on a desktop (M12 spec §12): these files set their own screen and language. */
-const GANTT_FLOWS = /\/gantt-(plan|flows|together)\.spec\.ts$/;
+const GANTT_FLOWS = /\/(gantt-(plan|flows|together)|plan-(paste|row-menu))\.spec\.ts$/;
 
 export default defineConfig({
   testDir: 'tests-app',
@@ -107,7 +111,7 @@ export default defineConfig({
         MAIN_FLOW,
         /templates-vacation\.spec\.ts/,
         /shell\.spec\.ts/,
-        /\/(people|leave|equipment|details|plan-room|gantt-phone)\.spec\.ts$/,
+        /\/(people|leave|equipment|details|plan-room|plan-templates|plan-paste|plan-row-menu|gantt-phone)\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -130,7 +134,7 @@ export default defineConfig({
         /\/controls\.spec\.ts$/,
         /\/(people|leave|equipment|equipment-admin|equipment-rooms|equipment-all-bookings|planning)\.spec\.ts$/,
         /\/(first-run|leave-hr|leave-own-allowance|equipment-overdue|equipment-visitors|equipment-describe)\.spec\.ts$/,
-        /\/(phone-header|phone-bar|list-cards|mode|gantt-phone)\.spec\.ts$/,
+        /\/(phone-header|phone-bar|list-cards|mode|plan-paste|plan-row-menu|gantt-phone)\.spec\.ts$/,
       ],
       // Less motion: Playwright's WebKit takes a sheet still sliding in for one that stands still, and taps beside its
       // entry. The other projects keep the motion.

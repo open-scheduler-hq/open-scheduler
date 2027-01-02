@@ -8,6 +8,7 @@ import { ORGANIZATION_HEADER } from '../../api/connection';
 import { unwrap } from '../../api/problems';
 import type { components } from '../../api/products-schema';
 import { type ApiState, useApi } from '../../api/use-api';
+import { useI18n } from '../../i18n/provider';
 import { useClients } from '../../session/session';
 
 type Schemas = components['schemas'];
@@ -21,6 +22,8 @@ export type PlanRole = Plan['own_role'];
 export type Access = Plan['access'];
 export type Task = Schemas['TaskOut'];
 export type TaskLink = Schemas['LinkOut'];
+/** A marked period: drawn behind the tasks, and moving none of them. */
+export type Period = Schemas['PeriodOut'];
 /** One step of a change, as `POST …/changes` takes it. */
 export type Operation = Schemas['ChangeIn']['operations'][number];
 export type ChangeNote = Schemas['ChangeNote'];
@@ -29,9 +32,23 @@ export type HistoryEntry = Schemas['HistoryEntry'];
 export type Member = Schemas['PlanMemberOut'];
 
 export type WholePlan = Schemas['PlanDetailOut'];
+/** A plan that is open: the plan itself, with what it shows for its number fields. */
+export type OpenPlan = Plan & Pick<WholePlan, 'totals'>;
 export type Change = Schemas['ChangeOut'];
 export type TakenBack = Schemas['TakenBackOut'];
 export type TakeBack = Schemas['TakeBackIn'];
+
+/** The plan's own fields with their totals, its statuses and its words (M12 spec §4.4). */
+export type Settings = Schemas['PlanSettings'];
+export type Status = Settings['statuses'][number];
+export type TotalKind = Settings['totals'][string];
+export type OwnWords = Settings['words'];
+export type SettingsPatch = Schemas['SettingsPatch'];
+/** What new settings would take from the tasks. */
+export type SettingsLoss = Schemas['SettingsLossOut'];
+
+/** What a new plan can start from: one of the product's own (`built_in`), or a plan the organization saved. */
+export type PlanTemplate = Schemas['PlanTemplateOut'];
 
 export const GANTT = 'products.gantt';
 /** The event of a plan's change on the workspace's stream; its subject is the plan. */
@@ -46,6 +63,8 @@ export interface PlanApi {
   /** What changed after `revision`. */
   since(revision: number, signal: AbortSignal): Promise<Change>;
   change(body: Schemas['ChangeIn'], signal: AbortSignal): Promise<Change>;
+  /** Sent again after a lost answer, it changes nothing more. */
+  settings(body: SettingsPatch, signal: AbortSignal): Promise<Change>;
   /** `id`: a new one for each, the same when it's sent again. `skip`: a change that couldn't be taken back. */
   undo(body: TakeBack, signal: AbortSignal): Promise<TakenBack>;
   redo(body: TakeBack, signal: AbortSignal): Promise<TakenBack>;
@@ -60,6 +79,8 @@ export function planApi(products: ProductsClient, id: string, organization: stri
     since: (since, signal) =>
       unwrap(products.GET(`${ONE_PLAN}/changes`, { params: { path, query: { since } }, headers, signal })),
     change: (body, signal) => unwrap(products.POST(`${ONE_PLAN}/changes`, { params: { path }, headers, body, signal })),
+    settings: async (body, signal) =>
+      (await unwrap(products.PATCH(`${ONE_PLAN}/settings`, { params: { path }, headers, body, signal }))) as Change,
     undo: (body, signal) => unwrap(products.POST(`${ONE_PLAN}/undo`, { params: { path }, headers, body, signal })),
     redo: (body, signal) => unwrap(products.POST(`${ONE_PLAN}/redo`, { params: { path }, headers, body, signal })),
   };
@@ -71,6 +92,22 @@ export function useGantt(organization: string, workspace: string): ApiState<Gant
   return useApi(
     (signal) => unwrap(products.GET('/v1/plugins/products/gantt', { signal })),
     [products, organization, workspace],
+  );
+}
+
+/** The empty plan among the templates. */
+export const BLANK = 'blank';
+
+/** What plans can start from, the product's own first, for those who may make plans. */
+export function useTemplates(workspace: string): ApiState<PlanTemplate[]> {
+  const { products } = useClients();
+  const { language } = useI18n();
+  return useApi(
+    async (signal) => {
+      const params = { query: { workspace_id: workspace, language } };
+      return (await unwrap(products.GET('/v1/plugins/products/gantt/plan-templates', { params, signal }))).items;
+    },
+    [products, workspace, language],
   );
 }
 

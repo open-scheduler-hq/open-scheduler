@@ -1261,8 +1261,8 @@ export interface paths {
     put?: never;
     /**
      * Post Gantt Plan
-     * @description Make a plan, without tasks; for the product's planners and admins (403 otherwise). The caller becomes its
-     *     owner and its manager.
+     * @description Make a plan, empty or from a `template`; for the product's planners and admins (403 otherwise). The caller
+     *     becomes its owner and its manager.
      */
     post: operations['products_post_gantt_plan'];
     delete?: never;
@@ -1280,8 +1280,8 @@ export interface paths {
     };
     /**
      * Get Gantt Plan
-     * @description One plan with all its tasks and links. 404 `products.not_a_gantt_plan` for one that isn't there, and the
-     *     same for one the caller may not see.
+     * @description One plan with all its tasks, links and marked periods. 404 `products.not_a_gantt_plan` for one that isn't
+     *     there, and the same for one the caller may not see.
      */
     get: operations['products_get_gantt_plan'];
     put?: never;
@@ -1302,6 +1302,39 @@ export interface paths {
     patch: operations['products_patch_gantt_plan'];
     trace?: never;
   };
+  '/v1/plugins/products/gantt/plans/{plan_id}/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Patch Gantt Settings
+     * @description Change a plan's own fields, their totals, its statuses and its wording, as one of its managers (403
+     *     `products.gantt_not_allowed` for its editors and viewers; M12 spec §3.7). It's a change as any other: with one
+     *     revision, one entry in the history and one undo. Nothing different is no change. Its answer always has the
+     *     `settings`.
+     *
+     *     A field that goes takes its values and its total along, and one with another type or other options the values
+     *     that don't fit it any more. A status that goes needs another in `replace_statuses` while tasks have it: 409
+     *     `products.gantt_status_used` (`params`: `key`, `name`, `count`). `dry_run=true` saves nothing and answers how
+     *     many tasks it is about, so that a page can ask first.
+     *
+     *     With `revision`, 412 `products.gantt_plan_stale` when somebody changed the settings since; changes of the tasks
+     *     don't count. 409 `products.gantt_archived`; 422 names what can't be, `products.gantt_status_needed` for
+     *     statuses without one of the category `todo` or `done`, and `products.gantt_settings_full` (`params`: `max`)
+     *     for settings of more than 100,000 characters in all, as the JSON they are kept as.
+     */
+    patch: operations['products_patch_gantt_settings'];
+    trace?: never;
+  };
   '/v1/plugins/products/gantt/plans/{plan_id}/changes': {
     parameters: {
       query?: never;
@@ -1311,20 +1344,21 @@ export interface paths {
     };
     /**
      * Get Gantt Changes
-     * @description What changed after the revision `since`, for anyone who sees the plan: every task and link that is different,
-     *     as it is now, and the ids of those that are gone; nothing for the plan's present revision. Put it in as a
-     *     change's answer, whatever lies between. 410 `products.gantt_changes_gone` when the history doesn't reach back
-     *     so far, or too much changed: load the plan anew. 422 for a revision the plan doesn't have yet.
+     * @description What changed after the revision `since`, for anyone who sees the plan: every task, link and marked period
+     *     that is different, as it is now, and the ids of those that are gone; nothing for the plan's present revision.
+     *     Put it in as a change's answer, whatever lies between. 410 `products.gantt_changes_gone` when the history
+     *     doesn't reach back so far, or too much changed: load the plan anew. 422 for a revision the plan doesn't have
+     *     yet.
      */
     get: operations['products_get_gantt_changes'];
     put?: never;
     /**
      * Post Gantt Change
-     * @description Change a plan's tasks, links and dates, as one of its editors or managers: every operation or none, then
-     *     every date anew (M12 spec §4.3). 409 `products.gantt_task_changed` when somebody changed one of the tasks since
-     *     (`params.tasks`: as they are now). Send the plan's `revision` as you saw it, and deleting a group is refused the
-     *     same way when somebody else added, changed or put a task into it since, or when the history doesn't reach back
-     *     that far; your own changes never stand in the way. Further 409: `products.gantt_id_taken`,
+     * @description Change a plan's tasks, links, marked periods and dates, as one of its editors or managers: every operation or
+     *     none, then every date anew (M12 spec §4.3). 409 `products.gantt_task_changed` when somebody changed one of the
+     *     tasks since (`params.tasks`: as they are now). Send the plan's `revision` as you saw it, and deleting a group is
+     *     refused the same way when somebody else added, changed or put a task into it since, or when the history doesn't
+     *     reach back that far; your own changes never stand in the way. Further 409: `products.gantt_id_taken`,
      *     `products.gantt_change_reused`, `products.gantt_archived`; 422 names each operation at fault at
      *     `operations.<n>.<field>`.
      */
@@ -1370,8 +1404,10 @@ export interface paths {
      * @description Take back the caller's own last change that isn't undone, as one of the plan's editors or managers; others'
      *     changes after it stay. 409 `products.gantt_nothing_to_undo`; `products.gantt_undo_changed` when somebody else
      *     changed one of the same values since, `products.gantt_undo_plan_changed` for the plan's dates,
-     *     `products.gantt_undo_parent_gone` when a task's group is gone (`params`: `name`, `person`, `who`); 422 with an
-     *     empty `path` when the plan can't be so any more, such as for a circle of links.
+     *     `products.gantt_undo_settings_changed` for its settings, `products.gantt_undo_parent_gone` when a task's group
+     *     is gone (`params`: `name`, `person`, `who`); 422 with an empty `path` when the plan can't be so any more, such
+     *     as for a circle of links. A change of the settings is for the plan's managers to take back: for somebody who
+     *     isn't one any more the one before it comes next.
      *
      *     The 409 (`params.change`) and the 422 (each error's `params.change`) name the change that can't be taken back:
      *     send it as `skip` to leave it out from now on and take the one before. `skip` of a change that isn't the next
@@ -1467,6 +1503,152 @@ export interface paths {
     get: operations['products_get_gantt_candidates'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/gantt/plans/{plan_id}/views': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Gantt Views
+     * @description A plan's saved views that the caller may use: the shared ones, for anyone who sees the plan, and their own.
+     *     Somebody else's personal views aren't among them, not for the plan's managers either. What a view says of a
+     *     field that the plan doesn't have any more is left out.
+     */
+    get: operations['products_get_gantt_views'];
+    put?: never;
+    /**
+     * Post Gantt View
+     * @description Save a view: a personal one as anyone who sees the plan, a shared one as one of its editors or managers (403
+     *     `products.gantt_not_allowed`). It's no change of the plan: there's nothing to undo, and its `revision` stays.
+     *     409 `products.gantt_view_name_taken` (`params.name`), `products.gantt_too_many_views` (`params.max`) and, for a
+     *     shared one, `products.gantt_archived`.
+     */
+    post: operations['products_post_gantt_view'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/gantt/views/{view_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Gantt View
+     * @description Delete a view, as whoever may change it. It can't be taken back.
+     */
+    delete: operations['products_delete_gantt_view'];
+    options?: never;
+    head?: never;
+    /**
+     * Patch Gantt View
+     * @description Change the caller's own view, also in an archived plan, or a shared one as one of the plan's editors or
+     *     managers. They can share their own, but not take a shared one back: 409 `products.gantt_view_stays_shared`.
+     *     404 `products.not_a_gantt_view` for a view that isn't there, for somebody else's personal one and for one of a
+     *     plan that the caller can't see. Else as for a new one.
+     */
+    patch: operations['products_patch_gantt_view'];
+    trace?: never;
+  };
+  '/v1/plugins/products/gantt/plan-templates': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Gantt Templates
+     * @description What a new plan can start from (M12 spec §4.5): the product's own templates, then the organization's. For
+     *     the product's planners and admins (403 otherwise).
+     */
+    get: operations['products_get_gantt_templates'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/gantt/plans/{plan_id}/template': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Gantt Template
+     * @description Save a plan as a template, as one of its managers who may make plans: its tasks, links, periods, settings and
+     *     shared views, with every date as the distance from the plan's start. What was done isn't in it, nor who was in
+     *     the plan. 409 `products.gantt_template_name_taken`, `products.gantt_too_many_templates`.
+     */
+    post: operations['products_post_gantt_template'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/plugins/products/gantt/plan-templates/{template_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Gantt Template
+     * @description Delete one of the organization's templates; the plans made from it stay.
+     */
+    delete: operations['products_delete_gantt_template'];
+    options?: never;
+    head?: never;
+    /**
+     * Patch Gantt Template
+     * @description Rename one of the organization's templates, or describe it anew; for the product's planners and admins. 404
+     *     `products.not_a_gantt_template`.
+     */
+    patch: operations['products_patch_gantt_template'];
+    trace?: never;
+  };
+  '/v1/plugins/products/gantt/plans/{plan_id}/copy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Gantt Copy
+     * @description Copy a plan that the caller sees, with its notes and its shared views; for the product's planners and
+     *     admins. In the copy nothing is done yet, and only the caller is in it. It is as open or restricted as the
+     *     plan.
+     */
+    post: operations['products_post_gantt_copy'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2296,9 +2478,13 @@ export interface components {
         | components['schemas']['TaskPlace']
         | components['schemas']['TaskMove']
         | components['schemas']['TaskDelete']
+        | components['schemas']['GroupCopy']
         | components['schemas']['LinkAdd']
         | components['schemas']['LinkChange']
         | components['schemas']['LinkDelete']
+        | components['schemas']['PeriodAdd']
+        | components['schemas']['PeriodChange']
+        | components['schemas']['PeriodDelete']
         | components['schemas']['PlanChange']
       )[];
       /** Revision */
@@ -2334,9 +2520,10 @@ export interface components {
     };
     /**
      * ChangeOut
-     * @description What a change did: every task and link that is different now, those the calculation moved included, and the ids
-     *     of those that are gone. `revision` is the plan's after it. Whoever has the plan at the revision before puts this in;
-     *     at an earlier one, others changed the plan meanwhile, so read their changes too.
+     * @description What a change did: every task, link and marked period that is different now, those the calculation moved
+     *     included, and the ids of those that are gone. `settings`: the plan's, if they changed, else null. `revision` is the
+     *     plan's after it. Whoever has the plan at the revision before puts this in; at an earlier one, others changed the
+     *     plan meanwhile, so read their changes too.
      *
      *     `can_undo`, `can_redo`: whether the caller has a change of this plan to take back or to make again; false for
      *     viewers. It may still be refused then.
@@ -2355,6 +2542,11 @@ export interface components {
       deleted_tasks: string[];
       /** Deleted Links */
       deleted_links: string[];
+      /** Periods */
+      periods: components['schemas']['PeriodOut'][];
+      /** Deleted Periods */
+      deleted_periods: string[];
+      settings: components['schemas']['PlanSettings'] | null;
       plan: components['schemas']['PlanDatesOut'];
       /** Notes */
       notes: components['schemas']['ChangeNote'][];
@@ -2574,16 +2766,27 @@ export interface components {
      *     `group` (true once it has tasks below it; what it loses or gets by that isn't listed), `start` only where the task
      *     is fixed or started, and for its own date `not_before` (a day or time) or, in a backward plan, `not_after`, a day
      *     plan's last day or a time plan's end. `deadline` is a day plan's last day, as everywhere. A `note` is cut after 200
-     *     characters. Of a link: `type`, `lag`. Of the plan: `direction`, and `start` or, in a backward plan, `last_day` (a
-     *     time plan: `end`).
+     *     characters. Of a link: `type`, `lag`. Of a marked period: `name`, `color`, `start`, `last_day` (a time plan: `end`).
+     *     Of the plan: `direction`, and `start` or, in a backward plan, `last_day` (a time plan: `end`).
+     *
+     *     The value of one of the plan's own fields is `field:<key>`, with the field's name in `label`; a long text is cut as
+     *     a note. `before_label` and `after_label`: what a status or the chosen options are called, several of them with
+     *     commas between. All of these as they are called now, or as they were last, if they are gone; null where there is
+     *     none.
      */
     FieldChange: {
       /** Field */
       field: string;
+      /** Label */
+      label?: string | null;
       /** Before */
       before: unknown;
       /** After */
       after: unknown;
+      /** Before Label */
+      before_label?: string | null;
+      /** After Label */
+      after_label?: string | null;
     };
     /** FieldDef */
     FieldDef: {
@@ -2818,11 +3021,39 @@ export interface components {
       week_start: number;
     };
     /**
+     * GroupCopy
+     * @description Copy a group with everything below it and the links among these, or a single task, right after itself. Nothing is
+     *     done in the copy, and every bar stands where the first one does: with an own date where a link that isn't copied
+     *     held it. It's the first operation of its change (else 422 `products.gantt_copy_first`), as any before it may move
+     *     what it copies; those after it may already change the copy. `new_id`: the copy's, which the client makes; what is
+     *     below it gets the UUID v5 of the old id in the namespace `new_id`, and so do its links. `name`: the copy's, the same
+     *     one unless given.
+     */
+    GroupCopy: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      op: 'group.copy';
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * New Id
+       * Format: uuid
+       */
+      new_id: string;
+      /** Name */
+      name?: string | null;
+    };
+    /**
      * HistoryEntry
      * @description One change. `user_name`: null for a former user. `user_id` is for the plan's managers, null for anyone else;
-     *     `own`: the caller made it. `undoes`: what an `undo` or a `redo` took back. At most 50 tasks and 50 links are listed;
-     *     `task_count` and `link_count` say how many the change had, also in the history of one task. What only moved with
-     *     them, by the links, isn't counted.
+     *     `own`: the caller made it. `undoes`: what an `undo` or a `redo` took back. At most 50 tasks, 50 links and 50 marked
+     *     periods are listed; `task_count`, `link_count` and `period_count` say how many the change had, also in the history
+     *     of one task. What only moved with them, by the links, isn't counted.
      */
     HistoryEntry: {
       /**
@@ -2857,8 +3088,14 @@ export interface components {
       links: components['schemas']['LinkEntry'][];
       /** Link Count */
       link_count: number;
+      /** Periods */
+      periods: components['schemas']['PeriodEntry'][];
+      /** Period Count */
+      period_count: number;
       /** Plan */
       plan: components['schemas']['FieldChange'][];
+      /** Settings */
+      settings: components['schemas']['SettingsEntry'][];
     };
     /**
      * HolidayRegionIn
@@ -3634,6 +3871,111 @@ export interface components {
       dry_run?: boolean;
     };
     /**
+     * PeriodAdd
+     * @description A marked period, which is drawn behind the tasks and moves none of them. `end` is exclusive. Without a `color`
+     *     it has the chart's own.
+     */
+    PeriodAdd: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      op: 'period.add';
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Color */
+      color?: string | null;
+      /** Start */
+      start: string;
+      /** End */
+      end: string;
+    };
+    /**
+     * PeriodChange
+     * @description What is sent changes, the rest stays; null is as good as left out, but for `color`, which it clears.
+     */
+    PeriodChange: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      op: 'period.change';
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name?: string | null;
+      /** Color */
+      color?: string | null;
+      /** Start */
+      start?: string | null;
+      /** End */
+      end?: string | null;
+    };
+    /** PeriodDelete */
+    PeriodDelete: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      op: 'period.delete';
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+    };
+    /**
+     * PeriodEntry
+     * @description `name`: as it was called after the change. `fields` of an added one: all it has, with `before` null; of a deleted
+     *     one all it had.
+     */
+    PeriodEntry: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /**
+       * Change
+       * @enum {string}
+       */
+      change: 'added' | 'changed' | 'deleted';
+      /** Fields */
+      fields: components['schemas']['FieldChange'][];
+    };
+    /**
+     * PeriodOut
+     * @description A marked period. `color`: null for the chart's own. `end` is exclusive, as everywhere; `last_day`: a day
+     *     plan's.
+     */
+    PeriodOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Color */
+      color: string | null;
+      /** Start */
+      start: string;
+      /** End */
+      end: string;
+      /** Last Day */
+      last_day: string | null;
+    };
+    /**
      * PermissionApprovers
      * @description A stage approved by the holders of `permission` in the workspace (M8 spec §3.2): core's `booking.approve`, or
      *     any permission of the role model, an active plugin's included.
@@ -3806,6 +4148,19 @@ export interface components {
       end?: string | null;
     };
     /**
+     * PlanCopyIn
+     * @description A copy's name and, for a forward plan, its `start` or, for a backward one, its `end` (exclusive); the plan's own
+     *     unless given.
+     */
+    PlanCopyIn: {
+      /** Name */
+      name: string;
+      /** Start */
+      start?: string | null;
+      /** End */
+      end?: string | null;
+    };
+    /**
      * PlanDatesOut
      * @description What a change may make of the plan itself; each as in `PlanOut`.
      */
@@ -3825,11 +4180,16 @@ export interface components {
       last_day: string | null;
       /** Progress */
       progress: number;
+      /** Totals */
+      totals: {
+        [key: string]: number;
+      };
     };
     /**
      * PlanDetailOut
-     * @description The whole plan: its tasks, each before those below it and in the order the table shows, and its links.
-     *     `can_undo`, `can_redo`: as in `ChangeOut`.
+     * @description The whole plan: its tasks, each before those below it and in the order the table shows, its links, and its marked
+     *     periods by their dates. `totals`: what the plan's own fields add up to, as in `TaskOut`. `can_undo`, `can_redo`: as
+     *     in `ChangeOut`.
      */
     PlanDetailOut: {
       /**
@@ -3881,10 +4241,7 @@ export interface components {
        * @enum {string}
        */
       own_role: 'manager' | 'editor' | 'viewer';
-      /** Settings */
-      settings: {
-        [key: string]: unknown;
-      };
+      settings: components['schemas']['PlanSettings'];
       /** Revision */
       revision: number;
       /** Version */
@@ -3897,6 +4254,12 @@ export interface components {
       tasks: components['schemas']['TaskOut'][];
       /** Links */
       links: components['schemas']['LinkOut'][];
+      /** Periods */
+      periods: components['schemas']['PeriodOut'][];
+      /** Totals */
+      totals: {
+        [key: string]: number;
+      };
     };
     /**
      * PlanIn
@@ -3905,6 +4268,13 @@ export interface components {
      *     the next full hour unless given; a `backward` one runs back from its `end`, which is exclusive, as every `end`: for
      *     a plan whose last day is 31 May, 1 June. `access`: `open`, for everyone who has Gantt plans, or `restricted`, for
      *     its members.
+     *
+     *     `template`: what the plan starts from, by its `id` in `GET /gantt/plan-templates`; none, or `blank`: with nothing
+     *     in it. Its tasks, links, periods, settings and shared views come along, with every date as far from the plan's
+     *     start as it is from the template's, or from its end in a backward plan. `unit` and `direction` are then the
+     *     template's unless given, but for a `start` or an `end` that says the direction; another `unit` is 422
+     *     `products.gantt_template_unit`. `language`: of the product's own templates and of a new plan's statuses, the
+     *     organization's unless given.
      */
     PlanIn: {
       /** Name */
@@ -3940,6 +4310,10 @@ export interface components {
        * @enum {string}
        */
       access?: 'open' | 'restricted';
+      /** Template */
+      template?: string | null;
+      /** Language */
+      language?: ('en' | 'de') | null;
     };
     /**
      * PlanListed
@@ -3996,10 +4370,7 @@ export interface components {
        * @enum {string}
        */
       own_role: 'manager' | 'editor' | 'viewer';
-      /** Settings */
-      settings: {
-        [key: string]: unknown;
-      };
+      settings: components['schemas']['PlanSettings'];
       /** Revision */
       revision: number;
       /** Version */
@@ -4107,10 +4478,7 @@ export interface components {
        * @enum {string}
        */
       own_role: 'manager' | 'editor' | 'viewer';
-      /** Settings */
-      settings: {
-        [key: string]: unknown;
-      };
+      settings: components['schemas']['PlanSettings'];
       /** Revision */
       revision: number;
       /** Version */
@@ -4147,6 +4515,169 @@ export interface components {
       owner_id?: string | null;
       /** Archived */
       archived?: boolean | null;
+    };
+    /**
+     * PlanSettings
+     * @description A plan's settings. `fields`: its own, in the order they're shown, as the core defines fields; a task's values are
+     *     in its `fields`. `totals`: what a group and the plan show for a number field. `statuses` in their order: a new task
+     *     gets the first of the category `todo`. `words`: the plan's own wording. `own_tasks`: somebody who has a task may
+     *     change its status and progress without being an editor.
+     */
+    PlanSettings: {
+      /** Fields */
+      fields: components['schemas']['FieldDef'][];
+      /** Totals */
+      totals: {
+        [key: string]: 'sum' | 'average' | 'min' | 'max';
+      };
+      /** Statuses */
+      statuses: components['schemas']['PlanStatus'][];
+      words: components['schemas']['Words'];
+      /** Own Tasks */
+      own_tasks: boolean;
+    };
+    /**
+     * PlanStatus
+     * @description A status a task can have. `category` says what it means: with one of `done` a task is at 100 %, and only then.
+     */
+    PlanStatus: {
+      /** Key */
+      key: string;
+      /** Name */
+      name: string;
+      /** Color */
+      color: string;
+      /**
+       * Category
+       * @enum {string}
+       */
+      category: 'todo' | 'doing' | 'done';
+    };
+    /**
+     * PlanTemplateIn
+     * @description A plan as a template. Its `name` is there once among the organization's own, whatever its case. `with_notes`:
+     *     the tasks' notes go along, which may say more than others should read.
+     */
+    PlanTemplateIn: {
+      /** Name */
+      name: string;
+      /** Description */
+      description?: string | null;
+      /**
+       * With Notes
+       * @default false
+       */
+      with_notes?: boolean;
+    };
+    /**
+     * PlanTemplateOut
+     * @description `id`: what a new plan's `template` takes: a word for the product's own (`built_in`), which nobody can change.
+     *     `tasks`: its tasks and milestones, without the groups. `days`: how long it takes, of a time plan each begun 24
+     *     hours. `direction`: which way its plan ran; a new plan may run the other. `broken`: what is stored can't be read, so
+     *     the four say nothing (`day`, `forward`, 0 and 0) and no plan can start from it; it's there to be deleted.
+     */
+    PlanTemplateOut: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string | null;
+      /**
+       * Unit
+       * @enum {string}
+       */
+      unit: 'day' | 'time';
+      /**
+       * Direction
+       * @enum {string}
+       */
+      direction: 'forward' | 'backward';
+      /** Tasks */
+      tasks: number;
+      /** Days */
+      days: number;
+      /** Built In */
+      built_in: boolean;
+      /**
+       * Broken
+       * @default false
+       */
+      broken?: boolean;
+    };
+    /**
+     * PlanTemplatePatch
+     * @description What is left out (or null) stays as it is, and an empty `description` removes it.
+     */
+    PlanTemplatePatch: {
+      /** Name */
+      name?: string | null;
+      /** Description */
+      description?: string | null;
+    };
+    /**
+     * PlanTemplatesOut
+     * @description The product's own first, the blank one before all, then the organization's by their names.
+     */
+    PlanTemplatesOut: {
+      /** Items */
+      items: components['schemas']['PlanTemplateOut'][];
+    };
+    /**
+     * PlanViewIn
+     * @description A new view. Its `name` is there once among the person's own, or among the `shared` ones, whatever its case. Its
+     *     `settings` have at most 20,000 characters as JSON.
+     */
+    PlanViewIn: {
+      /** Name */
+      name: string;
+      /**
+       * Shared
+       * @default false
+       */
+      shared?: boolean;
+      settings: components['schemas']['ViewSettings'];
+    };
+    /**
+     * PlanViewOut
+     * @description `mine`: it's the caller's own, which nobody else sees; a shared one is nobody's. `can_change`: whether the caller
+     *     may change and delete it.
+     */
+    PlanViewOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Shared */
+      shared: boolean;
+      settings: components['schemas']['ViewSettings'];
+      /** Mine */
+      mine: boolean;
+      /** Can Change */
+      can_change: boolean;
+    };
+    /**
+     * PlanViewPatch
+     * @description What is sent changes, the rest stays; `settings` are sent whole. `shared: true` makes a personal view everybody's
+     *     who sees the plan, for good.
+     */
+    PlanViewPatch: {
+      /** Name */
+      name?: string | null;
+      /** Shared */
+      shared?: boolean | null;
+      settings?: components['schemas']['ViewSettings'] | null;
+    };
+    /**
+     * PlanViewsOut
+     * @description The shared ones first, then the caller's own, each by their names.
+     */
+    PlanViewsOut: {
+      /** Items */
+      items: components['schemas']['PlanViewOut'][];
     };
     /**
      * PlanWorkspaceOut
@@ -4764,12 +5295,86 @@ export interface components {
       duration: components['schemas']['Bounds'] | null;
     };
     /**
+     * SettingsEntry
+     * @description What became of a part of the plan's settings. `part`:
+     *
+     *     - `field`, `status`: one of the plan's own fields or statuses, with `key` and `name`. `fields` of a changed field:
+     *       `label`, `description`, `type`, `options` (their names), `multiple`, `settings`; of a status: `name`, `color`,
+     *       `category`;
+     *     - `fields`, `statuses`: those that were there before and still are have another order;
+     *     - `totals`: `fields` has each field whose total is another, with `sum`, `average`, `min`, `max` or null;
+     *     - `words`: `fields` has each word that is another, `task` to `milestones`, null for our own;
+     *     - `own_tasks`: `fields` has the one, `own_tasks`.
+     */
+    SettingsEntry: {
+      /**
+       * Part
+       * @enum {string}
+       */
+      part: 'field' | 'fields' | 'totals' | 'status' | 'statuses' | 'words' | 'own_tasks';
+      /** Key */
+      key: string | null;
+      /** Name */
+      name: string | null;
+      /**
+       * Change
+       * @default changed
+       * @enum {string}
+       */
+      change: 'added' | 'changed' | 'deleted';
+      /**
+       * Fields
+       * @default []
+       */
+      fields: components['schemas']['FieldChange'][];
+    };
+    /**
      * SettingsIn
      * @description `default_allocation`: the hours a day an allocation of a new project takes; projects made before keep theirs.
      */
     SettingsIn: {
       /** Default Allocation */
       default_allocation: number;
+    };
+    /**
+     * SettingsLossOut
+     * @description What new settings would take from the plan's tasks. `fields`: for each field that goes, how many tasks have a
+     *     value in it, and for each whose new type or options don't take every value, how many lose theirs. `statuses`: for
+     *     each status that goes, how many tasks have it; any but 0 needs its entry in `replace_statuses`.
+     */
+    SettingsLossOut: {
+      /** Fields */
+      fields: {
+        [key: string]: number;
+      };
+      /** Statuses */
+      statuses: {
+        [key: string]: number;
+      };
+    };
+    /**
+     * SettingsPatch
+     * @description New settings. Each part is sent whole, and one left out (or null) stays as it is. `replace_statuses`: for each
+     *     status that goes while tasks have it, the one they get instead. `revision`: the plan's as the client saw it.
+     */
+    SettingsPatch: {
+      /** Fields */
+      fields?: components['schemas']['FieldDef'][] | null;
+      /** Totals */
+      totals?: {
+        [key: string]: 'sum' | 'average' | 'min' | 'max';
+      } | null;
+      /** Statuses */
+      statuses?: components['schemas']['PlanStatus'][] | null;
+      words?: components['schemas']['Words'] | null;
+      /** Own Tasks */
+      own_tasks?: boolean | null;
+      /** Replace Statuses */
+      replace_statuses?: {
+        [key: string]: string;
+      };
+      /** Revision */
+      revision?: number | null;
     };
     /**
      * SwapIn
@@ -4885,6 +5490,11 @@ export interface components {
       deleted_tasks: string[];
       /** Deleted Links */
       deleted_links: string[];
+      /** Periods */
+      periods: components['schemas']['PeriodOut'][];
+      /** Deleted Periods */
+      deleted_periods: string[];
+      settings: components['schemas']['PlanSettings'] | null;
       plan: components['schemas']['PlanDatesOut'];
       /** Notes */
       notes: components['schemas']['ChangeNote'][];
@@ -4897,8 +5507,17 @@ export interface components {
     /**
      * TaskAdd
      * @description A new task, whose id the client makes. `parent_id`: the group it goes into, or the task that becomes one; null:
-     *     the top. `after_id`: the task right above it there; null: it comes first; left out: last. `duration`: one unit
-     *     unless given; a milestone has none. `start`: as `task.place`'s. An `unscheduled` task has no dates.
+     *     the top. `after_id`: the task right above it there; null: it comes first; left out: last.
+     *
+     *     `start`, `end` and `duration` say where it stands, two of them at most, each as in `task.place`: with `start` alone
+     *     or `end` alone it's one unit long, and a milestone, which has no length, is there. They give the task its own date,
+     *     in a forward plan "not before" its `start`, in a backward one "not after" its `end`, whichever of them is sent: what
+     *     the plan or a link asks for beyond that still moves it. Without `start` and `end` the plan and its links place it.
+     *     An `unscheduled` task has no dates, but may have a `duration`.
+     *
+     *     `status`, `progress`, `deadline`, `color` and `fields`: as in `task.change`. A started or finished task keeps its
+     *     start. Null is as good as left out. What a group takes from its tasks goes as soon as a task is put into this one:
+     *     its dates, length, progress, status and numbers.
      */
     TaskAdd: {
       /**
@@ -4926,19 +5545,35 @@ export interface components {
       duration?: number | null;
       /** Start */
       start?: string | null;
+      /** End */
+      end?: string | null;
       /**
        * Unscheduled
        * @default false
        */
       unscheduled?: boolean;
+      /** Status */
+      status?: string | null;
+      /** Progress */
+      progress?: number | null;
+      /** Deadline */
+      deadline?: string | null;
+      /** Color */
+      color?: string | null;
+      /** Fields */
+      fields?: {
+        [key: string]: unknown;
+      } | null;
     };
     /**
      * TaskChange
      * @description What is sent changes, the rest stays; null is as good as left out, but for `deadline` and `color`, which it
      *     clears. `fixed`: the task keeps its start. `deadline`: the day it should be finished by, that day included, or a
      *     time plan's time. `status` and `progress` keep step: a status of the category `done` is 100 %, and back.
-     *     `unscheduled: true` takes the task's dates away; `false` lets its links place it. A group takes its dates, progress
-     *     and status from its tasks, so only its name, note, color, deadline and `parked` can be changed.
+     *     `unscheduled: true` takes the task's dates away; `false` lets its links place it. `fields`: values of the plan's own
+     *     fields; the keys that aren't sent stay, and null, an empty text or an empty list takes a value away. A group takes
+     *     its dates, progress, status and numbers from its tasks, so only its name, note, color, deadline, `parked` and the
+     *     other own fields can be changed.
      */
     TaskChange: {
       /**
@@ -4977,6 +5612,10 @@ export interface components {
       parked?: boolean | null;
       /** Unscheduled */
       unscheduled?: boolean | null;
+      /** Fields */
+      fields?: {
+        [key: string]: unknown;
+      } | null;
     };
     /**
      * TaskDelete
@@ -5058,6 +5697,10 @@ export interface components {
      *     or that it is `fixed`, `started` or `finished`; null without dates, and for a group. `slack`: how far it can slip,
      *     in days or minutes, before the plan's end moves; null for a finished task. `critical`: not at all. `version`: what
      *     an operation on the task sends; it changes with what people change, not when its links move it.
+     *
+     *     `fields`: the values of the plan's own fields, by their keys; one without a value isn't there. `totals`: what a
+     *     group shows for its number fields, as the plan's settings say; a field of which no task in it has a value isn't
+     *     there, and a task has none.
      */
     TaskOut: {
       /**
@@ -5116,6 +5759,14 @@ export interface components {
       held_link_id: string | null;
       /** Version */
       version: number;
+      /** Fields */
+      fields: {
+        [key: string]: unknown;
+      };
+      /** Totals */
+      totals: {
+        [key: string]: number;
+      };
     };
     /**
      * TaskPlace
@@ -5193,6 +5844,81 @@ export interface components {
       revision: number | null;
       /** Kind */
       kind: ('edit' | 'undo' | 'redo') | null;
+    };
+    /**
+     * ViewColumn
+     * @description `width` in pixels; left out: as wide as the page makes it.
+     */
+    ViewColumn: {
+      /** Key */
+      key: string;
+      /** Width */
+      width?: number;
+    };
+    /**
+     * ViewCondition
+     * @description `is` and `isNot` take one value or several; `empty` and `notEmpty` none. `before` and `after` take a date,
+     *     `less` and `more` a number, and none of them means the value itself.
+     */
+    ViewCondition: {
+      /** Key */
+      key: string;
+      /**
+       * Op
+       * @enum {string}
+       */
+      op: 'is' | 'isNot' | 'contains' | 'before' | 'after' | 'less' | 'more' | 'empty' | 'notEmpty';
+      /** Value */
+      value?: boolean | number | string | string[];
+    };
+    /**
+     * ViewFilter
+     * @description What is shown: what has `text` in its name, and meets `all` of the `conditions` or `any` of them.
+     */
+    ViewFilter: {
+      /** Text */
+      text: string;
+      /**
+       * Match
+       * @enum {string}
+       */
+      match: 'all' | 'any';
+      /** Conditions */
+      conditions: components['schemas']['ViewCondition'][];
+    };
+    /** ViewOrder */
+    ViewOrder: {
+      /** Key */
+      key: string;
+      /** Down */
+      down: boolean;
+    };
+    /**
+     * ViewSettings
+     * @description What a view shows, each part always there. `columns` in their order; none: the page's own choice. `sort`: by
+     *     these, the first before the next. `groupBy`: under a heading for each value of this; null: as the plan's own tree.
+     *     `colorBy`: what the bars' color comes from. `critical`: the critical path stands out.
+     *
+     *     The keys are columns of ours or `field:<key>`, one of the plan's own fields. What names a field that the plan
+     *     doesn't have (any more) isn't refused, and no answer has it.
+     */
+    ViewSettings: {
+      /** Columns */
+      columns: components['schemas']['ViewColumn'][];
+      filter: components['schemas']['ViewFilter'];
+      /** Sort */
+      sort: components['schemas']['ViewOrder'][];
+      /** Groupby */
+      groupBy: string | null;
+      /** Colorby */
+      colorBy: string;
+      /**
+       * Zoom
+       * @enum {string}
+       */
+      zoom: 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
+      /** Critical */
+      critical: boolean;
     };
     /** VisitCode */
     VisitCode: {
@@ -5341,6 +6067,24 @@ export interface components {
     WeeksIn: {
       /** Weeks */
       weeks: components['schemas']['WeekPatternIn'][];
+    };
+    /**
+     * Words
+     * @description What the plan calls its tasks, groups and milestones, one and several. What isn't there has our own word.
+     */
+    Words: {
+      /** Task */
+      task?: string;
+      /** Tasks */
+      tasks?: string;
+      /** Group */
+      group?: string;
+      /** Groups */
+      groups?: string;
+      /** Milestone */
+      milestone?: string;
+      /** Milestones */
+      milestones?: string;
     };
     /**
      * WorkingTimeRuleIn
@@ -10870,6 +11614,80 @@ export interface operations {
       };
     };
   };
+  products_patch_gantt_settings: {
+    parameters: {
+      query?: {
+        /** @description Save nothing; answer what would be lost. */
+        dry_run?: boolean;
+      };
+      header?: never;
+      path: {
+        plan_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SettingsPatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ChangeOut'] | components['schemas']['SettingsLossOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   products_get_gantt_changes: {
     parameters: {
       query: {
@@ -11454,6 +12272,628 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['PlanCandidatesOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_gantt_views: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plan_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlanViewsOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_gantt_view: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plan_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PlanViewIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlanViewOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_gantt_view: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        view_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_patch_gantt_view: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        view_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PlanViewPatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlanViewOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_get_gantt_templates: {
+    parameters: {
+      query: {
+        /** @description Whose templates: `workspace_id` of `GET /gantt`. */
+        workspace_id: string;
+        /** @description Of the product's own; the organization's unless given. */
+        language?: ('en' | 'de') | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlanTemplatesOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_gantt_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plan_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PlanTemplateIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlanTemplateOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_delete_gantt_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        template_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_patch_gantt_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        template_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PlanTemplatePatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlanTemplateOut'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Service Unavailable: also `identity.keys_unavailable`, with `Retry-After`, when the identity provider's keys can't be fetched to check the caller's token (service mode), `database.busy`, with `Retry-After`, when a write waited too long for another one (SQLite), and `database.conflict`, with `Retry-After`, when a write was ended for another one of the same data (PostgreSQL) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  products_post_gantt_copy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        plan_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PlanCopyIn'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PlanOut'];
         };
       };
       /** @description Unauthorized */

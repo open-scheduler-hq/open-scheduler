@@ -549,7 +549,7 @@ const CONTROL = /^\s*- (button|link|textbox|searchbox|combobox|checkbox|radio|sw
 
 /**
  * Controls without a name, and headings that skip a level or aren't one `h1` first: from what a screen reader gets. In
- * an open dialog that is the dialog alone, whose title is of the second level.
+ * an open dialog that is the dialog alone, whose title is of the second level; one that isn't modal leaves the page's.
  */
 export async function structure(page: Page): Promise<string[]> {
   // A line with ": " in it stands in quotes, such as one that names "Booking link: Camera".
@@ -566,7 +566,8 @@ export async function structure(page: Page): Promise<string[]> {
   });
   const tops = levels.filter(({ level }) => level === 1).length;
   const dialog = lines.some((line) => /^\s*- dialog\b/.test(line));
-  if (tops !== (dialog ? 0 : 1)) found.push(`${tops} headings of the first level`);
+  const beside = (await page.locator('[role="dialog"][aria-modal="false"]').count()) > 0;
+  if (tops !== (dialog && !beside ? 0 : 1)) found.push(`${tops} headings of the first level`);
   for (const [at, { name, level }] of levels.entries()) {
     // The navigation's headings may come before the page's own first one.
     const before = levels[at - 1]?.level ?? 1;

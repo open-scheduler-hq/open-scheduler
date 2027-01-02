@@ -4,11 +4,17 @@
  * who may neither make nor manage one.
  */
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { choose, mouse, setDay } from './controls';
 import { refused } from './fake-api';
 import { type GanttWorld, ganttWorld, planOut, taskId } from './gantt';
 import { renderApp } from './render';
+
+// A plan opens on its chart, whose script isn't for a page that is none.
+vi.mock('@open-scheduler/elements/gantt', () => {
+  if (!customElements.get('os-gantt')) customElements.define('os-gantt', class extends HTMLElement {});
+  return {};
+});
 
 const PLANS = '/o/a/gantt';
 const ZONE = process.env.TZ;
@@ -63,7 +69,7 @@ describe('the list', () => {
     expect(screen.getByRole('link', { name: 'New website' }).getAttribute('href')).toBe(`${PLANS}?plan=${WEBSITE.id}`);
     expect(cell(WEBSITE.id, 'Owner')).toBe('Alice');
     expect(cell(WEBSITE.id, 'Dates')).toBe('Mar 1 – 9, 2027');
-    expect(cell(WEBSITE.id, 'Done')).toBe('40% 2 late');
+    expect(cell(WEBSITE.id, 'Progress')).toBe('40% 2 late');
     expect(cell(WEBSITE.id, 'Next milestone')).toBe('Go live Mar 9, 2027');
     expect(cell(LAUNCH.id, 'Next milestone')).toMatch(/^Doors Apr 1, 2027, 3:30\sAM$/);
     // 16:00 UTC is 1 April in Tokyo, and its end, midnight there, isn't a day of it.
@@ -87,7 +93,7 @@ describe('the list', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Archived plans' }));
     await waitFor(() => expect(row(OLD.id)).toBeTruthy());
     expect(row(WEBSITE.id)).toBeNull();
-    expect(cell(OLD.id, 'Dates')).toBe('No dated tasks');
+    expect(cell(OLD.id, 'Dates')).toBe('No dates yet');
     expect(sent(api, 'GET').some((request) => request.query.get('archived') === 'true')).toBe(true);
   });
 
@@ -106,7 +112,7 @@ describe('the list', () => {
   it('speaks German, and says none of the engine’s words', async () => {
     await open({ language: 'de' });
     expect(cell(WEBSITE.id, 'Verantwortlich')).toBe('Alice');
-    expect(cell(WEBSITE.id, 'Erledigt')).toMatch(/^40\s% 2 verspätet$/);
+    expect(cell(WEBSITE.id, 'Fortschritt')).toMatch(/^40\s% 2 verspätet$/);
     expect(screen.getByRole('link', { name: 'Neuer Plan' })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/Arbeitsbereich|Ressourcentyp|Buchungsart|app\.gantt/);
   });

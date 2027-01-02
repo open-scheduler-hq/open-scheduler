@@ -150,7 +150,10 @@ test('the notifications’ table breaks no short word on a phone', async ({ page
 });
 
 /** A plan in an organization of Alice's, with long German names, a link, a milestone and a task without a date. */
-async function ganttPlan(alice: Api, name: string): Promise<{ org: string; plan: string; task: string }> {
+async function ganttPlan(
+  alice: Api,
+  name: string,
+): Promise<{ org: string; plan: string; task: string; group: string }> {
   const org = await germanOrganization(alice, name, 'de', 'Europe/Berlin');
   await alice.app('POST', '/products/products.gantt', { answers: {} }, org);
   const plans = '/plugins/products/gantt/plans';
@@ -178,21 +181,38 @@ async function ganttPlan(alice: Api, name: string): Promise<{ org: string; plan:
         },
         { op: 'task.add', id: crypto.randomUUID(), name: 'Mitarbeiterfotos', unscheduled: true },
         { op: 'link.add', id: crypto.randomUUID(), source_id: first, target_id: second, type: 'fs', lag: 2 },
+        {
+          op: 'period.add',
+          id: crypto.randomUUID(),
+          name: 'Internationale Fachmesse für Veranstaltungstechnik',
+          color: '#c0392b',
+          start: '2027-02-18',
+          end: '2027-02-25',
+        },
       ],
     },
     org,
   );
-  return { org, plan: made.id, task: second };
+  await alice.library(
+    'POST',
+    `${plans}/${made.id}/template`,
+    {
+      name: 'Neugestaltung einer Unternehmenswebsite mit Öffentlichkeitsarbeit',
+      description: 'So gestalten wir Unternehmenswebsites neu, von der Anforderungserhebung bis zur Freigabe.',
+    },
+    org,
+  );
+  return { org, plan: made.id, task: second, group };
 }
 
 test('Gantt’s pages and dialogs fit in German, beside the navigation and on a phone', async ({ page }, info) => {
   test.setTimeout(120_000);
   const alice = await signedIn(PEOPLE.alice);
-  const { org, plan, task } = await ganttPlan(alice, `Gantt ${info.project.name}${info.retry}`);
+  const { org, plan, task, group } = await ganttPlan(alice, `Gantt ${info.project.name}${info.retry}`);
   await measured(page);
   await signIn(page, PEOPLE.alice, t);
   const menu = async (entry: string) => {
-    await page.getByRole('button', { name: new RegExp(`^${t('app.gantt.plan.moreFor').split('{')[0]}`) }).click();
+    await page.getByRole('button', { name: /^Mehr zu Neugestaltung der Unternehmenswebsite/ }).click();
     await page.getByRole('menuitem', { name: entry }).click();
   };
   const base = `/o/${org}/gantt`;
@@ -210,6 +230,45 @@ test('Gantt’s pages and dialogs fit in German, beside the navigation and on a 
     people: async () => {
       await page.goto(`${base}?plan=${plan}`);
       await menu(t('app.gantt.plan.people'));
+    },
+    'periods dialog': async () => {
+      await page.goto(`${base}?plan=${plan}`);
+      await menu(t('gantt.periods'));
+    },
+    'dialog to change a period': async () => {
+      await page.goto(`${base}?plan=${plan}`);
+      await menu(t('gantt.periods'));
+      await page.getByRole('button', { name: /^„Internationale Fachmesse.*“ bearbeiten$/ }).click();
+    },
+    templates: () => page.goto(`${base}/templates`),
+    'template dialog': async () => {
+      await page.goto(`${base}/templates`);
+      await page.getByRole('button', { name: /^Neugestaltung.* bearbeiten$/ }).click();
+    },
+    'group dialog': () => page.goto(`${base}?plan=${plan}&view=list&task=${group}`),
+    'dialog to duplicate the group': async () => {
+      await page.goto(`${base}?plan=${plan}&view=list&task=${group}`);
+      await page.getByRole('button', { name: 'Gruppe duplizieren' }).click();
+    },
+    'dialog to save a template': async () => {
+      await page.goto(`${base}?plan=${plan}`);
+      await menu(t('app.gantt.template.save'));
+    },
+    'dialog to copy the plan': async () => {
+      await page.goto(`${base}?plan=${plan}`);
+      await menu(t('app.gantt.copy.plan'));
+    },
+    'dialog to paste tasks': async () => {
+      await page.goto(`${base}?plan=${plan}`);
+      await menu(t('app.gantt.paste.open'));
+      const rows = [
+        'Vorgang\tAnfang\tEnde\tAnsprechpartner',
+        'Genehmigungsplanungsunterlagen\t3/4/2027\tnach Ostern\tAda',
+        // From before the plan starts.
+        'Bodengutachtenauftragsvergabe\t3/4/2020\t5/4/2020\tBen',
+      ];
+      await page.getByRole('textbox', { name: t('app.gantt.paste.field') }).fill(rows.join('\n'));
+      await page.getByRole('table', { name: t('app.gantt.paste.unread') }).waitFor();
     },
   };
   const found: Record<string, string[]> = {};
@@ -235,6 +294,55 @@ test('Gantt’s pages and dialogs fit in German, beside the navigation and on a 
           .map((head) => `the column "${head.textContent}" is cut`),
       ]);
       if (lines.length > 0) found[`${view} at ${width}`] = lines;
+    }
+  }
+  expect(found).toEqual({});
+  await alice.request.dispose();
+});
+
+test('a plan’s own long words keep the buttons of a dialog inside it', async ({ page }, info) => {
+  const alice = await signedIn(PEOPLE.alice);
+  const { org, plan, task, group } = await ganttPlan(alice, `Words ${info.project.name}${info.retry}`);
+  const one = `/plugins/products/gantt/plans/${plan}`;
+  const { revision } = await alice.library<{ revision: number }>('GET', one, undefined, org);
+  // Thirty letters each.
+  const words = { task: 'Genehmigungsplanungsunterlagen', group: 'Ausführungsvorbereitungsarbeit' };
+  await alice.library('PATCH', `${one}/settings`, { words, revision }, org);
+  await signIn(page, PEOPLE.alice, t);
+  const dialog = page.getByRole('dialog');
+  const found: Record<string, string[]> = {};
+  for (const width of [1280, 600, 360]) {
+    await page.setViewportSize({ width, height: 768 });
+    for (const [id, word] of [
+      [task, words.task],
+      [group, words.group],
+    ]) {
+      await page.goto(`/o/${org}/gantt?plan=${plan}&view=list&task=${id}`);
+      await expect(dialog.getByRole('button', { name: `${word} duplizieren`, exact: true })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: `${word} löschen`, exact: true })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const wrong = await dialog.evaluate((element) => {
+        const edge = element.getBoundingClientRect();
+        const buttons = [...element.querySelectorAll<HTMLElement>('.form-actions button')].map((button) => ({
+          button,
+          box: button.getBoundingClientRect(),
+        }));
+        return buttons.flatMap(({ button, box }, n) => {
+          const by = Math.round(Math.max(edge.left - box.left, box.right - edge.right, box.bottom - edge.bottom));
+          const over = buttons
+            .slice(n + 1)
+            .filter(
+              ({ box: other }) =>
+                box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom,
+            );
+          return [
+            ...(by > 0 ? [`"${button.textContent}" stands out by ${by} px`] : []),
+            ...(button.scrollWidth > button.clientWidth + 1 ? [`"${button.textContent}" is cut`] : []),
+            ...over.map((other) => `"${button.textContent}" stands over "${other.button.textContent}"`),
+          ];
+        });
+      });
+      if (wrong.length > 0) found[`${word} at ${width}`] = wrong;
     }
   }
   expect(found).toEqual({});

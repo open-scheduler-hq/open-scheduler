@@ -2226,7 +2226,9 @@ isn't None, after the core's checks for unknown keys and required values and its
 of at most 16 KiB, as metadata is), and answer its `(code, params)` with 422 at `fields.<key>`. Settings come from an
 admin, so treat them as input: a regular expression from an admin can take ages, or gigabytes, to compile or to match,
 which is why the ticket type below takes a project's key, and the demo's `demo.ticket` takes a pattern of its own that
-one pass matches.
+one pass matches. A plugin whose own records have custom fields checks them with `validate_field_defs` and
+`validate_values` of `open_scheduler.engine.fields`, which take the active types: `session.field_types`, by name and
+read-only.
 
 **Rule kinds.** `rule_kinds()` returns `RuleKind(name, params, check)`. A booking type's `rules` take
 `{"kind": "plugin", "name": …, "on_violation": …, "params": {…}}` next to the core's; the params, at most 4 KiB, are

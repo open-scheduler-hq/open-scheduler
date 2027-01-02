@@ -23,7 +23,14 @@ export function text(language: Language, key: string, params: Record<string, str
   }
   const message = found[key];
   if (message === undefined) throw new Error(`no ${language} text ${key}`);
-  return message.replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all));
+  const words = key.startsWith('app.gantt.') ? found : {};
+  return message.replace(/\{(\w+)\}/g, (all, name: string, at: number) => {
+    if (name in params) return String(params[name]);
+    // What a Gantt plan calls its tasks, groups and milestones: our words, for a plan without words of its own.
+    const word = words[`app.gantt.word.${name}`];
+    if (word === undefined) return all;
+    return at === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+  });
 }
 
 /** `text` for one language. */

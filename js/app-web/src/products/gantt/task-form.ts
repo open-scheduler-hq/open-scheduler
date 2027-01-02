@@ -3,7 +3,7 @@
  * change, with the version the dialog began with. Nothing here needs a browser.
  */
 import { instantOf, localOf } from '../times';
-import type { Operation, Plan, Task } from './data';
+import type { Operation, Plan, Settings, Task } from './data';
 
 type Unit = Plan['unit'];
 
@@ -25,7 +25,8 @@ export function fieldOf({ unit, zone }: Setting, value: string | null): string {
   return `${day}T${time}`;
 }
 
-const sentAs = ({ unit, zone }: Setting, field: string): string =>
+/** A field's day or moment as the server takes it. */
+export const sentAs = ({ unit, zone }: Setting, field: string): string =>
   unit === 'day' ? field : instantOf(field.slice(0, 10), field.slice(11), zone);
 
 /** What each field starts with. A time plan's length is typed in hours. */
@@ -53,7 +54,8 @@ export function valuesOf(setting: Setting, task: Task) {
 
 /**
  * The operations for what differs in `form` from what the fields began with. A field the form doesn't have isn't
- * changed; `boxes` names the checkboxes it has, as an empty one sends nothing.
+ * changed; `boxes` names the checkboxes it has, as an empty one sends nothing. `fields`: what was changed of the plan's
+ * own fields (`fieldChanges`), whose editors aren't controls of the form.
  */
 export function changesOf(
   setting: Setting,
@@ -61,6 +63,7 @@ export function changesOf(
   version: number,
   form: FormData,
   boxes: readonly string[],
+  fields: Readonly<Record<string, unknown>> = {},
 ): Operation[] {
   const was = valuesOf(setting, begun);
   const day = setting.unit === 'day';
@@ -95,6 +98,7 @@ export function changesOf(
     ...(chosen !== undefined && { status: chosen }),
     ...(progress !== undefined && progress !== '' && { progress: Number(progress) }),
     ...(parked !== undefined && { parked }),
+    ...(Object.keys(fields).length > 0 && { fields }),
   };
 
   const [start, end, length] = [text('start'), text('end'), text('duration')];
@@ -127,6 +131,28 @@ export function changesOf(
     });
   }
   return operations;
+}
+
+/** Of a group, only these: its numbers come from what is in it. */
+export const ownFields = (fields: Settings['fields'], task: Pick<Task, 'group'>): Settings['fields'] =>
+  task.group ? fields.filter((field) => field.type !== 'number') : fields;
+
+/** What `now` has otherwise than `was`, by the fields' keys; null where a value was taken away. */
+export function fieldChanges(
+  fields: Settings['fields'],
+  was: Task['fields'],
+  now: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const changed = fields.flatMap(({ key, type }): [string, unknown][] => {
+    // A box that nobody has ticked says no more than no value does; the choices of a list have no order.
+    const plain = (value: unknown) => {
+      if (type === 'boolean') return value ?? false;
+      return Array.isArray(value) ? (value.length > 0 ? [...value].sort() : null) : (value ?? null);
+    };
+    const same = JSON.stringify(plain(was[key])) === JSON.stringify(plain(now[key]));
+    return same ? [] : [[key, now[key] ?? null]];
+  });
+  return Object.fromEntries(changed);
 }
 
 export type Way = 'up' | 'down' | 'in' | 'out';

@@ -8,7 +8,7 @@ import type { Change, Operation, PlanApi } from '../src/products/gantt/data';
 import { newId } from '../src/products/gantt/data';
 import { createPlanStore, inOrder, type NotSaved, type PlanStore, type Result } from '../src/products/gantt/plan-store';
 import { problem } from './fake-api';
-import { PlanServer, taskId, taskOut } from './gantt';
+import { PlanServer, periodOut, STATUSES, settingsOut, taskId, taskOut } from './gantt';
 
 const [T1, T2, T3] = [taskId(1), taskId(2), taskId(3)] as const;
 const named = (store: PlanStore) => store.state.tasks.map((task) => task.name);
@@ -49,6 +49,7 @@ async function opened(
     read: vi.fn(api.read ?? real.read),
     since: vi.fn(api.since ?? real.since),
     change: vi.fn(api.change ?? real.change),
+    settings: vi.fn(api.settings ?? real.settings),
     undo: vi.fn(api.undo ?? real.undo),
     redo: vi.fn(api.redo ?? real.redo),
   };
@@ -111,7 +112,10 @@ describe('a change', () => {
     const sent = store.send([{ op: 'task.add', id: taskId(9), name: 'Paint', after_id: T1 }]);
     expect(store.state.saving).toBe(true);
     await settle();
-    expect(await sent).toEqual({ ok: true, notes: [], undone: null });
+    expect(await sent).toMatchObject({ ok: true, notes: [], undone: null });
+    // What the server changed with it, as it is now: the new one, and who has less spare time.
+    const answered = (await sent) as Extract<Awaited<typeof sent>, { ok: true }>;
+    expect(answered.tasks.map(({ name }) => name)).toEqual(['Task 1', 'Paint']);
     expect(store.state).toMatchObject({ revision: 6, saving: false });
     expect(named(store)).toEqual(['Task 1', 'Paint', 'Task 2', 'Task 3']);
     expect(store.state.tasks.map((task) => task.slack)).toEqual([3, 2, 1, 0]);
@@ -417,6 +421,175 @@ describe('undo and redo', () => {
     const undone = store.undo();
     await settle();
     expect(await undone).toMatchObject({ ok: false, stuck: 'c1' });
+  });
+});
+
+describe('whether an undo takes back what was sent from here last', () => {
+  const own = (store: PlanStore) => store.state.ownLast;
+  const heard = async (store: PlanStore, plans: PlanServer) => {
+    store.heard({ revision: plans.plan.revision });
+    await settle();
+  };
+
+  it('is so once it’s saved, and until anything else changes the plan, whoever did it', async () => {
+    const plans = server();
+    const { store } = await opened(plans);
+    expect(own(store)).toBe(false); // the last change was made before the page was there
+    store.send([rename(store, T1, 'Dig')]);
+    expect(own(store)).toBe(false);
+    await settle();
+    expect(own(store)).toBe(true);
+    await heard(store, plans); // of the change itself
+    expect(own(store)).toBe(true);
+    plans.change('u-alice', newId(), [{ op: 'task.change', id: T2, version: 1, name: 'On the phone' }]);
+    await heard(store, plans);
+    expect(own(store)).toBe(false);
+  });
+
+  it('is so after somebody’s changes before it, and not after those that came right behind', async () => {
+    const plans = server();
+    const { store, real, api } = await opened(plans);
+    plans.change('u-ben', newId(), [{ op: 'task.change', id: T2, version: 1, name: 'Theirs' }]);
+    store.send([rename(store, T1, 'Dig')]);
+    await settle();
+    expect(named(store)).toEqual(['Dig', 'Theirs', 'Task 3']);
+    expect(own(store)).toBe(true);
+    api.change.mockImplementationOnce(async (body, signal) => {
+      const answer = await real.change(body, signal);
+      plans.change('u-ben', newId(), [{ op: 'task.change', id: T2, version: 2, name: 'Theirs again' }]);
+      store.heard({ revision: plans.plan.revision });
+      return answer;
+    });
+    store.send([rename(store, T1, 'Dig more')]);
+    await settle();
+    expect(named(store)).toEqual(['Dig more', 'Theirs again', 'Task 3']);
+    expect(own(store)).toBe(false);
+  });
+
+  it('isn’t said where the answer was lost and somebody may have been in between', async () => {
+    const plans = server();
+    const { store, real, api } = await opened(plans);
+    const loses = (between: () => void) =>
+      api.change.mockImplementationOnce(async (body, signal) => {
+        await real.change(body, signal);
+        between();
+        throw lost();
+      });
+    loses(() => undefined);
+    store.send([rename(store, T1, 'Dig')]);
+    await settle(60_000);
+    expect(named(store)[0]).toBe('Dig');
+    expect(own(store)).toBe(true);
+    loses(() => plans.change('u-ben', newId(), [{ op: 'task.change', id: T2, version: 1, name: 'Theirs' }]));
+    store.send([rename(store, T1, 'Dig more')]);
+    await settle(60_000);
+    expect(named(store)).toEqual(['Dig more', 'Theirs', 'Task 3']);
+    expect(own(store)).toBe(false);
+  });
+
+  it('isn’t so after an undo, which takes back what was before it', async () => {
+    const { store } = await opened(server());
+    store.send([rename(store, T1, 'Dig')]);
+    await settle();
+    store.undo();
+    await settle();
+    expect(own(store)).toBe(false);
+  });
+});
+
+describe('the plan’s settings', () => {
+  const COST = { key: 'cost', label: 'Cost', type: 'number' };
+  const withCost = () =>
+    new PlanServer(
+      { revision: 5, settings: settingsOut({ fields: [COST], totals: { cost: 'sum' }, statuses: STATUSES }) },
+      [1, 2].map((n) => taskOut(n, { fields: { cost: n * 100 } })),
+    );
+
+  it('are saved like a change, with what they took from the tasks, and are taken back with one undo', async () => {
+    const { store, api } = await opened(withCost());
+    expect(store.state.plan?.totals).toEqual({ cost: 300 });
+    const answer = await store.settings({ fields: [], revision: 5 });
+    expect(answer).toMatchObject({ ok: true });
+    expect(api.settings.mock.calls[0]?.[0]).toEqual({ fields: [], revision: 5 });
+    expect(store.state).toMatchObject({ revision: 6, canUndo: true });
+    expect(store.state.plan?.settings).toMatchObject({ fields: [], totals: {} });
+    expect(store.state.plan?.totals).toEqual({});
+    expect(store.state.byId.get(T1)?.fields).toEqual({});
+    await store.undo();
+    expect(store.state.plan?.settings.fields).toEqual([COST]);
+    expect(store.state.plan?.totals).toEqual({ cost: 300 });
+    expect(store.state.byId.get(T1)?.fields).toEqual({ cost: 100 });
+  });
+
+  it('wait for the changes before them, and are sent again after a lost answer', async () => {
+    const plans = withCost();
+    const real = plans.api();
+    const first = held<void>();
+    const settings = vi.fn(real.settings).mockRejectedValueOnce(lost()).mockImplementation(real.settings);
+    const change: PlanApi['change'] = (body, signal) => first.promise.then(() => real.change(body, signal));
+    const { store } = await opened(plans, 'u-alice', { settings, change });
+    void store.send([rename(store, T1, 'Dig')]);
+    const saved = store.settings({ words: { group: 'Phase' }, revision: 5 });
+    await settle();
+    expect(settings).not.toHaveBeenCalled();
+    first.give();
+    await settle(60_000);
+    expect(await saved).toMatchObject({ ok: true });
+    expect(settings).toHaveBeenCalledTimes(2);
+    expect(store.state.plan?.settings.words).toEqual({ group: 'Phase' });
+  });
+
+  it('bring what they took from the tasks, too, when they had been saved and only the answer was lost', async () => {
+    const plans = withCost();
+    const real = plans.api();
+    const settings = vi.fn(real.settings).mockImplementationOnce(async (body, signal) => {
+      await real.settings(body, signal);
+      throw lost();
+    });
+    const { store } = await opened(plans, 'u-alice', { settings });
+    const saved = store.settings({ fields: [], revision: 5 });
+    await settle(60_000);
+    expect(await saved).toMatchObject({ ok: true });
+    expect(settings).toHaveBeenCalledTimes(2);
+    expect(store.state).toMatchObject({ revision: 6 });
+    expect(store.state.plan?.settings.fields).toEqual([]);
+    expect(store.state.byId.get(T1)?.fields).toEqual({});
+    expect(store.state.byId.get(T1)?.version).toBe(2);
+  });
+
+  it('bring what somebody else’s took who saved the same just before', async () => {
+    const plans = withCost();
+    const { store } = await opened(plans);
+    plans.settings('u-ben', { fields: [] });
+    expect(await store.settings({ fields: [], revision: 5 })).toMatchObject({ ok: true });
+    expect(store.state).toMatchObject({ revision: 6 });
+    expect(store.state.plan?.settings.fields).toEqual([]);
+    expect(store.state.byId.get(T1)?.fields).toEqual({});
+    expect(store.state.byId.get(T1)?.version).toBe(2);
+  });
+
+  it('come in when somebody else changes them, and a name that is saved doesn’t put the old ones back', async () => {
+    const plans = withCost();
+    const { store } = await opened(plans);
+    const before = structuredClone(plans.plan);
+    plans.settings('u-ben', { words: { group: 'Phase' } });
+    store.heard({ revision: 6 });
+    await settle();
+    expect(store.state.plan?.settings.words).toEqual({ group: 'Phase' });
+    store.put({ ...before, name: 'Renamed', version: before.version + 1 });
+    await settle();
+    expect(store.state.plan).toMatchObject({ name: 'Renamed', totals: { cost: 300 } });
+    expect(store.state.plan?.settings.words).toEqual({ group: 'Phase' });
+  });
+
+  it('say that somebody else changed them, and bring theirs', async () => {
+    const plans = withCost();
+    const { store } = await opened(plans);
+    plans.settings('u-ben', { words: { group: 'Phase' } });
+    const answer = (await store.settings({ words: { group: 'Stage' }, revision: 5 })) as NotSaved;
+    expect(answer.problem).toMatchObject({ status: 412, code: 'products.gantt_plan_stale' });
+    await settle();
+    expect(store.state.plan?.settings.words).toEqual({ group: 'Phase' });
   });
 });
 
@@ -746,6 +919,7 @@ describe('two stores on one server', () => {
       const store = createPlanStore({
         read: shaky(real.read),
         since: shaky(real.since),
+        settings: shaky(real.settings),
         change: shaky(async (body, signal) => {
           const names = new Map([...plans.tasks].map(([id, task]) => [id, task.name]));
           /** Who changed the task's name last: an undo brings back a name that says nothing of who did it. */
@@ -833,5 +1007,47 @@ describe('two stores on one server', () => {
       expect(store.state.links).toEqual(links);
     }
     expect(overwritten).toEqual([]);
+  });
+});
+
+describe('marked periods', () => {
+  const fair = periodOut(1, { name: 'Trade fair' });
+  const closed = periodOut(2, { name: 'Site closed', start: '2027-02-20', end: '2027-02-27' });
+  const names = (store: PlanStore) => store.state.periods.map(({ name }) => name);
+
+  it('come with the plan, the earliest first, and stay the same while tasks change', async () => {
+    const { store } = await opened(new PlanServer({}, [taskOut(1)], [], [fair, closed]));
+    expect(names(store)).toEqual(['Site closed', 'Trade fair']);
+    expect(store.state.plan).not.toHaveProperty('periods');
+    const before = store.state.periods;
+    store.send([rename(store, T1, 'Dig')]);
+    await settle();
+    expect(named(store)).toEqual(['Dig']);
+    expect(store.state.periods).toBe(before);
+  });
+
+  it('are added, changed and deleted, each with an undo, and somebody else sees it', async () => {
+    const plans = new PlanServer({}, [taskOut(1)], [], [fair]);
+    const { store } = await opened(plans);
+    const { store: other } = await opened(plans, 'u-ben');
+    const tell = async () => {
+      await settle();
+      other.heard({ revision: plans.plan.revision });
+      await settle();
+      expect(other.state.periods).toEqual(store.state.periods);
+    };
+    const { id, name, color, start, end } = closed;
+    store.send([{ op: 'period.add', id, name, color, start, end }]);
+    await tell();
+    expect(names(store)).toEqual(['Site closed', 'Trade fair']);
+    store.send([{ op: 'period.change', id, start: '2027-04-01', end: '2027-04-05' }]);
+    await tell();
+    expect(names(store)).toEqual(['Trade fair', 'Site closed']);
+    store.send([{ op: 'period.delete', id }]);
+    await tell();
+    expect(names(store)).toEqual(['Trade fair']);
+    store.undo();
+    await tell();
+    expect(store.state.periods.at(-1)).toMatchObject({ name: 'Site closed', start: '2027-04-01' });
   });
 });

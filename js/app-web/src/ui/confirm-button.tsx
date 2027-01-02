@@ -24,6 +24,8 @@ export const AskElsewhere = createContext<((confirmation: Confirmation) => () =>
 
 export function ConfirmButton(props: {
   label: string;
+  /** Its name, where the label alone doesn't say what it is about. */
+  ariaLabel?: string;
   confirm: string;
   /** What the answer does, said beside the question (a tree entry's removal). */
   question?: string;
@@ -70,7 +72,7 @@ export function ConfirmButton(props: {
 
   if (!asking) {
     return (
-      <Button ref={button} disabled={props.disabled ?? false} onClick={ask}>
+      <Button ref={button} aria-label={props.ariaLabel} disabled={props.disabled ?? false} onClick={ask}>
         {props.label}
       </Button>
     );

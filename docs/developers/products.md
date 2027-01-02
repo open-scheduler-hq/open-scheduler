@@ -435,7 +435,7 @@ planners is [Gantt plans](../products/gantt.md), its design [M12's spec](../spec
 adds:
 
 - **Records that aren't bookings.** Plans, tasks, links and their history are the plugin's own tables
-  (`osp_products_gantt_…`, migration 0007), under the tenant filter like any plugin's tables
+  (`osp_products_gantt_…`, migrations 0007 and 0008), under the tenant filter like any plugin's tables
   ([the guide's §13](../getting-started.md#13-plugins)). The product's workspace holds only its people and roles. So
   `teardown` deletes the rows, and the plugin's purge hooks cover them.
 - **Rights of its own per record.** A plan is open to everyone in the product or restricted to those it lists, as
@@ -447,7 +447,12 @@ adds:
 - **`sees` uses only what it is given.** The check (`gantt/live.py`) gets a read session, the viewer, their permissions,
   the subject id and the data. Read with that session, and call none of the plugin's `SchedulerSession` services there.
   Somebody who loses a plan gets one last event, so an open page can say so.
+- **Custom fields on its own records.** A plan's fields are the library's `FieldDef`s, and `gantt/settings.py` checks
+  them and their values with `open_scheduler.engine.fields`. `session.field_types` gives it the field types of the active
+  plugins by name, read-only.
 - **Dates on the server only.** The library's `engine/network.py` calculates them, from plain tasks and links.
+- **Templates as data.** The plan templates that come with the product are JSON files (`gantt/built_in`), in the format
+  in which an organization's own are stored, and are read by the same strict reader.
 
 Its routes, under `/v1/plugins/products/gantt`:
 
@@ -455,14 +460,19 @@ Its routes, under `/v1/plugins/products/gantt`:
 |---|---|---|
 | `GET /` | members | the product's workspace, the organization's day and time zone, whether the caller may make plans |
 | `GET /plans` | members | the plans the caller has a role in: `archived`, `q`, paged |
-| `POST /plans` | planners, admins | a new plan |
-| `GET /plans/{id}` | viewers, editors, managers | the plan with all its tasks and links |
+| `POST /plans` | planners, admins | a new plan, empty or from a `template`; `language` is that of the template's texts |
+| `GET /plans/{id}` | viewers, editors, managers | the plan with all its tasks, links and marked periods |
 | `PATCH`, `DELETE /plans/{id}` | managers | name, description, color, access, owner, archived (`If-Match`); delete |
 | `GET /plans/{id}/members`, `PUT`, `DELETE /plans/{id}/members/{user_id}`, `GET /plans/{id}/people` | managers | who is listed and as what, and who can be added |
-| `POST /plans/{id}/changes` | editors, managers | 1 to 2,000 operations on tasks, links and the plan's dates, all or nothing, with `dry_run` |
+| `PATCH /plans/{id}/settings` | managers | the plan's fields, totals, statuses and words, each whole; `dry_run` says how many tasks would lose what. An entry of the history, and undone, like any change |
+| `POST /plans/{id}/changes` | editors, managers | 1 to 2,000 operations on tasks, links, marked periods and the plan's dates, all or nothing, with `dry_run` |
 | `GET /plans/{id}/changes?since=` | viewers, editors, managers | what changed since a revision; 410 `products.gantt_changes_gone` when the plan must be read again |
 | `POST /plans/{id}/undo`, `/redo` | editors, managers | the caller's own last change |
 | `GET /plans/{id}/history` | viewers, editors, managers | the changes, newest first, by task if asked |
+| `GET`, `POST /plans/{id}/views`, `PATCH`, `DELETE /views/{id}` | viewers their own; editors and managers also the shared ones | saved views: columns, filter, order, grouping, colors, zoom |
+| `GET /plan-templates`, `PATCH`, `DELETE /plan-templates/{id}` | planners, admins | the templates that come with the product and the organization's own; only these can be changed |
+| `POST /plans/{id}/template` | the plan's managers who may make plans | saves the plan as a template |
+| `POST /plans/{id}/copy` | whoever sees the plan and may make plans | a second plan like it, with nothing done |
 
 ## In the app
 

@@ -89,8 +89,9 @@ in hours a day, projects with clients and hour budgets, swapping a person into a
 person, team and job role, red above 100%.
 
 **[Gantt plans](docs/products/gantt.md)**: project plans with tasks and groups, four types of links with lag,
-milestones, deadlines, progress and the critical path, planned forward from a start or back from a last day, with undo,
-and colleagues' changes as they happen.
+milestones, deadlines, progress and the critical path, planned forward from a start or back from a last day. Each plan
+can have fields, statuses, words and saved views of its own; start one from a template, or paste it from a spreadsheet.
+Undo, and colleagues' changes as they happen.
 
 Under the products is a general scheduling engine. Its workspaces and screens stay available under Advanced, and
 developers can start from its [templates](docs/developers/templates.md) or

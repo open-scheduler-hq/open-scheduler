@@ -78,6 +78,12 @@ export function setTime(field: HTMLElement, iso: string): Promise<void> {
   return type(field, { time: iso }, iso);
 }
 
+/** Enters a day with its time (`2027-03-04T09:30`), in a language with 24 hours. */
+export function setDayTime(field: HTMLElement, iso: string): Promise<void> {
+  const [day = '', time = ''] = iso.split('T');
+  return type(field, { day, time }, iso);
+}
+
 /** The value a day or a time sends: ISO text, '' for none. */
 export function dayOf(field: HTMLElement): string {
   if (field instanceof HTMLInputElement) return field.value;
