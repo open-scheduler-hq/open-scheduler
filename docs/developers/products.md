@@ -444,12 +444,15 @@ adds:
 - **Events of its own.** `event_kinds()` returns `EventKind("products.gantt_plan_changed", hears)`. Every write that
   changes a plan calls `session.announce()` inside its `session.write()`, with the plan's id as the subject and its
   `revision` as the data, `private` unless the plan is open. The page then asks for what changed since its own revision.
+  When only the shared views changed, the data has `views: true` too, with the revision it already had, and the page
+  reads the views again.
 - **`sees` uses only what it is given.** The check (`gantt/live.py`) gets a read session, the viewer, their permissions,
   the subject id and the data. Read with that session, and call none of the plugin's `SchedulerSession` services there.
   Somebody who loses a plan gets one last event, so an open page can say so.
 - **Custom fields on its own records.** A plan's fields are the library's `FieldDef`s, and `gantt/settings.py` checks
   them and their values with `open_scheduler.engine.fields`. `session.field_types` gives it the field types of the active
-  plugins by name, read-only.
+  plugins by name, read-only. A plan takes the core's types except people, pictures and resources, and a plugin's own
+  except `products.location`; the web app offers a plugin's type only if there is an editor for it.
 - **Dates on the server only.** The library's `engine/network.py` calculates them, from plain tasks and links.
 - **Templates as data.** The plan templates that come with the product are JSON files (`gantt/built_in`), in the format
   in which an organization's own are stored, and are read by the same strict reader.

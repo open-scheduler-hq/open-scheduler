@@ -210,9 +210,9 @@ is drawn behind the bars and named in a line over the List. It moves no tasks.
 "⋯" → "Plan settings" is for the plan's managers. It has three parts, saved together, and one "Undo" takes them back.
 
 - **Fields** are what tasks have besides their dates: a text, a number, a date, yes or no, or a choice from a list. Each
-  is in the task's dialog and a column in the table, and you can filter, sort, group and color by it. A number field can
-  have a total: the sum, the average, the lowest or the highest of a group's tasks, shown at the group and, for the
-  whole plan, over it.
+  is in the task's dialog and a column in the table, and you can filter, sort and group by it, and color by one with
+  a single choice. A number field can have a total: the sum, the average, the lowest or the highest of a group's tasks,
+  shown at the group and, for the whole plan, over it.
 - **Statuses** have a name and a color, and count as "To do", "In progress" or "Done". At least one counts as "To do"
   and one as "Done".
 - **Words** are what this plan calls a task, a group and a milestone, such as "work package", "phase" and "gate".
@@ -285,14 +285,15 @@ and 1200,5 in German. A spreadsheet in another language may take them for text; 
 
 **Save as a template**, under a plan's "⋯", is for its managers who may make plans. The template keeps the tasks with
 their dates and links, the marked periods, the values of your fields, the settings and the shared views. Progress,
-people and history stay out, and so do notes, unless you choose them. Everyone who may make plans can use it, and so can
-see what is in it, even if they can't open the plan it came from.
+people and history stay out, and so do notes, unless you choose them. Every task is back at the first "To do" status.
+Everyone who may make plans can use it, and so can see what is in it, even if they can't open the plan it came from.
 
 **Templates**, in the sidebar, lists your organization's own and those that come with the product. There you start a
 plan from one, and rename or delete your own. Plans made from a template don't change with it.
 
 **Copy plan**, also under "⋯", makes a second plan with everything but the progress, people and history, with a start
-that you choose. Everyone who may make plans can copy a plan that they see.
+that you choose. There too every task is back at the first "To do" status. Everyone who may make plans can copy a plan
+that they see.
 
 ## Working together and undo
 

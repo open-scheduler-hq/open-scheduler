@@ -12,30 +12,8 @@ from .state import PlanState, Totals
 __all__ = ["add_up"]
 
 _Wanted = list[tuple[str, Total]]
-
-
-class _Sum:
-    """What a total needs to know of the values below a group. Decimal as people write them, so 0.1 and 0.2 are 0.3."""
-
-    __slots__ = ("count", "least", "most", "whole")
-
-    def __init__(self) -> None:
-        self.count = 0
-        self.whole: int | Decimal = 0
-        self.least: int | float = 0
-        self.most: int | float = 0
-
-    def add(self, count: int, whole: int | Decimal, least: int | float, most: int | float) -> None:
-        if count:
-            self.least = min(self.least, least) if self.count else least
-            self.most = max(self.most, most) if self.count else most
-            self.count += count
-            self.whole += whole
-
-    def total(self, kind: Total) -> int | float:
-        if kind == "average":
-            return _number(Fraction(self.whole) / self.count)
-        return _number(self.whole if kind == "sum" else self.least if kind == "min" else self.most)
+# Of each wanted field what is known so far: how many values there are, and their sum, the least or the most of them.
+_Parts = list[tuple[int, int | float | Decimal]]
 
 
 def add_up(state: PlanState) -> None:
@@ -48,36 +26,50 @@ def add_up(state: PlanState) -> None:
     state.totals = Totals()
     if not wanted:
         return
-    sums: dict[Any, list[_Sum]] = {}
+    keys = [key for key, _ in wanted]
+    values: dict[Any, list[list[Any]]] = {}  # by group: the tasks' own, a row for each task
+    parts: dict[Any, list[_Parts]] = {}  # by group: what the groups in it came to
     for task in reversed(list(state.walk())):  # each after what is below it
         above = None if task.parent is None else task.parent.id
         if task.children:
-            mine = sums.pop(task.id, None)
-            if mine is None:
-                continue
+            mine = _joined(wanted, values.pop(task.id, []), parts.pop(task.id, []))
             task.totals = _totals(wanted, mine)
-            if not task.parked:
-                for into, each in zip(_sums(sums, above, wanted), mine, strict=True):
-                    into.add(each.count, each.whole, each.least, each.most)
+            if task.totals and not task.parked:
+                parts.setdefault(above, []).append(mine)
         elif task.fields and not task.parked:
-            values = [task.fields.get(key) for key, _ in wanted]
-            if any(value is not None for value in values):
-                for into, value in zip(_sums(sums, above, wanted), values, strict=True):
-                    if value is not None:
-                        into.add(1, value if isinstance(value, int) else Decimal(repr(value)), value, value)
-    if None in sums:
-        state.totals = _totals(wanted, sums[None])
+            values.setdefault(above, []).append([task.fields.get(key) for key in keys])
+    state.totals = _totals(wanted, _joined(wanted, values.get(None, []), parts.get(None, [])))
 
 
-def _sums(sums: dict[Any, list[_Sum]], at: Any, wanted: _Wanted) -> list[_Sum]:
-    found = sums.get(at)
-    if found is None:
-        found = sums[at] = [_Sum() for _ in wanted]
-    return found
+def _joined(wanted: _Wanted, values: list[list[Any]], parts: list[_Parts]) -> _Parts:
+    """A field at a time, not a value: a full plan has some 250,000, and is calculated anew with every change."""
+    if not values and len(parts) == 1:
+        return parts[0]
+    joined: _Parts = []
+    columns: list[tuple[Any, ...]] = list(zip(*values, strict=True)) or [()] * len(wanted)
+    for n, ((_, kind), column) in enumerate(zip(wanted, columns, strict=True)):
+        found: list[Any] = [value for value in column if value is not None]
+        count = len(found)
+        if kind in ("sum", "average"):
+            # Decimal as people write them, so 0.1 and 0.2 are 0.3.
+            found = [value if isinstance(value, int) else Decimal(repr(value)) for value in found]
+        for part in parts:
+            if part[n][0]:
+                count += part[n][0]
+                found.append(part[n][1])
+        if not found:
+            joined.append((0, 0))
+        else:
+            joined.append((count, min(found) if kind == "min" else max(found) if kind == "max" else sum(found)))
+    return joined
 
 
-def _totals(wanted: _Wanted, sums: list[_Sum]) -> Totals:
-    return {key: each.total(kind) for (key, kind), each in zip(wanted, sums, strict=True) if each.count}
+def _totals(wanted: _Wanted, parts: _Parts) -> Totals:
+    return {
+        key: _number(Fraction(value) / count if kind == "average" else value)
+        for (key, kind), (count, value) in zip(wanted, parts, strict=True)
+        if count
+    }
 
 
 def _number(value: int | float | Decimal | Fraction) -> int | float:

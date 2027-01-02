@@ -149,7 +149,7 @@ test('the notifications’ table breaks no short word on a phone', async ({ page
   await alice.request.dispose();
 });
 
-/** A plan in an organization of Alice's, with long German names, a link, a milestone and a task without a date. */
+/** A plan in an organization of Alice's, with long German names, a link, a milestone, a task without a date and a parked one. */
 async function ganttPlan(
   alice: Api,
   name: string,
@@ -163,7 +163,14 @@ async function ganttPlan(
     { name: 'Neugestaltung der Unternehmenswebsite und Öffentlichkeitsarbeit' },
     org,
   );
-  const [group, first, second] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const [group, first, second, parked] = Array.from({ length: 4 }, () => crypto.randomUUID()) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  // Long over, and a task that is parked: so the lists have to say that as well.
+  const missed = '2026-01-15';
   await alice.library(
     'POST',
     `${plans}/${made.id}/changes`,
@@ -180,7 +187,10 @@ async function ganttPlan(
           milestone: true,
         },
         { op: 'task.add', id: crypto.randomUUID(), name: 'Mitarbeiterfotos', unscheduled: true },
+        { op: 'task.add', id: parked, name: 'Barrierefreiheitsprüfung' },
         { op: 'link.add', id: crypto.randomUUID(), source_id: first, target_id: second, type: 'fs', lag: 2 },
+        { op: 'task.change', id: second, version: 1, deadline: missed },
+        { op: 'task.change', id: parked, version: 1, parked: true },
         {
           op: 'period.add',
           id: crypto.randomUUID(),

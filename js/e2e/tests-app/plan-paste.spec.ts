@@ -1,8 +1,8 @@
 /**
  * Copy and paste in Gantt plans (M12 spec §5.1), through the browser's own clipboard: ten rows as Excel gives them in
  * German are read, shown with the cell that is wrong, added and taken back at once; a group is copied into another plan
- * with its links, which only our own type in the clipboard can carry, so in every browser; and five numbers go into a
- * column. On a desktop with the keys, in English; on a phone through the menu's field, in German.
+ * with its links, which only our own type in the clipboard can carry, so in every browser that keeps one; and five
+ * numbers go into a column. On a desktop with the keys, in English; on a phone through the menu's field, in German.
  */
 import type { Page } from '@playwright/test';
 import { type Api, asPerson, PEOPLE } from './api';
@@ -93,6 +93,37 @@ async function copyElsewhere(page: Page, text: string): Promise<void> {
   await page.bringToFront();
 }
 
+/**
+ * Whether the browser gives a page back what one copied under a type of its own. Every browser with a window does.
+ * Firefox without one keeps only text, HTML and pictures (its `HeadlessClipboard`), which doesn't show on a Mac: there
+ * it reads what it copied itself from a store in front of that.
+ */
+async function keepsOwnTypes(page: Page): Promise<boolean> {
+  const plain = await page.context().newPage();
+  await plain.setContent('<p id="marked">copied</p>');
+  await plain.evaluate(() => {
+    document.addEventListener('copy', (event) => {
+      event.clipboardData?.setData('text/plain', 'text');
+      event.clipboardData?.setData('application/vnd.example+json', 'own');
+      event.preventDefault();
+    });
+    document.addEventListener('paste', (event) => {
+      const [text, own] = ['text/plain', 'application/vnd.example+json'].map((type) =>
+        event.clipboardData?.getData(type),
+      );
+      document.title = `${text}, ${own || 'nothing'}`;
+    });
+    getSelection()?.selectAllChildren(document.getElementById('marked') as HTMLElement);
+  });
+  await plain.keyboard.press('ControlOrMeta+c');
+  await plain.keyboard.press('ControlOrMeta+v');
+  await expect(plain).toHaveTitle(/^text, /);
+  const title = await plain.title();
+  await plain.close();
+  await page.bringToFront();
+  return title === 'text, own';
+}
+
 const cell = (page: Page, name: string, column: string) =>
   page
     .locator('os-gantt .b-grid-sub-grid-locked .b-grid-row')
@@ -129,7 +160,10 @@ test.describe('with the keys', () => {
   test.skip(({ isMobile }) => isMobile, 'a desktop has keys');
   test.use({ viewport: { width: 1400, height: 900 }, locale: 'en-US' });
 
-  test('ten rows from Excel, a group into another plan, and five numbers into a column', async ({ page }, info) => {
+  test('ten rows from Excel, a group into another plan, and five numbers into a column', async ({
+    page,
+    browserName,
+  }, info) => {
     test.setTimeout(180_000);
     const t = textsOf('en');
     await signIn(page, PEOPLE.alice, t);
@@ -191,6 +225,7 @@ test.describe('with the keys', () => {
     await expect.poll(async () => (await house.read()).tasks.length).toBe(3);
 
     // A group with its links and notes, into a plan that has no such field.
+    const keeps = await keepsOwnTypes(page);
     await cell(page, 'Garden', 'name').click();
     await page.keyboard.press('ControlOrMeta+c');
     await expect(said(page, 'Copied 3 tasks.')).toBeVisible();
@@ -202,8 +237,16 @@ test.describe('with the keys', () => {
     await expect(said(page, 'Added 3 tasks.')).toBeVisible();
     const there = await other.read();
     const id = (name: string) => there.tasks.find((task) => task.name === name)?.id;
-    expect(there.links).toMatchObject([{ source_id: id('Path'), target_id: id('Pond'), type: 'fs', lag: 1 }]);
-    expect(there.tasks.find((task) => task.name === 'Path')?.note).toBe('Gravel');
+    const path = there.tasks.find((task) => task.name === 'Path');
+    expect(path?.parent_id).toBe(id('Garden'));
+    if (keeps) {
+      expect(there.links).toMatchObject([{ source_id: id('Path'), target_id: id('Pond'), type: 'fs', lag: 1 }]);
+      expect(path?.note).toBe('Gravel');
+    } else {
+      // The text alone has the tasks and their levels.
+      expect(`${browserName} on ${process.platform}`).toBe('firefox on linux');
+      expect(there.links).toEqual([]);
+    }
 
     // Five numbers from a column: the two rows below take theirs, and the rest is said.
     await page.goto(house.address);

@@ -266,7 +266,8 @@ for (const language of ['de', 'en'] as const) {
       }
       await signIn(page, PEOPLE.alice, words);
       const nav = page.getByRole('navigation', { name: words('app.nav.label') }).first();
-      const more = page.getByRole('button', { name: words('app.nav.more'), exact: true });
+      // The bar's own: the timeline's toolbar may have a "More" too.
+      const more = nav.getByRole('button', { name: words('app.nav.more'), exact: true });
       const devtools = await page.context().newCDPSession(page);
       /** The names, each word of one that takes more than one line, the letters' size and the bar's height. */
       const look = () =>

@@ -15,6 +15,7 @@ import { type MouseEvent, type PointerEvent, type Ref, useRef, useState } from '
 import { AdminList, type Column } from '../../admin/list';
 import { useNarrow } from '../../shell/narrow';
 import { Coloured, Swatch } from '../../ui/coloured';
+import { CLOSER } from '../../ui/table';
 import { Tag } from '../../ui/tag';
 import type { Settings, Task, TaskLink } from './data';
 import type { MenuAsked } from './row-menu';
@@ -29,7 +30,7 @@ const DEEPEST = 6;
 const STEP = 200;
 
 /** The least width of ours: less where the list is narrower (`cqi`), so that they all fit beside the navigation. */
-const ROOM = { name: 'min(14rem, 23cqi)', dates: 'min(8.5rem, 16cqi)', status: 'min(7rem, 12cqi)' };
+const ROOM = { name: 'min(14rem, 23cqi)', dates: 'min(8.5rem, 16cqi)', status: 'min(7rem, 11cqi)' };
 
 /** The least width of an own field's cells, by its type: with many fields the table scrolls, and words stay whole. */
 const OWN_ROOM: Readonly<Record<string, string>> = { date: '6.5rem', text: '7rem', select: '6rem' };
@@ -51,7 +52,7 @@ const TWO_LINES = {
 } as const;
 
 /** The last column has one small button: beside the navigation, in German, each pixel counts. */
-const NARROW_MENU = { '& thead th:last-of-type, & td[data-actions]': { pl: 0, pr: 0.5 } } as const;
+const NARROW_MENU = { '& thead th:last-of-type, & tbody td[data-actions]': { pl: 0, pr: 0.5 } } as const;
 
 export function TaskList(props: {
   words: Words;
@@ -272,7 +273,7 @@ export function TaskList(props: {
       ref={props.ref}
       onPointerDownCapture={pressed}
       onContextMenu={askedFor}
-      sx={narrow ? TWO_LINES : onMenu ? NARROW_MENU : {}}
+      sx={narrow ? TWO_LINES : onMenu ? { ...CLOSER, ...NARROW_MENU } : CLOSER}
     >
       <AdminList
         rows={rows.slice(0, shown)}

@@ -6,6 +6,7 @@
  * the form over it (`&template=<id>`: with that template chosen); without either, the list. Without a plan, the list
  * offers the templates to start from.
  */
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import MuiLink from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
@@ -27,6 +28,7 @@ import { Filters } from '../../ui/filters';
 import { useFocusRow } from '../../ui/focus-row';
 import { Loaded, ShowMore } from '../../ui/loaded';
 import { Page } from '../../ui/page';
+import { CLOSER } from '../../ui/table';
 import { Tag } from '../../ui/tag';
 import type { BuiltinPageProps } from '../builtin';
 import { plansHref } from './addresses';
@@ -36,6 +38,9 @@ import { PlanView } from './plan';
 import { PlanDialog } from './plan-form';
 import { FirstTemplates } from './template-row';
 import { percent, planDates, type Words, when } from './words';
+
+/** The least width of the columns whose words must stay whole: less where the list is narrower, beside the navigation. */
+const ROOM = { name: 'min(14rem, 22cqi)', dates: 'min(13rem, 15cqi)' };
 
 export function PlansPage(props: BuiltinPageProps) {
   const gantt = useGantt(props.organization, props.workspace);
@@ -101,6 +106,7 @@ function PlanList(props: BuiltinPageProps & { gantt: GanttOut }) {
     {
       key: 'name',
       label: t('app.gantt.plans.name'),
+      room: ROOM.name,
       cell: (plan: ListedPlan) => (
         <>
           <Coloured color={plan.color}>
@@ -125,7 +131,7 @@ function PlanList(props: BuiltinPageProps & { gantt: GanttOut }) {
     {
       key: 'dates',
       label: t('app.gantt.plans.dates'),
-      room: '13rem',
+      room: ROOM.dates,
       cell: (plan: ListedPlan) => planDates(words(plan), plan),
     },
     {
@@ -188,25 +194,27 @@ function PlanList(props: BuiltinPageProps & { gantt: GanttOut }) {
               )}
             </>
           ) : (
-            <AdminList
-              rows={paged.items}
-              rowKey={(plan) => plan.id}
-              columns={columns}
-              caption={t(archived ? 'app.gantt.plans.archivedCaption' : 'app.gantt.plans.caption')}
-              empty={t(query ? 'app.gantt.plans.noneFound' : 'app.gantt.plans.noneArchived')}
-              {...(managed && {
-                actions: (plan: Plan) =>
-                  plan.own_role === 'manager' && (
-                    <Button
-                      aria-haspopup="dialog"
-                      aria-label={t('app.editNamed', { name: plan.name })}
-                      onClick={() => setEditing(plan)}
-                    >
-                      {t('app.gantt.plans.edit')}
-                    </Button>
-                  ),
-              })}
-            />
+            <Box sx={CLOSER}>
+              <AdminList
+                rows={paged.items}
+                rowKey={(plan) => plan.id}
+                columns={columns}
+                caption={t(archived ? 'app.gantt.plans.archivedCaption' : 'app.gantt.plans.caption')}
+                empty={t(query ? 'app.gantt.plans.noneFound' : 'app.gantt.plans.noneArchived')}
+                {...(managed && {
+                  actions: (plan: Plan) =>
+                    plan.own_role === 'manager' && (
+                      <Button
+                        aria-haspopup="dialog"
+                        aria-label={t('app.editNamed', { name: plan.name })}
+                        onClick={() => setEditing(plan)}
+                      >
+                        {t('app.gantt.plans.edit')}
+                      </Button>
+                    ),
+                })}
+              />
+            </Box>
           ))}
         <ShowMore more={paged.more} loading={paged.loading} onMore={paged.showMore} />
       </Loaded>

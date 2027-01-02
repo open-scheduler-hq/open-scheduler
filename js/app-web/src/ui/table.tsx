@@ -25,6 +25,17 @@ const CLOSE = `@container (min-width: ${NARROW_PX}px) and (max-width: 799.98px)`
 
 const LINES = `@container (min-width: ${NARROW_PX}px)`;
 
+/**
+ * For what is around a list of fewer columns with long words, in German say: there its cells stand as close as those of
+ * many, but for the table's own edges.
+ */
+export const CLOSER = {
+  [CLOSE]: {
+    '& :is(th, td):not(:first-of-type)': { paddingInlineStart: '6px' },
+    '& :is(th, td):not(:last-of-type)': { paddingInlineEnd: '6px' },
+  },
+} as const;
+
 /** At most this much for a column, so that a few of them don't stand far apart; but as wide as on a laptop's page. */
 const widthOf = (columns: number) => `max(71rem, ${columns * 28}rem)`;
 
