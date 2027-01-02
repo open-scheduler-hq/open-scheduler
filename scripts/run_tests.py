@@ -13,6 +13,9 @@ wrong only makes the parts less even. Each process runs its files of one package
 has a `tests` of its own: one pytest can't hold two of them. The processes share nothing: each test has a database file
 of its own, and servers take a free port.
 
+What measures time (`*_speed.py`) runs at the end, one file after the other, when the other processes are done: four
+tests at once on four cores take each other's time, and a limit would say how busy the runner is.
+
 What the processes print comes out as they go, each line with its process's number; the output of a pytest that failed
 is printed again at the end, in one piece. After `--`: pytest's own options, for every one of them.
 """
@@ -54,6 +57,8 @@ SLOW = {
     "open-scheduler/tests/server/test_http.py": 25,
 }
 BYTES_A_SECOND = 2500  # the other files': about so much of a file is run in a second, beside one for the file itself
+
+ALONE = "_speed.py"  # how the names of the files end that run when nothing else does
 
 
 class Ran(NamedTuple):
@@ -148,15 +153,21 @@ def main(arguments: Sequence[str] | None = None, root: Path = PYTHON) -> int:
         began = time.monotonic()
         return run_share(root, process, files, given.options, lock), time.monotonic() - began
 
+    together = [[file for file in files if not file.endswith(ALONE)] for files in dealt]
+    alone = [(process, file) for process, files in enumerate(dealt, 1) for file in files if file.endswith(ALONE)]
     with ThreadPoolExecutor(max_workers=len(dealt)) as pool:
-        results = list(pool.map(timed, range(1, len(dealt) + 1), dealt))
-    failed = [ran for all_ran, _ in results for ran in all_ran if ran.code != 0]
+        results = list(pool.map(timed, range(1, len(dealt) + 1), together))
+    after = [(process, file, *timed(process, [file])) for process, file in alone]
+    every = [ran for all_ran, _ in results for ran in all_ran] + [ran for *_, all_ran, _ in after for ran in all_ran]
+    failed = [ran for ran in every if ran.code != 0]
     for ran in failed:
         print(f"\n=== Process {ran.process}, {ran.package}: pytest ended with {ran.code}\n{ran.output}")
     print()
-    for process, (files, (_, took)) in enumerate(zip(dealt, results, strict=True), 1):
+    for process, (files, (_, took)) in enumerate(zip(together, results, strict=True), 1):
         expected = sum(seconds(root, file) for file in files)
         print(f"Process {process}: {len(files)} files in {took:.0f} s ({expected:.0f} s expected of it alone)")
+    for process, file, _, took in after:
+        print(f"Process {process}, when the others were done: {file} in {took:.0f} s")
     for ran in failed:
         print(f"Failed: {ran.package}, in process {ran.process} (its output is above)")
     return 1 if failed else 0

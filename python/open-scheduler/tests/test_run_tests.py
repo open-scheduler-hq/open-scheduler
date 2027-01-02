@@ -107,6 +107,31 @@ def test_the_parts_run_different_files(packages: Path, capfd: pytest.CaptureFixt
     assert sorted(listed) == ["one/tests/deeper/test_b.py", "one/tests/test_a.py", "two/tests/test_a.py"]
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_what_measures_time_runs_when_nothing_else_does(
+    fails: bool, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """`*_speed.py`: four tests at once on a runner's four cores take each other's time."""
+    text = (
+        "import time\nfrom pathlib import Path\n\n\ndef test_it() -> None:\n    began = time.time()\n"
+        "    time.sleep(0.3)\n"
+        f"    with (Path({str(tmp_path)!r}) / 'ran').open('a') as ran:\n"
+        "        ran.write(f'{Path(__file__).stem} {began} {time.time()}\\n')\n"
+    )
+    names = ("test_a", "test_b", "test_c", "test_one_speed", "test_two_speed")
+    for name in names:
+        path = tmp_path / "one" / "tests" / f"{name}.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text + ("    assert False\n" if fails and name == "test_two_speed" else ""), encoding="utf-8")
+    assert run_tests.main(["--processes", "3"], tmp_path) == fails
+    ran = [line.split() for line in (tmp_path / "ran").read_text("utf-8").splitlines()]
+    assert sorted(name for name, _, _ in ran) == sorted(names)  # each once
+    last = max(float(ended) for name, _, ended in ran if not name.endswith("_speed"))
+    alone = sorted((float(began), float(ended)) for name, began, ended in ran if name.endswith("_speed"))
+    assert last < alone[0][0] and alone[0][1] < alone[1][0]
+    assert ("Failed: one, in process" in capfd.readouterr().out) is fails
+
+
 @pytest.mark.parametrize("part", ["0/3", "4/3", "3", "a/b", "1/", "-1/3"])
 def test_a_part_that_is_none_is_refused(part: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:

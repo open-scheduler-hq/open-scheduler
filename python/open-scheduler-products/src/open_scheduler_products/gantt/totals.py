@@ -3,7 +3,6 @@ for all of its own. A parked task doesn't count above it, though a parked group 
 without a value doesn't count anywhere, in an average neither."""
 
 from decimal import Decimal
-from fractions import Fraction
 from typing import Any
 
 from .settings import Total
@@ -37,7 +36,7 @@ def add_up(state: PlanState) -> None:
             if task.totals and not task.parked:
                 parts.setdefault(above, []).append(mine)
         elif task.fields and not task.parked:
-            values.setdefault(above, []).append([task.fields.get(key) for key in keys])
+            values.setdefault(above, []).append(list(map(task.fields.get, keys)))
     state.totals = _totals(wanted, _joined(wanted, values.get(None, []), parts.get(None, [])))
 
 
@@ -48,11 +47,10 @@ def _joined(wanted: _Wanted, values: list[list[Any]], parts: list[_Parts]) -> _P
     joined: _Parts = []
     columns: list[tuple[Any, ...]] = list(zip(*values, strict=True)) or [()] * len(wanted)
     for n, ((_, kind), column) in enumerate(zip(wanted, columns, strict=True)):
-        found: list[Any] = [value for value in column if value is not None]
+        found: list[Any] = [value for value in column if value is not None] if None in column else list(column)
         count = len(found)
-        if kind in ("sum", "average"):
-            # Decimal as people write them, so 0.1 and 0.2 are 0.3.
-            found = [value if isinstance(value, int) else Decimal(repr(value)) for value in found]
+        if kind in ("sum", "average") and float in set(map(type, found)):
+            found = list(map(Decimal, map(repr, found)))  # as people write them, so 0.1 and 0.2 are 0.3
         for part in parts:
             if part[n][0]:
                 count += part[n][0]
@@ -66,13 +64,15 @@ def _joined(wanted: _Wanted, values: list[list[Any]], parts: list[_Parts]) -> _P
 
 def _totals(wanted: _Wanted, parts: _Parts) -> Totals:
     return {
-        key: _number(Fraction(value) / count if kind == "average" else value)
+        key: _number(value, count if kind == "average" else 1)
         for (key, kind), (count, value) in zip(wanted, parts, strict=True)
         if count
     }
 
 
-def _number(value: int | float | Decimal | Fraction) -> int | float:
-    """A whole number as one, so that JSON says 3 and not 3.0."""
-    whole = int(value)
-    return whole if whole == value else float(value)
+def _number(value: int | float | Decimal, count: int) -> int | float:
+    """`value` divided by `count`, a whole number as one, so that JSON says 3 and not 3.0. As whole numbers, whose
+    quotient Python rounds once, to the nearest."""
+    above, below = value.as_integer_ratio()
+    below *= count
+    return above // below if above % below == 0 else above / below

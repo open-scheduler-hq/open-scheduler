@@ -83,7 +83,7 @@ def _undisturbed() -> Generator[None]:
 
 
 def test_a_full_plan_with_fifty_totals_is_calculated_in_time() -> None:
-    """The best of five counts, so that a busy machine doesn't fail the test."""
+    """The best of five counts, so that a moment in which the machine is busy doesn't fail the test."""
     plan, took = _full(), list[float]()
     with _undisturbed():
         for _ in range(5):
