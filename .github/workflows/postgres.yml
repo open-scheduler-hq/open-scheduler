@@ -48,13 +48,13 @@ jobs:
     needs: wanted
     if: needs.wanted.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60 # the library takes about 31 on a runner, the app 14 or more: in a row they passed the limit
+    timeout-minutes: 60 # the longest, the library, takes 26 to 40, depending on the runner: two suites in a row pass the limit
     strategy:
       fail-fast: false
       matrix:
         python: ["3.11", "3.15"]
         postgres: ["15", "19"] # the oldest and the newest supported
-        suite: [library, app, plugins]
+        suite: [library, app, gantt, plugins]
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}
@@ -91,12 +91,18 @@ jobs:
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
         run: uv run pytest -m postgres open-scheduler-app/tests
-      - name: Template packs on PostgreSQL ${{ matrix.postgres }}
+      - name: Gantt plans on PostgreSQL ${{ matrix.postgres }}
+        if: matrix.suite == 'gantt'
+        working-directory: python
+        env:
+          OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
+        run: uv run pytest -m postgres open-scheduler-products/tests/test_gantt*.py
+      - name: The other products on PostgreSQL ${{ matrix.postgres }}
         if: matrix.suite == 'plugins'
         working-directory: python
         env:
           OS_TEST_POSTGRES_URL: postgresql+psycopg://postgres:os@127.0.0.1:5432/os_test
-        run: uv run pytest -m postgres open-scheduler-products/tests
+        run: uv run pytest -m postgres open-scheduler-products/tests --ignore-glob='*/tests/test_gantt*.py'
       - name: AI plugin on PostgreSQL ${{ matrix.postgres }}
         if: matrix.suite == 'plugins'
         working-directory: python
