@@ -10,6 +10,7 @@ import {
   length,
   momentText,
   Plan,
+  rising,
   shift,
   spanText,
   toDate,
@@ -112,6 +113,41 @@ describe('dates', () => {
   });
 });
 
+describe('rising', () => {
+  /** The most of `places` that stand in rising order, by trying all. */
+  const most = (places: readonly number[], above = -1): number =>
+    places.reduce(
+      (best, place, at) => (place > above ? Math.max(best, 1 + most(places.slice(at + 1), place)) : best),
+      0,
+    );
+
+  it('leaves as many where they are as can stay, so that one that goes far is the only one to go', () => {
+    const rows = Array.from({ length: 2000 }, (_, at) => at);
+    expect(rising([...rows.slice(1), 0]).size).toBe(1999);
+    expect(rising([1999, ...rows.slice(0, -1)]).has(0)).toBe(false);
+    expect([...rising([0, 1, -1, 2])].sort()).toEqual([0, 1, 3]); // -1: one that isn't there yet
+    expect(rising([]).size).toBe(0);
+    expect(rising([-1, -1]).size).toBe(0);
+  });
+
+  it('is the most there are, in any order', () => {
+    let state = 7;
+    const roll = (below: number) => {
+      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return Math.floor((state / 2_147_483_648) * below);
+    };
+    for (let n = 0; n < 300; n++) {
+      const left = Array.from({ length: roll(9) }, (_, at) => at);
+      const places: number[] = [];
+      while (left.length > 0) places.push(...(roll(4) === 0 ? [-1] : left.splice(roll(left.length), 1)));
+      const stay = [...rising(places)].sort((a, b) => a - b).map((at) => places[at] ?? -1);
+      expect(stay, String(places)).toEqual([...stay].sort((a, b) => a - b));
+      expect(stay, String(places)).not.toContain(-1);
+      expect(stay.length, String(places)).toBe(most(places));
+    }
+  });
+});
+
 describe('the plan', () => {
   const phase = task('p', { group: true });
   const tasks = [phase, task('a', { parentId: 'p' }), task('b', { parentId: 'p' }), task('c')];
@@ -165,6 +201,23 @@ describe('the plan', () => {
     expect([...diff.removed].sort()).toEqual(['a', 'b', 'p']);
     expect(plan.children(null)).toEqual(['c']);
     expect([...diff.linksRemoved].sort()).toEqual(['k', 'l']);
+  });
+
+  it('still knows a task that the last change took out, as it was', () => {
+    const plan = new Plan();
+    plan.change(batch({ allTasks: [task('group', { group: true }), task('one', { parentId: 'group' }), task('two')] }));
+    plan.change(batch({ deletedTasks: new Set(['group']) }));
+    expect(plan.gone('one')).toMatchObject({ id: 'one', parentId: 'group' });
+    expect(plan.gone('two')).toBe(undefined);
+    plan.change(batch({ tasks: byId(task('two', { name: 'Other' })) }));
+    expect(plan.gone('one')).toBe(undefined);
+  });
+
+  it('lets nothing be changed about a heading, whatever its host says', () => {
+    const plan = new Plan();
+    plan.change(batch({ allTasks: [task('todo', { heading: true }), task('one', { parentId: 'todo' })] }));
+    plan.change(batch({ tasks: byId(task('done', { heading: true })) }));
+    expect(['todo', 'done', 'one'].map((id) => plan.task(id)?.editable)).toEqual([false, false, true]);
   });
 
   it('removes a task with its group that had changed just before, unless it had left the group', () => {

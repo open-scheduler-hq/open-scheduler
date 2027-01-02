@@ -58,7 +58,7 @@ export function toText(date: Date, clock: Clock): string {
   return instantText(Math.round(fromWallClock(date, clock.zone).getTime() / step) * step);
 }
 
-/** A view from `from` to `to`: the first and the last day it has something of; a time plan's as moments, on its step. */
+/** A view from `from` to `to`: the first and the last day it has something of; a time plan's as moments on its step. */
 export function inView(from: Date, to: Date, clock: Clock): [string, string] {
   const step = STEP.time * MINUTE_MS;
   const text = (date: Date) =>
@@ -77,6 +77,19 @@ export function momentMs(text: string): number {
 export function shift(text: string, units: number, clock: Clock): string {
   if (clock.unit === 'day') return dayText(momentMs(text) + units * DAY_MS);
   return instantText(momentMs(text) + units * MINUTE_MS);
+}
+
+/** A time plan's `text` moved on its clock: an evening stays one when the clocks change. */
+export function shiftClock(
+  text: string,
+  { days = 0, hours = 0 }: { days?: number; hours?: number },
+  clock: Clock,
+): string {
+  const at = toDate(text, clock);
+  if (!at) return text;
+  const [year, month, day] = [at.getFullYear(), at.getMonth(), at.getDate() + days];
+  const to = new Date(year, month, day, at.getHours() + hours, at.getMinutes(), at.getSeconds());
+  return instantText(fromWallClock(to, clock.zone).getTime());
 }
 
 /** How long it is from `start` to `end`, in the plan's unit. */
@@ -133,6 +146,33 @@ export function withAccepted(task: GanttTask, { afterId: _, cells, ...rest }: Ac
   return { ...task, ...rest, ...(cells && { cells: { ...task.cells, ...cells } }) };
 }
 
+/**
+ * Of rows that were at `places` (-1: not there yet) and are to be in this order, as many as can stay where they are
+ * while the others go to their places around them: a longest rising run. Gives where they are in the list.
+ */
+export function rising(places: readonly number[]): Set<number> {
+  /** For runs of each length, where the one ends that ends lowest; and what comes before each in its run. */
+  const ends: number[] = [];
+  const before: number[] = [];
+  for (const [at, place] of places.entries()) {
+    if (place < 0) continue;
+    let [low, high] = [0, ends.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((places[ends[middle] ?? 0] ?? 0) < place) low = middle + 1;
+      else high = middle;
+    }
+    before[at] = ends[low - 1] ?? -1;
+    ends[low] = at;
+  }
+  const stay = new Set<number>();
+  for (let at = ends.at(-1) ?? -1; at >= 0; at = before[at] ?? -1) stay.add(at);
+  return stay;
+}
+
+/** A heading is nobody's to change, whatever its host says. */
+const taken = (task: GanttTask): GanttTask => (task.heading && task.editable ? { ...task, editable: false } : task);
+
 /** What a change of the plan means for the chart. */
 export interface PlanDiff {
   /** Another plan altogether: everything is drawn anew. */
@@ -154,12 +194,19 @@ const NONE: readonly string[] = [];
 /** The tasks and links the host gave last, and the tasks' tree. */
 export class Plan {
   #tasks = new Map<string, GanttTask>();
+  /** The same before the last change. */
+  #before: ReadonlyMap<string, GanttTask> = new Map();
   #links = new Map<string, GanttLink>();
   #children: Children = new Map();
   #parents = new Map<string, string | null>();
 
   task(id: string): GanttTask | undefined {
     return this.#tasks.get(id);
+  }
+
+  /** A task that the last change took out, as it was. */
+  gone(id: string): GanttTask | undefined {
+    return this.#tasks.has(id) ? undefined : this.#before.get(id);
   }
 
   /** A link that is drawn: both its ends are in the plan. */
@@ -219,10 +266,10 @@ export class Plan {
   /** Takes a batch of changes, and says what of it shows. */
   change(batch: Batch): PlanDiff {
     const { tasks: oldTasks, links: oldLinks, children: oldChildren } = this.#now();
-    const tasks = batch.allTasks ? new Map(batch.allTasks.map((task) => [task.id, task])) : new Map(oldTasks);
+    const tasks = batch.allTasks ? new Map(batch.allTasks.map((task) => [task.id, taken(task)])) : new Map(oldTasks);
     const links = batch.allLinks ? new Map(batch.allLinks.map((link) => [link.id, link])) : new Map(oldLinks);
 
-    for (const [id, task] of batch.tasks) tasks.set(id, task);
+    for (const [id, task] of batch.tasks) tasks.set(id, taken(task));
     // What the host agreed to counts before the deletions: a row moved into a deleted group goes with it, and one
     // moved out of it stays.
     const moved: [string, string | null][] = [];
@@ -246,6 +293,7 @@ export class Plan {
     for (const id of batch.deletedLinks) links.delete(id);
     for (const [id, link] of batch.links) links.set(id, link);
 
+    this.#before = oldTasks;
     this.#tasks = tasks;
     this.#links = links;
     this.#arrange();

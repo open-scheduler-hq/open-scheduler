@@ -67,19 +67,26 @@ export const PATIENCE_MS = 30_000;
 const END_MS = 1000;
 const APPLY_MS = 5000;
 
+/** Waits for `step`, but not for longer than `ms`: then it goes on by itself. Whether it was over by then. */
+export async function within(ms: number, step: unknown): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(resolve, ms, false);
+  });
+  try {
+    return await Promise.race([Promise.resolve(step).then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** One step that fails, or never ends, must not keep every later change from the chart. */
 async function inTime(step: () => void | Promise<void>, ms: number): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const late = new Promise<boolean>((resolve) => {
-      timer = setTimeout(resolve, ms, false);
-    });
-    return await Promise.race([Promise.resolve(step()).then(() => true), late]);
+    return await within(ms, step());
   } catch (error) {
     console.error('<os-gantt> could not show a change', error);
     return false;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -116,6 +123,7 @@ export class ChangeQueue {
   #batch: Batch | undefined;
   #ends: (() => void | Promise<void>)[] = [];
   #there: (() => void)[] = [];
+  #calm: (() => void)[] = [];
   #pressed: { id: string | null } | undefined;
   #running = false;
 
@@ -171,6 +179,16 @@ export class ChangeQueue {
     return this.#soon();
   }
 
+  /**
+   * Resolves once the pointer is up and nothing is being drawn. For what changes nothing, as a scroll: bars that wait
+   * for their answer hold back only changes.
+   */
+  calm(): Promise<void> {
+    const calm = new Promise<void>((resolve) => this.#calm.push(resolve));
+    this.#tellCalm();
+    return calm;
+  }
+
   /** The chart is to look otherwise. */
   look(): Promise<void> {
     this.#next().look = true;
@@ -187,6 +205,7 @@ export class ChangeQueue {
     if (!this.#pressed) return;
     this.#pressed = undefined;
     void this.#flush();
+    this.#tellCalm();
   }
 
   /** The bar of `id` waits for the host; `id` null: one that is no task yet. Returns what gives it the answer. */
@@ -224,6 +243,12 @@ export class ChangeQueue {
     return [...this.#holds].some((hold) => hold.id === id);
   }
 
+  #tellCalm(): void {
+    const drawsSoon = this.#batch !== undefined && this.#holds.size === 0;
+    if (this.#pressed || this.#running || drawsSoon) return;
+    for (const resolve of this.#calm.splice(0)) resolve();
+  }
+
   #settle(hold: Hold, waiting: Waiting, ok: boolean): void {
     clearTimeout(hold.timer);
     const batch = this.#next();
@@ -252,8 +277,8 @@ export class ChangeQueue {
   }
 
   /**
-   * After a yes, one that comes still later for an earlier drop of the same values says nothing any more. Only those the
-   * queue gave up on: the others are still drawn in their order.
+   * After a yes, one that comes still later for an earlier drop of the same values says nothing any more. Only those
+   * the queue gave up on: the others are still drawn in their order.
    */
   #overtake(hold: Hold): void {
     const values = Object.keys(hold.dropped ?? {});
@@ -301,6 +326,7 @@ export class ChangeQueue {
       }
     } finally {
       this.#running = false;
+      this.#tellCalm();
     }
   }
 }

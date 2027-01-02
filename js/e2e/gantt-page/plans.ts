@@ -1,11 +1,12 @@
 /** The plans of the plain page: a small one to read, one of times, and one of 1,000 tasks that is meant to hurt. */
-import type { GanttLink, GanttTask } from '@open-scheduler/elements/gantt';
+import type { GanttLink, GanttPeriod, GanttTask } from '@open-scheduler/elements/gantt';
 
 export interface PagePlan {
   unit: 'day' | 'time';
   today: string;
   tasks: GanttTask[];
   links: GanttLink[];
+  periods: GanttPeriod[];
 }
 
 const DAY_MS = 86_400_000;
@@ -83,6 +84,11 @@ export function small(): PagePlan {
       link('l4', 'texts', 'tests', { lag: 2, broken: true }),
       link('l5', 'build', 'live'),
     ],
+    // As long as "Pages" and as "Texts", whose bars show where they are to be.
+    periods: [
+      { id: 'closed', name: 'Site closed', color: '#1565c0', start: dayAt(15), end: dayAt(29) },
+      { id: 'fair', name: 'Trade fair <b>', color: '#fdd835', start: dayAt(17), end: dayAt(24) },
+    ],
   };
 }
 
@@ -103,6 +109,10 @@ export function times(): PagePlan {
       task('strike', 'show', 'Strike', at('2027-03-28T00:00:00Z', '2027-03-28T04:00:00Z')),
     ],
     links: [link('t1', 'doors', 'concert'), link('t2', 'concert', 'strike')],
+    periods: [
+      { id: 'noise', name: 'Loud', color: '#c62828', start: '2027-03-27T18:30:00Z', end: '2027-03-27T21:15:00Z' },
+      { id: 'night', name: 'Night', color: '#283593', start: '2027-03-28T00:00:00Z', end: '2027-03-28T04:00:00Z' },
+    ],
   };
 }
 
@@ -117,7 +127,7 @@ function dice(seed: number): (below: number) => number {
 
 /**
  * 1,000 tasks in 4 levels (155 groups) with 1,500 links of all four types. One group in three isn't where its tasks
- * are, and many links are broken, so anything that calculates would move them.
+ * are, and many links are broken, so anything that calculates would move them. Its 20 periods overlap now and then.
  */
 export function big(): PagePlan {
   const roll = dice(7);
@@ -151,5 +161,13 @@ export function big(): PagePlan {
     const id = `t${from}>t${to}`;
     links.set(id, link(id, `t${from}`, `t${to}`, { type, broken: roll(50) === 0 }));
   }
-  return { unit: 'day', today: '2027-02-10', tasks, links: [...links.values()] };
+  const colors = ['#1565c0', '#2e7d32', '#f9a825', '#c62828'];
+  const periods = Array.from({ length: 20 }, (_, i) => ({
+    id: `p${i}`,
+    name: `Period ${i + 1}`,
+    color: colors[i % colors.length] ?? null,
+    start: dayAt(i * 14),
+    end: dayAt(i * 14 + 3 + roll(20)),
+  }));
+  return { unit: 'day', today: '2027-02-10', tasks, links: [...links.values()], periods };
 }

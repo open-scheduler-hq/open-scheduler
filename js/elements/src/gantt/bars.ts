@@ -84,6 +84,7 @@ export function barLook(task: GanttTask, context: BarContext): BarLook {
   if (task.group) classes.push('osg-group');
   if (task.milestone) classes.push('osg-milestone');
   if (context.pending) classes.push('osg-pending');
+  if (task.dimmed) classes.push('osg-dimmed');
   return { classes, color: safeColor(task.color), parts };
 }
 

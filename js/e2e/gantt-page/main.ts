@@ -1,8 +1,8 @@
 /**
  * A plain page with `<os-gantt>` and a server of its own in the page, which answers after a moment: it accepts what was
  * asked and hands over the new dates, or refuses with a message. What the address says: `plan` (small, times, big,
- * empty), `theme`, `locale`, `zoom`, `readonly`, `critical`, `columns`, `two` (a second chart, dark) and `timeline` (an
- * `<os-timeline>` beside it).
+ * empty), `theme`, `locale`, `zoom`, `readonly`, `critical`, `periods`, `fixed` (the order of rows), `columns` (all, or
+ * how many), `two` (a second chart, dark) and `timeline` (an `<os-timeline>` beside it).
  */
 import type { GanttChanges, GanttColumn, GanttDone, GanttTask, OsGantt } from '@open-scheduler/elements/gantt';
 import '@open-scheduler/elements/gantt';
@@ -15,10 +15,14 @@ export interface Page {
   events: Record<string, unknown>[];
   /** What the server does with the next questions: accept, refuse, accept in bare words, or wait for `settle`. */
   mode: 'yes' | 'no' | 'plain' | 'hold';
+  /** Whether the page shows a menu where one is asked for. */
+  menu: boolean;
   /** Milliseconds the server takes. */
   delay: number;
   /** The questions it holds: answers the oldest. */
   settle: (ok: boolean, message?: string) => void;
+  /** So many columns: two are the name and the start, and after all of ours come some of the page's own. */
+  columns: (count: number) => GanttColumn[];
   /** Bryntum's own widget behind the first chart, for a test that makes it wrong on purpose. */
   bryntum: () => Widget;
 }
@@ -30,10 +34,16 @@ interface Row {
   remove: () => void;
   insertChild: (child: object, before?: Row | null) => void;
   appendChild: (child?: Row | null) => void;
+  isExpanded: (store: unknown) => boolean;
 }
 
 interface Widget {
+  scrollToDate: (...given: unknown[]) => Promise<unknown>;
+  focusedCell?: { record?: { id: unknown } } | null;
+  selectedRecords: Row[];
+  collapse: (id: string) => Promise<unknown>;
   taskStore: {
+    on: (event: string, hear: () => void) => unknown;
     allRecords: Row[];
     rootNode: Row;
     getById: (id: string) => Row | null;
@@ -53,7 +63,7 @@ const PLANS: Record<string, () => PagePlan> = {
   small,
   times,
   big,
-  empty: () => ({ ...small(), tasks: [], links: [] }),
+  empty: () => ({ ...small(), tasks: [], links: [], periods: [] }),
 };
 const COLUMNS: GanttColumn[] = [
   { key: 'number', label: 'No.' },
@@ -73,6 +83,15 @@ const COLUMNS: GanttColumn[] = [
   },
   { key: 'cost', label: 'Cost', width: 80, editor: 'number' },
 ];
+const columns = (count: number): GanttColumn[] =>
+  count < 3
+    ? COLUMNS.slice(1, 1 + count)
+    : [
+        ...COLUMNS.slice(0, count),
+        ...Array.from({ length: Math.max(0, count - COLUMNS.length) }, (_, at): GanttColumn => {
+          return { key: `field-${at + 1}`, label: `Field ${at + 1}`, editor: 'text' };
+        }),
+      ];
 const DAY_MS = 86_400_000;
 
 function make(plan: PagePlan, theme: string): OsGantt {
@@ -85,9 +104,11 @@ function make(plan: PagePlan, theme: string): OsGantt {
   if (query.has('zoom')) gantt.zoom = query.get('zoom') as OsGantt['zoom'];
   gantt.readOnly = query.has('readonly');
   gantt.showCritical = query.has('critical');
-  if (query.has('columns')) gantt.columns = COLUMNS;
+  gantt.fixedOrder = query.has('fixed');
+  if (query.has('columns')) gantt.columns = columns(Number(query.get('columns')) || COLUMNS.length);
   gantt.tasks = plan.tasks;
   gantt.links = plan.links;
+  if (query.has('periods')) gantt.periods = plan.periods;
   return gantt;
 }
 
@@ -101,8 +122,10 @@ const page: Page = {
   plan,
   events: [],
   mode: 'yes',
+  menu: true,
   delay: 60,
   settle: (ok, message) => held.shift()?.(ok, message),
+  columns,
   bryntum: () => {
     const { bryntum } = globalThis as unknown as {
       bryntum: { fromElement: (element: Element, type: string) => Widget };
@@ -216,8 +239,13 @@ gantt.addEventListener('os-gantt-move', ({ detail }) => {
     return { tasks: siblings.map((one, position) => keep({ ...one, position })) };
   });
 });
+gantt.addEventListener('os-gantt-resize', ({ detail }) => log('resize', { ...detail }));
 gantt.addEventListener('os-gantt-open', ({ detail }) => log('open', { ...detail }));
 gantt.addEventListener('os-gantt-open-link', ({ detail }) => log('open-link', { ...detail }));
+gantt.addEventListener('os-gantt-menu', (event) => {
+  log('menu', { ...event.detail });
+  if (page.menu) event.preventDefault();
+});
 gantt.addEventListener('os-gantt-delete', ({ detail }) => {
   log('delete', { ...detail });
   // With everything in a deleted group, and its links.

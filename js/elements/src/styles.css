@@ -843,6 +843,8 @@
   flex-direction: column;
   gap: 0.5rem;
   max-width: min(28rem, calc(100% - 2rem));
+  /* A page may hide the element to show a text in its place: what it still has to say of a change is seen. */
+  visibility: visible;
   pointer-events: none;
 }
 

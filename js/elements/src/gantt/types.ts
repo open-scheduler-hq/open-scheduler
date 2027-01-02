@@ -45,6 +45,28 @@ export interface GanttTask {
   position?: number;
   /** In a day plan, whether a milestone stands at the end of its day, as they do by default, or at its start. */
   milestoneAt?: 'end' | 'start';
+  /** Greyed: the row is only there for what is below it, as a group of which a filter shows one task. */
+  dimmed?: boolean;
+  /** An open group, whatever the reader folded, as where a filter found something in it. Without, it's as they left it. */
+  unfolded?: boolean;
+  /** No task, but a heading over those in it, as where a host groups them by status: only its name shows, and it folds.
+   * Nothing else can be done with it, whatever `editable` says. */
+  heading?: boolean;
+  /** The columns, by their keys, whose cell can't be typed into on this task, as where a group shows a total. */
+  locked?: readonly string[];
+  /** What the `number` column shows, as where a filter leaves rows out; without, its place among the rows. */
+  number?: string;
+}
+
+/** A period marked behind the bars, such as a trade fair or a summer break. One that is over before it starts isn't. */
+export interface GanttPeriod {
+  id: string;
+  name: string;
+  /** A CSS color, or the chart's own. */
+  color: string | null;
+  start: string;
+  /** Exclusive, as a task's. */
+  end: string;
 }
 
 /** Finish to start, start to start, finish to finish, start to finish. */
@@ -79,6 +101,12 @@ export interface GanttColumn {
   options?: GanttOption[];
 }
 
+/** What a host calls its tasks, one and several of them, such as "step" and "steps". */
+export interface GanttWords {
+  task: string;
+  tasks: string;
+}
+
 export interface GanttChanges {
   tasks?: readonly GanttTask[];
   links?: readonly GanttLink[];
@@ -108,9 +136,17 @@ export interface OsGanttEventMap {
   'os-gantt-draw': { id: string | null; start: string | null; end: string | null; name?: string; done: GanttDone };
   /** Other dates came into view: the first and the last day of them, or in a time plan the moments at its edges. */
   'os-gantt-shown': { start: string; end: string };
+  /** A column was pulled to this width, in pixels. It stays so wide while the chart has the same columns. */
+  'os-gantt-resize': { key: string; width: number };
   'os-gantt-open': { id: string };
   'os-gantt-open-link': { id: string };
   'os-gantt-delete': { ids: string[] };
+  /**
+   * A menu was asked for on a task's row or bar: with the right button, the menu key, Shift+F10 or a finger held there.
+   * `x` and `y`: where, in the window. `ids`: the chosen tasks if this is one of them, else this one. A page that shows
+   * a menu calls the event's `preventDefault`; otherwise the browser shows its own.
+   */
+  'os-gantt-menu': { id: string; ids: string[]; x: number; y: number };
 }
 
 export type OsGanttEventName = keyof OsGanttEventMap;

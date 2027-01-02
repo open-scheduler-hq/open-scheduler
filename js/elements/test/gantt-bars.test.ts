@@ -64,6 +64,11 @@ describe('a bar', () => {
     expect(barLook(task('a', { group: true }), context()).classes).toContain('osg-group');
   });
 
+  it('is greyed when its row is only there for what is below it', () => {
+    expect(barLook(task('a', { group: true, dimmed: true }), context()).classes).toContain('osg-dimmed');
+    expect(barLook(task('a', { group: true }), context()).classes).not.toContain('osg-dimmed');
+  });
+
   it('has its deadline at the end of that day, seen from the bar’s start', () => {
     const mark = find(barLook(task('a', { deadline: '2027-03-08' }), context()).parts, 'osg-deadline');
     expect(mark?.style).toEqual({ insetInlineStart: '80px' });

@@ -1,7 +1,7 @@
 /** The table's columns (M12 spec §5.1): which there are, what their cells say and what can be typed into them. */
 import { formatLocale, type Translator, wordsLocale } from '@open-scheduler/core';
 import { type Clock, lastDay, milestoneDay, momentText } from './model';
-import type { GanttColumn, GanttTask, GanttUnit } from './types';
+import type { GanttColumn, GanttTask, GanttUnit, GanttWords } from './types';
 
 export interface CellContext {
   clock: Clock;
@@ -74,6 +74,7 @@ export function cellValue(task: GanttTask, column: GanttColumn, { clock }: CellC
 
 /** What the cell says. The outline number isn't here: it's the plan's to know. */
 export function cellText(task: GanttTask, column: GanttColumn, context: CellContext): string {
+  if (task.heading && column.key !== 'name') return '';
   const { clock, translator } = context;
   const tag = formatLocale(translator.locale);
   const value = cellValue(task, column, context);
@@ -94,6 +95,19 @@ export function cellText(task: GanttTask, column: GanttColumn, context: CellCont
   if (column.editor === 'date') return DAY.test(value) ? momentText(value, clock, translator.locale) : value;
   if (column.editor === 'select') return column.options?.find((option) => option.value === value)?.label ?? value;
   return value;
+}
+
+/** What the chart says of tasks, in the host's words where it has some. */
+export function aboutTasks(
+  { t, locale }: Translator,
+  words: GanttWords | undefined,
+  key: 'add' | 'said.added' | 'said.deleted',
+  params: { count?: number; name?: string } = {},
+): string {
+  if (!words) return t(`gantt.${key}`, params);
+  const text = t(`gantt.own.${key}`, { ...words, ...params });
+  // A word is written as in the middle of a sentence. What was deleted may begin with a name, which stays as it is.
+  return key === 'said.deleted' ? text : text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
 }
 
 export function percentText(percent: number, translator: Translator): string {
@@ -118,7 +132,8 @@ export function durationText(duration: number, { clock, translator }: CellContex
 
 /** Whether the reader may type into this cell, in a chart that isn't read-only. */
 export function canEdit(task: GanttTask, column: GanttColumn): boolean {
-  if (!task.editable || !column.editor || column.key === 'number') return false;
+  if (task.heading || !task.editable || !column.editor || column.key === 'number') return false;
+  if (task.locked?.includes(column.key)) return false;
   if (task.group && FROM_BELOW.includes(column.key)) return false;
   return !(task.milestone && (column.key === 'duration' || column.key === 'end'));
 }

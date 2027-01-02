@@ -10,6 +10,7 @@ import { canEdit } from './columns';
 import { type Direction, landed, linkType, type Move, moveBy, moveTo, type Placed, placed, type Where } from './edits';
 import { follow, starts } from './gestures';
 import { type KeyAction, keyAction } from './keys';
+import { type MenuAsked, watchMenu } from './menu';
 import { type Plan, STEP, shift, spanText, toText } from './model';
 import type { Accepted, ChangeQueue } from './queue';
 import type { GanttLinkType, GanttTask } from './types';
@@ -23,8 +24,10 @@ export interface Asks {
   remove: (ids: string[]) => void;
   open: (id: string) => void;
   openLink: (id: string) => void;
-  /** Says why a key did nothing: the row can't go there, or the task isn't the reader's to change. */
-  nothing: (task: GanttTask, why: 'stays' | 'fixed') => void;
+  /** Whether the page shows a menu. */
+  menu: (asked: MenuAsked) => boolean;
+  /** Says why a key did nothing: the row can't go there, the task isn't the reader's to change, or no row moves. */
+  nothing: (task: GanttTask, why: 'stays' | 'fixed' | 'order') => void;
 }
 
 interface DropContext {
@@ -62,6 +65,7 @@ export class Hands {
     this.#tip = over.ownerDocument.createElement('div');
     this.#tip.className = 'osg-tip';
     this.#tip.setAttribute('aria-hidden', 'true');
+    watchMenu(chart, asks.menu, this.#gone.signal);
     this.#listen();
     this.#bryntum();
   }
@@ -225,7 +229,13 @@ export class Hands {
   }
 
   #open(record: TaskModel): void {
-    if (this.#plan.task(String(record.id))) this.#asks.open(String(record.id));
+    const task = this.#plan.task(String(record.id));
+    if (task) this.#openTask(task);
+  }
+
+  #openTask(task: GanttTask): void {
+    if (task.heading) void this.#chart.fold(task.id);
+    else this.#asks.open(task.id);
   }
 
   /** A bar was let go. Bryntum leaves it there, and it stays, paler, until the host answers. */
@@ -307,7 +317,7 @@ export class Hands {
     this.#stop = follow(event, {
       edges: this.#sideways,
       move: (at) => {
-        const moment = chart.moment(chart.along(at.x) - held);
+        const moment = chart.pulled(chart.along(at.x) - held, edge, start, end);
         change = placed(task, edge === 'start' ? { start: moment, end } : { end: moment }, this.#clock);
         const [first, last] = [change?.start ?? start, change?.end ?? end];
         const left = chart.x(first) ?? from;
@@ -330,11 +340,11 @@ export class Hands {
     });
   }
 
-  /** Draws a new task in the free space below the last row. */
+  /** Draws a new task in the free space below the last row. In a fixed order of rows there's no place for one. */
   #drawBelow(event: PointerEvent): void {
     const chart = this.#chart;
     const axis = chart.gantt.timeAxisSubGridElement;
-    if (event.clientY - axis.getBoundingClientRect().top < chart.bottom) return;
+    if (chart.settings.fixedOrder || event.clientY - axis.getBoundingClientRect().top < chart.bottom) return;
     event.preventDefault();
     event.stopPropagation(); // the grid would move the focus to its last row, and scroll there
     const from = chart.along(event.clientX);
@@ -343,6 +353,11 @@ export class Hands {
     ghost.style.top = `${chart.bottom}px`;
     ghost.style.height = `${chart.settings.rowHeight}px`;
     let [start, end] = ['', ''];
+    const place = () => {
+      const left = chart.x(start) ?? 0;
+      ghost.style.insetInlineStart = `${left}px`;
+      ghost.style.width = `${(chart.x(end) ?? left) - left}px`;
+    };
     this.#stop = follow(event, {
       edges: this.#sideways,
       start: () => axis.append(ghost),
@@ -350,15 +365,17 @@ export class Hands {
         const to = chart.along(at.x);
         start = chart.moment(Math.min(from, to), 'before');
         end = chart.moment(Math.max(from, to), 'after');
-        if (start === end) end = shift(start, STEP[this.#clock.unit], this.#clock);
-        const left = chart.x(start) ?? 0;
-        ghost.style.insetInlineStart = `${left}px`;
-        ghost.style.width = `${(chart.x(end) ?? left) - left}px`;
+        if (start === end) end = chart.pulled(from, 'end', start, end);
+        place();
         this.#say(at.x, at.y, start, end);
       },
       drop: () => {
         ghost.classList.add('osg-pending');
-        this.#asks.draw(null, start, end, () => ghost.remove());
+        const unpin = chart.pin(place); // the reader may look elsewhere until the answer
+        this.#asks.draw(null, start, end, () => {
+          unpin();
+          ghost.remove();
+        });
       },
       end: (dropped) => {
         this.#tip.remove();
@@ -373,7 +390,8 @@ export class Hands {
     const cell = (event.target as Element).closest('.osg-name-cell');
     if (!starts(event) || !cell || (event.target as Element).closest('.b-tree-expander, .b-editor')) return;
     const task = chart.taskAt(cell);
-    if (!task?.editable || chart.settings.readOnly || this.#queue.waits(task.id)) return;
+    const { readOnly, fixedOrder } = chart.settings;
+    if (!task?.editable || readOnly || fixedOrder || this.#queue.waits(task.id)) return;
     const body = chart.gantt.timeAxisSubGridElement.parentElement ?? chart.gantt.element;
     const root = chart.gantt.element.getRootNode() as ShadowRoot | Document;
     const line = this.#over.ownerDocument.createElement('div');
@@ -455,10 +473,15 @@ export class Hands {
     const focus = chart.focus();
     const action = focus && keyAction(event, focus.columnId === undefined ? 'bar' : 'cell');
     if (!action) return;
+    // Bryntum counts the next task as focused already, and what is typed isn't meant for that.
+    if (chart.focusGoes) {
+      eat(event);
+      return;
+    }
     if (focus.id === ADD_ROW) {
       if (action.do !== 'edit' && action.do !== 'type') return;
       const types = action.do === 'type'; // what is typed goes on into the editor
-      if (chart.edit(ADD_ROW, 'osg-name', types ? event.key : '') || !types) eat(event);
+      if (chart.edit(ADD_ROW, 'osg-name', types ? event : undefined) || !types) eat(event);
       return;
     }
     const task = this.#plan.task(focus.id);
@@ -467,7 +490,7 @@ export class Hands {
     const types = action.do === 'type' && column && !chart.settings.readOnly && canEdit(task, column);
     if (types && focus.columnId !== undefined) {
       // It goes on into the editor.
-      if (chart.edit(task.id, focus.columnId, event.key)) eat(event);
+      if (chart.edit(task.id, focus.columnId, event)) eat(event);
       return;
     }
     eat(event);
@@ -475,11 +498,16 @@ export class Hands {
   }
 
   #do(action: KeyAction, task: GanttTask, columnId: string | undefined, key: string): void {
-    const { readOnly } = this.#chart.settings;
+    const { readOnly, fixedOrder } = this.#chart.settings;
     const free = !readOnly && task.editable;
+    // There's nothing to change about it.
+    if (task.heading && action.do !== 'open' && action.do !== 'fold' && key !== 'Enter') {
+      this.#asks.nothing(task, action.do === 'move' ? 'order' : 'fixed');
+      return;
+    }
     switch (action.do) {
       case 'open':
-        this.#asks.open(task.id);
+        this.#openTask(task);
         break;
       case 'edit':
       case 'type':
@@ -492,8 +520,8 @@ export class Hands {
         this.#remove(task);
         break;
       case 'move':
-        if (free) this.#moveBy(task, action.how);
-        else this.#asks.nothing(task, 'fixed');
+        if (free && !fixedOrder) this.#moveBy(task, action.how);
+        else this.#asks.nothing(task, free ? 'order' : 'fixed');
         break;
       case 'shift':
         if (free) this.#step(task, action.by);
@@ -507,20 +535,20 @@ export class Hands {
     const column = this.#chart.column(columnId);
     if (column && columnId !== undefined && !settings.readOnly && canEdit(task, column)) {
       this.#chart.edit(task.id, columnId);
-    } else if (key === 'Enter') this.#asks.open(task.id);
+    } else if (key === 'Enter') this.#openTask(task);
     else this.#asks.nothing(task, 'fixed');
   }
 
-  /** The selected tasks, if this is one of them. */
+  /** The chosen tasks that are shown, if this is one of them. */
   #remove(task: GanttTask): void {
-    const { gantt, settings } = this.#chart;
+    const { settings } = this.#chart;
     // On a task that stays, nothing goes: the others selected would be a surprise.
     if (!task.editable || settings.readOnly) {
       this.#asks.nothing(task, 'fixed');
       return;
     }
-    const selected = gantt.selectedRecords.map((record) => String((record as TaskModel).id));
-    const ids = selected.includes(task.id) ? selected : [task.id];
+    const chosen = this.#chart.selected();
+    const ids = chosen.includes(task.id) ? chosen : [task.id];
     this.#asks.remove(ids.filter((one) => this.#plan.task(one)?.editable));
   }
 

@@ -394,6 +394,53 @@ describe('the queue', () => {
     expect(batches[0]?.settled.get('a')).toEqual({ name: 'New' });
   });
 
+  describe('for what changes nothing, such as a scroll', () => {
+    let free: boolean;
+    const calm = () => {
+      free = false;
+      void queue.calm().then(() => {
+        free = true;
+      });
+    };
+
+    it('is calm at once, also while a bar waits for its answer', async () => {
+      calm();
+      await settle();
+      expect(free).toBe(true);
+      const done = wait('a');
+      queue.add({ tasks: [task('b')] });
+      calm();
+      await settle();
+      expect(free).toBe(true);
+      expect(batches).toEqual([]);
+      done(true);
+      await settle();
+      expect(batches).toHaveLength(1);
+    });
+
+    it('is calm after what is being drawn, and after the pointer is up', async () => {
+      let drawn = () => {};
+      apply = () =>
+        new Promise((resolve) => {
+          drawn = resolve;
+        });
+      queue.add({ tasks: [task('a')] });
+      calm();
+      await settle();
+      expect(free).toBe(false);
+      drawn();
+      await settle();
+      expect(free).toBe(true);
+      queue.press();
+      calm();
+      await settle();
+      expect(free).toBe(false);
+      queue.release();
+      await settle();
+      expect(free).toBe(true);
+    });
+  });
+
   it('a new look waits as well', async () => {
     queue.press();
     queue.look();

@@ -14,7 +14,7 @@ describe('the columns', () => {
       ['name', 'Task'],
       ['start', 'Start'],
       ['duration', 'Duration'],
-      ['progress', 'Done'],
+      ['progress', 'Progress'],
     ]);
   });
 
@@ -96,5 +96,15 @@ describe('a cell', () => {
     expect(canEdit(group, typing('deadline'))).toBe(true);
     expect(canEdit(task('m', { milestone: true }), typing('duration'))).toBe(false);
     expect(canEdit(dig, typing('number'))).toBe(false);
+  });
+
+  it('can’t be typed into where the task has locked the cell, and only there', () => {
+    const typing = (key: string) => column(key, { editor: key === 'name' ? 'text' : 'number' });
+    const total = task('g', { group: true, cells: { cost: '40' }, locked: ['cost', 'name'] });
+    expect(canEdit(total, typing('cost'))).toBe(false);
+    expect(canEdit(total, typing('name'))).toBe(false);
+    expect(canEdit(total, typing('hours'))).toBe(true);
+    expect(canEdit({ ...total, locked: [] }, typing('cost'))).toBe(true);
+    expect(canEdit(task('d'), typing('cost'))).toBe(true);
   });
 });

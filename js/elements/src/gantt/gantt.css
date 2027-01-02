@@ -10,6 +10,7 @@
   --osg-deadline: var(--os-gantt-deadline, light-dark(#00695c, #80cbc4));
   --osg-link: var(--os-gantt-link, light-dark(#75808b, #8d98a3));
   --osg-today: var(--os-gantt-today, light-dark(#c2410c, #fb923c));
+  --osg-period: var(--os-gantt-period, light-dark(#546e7a, #90a4ae));
 }
 
 .osg {
@@ -20,7 +21,9 @@
   height: 100%;
 }
 
-.osg-live {
+/* For a screen reader only. */
+.osg-live,
+.osg-periods {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -47,6 +50,11 @@
   font-weight: 600;
 }
 
+.osg-cell-dimmed {
+  color: var(--os-text-muted);
+  font-weight: 400;
+}
+
 .osg-cell-parked {
   color: var(--os-text-muted);
   text-decoration: line-through;
@@ -68,10 +76,34 @@
   min-width: 0;
 }
 
+/* Bryntum leaves no room for the arrow where there is none, and a task's name would begin before its group's. */
+.osg-name-cell {
+  --osg-arrow: calc(var(--b-tree-icon-width) + var(--b-tree-cell-gap));
+}
+
+.osg-name-cell.b-tree-leaf-cell .b-tree-cell-inner {
+  padding-inline-start: calc(var(--b-tree-indent-size) * var(--b-tree-level) + var(--osg-arrow));
+}
+
+/* The same room with a finger, where Bryntum makes it smaller. */
+.osg-name-cell .b-tree-expander {
+  width: var(--b-tree-icon-width);
+}
+
+/* Small steps, as the names have 148 px there. */
+.osg-name-cell-narrow {
+  --b-tree-indent-size: max(8px, 0.6em);
+  --b-tree-cell-gap: 0.25em;
+  --b-grid-cell-padding-inline: 1em 0.25em;
+}
+
+/* The last row's plus stands where groups have their arrow, and its words where names begin. */
 .osg-name-cell .osg-add {
-  display: flex;
+  display: grid;
+  grid-template-columns: var(--b-tree-icon-width) minmax(0, 1fr);
   align-items: center;
-  gap: 0.5em;
+  gap: var(--b-tree-cell-gap);
+  margin-inline-start: calc(-1 * var(--osg-arrow));
   color: var(--os-text-muted);
 }
 
@@ -82,6 +114,7 @@
 }
 
 .osg-icon-add {
+  justify-self: center;
   translate: 0 0.1em;
 }
 
@@ -137,6 +170,11 @@
   border-radius: 3px;
 }
 
+/* A row that is only there for what is below it. */
+.b-gantt-task-wrap.osg-dimmed .b-gantt-task {
+  --osg-color: color-mix(in srgb, var(--os-text-muted) 75%, var(--osg-ground));
+}
+
 /* A milestone: the diamond is Bryntum's, its color ours. */
 .b-gantt-task-wrap.osg-milestone .b-gantt-task {
   background: none;
@@ -178,6 +216,11 @@
 
 .osg-group .osg-name {
   font-weight: 600;
+}
+
+.osg-dimmed .osg-name {
+  color: var(--os-text-muted);
+  font-weight: 400;
 }
 
 .osg-mark {
@@ -322,6 +365,70 @@
   }
 }
 
+/* The marked periods: bands over the rows and under the links and bars. */
+
+.osg-period,
+.osg-period-name {
+  --osg-own: var(--osg-period);
+  /* As much of the text's color as makes an edge of any color stand out from the ground, also a white or black one. */
+  --osg-edge: color-mix(in srgb, var(--osg-own) 50%, var(--os-text));
+  --osg-edge-line: 1px solid var(--osg-edge);
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.osg-period {
+  inset-block: 0;
+  border-inline: var(--osg-edge-line);
+  background: color-mix(in srgb, var(--osg-own) 14%, transparent);
+}
+
+/* Their names: at the foot of the header, which is higher by as many lanes as they need. */
+.osg-box .b-grid-headers-normal {
+  padding-bottom: calc(var(--osg-lanes, 0) * 18px);
+}
+
+.osg-period-names {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: 0;
+  height: calc(var(--osg-lanes, 0) * 18px);
+  overflow: clip;
+  pointer-events: none;
+}
+
+.osg-period-name {
+  height: 18px;
+  border-inline-start: 3px solid var(--osg-edge);
+  background: color-mix(in srgb, var(--osg-own) 22%, var(--osg-ground));
+}
+
+/* In a long period it stays in view while the chart is scrolled. */
+.osg-period-name > span {
+  position: sticky;
+  inset-inline-start: 0;
+  display: block;
+  box-sizing: border-box;
+  width: max-content;
+  padding-inline: 5px;
+  overflow: hidden;
+  background: inherit;
+  color: var(--os-text);
+  font-size: 0.72em;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.osg-from-before {
+  border-inline-start-width: 0;
+}
+
+.osg-goes-on {
+  border-inline-end-width: 0;
+}
+
 /* Today: a line over the rows and under the links and bars, and its name over them all. */
 
 .osg-overlay {
@@ -407,4 +514,31 @@
 
 .osg-moving {
   cursor: grabbing;
+}
+
+/* Where the system says the colors, a greyed row has its own. */
+@media (forced-colors: active) {
+  /* A period's edge has the color of the column lines then, and is often on one: it's told by its shape. Its name is
+     underlined for as long as it lasts. */
+  .osg-period,
+  .osg-period-name {
+    --osg-edge-line: 3px dashed CanvasText;
+  }
+
+  .osg-period-name {
+    border-block-end: 2px solid CanvasText;
+  }
+
+  .osg-period-name > span {
+    line-height: 16px;
+  }
+
+  .osg-cell-dimmed,
+  .osg-dimmed .osg-name {
+    color: GrayText;
+  }
+
+  .b-gantt-task-wrap.osg-dimmed .b-gantt-task {
+    border-color: GrayText;
+  }
 }

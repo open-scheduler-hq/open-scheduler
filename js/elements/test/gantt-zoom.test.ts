@@ -1,8 +1,8 @@
 /** The time axis of each zoom (M12 spec §5.1). */
 import { describe, expect, it } from 'vitest';
 import type { Clock } from '../src/gantt/model';
-import { ZOOMS } from '../src/gantt/types';
-import { axisFor, including, parseZoom, presetFor, tickAt } from '../src/gantt/zoom';
+import { type GanttPeriod, type GanttZoom, ZOOMS } from '../src/gantt/types';
+import { axisFor, including, parseZoom, presetFor, stepOf, stepped, tickAt } from '../src/gantt/zoom';
 
 const DAYS: Clock = { unit: 'day', zone: 'UTC' };
 const TIMES: Clock = { unit: 'time', zone: 'Europe/Berlin' };
@@ -17,6 +17,18 @@ describe('a zoom', () => {
     }
     const steps = ZOOMS.map((zoom) => Object.values(presetFor(zoom, TIMES, 'en').timeResolution).join(' '));
     expect(steps).toEqual(['minute 5', 'hour 1', 'hour 2', 'day 1', 'day 1', 'day 7']);
+  });
+
+  it('steps by the clock on the wall, so that an evening stays one when the clocks change', () => {
+    const evening = '2027-03-27T18:30:00Z'; // 19:30 in Berlin, the night before its clocks go forward
+    const by = (count: number, zoom: GanttZoom) => stepped(evening, count, stepOf(zoom, 'time'), TIMES);
+    expect(by(2, 'month')).toBe('2027-03-29T17:30:00Z');
+    expect(by(1, 'year')).toBe('2027-04-03T17:30:00Z');
+    expect(by(-3, 'day')).toBe('2027-03-27T15:30:00Z');
+    expect(by(12, 'week')).toBe('2027-03-28T17:30:00Z');
+    expect(by(-1, 'hour')).toBe('2027-03-27T18:25:00Z');
+    expect(by(0, 'day')).toBe(evening);
+    expect(stepped('2027-03-27', 2, stepOf('year', 'day'), DAYS)).toBe('2027-04-10');
   });
 
   it('says its dates in the reader’s language', () => {
@@ -52,6 +64,22 @@ describe('the axis', () => {
     const near = axisFor('day', DAYS, 'de', reach, '2027-02-20');
     expect(day(near.startDate)).toBe('2027-2-19');
     expect(day(axisFor('day', DAYS, 'de', reach, '2020-02-20').startDate)).toBe('2027-3-3');
+  });
+
+  it('has the marked periods near the plan on it, and doesn’t run to one that is years away', () => {
+    const period = (start: string, end: string): GanttPeriod => ({ id: start, name: 'Fair', color: null, start, end });
+    const axis = (...periods: GanttPeriod[]) => axisFor('day', DAYS, 'de', reach, undefined, undefined, periods);
+    const alone = axis();
+    const near = axis(period('2027-07-10', '2027-07-20'), period('2027-02-10', '2027-02-12'));
+    expect(near.startDate <= new Date(2027, 1, 10) && near.endDate >= new Date(2027, 6, 20)).toBe(true);
+    expect(axis(period('2031-07-10', '2031-07-20'), period('1990-02-10', '1990-02-12'))).toEqual(alone);
+    // One that goes on for years shows as far as it's near.
+    const long = axis(period('1990-02-10', '2047-01-01'));
+    expect(long.startDate < alone.startDate && long.startDate > new Date(2026, 10, 1)).toBe(true);
+    expect(long.endDate > alone.endDate && long.endDate < new Date(2027, 11, 1)).toBe(true);
+    // The axis there is already doesn't bring others near.
+    const shown = { ...alone, endDate: new Date(2030, 11, 1) };
+    expect(axisFor('day', DAYS, 'de', reach, undefined, shown, [period('2031-01-10', '2031-01-20')])).toEqual(shown);
   });
 
   it('only grows', () => {

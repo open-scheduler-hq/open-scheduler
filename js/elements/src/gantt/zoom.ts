@@ -3,8 +3,8 @@
  * axis runs. A drag snaps to the plan's own step, a day or 5 minutes, or to a longer one where that is under a pixel.
  */
 import { dateFormat, formatLocale, weekStartDay } from '@open-scheduler/core';
-import { type Clock, hasHalves, STEP, toDate } from './model';
-import { type GanttZoom, ZOOMS } from './types';
+import { type Clock, hasHalves, STEP, shift, shiftClock, toDate } from './model';
+import { type GanttPeriod, type GanttZoom, ZOOMS } from './types';
 
 type Unit = 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
 
@@ -14,7 +14,7 @@ interface Header {
   renderer: (start: Date) => string;
 }
 
-interface Step {
+export interface Step {
   unit: 'day' | 'hour' | 'minute';
   increment: number;
 }
@@ -57,12 +57,20 @@ const SCALES: Readonly<Record<GanttZoom, Scale>> = {
  * What a drag moves by. At least a pixel wide at its zoom: Bryntum widens the ticks for a narrower one, and then
  * doesn't scroll to where the zoom should be.
  */
-function stepOf(zoom: GanttZoom, unit: Clock['unit']): Step {
+export function stepOf(zoom: GanttZoom, unit: Clock['unit']): Step {
   // Not a week: Bryntum would go to a week's first day, wherever the task stands.
   if (zoom === 'year') return { unit: 'day', increment: 7 };
   if (unit === 'day' || zoom === 'month' || zoom === 'quarter') return { unit: 'day', increment: 1 };
   if (zoom === 'hour') return { unit: 'minute', increment: STEP.time };
   return { unit: 'hour', increment: zoom === 'day' ? 1 : 2 };
+}
+
+/** `moment` moved by `count` of these steps: days and hours by the plan's clock, as Bryntum does it. */
+export function stepped(moment: string, count: number, { unit, increment }: Step, clock: Clock): string {
+  const by = count * increment;
+  if (by === 0) return moment;
+  if (clock.unit === 'day' || unit === 'minute') return shift(moment, by, clock);
+  return shiftClock(moment, unit === 'day' ? { days: by } : { hours: by }, clock);
 }
 
 /** Bryntum builds all ticks at once, so an axis has an end: 9,000 are a year of hours, or 24 years of days. */
@@ -180,8 +188,9 @@ export interface Axis {
 }
 
 /**
- * From when to when the axis runs: the whole plan, some room around it, and `today`, if that's near. `shown` is the
- * axis there is already, which only grows, as one that shrinks would move the chart under the reader's hand.
+ * From when to when the axis runs: the whole plan, some room around it, and `today` and the marked `periods` as far as
+ * they're near. `shown` is the axis there is already, which only grows, as one that shrinks would move the chart under
+ * the reader's hand.
  */
 export function axisFor(
   zoom: GanttZoom,
@@ -190,6 +199,7 @@ export function axisFor(
   reach: readonly [string, string] | undefined,
   today: string | undefined,
   shown?: Axis,
+  periods: readonly GanttPeriod[] = [],
 ): Axis {
   const { tick, width, around } = SCALES[zoom];
   const firstDay = weekStartDay(locale);
@@ -198,9 +208,17 @@ export function axisFor(
   const to = (reach && toDate(reach[1], clock)) ?? from;
   let startDate = add(floor(from, tick, firstDay), -around, tick);
   let endDate = add(floor(to, tick, firstDay), around + 1, tick);
+  const few = Math.ceil(LEAST_WIDTH / width);
+  // Near is less than a screen or two away from the plan itself: one period must not bring the next.
+  const [early, late] = [add(startDate, -few, tick), add(endDate, few, tick)];
+  for (const period of periods) {
+    const [start, end] = [toDate(period.start, clock), toDate(period.end, clock)];
+    if (!start || !end || end <= early || start >= late) continue;
+    if (start < startDate) startDate = floor(new Date(Math.max(+start, +early)), tick, firstDay);
+    if (end > endDate) endDate = add(floor(new Date(Math.min(+end, +late)), tick, firstDay), 1, tick);
+  }
   if (shown && shown.startDate < startDate) startDate = shown.startDate;
   if (shown && shown.endDate > endDate) endDate = shown.endDate;
-  const few = Math.ceil(LEAST_WIDTH / width);
   if (add(startDate, few, tick) > endDate) endDate = add(startDate, few, tick);
   // Today belongs to the plan if it's less than a screen or two away from it.
   if (now && now < startDate && add(now, few, tick) >= startDate) startDate = add(floor(now, tick, firstDay), -1, tick);
