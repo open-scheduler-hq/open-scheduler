@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import MenuList from '@mui/material/MenuList';
 import type { Schemas } from '@open-scheduler/core';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppTranslator } from '../src/i18n';
@@ -26,7 +26,7 @@ import { buildTree, type EquipmentTree } from '../src/products/equipment/tree';
 import { resourceOut, resourceTypeOut } from './admin';
 import { choose as chooseIn, chosen, mouse } from './controls';
 import { adminWorld, EQUIPMENT_DATA, pageText, resourcesAnswer } from './equipment-admin';
-import { type FakeRequest, json, refused } from './fake-api';
+import { type FakeRequest, type Handler, json, refused } from './fake-api';
 import { renderApp, renderTree } from './render';
 
 const downloads: { blob: Blob; name: string }[] = [];
@@ -189,7 +189,7 @@ function cannedImport(answer: (cells: ReadonlyMap<string, string>) => Answer = n
 
 function world(
   language: Language = 'en',
-  importer = cannedImport(),
+  importer: Handler = cannedImport(),
   options: { nodes?: Schemas['NodeOut'][]; resources?: Schemas['ResourceOut'][] } = {},
 ) {
   return adminWorld({
@@ -667,6 +667,28 @@ describe('importing a category’s items', () => {
     expect(steps().at(-1)).toEqual(['Done', 'step']);
     page.go(`${IMPORT_PAGE}&step=check`); // as the browser’s Back does
     await focused('Check and import');
+  });
+
+  it('doesn’t call back who has gone back to the catalogue before the import was done', async () => {
+    const importer = cannedImport();
+    let done = () => {};
+    const waits = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const api = world('en', async (request) => {
+      if ((request.body as ImportBody).dry_run !== true) await waits;
+      return importer(request);
+    });
+    const page = renderApp(IMPORT_PAGE, api);
+    await choose('Name\nLaptop\n');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(2));
+    const catalogue = IMPORT_PAGE.split('?')[0] ?? '';
+    page.go(catalogue);
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Import a CSV file' })).toBeNull());
+    await act(async () => done());
+    expect(page.location()).toBe(catalogue);
   });
 
   it('starts again at the file after a reload', async () => {

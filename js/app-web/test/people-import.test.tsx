@@ -4,7 +4,7 @@
  * import itself.
  */
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { readCsv } from '../src/people/csv';
 import { mouse, choose as pick } from './controls';
@@ -99,6 +99,32 @@ describe('importing people', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
     await focused('Done');
     expect(at()).toBe(3);
+  });
+
+  it('doesn’t call back who has gone on to another page before the import was done', async () => {
+    let done = () => {};
+    const waits = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const rows = [row(1, 'create'), row(2, 'create')];
+    const api = peopleWorld({
+      can: MANAGER,
+      more: {
+        [IMPORT]: async (request: FakeRequest) => {
+          const dry = (request.body as ImportBody).dry_run === true;
+          if (!dry) await waits;
+          return json({ applied: !dry, rows });
+        },
+      },
+    });
+    const page = renderApp('/o/a/people/import', api);
+    await toTheCheck();
+    fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(sent(api)).toHaveLength(2));
+    page.go('/o/a/people');
+    await screen.findByRole('heading', { level: 1, name: 'People' });
+    await act(async () => done());
+    expect(page.location()).toBe('/o/a/people');
   });
 
   it('takes the columns picked with a mouse', async () => {

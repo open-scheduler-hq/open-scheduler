@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type DialogAddress,
   useBookingDialog,
+  useLeft,
   useNewDialog,
   usePageQuery,
   useQueryDialog,
@@ -136,6 +137,21 @@ function Views() {
   );
 }
 
+/** What a page is told when something it waited for is there. */
+function Waiting() {
+  const left = useLeft();
+  return (
+    <>
+      <Link to="/late">Late page</Link>
+      <Link to="/wait?step=2">Next step</Link>
+      <button type="button" onClick={() => told(left())}>
+        The answer
+      </button>
+    </>
+  );
+}
+const told = vi.fn();
+
 /** A page that takes long to draw: until it is there, the page before it stays. */
 let arrive = () => {};
 const Late = lazy(
@@ -159,6 +175,7 @@ function at(address: string) {
           <Route path="/labs/new?" element={<Adding />} />
           <Route path="/labs/:lab" element={<p>a page</p>} />
           <Route path="/late" element={<Late />} />
+          <Route path="/wait" element={<Waiting />} />
         </Routes>
       </Suspense>
     </BrowserRouter>,
@@ -374,6 +391,33 @@ describe('a page that writes its own query', () => {
     await waitFor(() => expect(where()).toBe('/views?view=month'));
   });
 
+  it('keeps details that a link opens in the same moment as the page writes', async () => {
+    at('/views?week=2');
+    await says('none');
+    act(() => {
+      screen.getByRole('link', { name: 'One' }).click();
+      screen.getByRole('button', { name: 'Month' }).click();
+    });
+    await says('a/1');
+    expect(where()).toBe('/views?week=2&booking=a%2F1&view=month');
+    press('Close');
+    await says('none');
+    await waitFor(() => expect(where()).toBe('/views?week=2&view=month'));
+    await back();
+    await screen.findByText('before');
+  });
+
+  it('doesn’t open details again that are closing while the page writes', async () => {
+    at('/views?week=2');
+    await says('none');
+    follow('One');
+    await says('a/1');
+    window.addEventListener('popstate', () => screen.getByRole('button', { name: 'Month' }).click(), { once: true });
+    await back();
+    await says('none');
+    expect(where()).toBe('/views?week=2&view=month');
+  });
+
   it('writes nothing any more once a link has led away, though it stays until the next page is drawn', async () => {
     at('/views');
     await says('none');
@@ -448,5 +492,23 @@ describe('a page that writes its own query', () => {
     press('Next week');
     await screen.findByText('week: 2');
     expect(where()).toBe('/views?week=2');
+  });
+});
+
+describe('whether a page has been left', () => {
+  it('is so from the moment a link leads away, though the next page isn’t drawn yet; not for a step of its own', async () => {
+    at('/wait');
+    const answer = await screen.findByRole('button', { name: 'The answer' });
+    act(() => answer.click());
+    act(() => {
+      screen.getByRole('link', { name: 'Next step' }).click();
+      answer.click();
+    });
+    expect(told.mock.calls).toEqual([[false], [false]]);
+    act(() => {
+      screen.getByRole('link', { name: 'Late page' }).click();
+      answer.click();
+    });
+    expect(told).toHaveBeenLastCalledWith(true);
   });
 });

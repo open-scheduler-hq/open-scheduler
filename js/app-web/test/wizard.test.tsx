@@ -2,7 +2,7 @@
  * A product's wizard and the start page (M10 spec §2.3, §8): the questions and the answers sent, and the first run's
  * steps with the checklist after it.
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProductStateOut, WizardQuestionOut } from '../src/api/types';
@@ -323,6 +323,34 @@ describe('the start page', () => {
     expect(screen.getByRole('link', { name: 'Invite people' }).getAttribute('href')).toBe('/o/a/admin/members');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(app.location()).toBe('/o/a'));
+  });
+
+  it('doesn’t call back who has gone on to another page before the company was saved', async () => {
+    let done = () => {};
+    const waits = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    let asked = false;
+    const api = world({
+      tenantAdmin: true,
+      more: {
+        'GET /api/app/v1/organization': () => json(organizationOut()),
+        'PATCH /api/app/v1/organization': async () => {
+          asked = true;
+          await waits;
+          return json({ ...organizationOut(), time_zone: 'Europe/Berlin' });
+        },
+        'GET /api/v1/holidays/countries': () => json([]),
+      },
+    });
+    const app = renderApp('/o/a/start', api);
+    fireEvent.change(await screen.findByLabelText('Time zone'), { target: { value: 'Europe/Berlin' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(asked).toBe(true));
+    app.go('/account');
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Your company' })).toBeNull());
+    await act(async () => done());
+    expect(app.location()).toBe('/account');
   });
 
   it('takes the company with a mouse: its country, region, zone and language from their lists', async () => {

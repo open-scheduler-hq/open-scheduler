@@ -35,6 +35,7 @@ import {
   withoutEmptyEnd,
 } from '../../people/import-page';
 import type { FieldDef } from '../../people/person-type';
+import { useLeft } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { Actions } from '../../ui/actions';
 import { SelectField } from '../../ui/field';
@@ -240,7 +241,9 @@ function ImportSteps(
           : asked === 'done' && done
             ? 'done'
             : 'file';
+  const left = useLeft();
   const go = (next: Step) => {
+    if (left()) return;
     const to = category?.id ?? ALL_CATEGORIES;
     setParams(next === 'file' ? { import: to } : { import: to, step: next });
   };

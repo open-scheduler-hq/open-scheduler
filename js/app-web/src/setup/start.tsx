@@ -34,6 +34,7 @@ import { keyOrText, nameOf } from '../plugins/load';
 import { ProductCard, ProductCards } from '../products/product-card';
 import { useShell } from '../products/shell-data';
 import { ProductWizard } from '../products/wizard';
+import { useLeft } from '../routing/dialog-address';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { CountryRegionFields } from '../ui/country-region';
@@ -54,12 +55,15 @@ export function StartPage() {
   const { app } = useClients();
   const shell = useShell();
   const [search, setSearch] = useSearchParams();
+  const left = useLeft();
   const organization = useApi((signal) => unwrap(app.GET('/v1/organization', { signal })), [app, org]);
   if (shell && !shell.loading && !shell.tenantAdmin) return <Navigate to={`/o/${encodeURIComponent(org)}`} replace />;
   const asked = search.get('step');
   const step: Step =
     organization.data && organization.data.time_zone === null ? 'company' : asked === 'people' ? 'people' : 'products';
-  const go = (next: Step) => setSearch({ step: next });
+  const go = (next: Step) => {
+    if (!left()) setSearch({ step: next });
+  };
   return (
     <Page title={t('app.start.title')}>
       <Readable>

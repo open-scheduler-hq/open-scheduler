@@ -18,6 +18,7 @@ import type { PeopleImportOut, ResourceTypeOut } from '../api/types';
 import { inEveryLanguage } from '../i18n';
 import { useI18n } from '../i18n/provider';
 import { usePlugins } from '../plugins/load';
+import { useLeft } from '../routing/dialog-address';
 import { useClients } from '../session/session';
 import { Actions } from '../ui/actions';
 import { SelectField } from '../ui/field';
@@ -185,7 +186,10 @@ export function ImportPage() {
         : asked === 'done' && imported !== null
           ? 'done'
           : 'file';
-  const go = (next: Step) => setParams(next === 'file' ? {} : { step: next });
+  const left = useLeft();
+  const go = (next: Step) => {
+    if (!left()) setParams(next === 'file' ? {} : { step: next });
+  };
 
   if (directory && !canWritePeople(directory)) {
     return (

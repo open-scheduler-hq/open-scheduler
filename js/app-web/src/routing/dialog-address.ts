@@ -12,7 +12,7 @@
  * drawn: `<Route path="webhooks/:webhook?" element={<WebhooksPage />} />` and `useRouteDialog('webhook')`. Where the
  * entries have routes of their own, the list's is `workspaces/new?`, with `useNewDialog()`.
  */
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import {
   type Location,
   UNSAFE_NavigationContext,
@@ -171,26 +171,44 @@ export function withChosen(query: URLSearchParams, chosen: Readonly<Record<strin
 }
 
 /**
- * Whether a link has led away from the page already. The address changes at once, but the page stays, and goes on
- * working, until React has drawn the next one. React Router tells pages only what is drawn; its history knows better.
- * (Both name the same path only while the router has no `basename`, as in main.tsx.)
+ * Where the browser is by now. A new address is its own at once, but the page stays drawn, and goes on working, until
+ * React has drawn the next one: React Router tells pages only what is drawn; its history knows better.
+ * (Both name the same path only while the router has no `basename`, as in main.tsx. A router whose history doesn't say
+ * where it is would answer with what is drawn; none of ours is one.)
  */
-function useLeft(): () => boolean {
-  const { pathname } = useLocation();
+function useNow(): () => Location {
+  const drawn = useLocation();
   const history = useContext(UNSAFE_NavigationContext).navigator as { location?: Location };
-  return () => history.location !== undefined && history.location.pathname !== pathname;
+  return () => history.location ?? drawn;
+}
+
+/**
+ * Whether the person has left a page, or this part of it, by the time something it waited for is there: it must not
+ * lead them anywhere then.
+ */
+export function useLeft(): () => boolean {
+  const { pathname } = useLocation();
+  const now = useNow();
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  return () => gone.current || now().pathname !== pathname;
 }
 
 /**
  * A page's own query (its view, its filters), written in place of the one before. A page that is being left writes
  * nothing more: it would call the person back. Details that stand over the page
- * stay, whatever the page writes, and closing them still goes back the one step. What was written meanwhile stands on
- * the details' own step: it is written again on the one that is left.
+ * stay, whatever the page writes, also those that open or close at that moment, and closing them still goes back the
+ * one step. What was written meanwhile stands on the details' own step: it is written again on the one that is left.
  */
 export function usePageQuery(): PageQuery {
   const [query, setQuery] = useSearchParams();
-  const { state, key } = useLocation();
-  const left = useLeft();
+  const { pathname } = useLocation();
+  const now = useNow();
   const led = useNavigationType() === 'PUSH';
   const over = DETAILS.some((name) => query.has(name));
   /** The last that was written under details. */
@@ -199,27 +217,19 @@ export function usePageQuery(): PageQuery {
   if (led && !over) under.current = null;
   const text = String(under.current ? withDetailsOf(query, under.current) : query);
   const behind = text !== String(query);
+  /** Writes what `make` makes of the page's query as it is by now, on the step the browser is at. */
+  const put = (make: (now: URLSearchParams) => URLSearchParams, kept?: object) => {
+    const { pathname: path, search, state } = now();
+    if (path !== pathname) return;
+    const there = new URLSearchParams(search);
+    const written = withDetailsOf(there, make(under.current ? withDetailsOf(there, under.current) : there));
+    under.current = over || DETAILS.some((name) => there.has(name)) ? written : null;
+    setQuery(written, { replace: true, state: kept ? { ...state, ...kept } : state });
+  };
   useEffect(() => {
-    if (behind && !left()) setQuery(new URLSearchParams(text), { replace: true, state });
+    if (behind) put(() => new URLSearchParams(text));
     else if (!over) under.current = null;
   });
-  /** What was written last, until it is drawn: the router draws a new address when it has the time. */
-  const last = useRef<string | null>(null);
-  const lastKept = useRef<object | null>(null);
-  // Whatever is drawn now came after it, or is it: React draws the addresses that wait together.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: for each step of the history, also to the same address.
-  useLayoutEffect(() => {
-    last.current = null;
-    lastKept.current = null;
-  }, [key]);
-  const write: PageQuery[1] = (next, kept) => {
-    if (left()) return;
-    const made = typeof next === 'function' ? next(new URLSearchParams(last.current ?? text)) : next;
-    const written = withDetailsOf(query, made);
-    under.current = over ? written : null;
-    last.current = String(written);
-    if (kept) lastKept.current = { ...(lastKept.current ?? state), ...kept };
-    setQuery(written, { replace: true, state: lastKept.current ?? state });
-  };
+  const write: PageQuery[1] = (next, kept) => put(typeof next === 'function' ? next : () => next, kept);
   return [useMemo(() => new URLSearchParams(text), [text]), write];
 }
