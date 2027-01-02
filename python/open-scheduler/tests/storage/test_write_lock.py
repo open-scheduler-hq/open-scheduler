@@ -390,8 +390,10 @@ def test_a_burst_of_short_writes_all_go_through(tmp_path: Path) -> None:
 
 WAITS = """
 import sys
+from open_scheduler.plugins import Plugins
 from open_scheduler.stopping import stops_raise
 from open_scheduler.storage import Database, migrate
+Plugins()  # loads the installed ones, which takes seconds on a slow machine: done before it says that it waits
 db = Database(sys.argv[1])
 try:
     with stops_raise():
