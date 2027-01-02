@@ -17,6 +17,7 @@ import { atEnd, type CellContext, canEdit, cellText, cellValue, columnWidth, per
 import { readLength, writeLength } from './edits';
 import {
   type Clock,
+  inView,
   momentMs,
   momentText,
   type Plan,
@@ -60,6 +61,8 @@ export interface ChartOptions {
   tooltip: (id: string) => string;
   /** A cell was typed into; `id` null: a name in the last row. */
   typed: (id: string | null, column: GanttColumn, value: unknown) => void;
+  /** Other dates may be in view. */
+  moved: () => void;
 }
 
 /** What we use beyond Bryntum's typings. */
@@ -112,11 +115,16 @@ export class Chart {
     this.#typing = new Typing(this.gantt);
     this.#today = new TodayLine(box.ownerDocument);
     this.gantt.timeAxisSubGridElement.prepend(...this.#today.elements);
-    const draw = () => this.#drawToday();
+    const draw = () => {
+      this.#drawToday();
+      options.moved();
+    };
     this.gantt.on({ presetChange: draw, timeAxisChange: draw });
     this.gantt.on({
       horizontalScroll: ({ subGrid, scrollLeft }: { subGrid: unknown; scrollLeft: number }) => {
-        if (subGrid === this.gantt.timeAxisSubGrid) this.#today.view(Math.abs(scrollLeft));
+        if (subGrid !== this.gantt.timeAxisSubGrid) return;
+        this.#today.view(Math.abs(scrollLeft));
+        options.moved();
       },
     });
     this.gantt.timeAxisViewModel.on('update', draw);
@@ -124,8 +132,11 @@ export class Chart {
     const element = this.scroller;
     const foot = () => this.#today.foot(element.scrollTop + element.clientHeight);
     element.addEventListener('scroll', foot, { passive: true });
-    this.#resized = new ResizeObserver(foot);
-    this.#resized.observe(element);
+    this.#resized = new ResizeObserver(() => {
+      foot();
+      options.moved();
+    });
+    for (const sized of [element, this.gantt.timeAxisSubGridElement]) this.#resized.observe(sized);
   }
 
   get #hidden(): Hidden {
@@ -443,11 +454,17 @@ export class Chart {
     return [toText(first, clock), toText(last, clock)];
   }
 
-  /** From when to when the chart shows, whatever of the plan is there. */
-  #view(): [Date, Date] {
+  /** The first and the last day in view, or in a time plan the moments at the edges; nothing of a chart without room. */
+  shown(): [string, string] | undefined {
+    if (this.gantt.timeAxisSubGridElement.clientWidth < 3) return undefined;
+    return inView(...this.#view(1), this.#settings.clock); // a pixel of a day at the edge isn't seen
+  }
+
+  /** From when to when the chart shows, whatever of the plan is there; without `edge` pixels at either side. */
+  #view(edge = 0): [Date, Date] {
     const { scrollLeft, clientWidth } = this.gantt.timeAxisSubGridElement;
     const at = (px: number) => this.gantt.timeAxisViewModel.getDateFromPosition(px);
-    return [at(scrollLeft) ?? this.gantt.startDate, at(scrollLeft + clientWidth) ?? this.gantt.endDate];
+    return [at(scrollLeft + edge) ?? this.gantt.startDate, at(scrollLeft + clientWidth - edge) ?? this.gantt.endDate];
   }
 
   /** Makes sure that the axis has these moments, before the chart goes there. */
@@ -473,7 +490,7 @@ export class Chart {
    */
   async focusOn(id: string, columnId?: string): Promise<void> {
     const record = this.record(id);
-    if (!record) return;
+    if (!record || this.editing) return;
     await this.gantt.expandTo(record);
     await this.gantt.scrollRowIntoView(record, { block: 'nearest', animate: false });
     if (columnId === undefined) {

@@ -233,6 +233,57 @@ test.describe('a plan', () => {
     await expect(live(page)).not.toHaveText(/1970/);
   });
 
+  test('tells which days are in view, after each move and zoom', async ({ page }) => {
+    const shown = () =>
+      page.evaluate(() => (window as unknown as { shown: { start: string; end: string }[] }).shown.at(-1));
+    await open(page, 'zoom=week');
+    await page.evaluate(() => {
+      const told: unknown[] = [];
+      Object.assign(window, { shown: told });
+      window.page.gantt.addEventListener('os-gantt-shown', ({ detail }) => told.push(detail));
+    });
+    await go(page, 1);
+    const first = await shown();
+    await go(page, 1);
+    const next = await shown();
+    expect(next && first && next.start > first.start && next.end > first.end).toBe(true);
+    expect(next?.start).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await page.evaluate(() => {
+      window.page.gantt.zoom = 'day';
+    });
+    await still(page);
+    const closer = await shown();
+    expect(Date.parse(closer?.end ?? '') - Date.parse(closer?.start ?? '')).toBeLessThan(60 * 86_400_000);
+  });
+
+  test('tells the days that are in view where they begin and end at its edges', async ({ page }) => {
+    await open(page, 'zoom=week');
+    await page.evaluate(() => {
+      const told: unknown[] = [];
+      Object.assign(window, { shown: told });
+      window.page.gantt.addEventListener('os-gantt-shown', ({ detail }) => told.push(detail));
+    });
+    await go(page, 1); // to the start of a week
+    // As wide as whole weeks are, so that the last one ends with the view.
+    await page.evaluate(() => {
+      const root = window.page.gantt.shadowRoot as ShadowRoot;
+      const view = (root.querySelector('.b-timeline-sub-grid') as HTMLElement).getBoundingClientRect();
+      const ends = [...root.querySelectorAll('.b-sch-header-row.b-lowest .b-sch-header-time-axis-cell')].map(
+        (cell) => cell.getBoundingClientRect().right,
+      );
+      const whole = Math.max(...ends.filter((right) => right <= view.right));
+      const width = window.page.gantt.getBoundingClientRect().width - (view.right - whole);
+      Object.assign(window.page.gantt.style, { display: 'block', width: `${width}px` });
+    });
+    await still(page);
+    const shown = await page.evaluate(() =>
+      (window as unknown as { shown: { start: string; end: string }[] }).shown.at(-1),
+    );
+    const days = (Date.parse(shown?.end ?? '') - Date.parse(shown?.start ?? '')) / 86_400_000 + 1;
+    expect(days).toBeGreaterThan(7);
+    expect(days % 7, JSON.stringify(shown)).toBe(0);
+  });
+
   test('ends where the last of many quick presses leads', async ({ page }) => {
     await open(page, 'zoom=week');
     await page.evaluate(() => {

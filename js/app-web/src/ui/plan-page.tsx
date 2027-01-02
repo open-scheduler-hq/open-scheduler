@@ -102,12 +102,18 @@ export function At(props: { place: Place; children: ReactNode }) {
   return place ? createPortal(props.children, place) : null;
 }
 
-const Room = styled('div')({
+/** All the room that is left in the plan's frame. */
+export const Room = styled('div')({
   position: 'relative',
   flex: '1 1 0',
   minHeight: '22rem',
   // By its edges: a height in per cent has nothing sure to be of in a box that grows.
-  '& > :is(os-timeline, os-calendar, os-list)': { display: 'block', position: 'absolute', inset: 0, height: 'auto' },
+  '& > :is(os-timeline, os-calendar, os-list, os-gantt)': {
+    display: 'block',
+    position: 'absolute',
+    inset: 0,
+    height: 'auto',
+  },
 });
 
 /** The plan's frame, with the page's own bar over it, if it has one; `sx`: the plan's own properties (`--os-*`). */

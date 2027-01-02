@@ -58,6 +58,16 @@ export function toText(date: Date, clock: Clock): string {
   return instantText(Math.round(fromWallClock(date, clock.zone).getTime() / step) * step);
 }
 
+/** A view from `from` to `to`: the first and the last day it has something of; a time plan's as moments, on its step. */
+export function inView(from: Date, to: Date, clock: Clock): [string, string] {
+  const step = STEP.time * MINUTE_MS;
+  const text = (date: Date) =>
+    clock.unit === 'day'
+      ? dayText(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+      : instantText(Math.floor(fromWallClock(date, clock.zone).getTime() / step) * step);
+  return [text(from), text(new Date(Math.max(+from, +to - 1)))];
+}
+
 /** A plan's moment as a number: milliseconds. */
 export function momentMs(text: string): number {
   return dayMs(text) ?? new Date(text).getTime();

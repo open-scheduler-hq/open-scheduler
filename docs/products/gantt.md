@@ -51,7 +51,7 @@ the product's data", after you type its name. Deleting removes every plan.
 To make someone a planner, open Organization admin → Assignments, press "Add an assignment", and choose the role
 **Planner (Gantt plans)**, the person or a group, and **Gantt plans** as where it applies.
 
-Each plan has its own list of people, under "More" → "People":
+Each plan has its own list of people, under "⋯" → "People":
 
 | In the plan | May |
 |---|---|
@@ -84,9 +84,10 @@ plans" finds one. "Edit" changes a plan's name, description, color, owner and wh
 from: its start or last day, and whether it is planned forward or back. The tasks then move with it.
 
 A plan has three views: **Chart**, **List** and **History**. The chart has a table of the tasks on the left and their
-bars on the right. Its tools are the zoom (days to years, or hours to months), "Today" with an arrow on either side, and
-"Critical path". The arrows go almost a screen earlier or later, also to dates before and after the plan; "Today" shows
-today again.
+bars on the right. All buttons are in one line over it: "Today", two arrows for earlier and later, the months (or, by
+hours, the days) you see, the zoom (days to years, or hours to months) and "Critical path"; at the line's end the three
+views, Undo, Redo and "⋯" with what else there is for the plan. The arrows go almost a screen back or forward, also to
+dates before and after the plan; "Today" shows today again. The arrow before the plan's name leads back to all plans.
 
 ## Tasks and groups
 
@@ -201,7 +202,7 @@ keeps 180 days, and always at least the last 200 changes of a plan.
 
 ## Archive and delete
 
-Managers find both under "More".
+Managers find both under "⋯".
 
 - **Archive** stops changes to the tasks. Tick "Archived plans" on Plans to see them; "Bring back" opens one again.
 - **Delete** removes the plan with its tasks and history. This can't be undone.

@@ -3,13 +3,19 @@
  * menu; its tasks as a list, and its history (`&view=history`). What is read and sent comes from `usePlan`
  * (use-plan.ts). What the server doesn't take is said as a sentence, and the plan shows as it is.
  */
+import MoreHorizOutlined from '@mui/icons-material/MoreHorizOutlined';
+import RedoOutlined from '@mui/icons-material/RedoOutlined';
+import UndoOutlined from '@mui/icons-material/UndoOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Card from '@mui/material/Card';
 import MenuItem from '@mui/material/MenuItem';
+import type { Theme } from '@mui/material/styles';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import type { Problem } from '@open-scheduler/core';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ConfirmEntry } from '../../admin/list';
 import { StatusLine } from '../../admin/status-line';
@@ -19,13 +25,13 @@ import { usePageQuery, useQueryDialog } from '../../routing/dialog-address';
 import { useClients } from '../../session/session';
 import { useNarrow } from '../../shell/narrow';
 import { AddButton } from '../../ui/add-button';
-import { BackLink } from '../../ui/back-link';
 import { Empty } from '../../ui/empty';
 import { useFocusRow } from '../../ui/focus-row';
 import { Loaded } from '../../ui/loaded';
 import { MenuButton } from '../../ui/menu-button';
 import { Notice } from '../../ui/notice';
-import { Page, PageTop } from '../../ui/page';
+import { Page } from '../../ui/page';
+import { Bar, BarIcon } from '../../ui/plan-bar';
 import { ChartView, useUndoKeys } from './chart';
 import { type ChangeNote, type GanttOut, mayEdit, ONE_PLAN, type Operation, type Task } from './data';
 import { History } from './history';
@@ -66,13 +72,14 @@ export function PlanView(props: { gantt: GanttOut; planId: string; back: string;
   const task = useQueryDialog('task');
   const [editing, setEditing] = useState(false);
   const [people, setPeople] = useState(false);
+  /** Where the chart puts its tools. */
+  const [bar, setBar] = useState<HTMLElement | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [refused, setRefused] = useState<Refused | null>(null);
   /** What was deleted, said with "Undo". */
   const [deleted, setDeleted] = useState<string | null>(null);
   const line = useRef<HTMLParagraphElement>(null);
   const narrow = useNarrow();
-  const above = useContext(PageTop);
   const focusRow = useFocusRow(state.tasks, line);
   const [at, setAt] = useState<DialogStart>();
   /** The task the dialog is over, kept if it's deleted meanwhile: what was typed is still to be copied. */
@@ -175,7 +182,11 @@ export function PlanView(props: { gantt: GanttOut; planId: string; back: string;
     });
 
   const menu = manages && (
-    <MenuButton label={t('app.gantt.plan.more')} ariaLabel={t('app.gantt.plan.moreFor', { name: plan.name })}>
+    <MenuButton
+      look="icon"
+      label={<MoreHorizOutlined fontSize="small" />}
+      ariaLabel={t('app.gantt.plan.moreFor', { name: plan.name })}
+    >
       {(close) => {
         const entry = (label: string, run: () => void) => (
           <MenuItem
@@ -216,6 +227,8 @@ export function PlanView(props: { gantt: GanttOut; planId: string; back: string;
       : null,
   );
 
+  const beside = useMediaQuery<Theme>((theme) => theme.breakpoints.up('xl'), { noSsr: true });
+
   // A phone opens on the list, and the chart is a tap away.
   const first = narrow ? 'list' : 'chart';
   const asked = query.get('view');
@@ -237,10 +250,31 @@ export function PlanView(props: { gantt: GanttOut; planId: string; back: string;
     />
   );
 
+  // Beside the chart in a wide window; over it in a smaller one, which has no width to spare, and no higher than a few
+  // lines there. In the order they are seen in, for Tab too.
+  const undated = unscheduled && (
+    <Box
+      key="undated"
+      sx={{
+        flex: 'none',
+        width: { xl: '15rem' },
+        maxHeight: { xs: '8rem', xl: 'none' },
+        contain: { xl: 'size' }, // as high as the chart, however many there are
+        overflowY: 'auto',
+        px: 1,
+        py: 0.5,
+        borderColor: 'divider',
+        borderStyle: 'solid',
+        borderWidth: { xs: '0 0 1px', xl: '0 0 0 1px' },
+      }}
+    >
+      {unscheduled}
+    </Box>
+  );
+
   const views = (
     <ToggleButtonGroup
       exclusive
-      size="small"
       aria-label={t('app.gantt.plan.view')}
       value={view}
       onChange={(_, next) => {
@@ -259,187 +293,224 @@ export function PlanView(props: { gantt: GanttOut; planId: string; back: string;
   );
 
   return (
-    <PageTop.Provider
-      value={
-        <>
-          {above}
-          <BackLink to={props.back}>{t('app.gantt.plan.back')}</BackLink>
-        </>
+    <Page
+      plan
+      back={{ to: props.back, label: t('app.gantt.plan.back') }}
+      title={plan?.name ?? props.title}
+      {...(plan && { color: plan.color })}
+      subtitle={
+        plan &&
+        [
+          planDates(words, plan),
+          t('app.gantt.task.done', { progress: percent(words, plan.progress) }),
+          plan.access === 'restricted' && t('app.gantt.plans.restricted'),
+          state.saving && !state.offline && t('app.gantt.plan.saving'),
+        ]
+          .filter(Boolean)
+          .join(' · ')
       }
+      actions={edits ? <AddButton {...task.link('new')}>{t('app.gantt.task.add')}</AddButton> : undefined}
     >
-      <Page
-        plan
-        title={plan?.name ?? props.title}
-        {...(plan && { color: plan.color })}
-        subtitle={
-          plan &&
-          [
-            planDates(words, plan),
-            t('app.gantt.task.done', { progress: percent(words, plan.progress) }),
-            plan.access === 'restricted' && t('app.gantt.plans.restricted'),
-          ]
-            .filter(Boolean)
-            .join(' · ')
-        }
-        actions={
-          plan && (edits || manages) ? (
-            <>
-              {edits && (
-                <>
-                  <Button disabled={!state.canUndo} onClick={() => takeBack('undo')}>
-                    {t('app.gantt.plan.undo')}
-                  </Button>
-                  <Button disabled={!state.canRedo} onClick={() => takeBack('redo')}>
-                    {t('app.gantt.plan.redo')}
-                  </Button>
-                </>
-              )}
-              {menu}
-              {edits && <AddButton {...task.link('new')}>{t('app.gantt.task.add')}</AddButton>}
-            </>
-          ) : undefined
-        }
+      <Loaded
+        loading={state.phase === 'loading'}
+        problem={state.phase === 'failed' ? state.problem : null}
+        reload={() => store?.load()}
       >
-        <Loaded
-          loading={state.phase === 'loading'}
-          problem={state.phase === 'failed' ? state.problem : null}
-          reload={() => store?.load()}
-        >
-          {lost && <Empty title={t(state.phase === 'gone' ? 'app.gantt.plan.gone' : 'app.gantt.plan.missing')} />}
-          {plan && store && (
-            <>
-              <StatusLine ref={line}>{said}</StatusLine>
-              {deleted && (
-                <Box sx={{ mb: 1.5 }}>
-                  <Notice
-                    kind="info"
-                    role="status"
-                    action={
-                      <Button size="small" variant="text" onClick={() => takeBack('undo')}>
-                        {t('app.gantt.plan.undo')}
-                      </Button>
-                    }
-                  >
-                    {deleted}
-                  </Notice>
+        {lost && <Empty title={t(state.phase === 'gone' ? 'app.gantt.plan.gone' : 'app.gantt.plan.missing')} />}
+        {plan && store && (
+          <>
+            {/* One bar for all three, at one place: its buttons stay under the pointer, and keep the keyboard. */}
+            <Card
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                ...(view === 'chart'
+                  ? { flex: '1 0 auto' }
+                  : // A list and a history have frames of their own: no empty one over them.
+                    {
+                      borderColor: 'transparent',
+                      backgroundColor: 'transparent',
+                      '@media (forced-colors: active)': { borderColor: 'Canvas' },
+                    }),
+              }}
+            >
+              <Bar sx={{ ...(view !== 'chart' && { borderBottom: 0 }) }}>
+                <Box ref={setBar} sx={{ display: 'contents' }} />
+                <Box
+                  sx={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: { xs: 0.5, sm: 1 },
+                    ml: 'auto',
+                    // On a phone they have one line too, in German as well.
+                    '& .MuiToggleButton-root': {
+                      px: { xs: 0.625, sm: 1.5 },
+                      fontSize: { xs: '0.8125rem', sm: '0.875rem' },
+                    },
+                  }}
+                >
+                  {views}
+                  {edits && (
+                    <>
+                      <BarIcon
+                        label={t('app.gantt.plan.undo')}
+                        disabled={!state.canUndo}
+                        onClick={() => takeBack('undo')}
+                      >
+                        <UndoOutlined fontSize="small" />
+                      </BarIcon>
+                      <BarIcon
+                        label={t('app.gantt.plan.redo')}
+                        disabled={!state.canRedo}
+                        onClick={() => takeBack('redo')}
+                      >
+                        <RedoOutlined fontSize="small" />
+                      </BarIcon>
+                    </>
+                  )}
+                  {menu}
+                </Box>
+              </Bar>
+              {/* Under the bar, which stays where it is as they come and go. */}
+              <Box sx={view === 'chart' ? { px: 1, '&:has(> :not(:empty))': { pt: 1 } } : { pt: 1 }}>
+                <StatusLine ref={line}>{said}</StatusLine>
+                {deleted && (
+                  <Box sx={{ mb: 1.5 }}>
+                    <Notice
+                      kind="info"
+                      role="status"
+                      action={
+                        <Button size="small" variant="text" onClick={() => takeBack('undo')}>
+                          {t('app.gantt.plan.undo')}
+                        </Button>
+                      }
+                    >
+                      {deleted}
+                    </Notice>
+                  </Box>
+                )}
+                <Box sx={{ display: 'grid', gap: 1.5, mb: 1.5, '&:empty': { display: 'none' } }}>
+                  {plan.archived && <Notice kind="info">{t('app.gantt.plan.archivedNote')}</Notice>}
+                  {state.offline && (
+                    <Notice kind="warning" role="status">
+                      {t(state.saving ? 'app.gantt.plan.unsent' : 'app.gantt.plan.offline')}
+                    </Notice>
+                  )}
+                  {refused && (
+                    <Notice
+                      kind="error"
+                      action={
+                        refused.skip && (
+                          <Button
+                            size="small"
+                            variant="text"
+                            onClick={() => refused.skip && takeBack(refused.skip.kind, refused.skip.change)}
+                          >
+                            {t('app.gantt.plan.skip')}
+                          </Button>
+                        )
+                      }
+                    >
+                      {refused.name === undefined
+                        ? translator.formatProblem(refused.problem)
+                        : t('app.gantt.dialog.lateRefused', {
+                            name: refused.name,
+                            problem: translator.formatProblem(refused.problem),
+                          })}
+                      {refused.theirs && ` ${taskNow(words, refused.theirs)}`}
+                    </Notice>
+                  )}
+                </Box>
+              </Box>
+              {view === 'chart' && (
+                <Box
+                  sx={{ display: 'flex', flexDirection: { xs: 'column', xl: 'row' }, flex: '1 0 auto', minHeight: 0 }}
+                >
+                  {!beside && undated}
+                  <ChartView
+                    key={plan.id}
+                    store={store}
+                    state={state}
+                    words={words}
+                    edits={edits}
+                    bar={bar}
+                    onOpen={openTask}
+                    onUndo={() => takeBack('undo')}
+                    onRefused={(result) => setRefused(refusal(result, null))}
+                    onDeleted={sayDeleted}
+                    onActing={() => {
+                      setSaid(null);
+                      setRefused(null);
+                    }}
+                  />
+                  {beside && undated}
                 </Box>
               )}
-              <Box sx={{ display: 'grid', gap: 1.5, mb: 1.5, '&:empty': { display: 'none' } }}>
-                {plan.archived && <Notice kind="info">{t('app.gantt.plan.archivedNote')}</Notice>}
-                {state.offline && (
-                  <Notice kind="warning" role="status">
-                    {t(state.saving ? 'app.gantt.plan.unsent' : 'app.gantt.plan.offline')}
-                  </Notice>
-                )}
-                {state.saving && !state.offline && <span role="status">{t('app.gantt.plan.saving')}</span>}
-                {refused && (
-                  <Notice
-                    kind="error"
-                    action={
-                      refused.skip && (
-                        <Button
-                          size="small"
-                          variant="text"
-                          onClick={() => refused.skip && takeBack(refused.skip.kind, refused.skip.change)}
-                        >
-                          {t('app.gantt.plan.skip')}
-                        </Button>
-                      )
-                    }
-                  >
-                    {refused.name === undefined
-                      ? translator.formatProblem(refused.problem)
-                      : t('app.gantt.dialog.lateRefused', {
-                          name: refused.name,
-                          problem: translator.formatProblem(refused.problem),
-                        })}
-                    {refused.theirs && ` ${taskNow(words, refused.theirs)}`}
-                  </Notice>
-                )}
-              </Box>
-              {view !== 'chart' && <Box sx={{ mb: 1.5 }}>{views}</Box>}
-              {view === 'chart' ? (
-                <ChartView
-                  key={plan.id}
-                  store={store}
-                  state={state}
-                  words={words}
-                  edits={edits}
-                  views={views}
-                  aside={unscheduled}
-                  onOpen={openTask}
-                  onUndo={() => takeBack('undo')}
-                  onRefused={(result) => setRefused(refusal(result, null))}
-                  onDeleted={sayDeleted}
-                  onActing={() => {
-                    setSaid(null);
-                    setRefused(null);
-                  }}
-                />
-              ) : view === 'list' ? (
-                <>
-                  {narrow && unscheduled && <Box sx={{ mb: 1.5 }}>{unscheduled}</Box>}
-                  <TaskList words={words} tasks={state.tasks} byId={state.byId} links={state.links} onOpen={openTask} />
-                </>
-              ) : (
-                <History
-                  planId={plan.id}
-                  words={words}
-                  tasks={state.tasks}
-                  revision={state.revision}
-                  about={query.get('about')}
-                  onAbout={(id) => {
-                    const written = new URLSearchParams(query);
-                    if (id) written.set('about', id);
-                    else written.delete('about');
-                    setQuery(written);
-                  }}
-                />
-              )}
-              {task.value !== null && (task.value === 'new' ? edits : opened) && (
-                <TaskDialog
-                  key={task.value}
-                  store={store}
-                  state={state}
-                  words={words}
-                  edits={edits}
-                  task={opened}
-                  at={at}
-                  onSaved={focusRow}
-                  onDeleted={sayDeleted}
-                  onClose={task.close}
-                  onLate={(name, result) => {
-                    const refusedNow = refusal(result, null);
-                    if (refusedNow) setRefused({ ...refusedNow, name });
-                  }}
-                />
-              )}
-              {editing && manages && (
-                <PlanDialog
-                  gantt={props.gantt}
-                  plan={plan}
-                  onClose={() => setEditing(false)}
-                  onRefused={() => store.load()}
-                  onPlan={changePlan}
-                  onSaved={(sentence, saved) => {
-                    setSaid(sentence);
-                    if (saved) store.put(saved);
-                  }}
-                />
-              )}
-              {people && manages && (
-                <MembersDialog
-                  plan={plan}
-                  me={props.gantt.user_id}
-                  onClose={() => setPeople(false)}
-                  onChanged={() => store.load()}
-                  onLeft={() => backWith(t('app.gantt.people.left', { name: plan.name }))}
-                />
-              )}
-            </>
-          )}
-        </Loaded>
-      </Page>
-    </PageTop.Provider>
+            </Card>
+            {view === 'list' && (
+              <>
+                {narrow && unscheduled && <Box sx={{ mb: 1.5 }}>{unscheduled}</Box>}
+                <TaskList words={words} tasks={state.tasks} byId={state.byId} links={state.links} onOpen={openTask} />
+              </>
+            )}
+            {view === 'history' && (
+              <History
+                planId={plan.id}
+                words={words}
+                tasks={state.tasks}
+                revision={state.revision}
+                about={query.get('about')}
+                onAbout={(id) => {
+                  const written = new URLSearchParams(query);
+                  if (id) written.set('about', id);
+                  else written.delete('about');
+                  setQuery(written);
+                }}
+              />
+            )}
+            {task.value !== null && (task.value === 'new' ? edits : opened) && (
+              <TaskDialog
+                key={task.value}
+                store={store}
+                state={state}
+                words={words}
+                edits={edits}
+                task={opened}
+                at={at}
+                onSaved={focusRow}
+                onDeleted={sayDeleted}
+                onClose={task.close}
+                onLate={(name, result) => {
+                  const refusedNow = refusal(result, null);
+                  if (refusedNow) setRefused({ ...refusedNow, name });
+                }}
+              />
+            )}
+            {editing && manages && (
+              <PlanDialog
+                gantt={props.gantt}
+                plan={plan}
+                onClose={() => setEditing(false)}
+                onRefused={() => store.load()}
+                onPlan={changePlan}
+                onSaved={(sentence, saved) => {
+                  setSaid(sentence);
+                  if (saved) store.put(saved);
+                }}
+              />
+            )}
+            {people && manages && (
+              <MembersDialog
+                plan={plan}
+                me={props.gantt.user_id}
+                onClose={() => setPeople(false)}
+                onChanged={() => store.load()}
+                onLeft={() => backWith(t('app.gantt.people.left', { name: plan.name }))}
+              />
+            )}
+          </>
+        )}
+      </Loaded>
+    </Page>
   );
 }

@@ -39,6 +39,17 @@ function between(words: Words, first: string, last: string): string {
   return format.formatRange(new Date(first), new Date(last));
 }
 
+/** The months in view, for the chart's bar; the days of them where it shows hours. */
+export function periodText(words: Words, start: string, end: string, hours: boolean): string {
+  const timeZone = words.unit === 'day' ? 'UTC' : words.zone;
+  const [from, to] = [new Date(start), new Date(end)];
+  const say = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(words.tag, { ...options, timeZone });
+  if (hours) return say({ dateStyle: 'medium' }).formatRange(from, to);
+  const one = say({ month: 'long', year: 'numeric' });
+  if (one.format(from) === one.format(to)) return one.format(from);
+  return say({ month: 'short', year: 'numeric' }).formatRange(from, to); // the bar has room for no more
+}
+
 /** The days a plan covers, for the list and its head. */
 export function planDates(words: Words, plan: Plan): string {
   if (plan.start === null || plan.end === null) return words.t('app.gantt.plans.noDates');

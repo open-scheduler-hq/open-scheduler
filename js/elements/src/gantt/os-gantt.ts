@@ -96,6 +96,9 @@ export class OsGantt extends HTMLElement {
   #tooltip: ((id: string) => string) | undefined;
   #t: Translator = createTranslator('en');
   #scrolled: Promise<unknown> = Promise.resolve();
+  /** The dates in view that the host was told last; and whether it's about to be told. */
+  #shown = '';
+  #telling = false;
   /** The task whose row was just moved: the focus stays on it, and it's brought into view. */
   #follow: string | undefined;
   /** The names of the tasks the reader asked to delete, until they're gone. */
@@ -155,6 +158,7 @@ export class OsGantt extends HTMLElement {
     this.#narrow = undefined;
     this.#rowHeight = undefined;
     this.#toasts.clear();
+    this.#shown = ''; // told again to whoever listens once it's back
     this.#putAway();
   }
 
@@ -394,6 +398,7 @@ export class OsGantt extends HTMLElement {
           return task ? (this.#tooltip?.(id) ?? defaultTooltip(task, chart.settings)) : '';
         },
         typed: (id, column, value) => this.#typed(id, column, value),
+        moved: () => this.#tellShown(),
       },
       folded,
     );
@@ -448,6 +453,22 @@ export class OsGantt extends HTMLElement {
     if (this.#chart !== chart) return;
     if (middle !== undefined) await chart.showAgain(middle, top);
     if (focus) await chart.focusOn(focus.id, focus.columnId);
+  }
+
+  /** Tells the host which dates are in view, at most once a frame and only when they're others. */
+  #tellShown(): void {
+    if (this.#telling) return;
+    this.#telling = true;
+    requestAnimationFrame(() => {
+      this.#telling = false;
+      if (!this.#chart || !this.isConnected) return;
+      const shown = this.#chart.shown();
+      if (!shown) return;
+      const [start, end] = shown;
+      if (this.#shown === `${start} ${end}`) return;
+      this.#shown = `${start} ${end}`;
+      this.#emit('os-gantt-shown', { start, end });
+    });
   }
 
   #putAway(): void {

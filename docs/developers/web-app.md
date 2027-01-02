@@ -62,6 +62,10 @@ little of its height as it can.
   `below` under the plan (the open roles). A page often knows its filters only once it has read what it's about.
 - **`Plan`** takes the height that is left, down to the window's end, whatever stands above it. No page works out a
   height of its own. A bar of the page's own goes into `bar`.
+- **The bar** (`src/ui/plan-bar.tsx`) looks like the timeline's own toolbar, with the same things in the same places:
+  `Moves` (Today, Back, Forward), the name of the period, then what else the page has. All of a page's buttons but the
+  main one share that line (a Gantt plan), pictures as `BarIcon`. `gantt-layout.spec.ts` compares it with Leave's.
+- **A page under another one** says so with `back`: an arrow before the title, which takes no line of its own.
 - **Nothing alone on a line:** a plugin's single button for a toolbar goes among the page's buttons (Subscribe, on
   Rooms). A list that may be long is measured (`Strips` of the Team calendar): with no room for all of it in the line,
   it's a button that opens a dialog with everyone.

@@ -106,6 +106,8 @@ export interface OsGanttEventMap {
   'os-gantt-move': { id: string; parentId: string | null; afterId: string | null; done: GanttDone };
   /** Dates were drawn for a task without any, or (`id` null) a new one was drawn, or named in the last row. */
   'os-gantt-draw': { id: string | null; start: string | null; end: string | null; name?: string; done: GanttDone };
+  /** Other dates came into view: the first and the last day of them, or in a time plan the moments at its edges. */
+  'os-gantt-shown': { start: string; end: string };
   'os-gantt-open': { id: string };
   'os-gantt-open-link': { id: string };
   'os-gantt-delete': { ids: string[] };

@@ -7,11 +7,14 @@
  * the window (plan-page.tsx). A page before signing in is a `card` in the middle of the window, which says whose
  * installation this is.
  */
+import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
 import Box from '@mui/material/Box';
 import GlobalStyles from '@mui/material/GlobalStyles';
+import IconButton from '@mui/material/IconButton';
 import { styled, type Theme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { useSessionLoading } from '../session/session';
 import { Mark } from '../shell/icons';
 import { Breakable } from './breakable';
@@ -103,6 +106,8 @@ const PageActions = styled('div')({ display: 'flex', flexWrap: 'wrap', gap: 8 })
 
 export function Page(props: {
   title: string;
+  /** A `plan`'s way back to the page it belongs to: an arrow before the title, which takes no line of its own. */
+  back?: { to: string; label: string };
   /** The own colour of what the page is about (a project), before its name in the heading. */
   color?: string;
   documentTitle?: string;
@@ -144,7 +149,7 @@ export function Page(props: {
   if (props.plan) {
     return (
       <PlanMain className={props.className}>
-        <PlanParts top={top} title={title} subtitle={props.subtitle} actions={props.actions}>
+        <PlanParts top={top} back={props.back} title={title} subtitle={props.subtitle} actions={props.actions}>
           {props.children}
         </PlanParts>
       </PlanMain>
@@ -182,6 +187,7 @@ export function Page(props: {
 
 function PlanParts(props: {
   top: ReactNode;
+  back: { to: string; label: string } | undefined;
   title: ReactNode;
   subtitle: ReactNode;
   actions: ReactNode;
@@ -210,7 +216,22 @@ function PlanParts(props: {
       <Fold>
         {props.top}
         <PlanHead>
-          <div>{props.title}</div>
+          {props.back ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <IconButton
+                component={Link}
+                to={props.back.to}
+                aria-label={props.back.label}
+                title={props.back.label}
+                sx={{ ml: -1, flexShrink: 0 }}
+              >
+                <ArrowBackOutlined fontSize="small" />
+              </IconButton>
+              {props.title}
+            </Box>
+          ) : (
+            <div>{props.title}</div>
+          )}
           {under ? [actionsPart, toolsPart] : [toolsPart, actionsPart]}
         </PlanHead>
         {props.children}

@@ -46,6 +46,14 @@ test('a plan made and changed on a phone', async ({ page }, info) => {
     await expect(dialog).toBeHidden();
   }
 
+  // The buttons over it share one line.
+  const tops = ['chart', 'history', 'undo', 'redo'].map(async (name) => {
+    const box = await page.getByRole('button', { name: t(`app.gantt.plan.${name}`), exact: true }).boundingBox();
+    return Math.round(box?.y ?? 0);
+  });
+  const more = await page.getByRole('button', { name: t('app.gantt.plan.moreFor', { name: 'Umzug' }) }).boundingBox();
+  expect(new Set([...(await Promise.all(tops)), Math.round(more?.y ?? 0)]).size).toBe(1);
+
   // The list is where a phone starts; the link is made in the dialog.
   await page.getByRole('button', { name: 'Fahren', exact: true }).tap();
   const earlier = dialog.getByRole('combobox', { name: t('app.gantt.dialog.add.before') });

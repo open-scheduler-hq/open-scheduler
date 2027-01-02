@@ -3,21 +3,21 @@
  * sends (§3.5). The element keeps what it is told: after a change it gets only what changed (`apply`), so a large plan
  * stays quick. A gesture sends the versions of the tasks as they were when it began.
  */
-import ArrowBackOutlined from '@mui/icons-material/ArrowBackOutlined';
-import ArrowForwardOutlined from '@mui/icons-material/ArrowForwardOutlined';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Card from '@mui/material/Card';
-import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
+import Typography from '@mui/material/Typography';
 import type { GanttColumn, GanttDone, GanttZoom, OsGantt } from '@open-scheduler/elements/gantt';
 import { Gantt } from '@open-scheduler/react/gantt';
-import { type ReactNode, type SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../../i18n/provider';
 import { useNarrow } from '../../shell/narrow';
 import { Dialog, DialogBody, DialogFoot } from '../../ui/dialog';
+import { Moves } from '../../ui/plan-bar';
+import { Room } from '../../ui/plan-page';
 import {
   type ChartData,
   dataChanges,
@@ -30,7 +30,7 @@ import {
 import { newId, type Operation, type Task } from './data';
 import type { NotSaved, PlanState, PlanStore } from './plan-store';
 import { sendOrKeep, taskNow } from './task-dialog';
-import { heldBy, percent, taskDates, type Words, when } from './words';
+import { heldBy, percent, periodText, taskDates, type Words, when } from './words';
 
 /** After this long the element is told that the answer comes later; by itself it puts a bar back after 30 seconds. */
 const PATIENCE_MS = 20_000;
@@ -76,7 +76,7 @@ const COLUMNS = [
 /** In a time plan a date has its time, "Dec 30, 2027, 12:00 PM", and a length its minutes: "12 hr, 30 min". */
 const TIME_WIDTHS: Readonly<Record<string, number>> = { start: 196, end: 196, duration: 128 };
 
-/** From this width of the chart's card on, there is room for "End" too. */
+/** From this width of the chart on, there is room for "End" too. */
 const ROOM_FOR_END = 1200;
 
 /** A phone has room for the names beside the chart, and no more. */
@@ -91,10 +91,8 @@ export function ChartView(props: {
   words: Words;
   /** Whether the reader may change the plan. */
   edits: boolean;
-  /** The switch between the views, which shares its line with the chart's tools. */
-  views: ReactNode;
-  /** What stands beside the chart: the tasks without a date. */
-  aside: ReactNode;
+  /** Where the chart's tools go: into the bar over it, which has the page's own too. */
+  bar: HTMLElement | null;
   onOpen(id: string, at?: { link: string }): void;
   onUndo(): void;
   onRefused(result: NotSaved): void;
@@ -118,6 +116,12 @@ export function ChartView(props: {
   const stop = useRef<() => void>(() => undefined);
   const [zoom, setZoom] = useState<GanttZoom>(plan?.unit === 'time' ? 'hour' : 'week');
   const [critical, setCritical] = useState(false);
+  /** The first and the last day in view. */
+  const [inView, setInView] = useState<{ start: string; end: string } | null>(null);
+  const period = useMemo(
+    () => inView && periodText(words, inView.start, inView.end, zoom === 'hour'),
+    [inView, words, zoom],
+  );
   const [asked, setAsked] = useState<Deleting | null>(null);
   const { unit, today } = words;
 
@@ -144,12 +148,12 @@ export function ChartView(props: {
     return store.subscribe(() => sync());
   }, [store, sync]);
 
-  const card = useRef<HTMLDivElement>(null);
+  const room = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
   useEffect(() => {
-    if (!card.current || typeof ResizeObserver === 'undefined') return;
+    if (!room.current || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => setWide((entry?.contentRect.width ?? 0) >= ROOM_FOR_END));
-    observer.observe(card.current);
+    observer.observe(room.current);
     return () => observer.disconnect();
   }, []);
 
@@ -270,123 +274,109 @@ export function ChartView(props: {
   const readOnly = !edits || narrow;
   /** Null until it is drawn; its methods are there once its script has run. */
   const element = () => node.current as OsGantt | null;
-  const named = (key: string) => ({ 'aria-label': t(key), title: t(key) });
   return (
     <>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 1.5 }}>
-        {props.views}
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, ml: { sm: 'auto' } }}>
-          <TextField
-            select
-            size="small"
-            hiddenLabel
-            value={zoom}
-            onChange={(event) => setZoom(event.target.value as GanttZoom)}
-            slotProps={{ select: { SelectDisplayProps: { 'aria-label': t('app.gantt.chart.zoom') } } }}
-            sx={{ minWidth: '7rem' }}
-          >
-            {ZOOMS[words.unit].map((each) => (
-              <MenuItem key={each} value={each}>
-                {t(`app.gantt.chart.zoom.${each}`)}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Box role="group" aria-label={t('app.gantt.chart.period')} sx={{ display: 'flex', gap: 0.5 }}>
-            <IconButton {...named('app.gantt.chart.earlier')} onClick={() => element()?.scrollByPage?.(-1)}>
-              <ArrowBackOutlined fontSize="small" />
-            </IconButton>
-            <Button onClick={() => element()?.scrollToDate?.(today)}>{t('app.gantt.chart.today')}</Button>
-            <IconButton {...named('app.gantt.chart.later')} onClick={() => element()?.scrollByPage?.(1)}>
-              <ArrowForwardOutlined fontSize="small" />
-            </IconButton>
-          </Box>
-          <ToggleButton value="critical" size="small" selected={critical} onChange={() => setCritical(!critical)}>
-            {t('app.gantt.chart.critical')}
-          </ToggleButton>
-        </Box>
-      </Box>
-      <Box
-        sx={{ display: 'flex', flexDirection: { xs: 'column', xl: 'row' }, gap: 1.5, flex: '1 0 auto', minHeight: 0 }}
-      >
-        <Card
-          ref={card}
-          onPointerDownCapture={began}
-          onKeyDownCapture={began}
-          sx={{
-            position: 'relative',
-            flex: { xs: '1 0 auto', xl: '1 1 0' },
-            order: { xl: 0, xs: 1 },
-            minWidth: 0,
-            minHeight: '24rem',
-            // The element has a height of its own, which stands above `inset`.
-            '& > os-gantt': { display: 'block', position: 'absolute', inset: 0, height: '100%' },
-          }}
-        >
-          <Gantt
-            ref={node}
-            columns={columns}
-            tooltip={tooltip}
-            unit={words.unit}
-            timeZone={words.zone}
-            locale={tag}
-            theme="auto"
-            zoom={zoom}
-            today={today}
-            readOnly={readOnly || undefined}
-            showCritical={critical || undefined}
-            onGanttPlace={({ detail: { id, done, ...to } }) =>
-              onTask(id, done, (found) => placeOperation(found, to, words.unit))
-            }
-            onGanttEdit={({ detail: { id, key, value, done } }) => {
-              const opened = typed.current;
-              typed.current = null;
-              onTask(id, done, (found) => editOperation(found, key, value, words.unit), opened);
-            }}
-            onGanttDraw={({ detail: { id, done, ...drawn } }) => {
-              const found = id === null ? undefined : task(id);
-              const make = () => drawOperation(found, drawn, words.unit, t('app.gantt.chart.newTask'), newId());
-              send(id !== null && !found ? null : make(), done);
-            }}
-            onGanttLink={({ detail: { source, target, type, done } }) =>
-              send({ op: 'link.add', id: newId(), source_id: source, target_id: target, type, lag: 0 }, done)
-            }
-            onGanttMove={({ detail: { id, parentId, afterId, done } }) =>
-              onTask(id, done, (found) => ({
-                op: 'task.move',
-                id,
-                version: found.version,
-                parent_id: parentId,
-                after_id: afterId,
-              }))
-            }
-            onGanttOpen={({ detail }) => props.onOpen(detail.id)}
-            onGanttOpenLink={({ detail }) => {
-              const link = store.state.links.find((each) => each.id === detail.id);
-              if (link) props.onOpen(link.target_id, { link: link.id });
-            }}
-            onGanttDelete={({ detail }) => {
-              const { byId, revision } = seen.current ?? store.state;
-              const deleting = { ...deleteOperations(detail.ids, byId), seen: revision };
-              if (deleting.group) setAsked(deleting);
-              else if (deleting.first) remove(deleting);
-            }}
-          />
-        </Card>
-        {props.aside && (
-          // Over the chart in a smaller window, which has no width to spare, and no higher than a few lines there.
-          <Box
-            sx={{
-              flex: 'none',
-              width: { xl: '15rem' },
-              maxHeight: { xs: '8rem', xl: 'none' },
-              overflowY: 'auto',
-              order: { xl: 1, xs: 0 },
-            }}
-          >
-            {props.aside}
-          </Box>
+      {props.bar &&
+        createPortal(
+          <>
+            <Moves
+              label={t('app.gantt.chart.period')}
+              today={t('app.gantt.chart.today')}
+              back={t('app.gantt.chart.back')}
+              forward={t('app.gantt.chart.forward')}
+              onToday={() => element()?.scrollToDate?.(today)}
+              onStep={(by) => element()?.scrollByPage?.(by)}
+            />
+            {/* As wide for every period, so that what follows stands still. The chart itself reads out where it went. */}
+            <Typography
+              variant="h3"
+              component={period ? 'h2' : 'div'}
+              sx={{
+                flex: { xs: '1 1 8rem', sm: '0 0 auto' },
+                minWidth: { xs: 0, sm: '10.5rem' },
+                fontSize: '0.875rem',
+              }}
+            >
+              {period}
+            </Typography>
+            <TextField
+              select
+              size="small"
+              hiddenLabel
+              value={zoom}
+              onChange={(event) => setZoom(event.target.value as GanttZoom)}
+              slotProps={{ select: { SelectDisplayProps: { 'aria-label': t('app.gantt.chart.zoom') } } }}
+              sx={{ width: 'auto', minWidth: '6.5rem' }}
+            >
+              {ZOOMS[words.unit].map((each) => (
+                <MenuItem key={each} value={each}>
+                  {t(`app.gantt.chart.zoom.${each}`)}
+                </MenuItem>
+              ))}
+            </TextField>
+            <ToggleButton
+              value="critical"
+              selected={critical}
+              onChange={() => setCritical(!critical)}
+              sx={{ '&:not(.Mui-selected)': { color: 'text.primary' } }}
+            >
+              {t('app.gantt.chart.critical')}
+            </ToggleButton>
+          </>,
+          props.bar,
         )}
-      </Box>
+      <Room ref={room} onPointerDownCapture={began} onKeyDownCapture={began}>
+        <Gantt
+          ref={node}
+          columns={columns}
+          tooltip={tooltip}
+          unit={words.unit}
+          timeZone={words.zone}
+          locale={tag}
+          theme="auto"
+          zoom={zoom}
+          today={today}
+          readOnly={readOnly || undefined}
+          showCritical={critical || undefined}
+          onGanttPlace={({ detail: { id, done, ...to } }) =>
+            onTask(id, done, (found) => placeOperation(found, to, words.unit))
+          }
+          onGanttEdit={({ detail: { id, key, value, done } }) => {
+            const opened = typed.current;
+            typed.current = null;
+            onTask(id, done, (found) => editOperation(found, key, value, words.unit), opened);
+          }}
+          onGanttDraw={({ detail: { id, done, ...drawn } }) => {
+            const found = id === null ? undefined : task(id);
+            const make = () => drawOperation(found, drawn, words.unit, t('app.gantt.chart.newTask'), newId());
+            send(id !== null && !found ? null : make(), done);
+          }}
+          onGanttLink={({ detail: { source, target, type, done } }) =>
+            send({ op: 'link.add', id: newId(), source_id: source, target_id: target, type, lag: 0 }, done)
+          }
+          onGanttMove={({ detail: { id, parentId, afterId, done } }) =>
+            onTask(id, done, (found) => ({
+              op: 'task.move',
+              id,
+              version: found.version,
+              parent_id: parentId,
+              after_id: afterId,
+            }))
+          }
+          onGanttShown={({ detail: { start, end } }) => setInView({ start, end })}
+          onGanttOpen={({ detail }) => props.onOpen(detail.id)}
+          onGanttOpenLink={({ detail }) => {
+            const link = store.state.links.find((each) => each.id === detail.id);
+            if (link) props.onOpen(link.target_id, { link: link.id });
+          }}
+          onGanttDelete={({ detail }) => {
+            const { byId, revision } = seen.current ?? store.state;
+            const deleting = { ...deleteOperations(detail.ids, byId), seen: revision };
+            if (deleting.group) setAsked(deleting);
+            else if (deleting.first) remove(deleting);
+          }}
+        />
+      </Room>
       {asked?.group && (
         <Dialog title={t('app.gantt.plan.delete')} maxWidth="xs" onClose={() => setAsked(null)} parts>
           <DialogBody foot>

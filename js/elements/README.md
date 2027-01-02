@@ -78,8 +78,9 @@ gantt.addEventListener('os-gantt-place', async ({ detail }) => {
   called the bar waits, paler, and changes from `apply` wait with it. After a no it goes back and the message is
   shown; without an answer that happens after 30 seconds. `os-gantt-draw` with the `id` null is a new task: drawn, with
   `start` and `end`, or typed into the last row, with a `name` and no dates.
-- **Events that tell:** `os-gantt-open`, `os-gantt-open-link` and `os-gantt-delete` (`ids`; the tasks go when you
-  `apply` `deletedTasks`).
+- **Events that tell:** `os-gantt-shown` (`start`, `end`: the first and the last day in view, or a time plan's moments;
+  after every scroll and zoom, for the name of the period in a toolbar of yours), `os-gantt-open`, `os-gantt-open-link`
+  and `os-gantt-delete` (`ids`; the tasks go when you `apply` `deletedTasks`).
 - **`os-gantt-edit`:** `value` is what was typed, null for an emptied cell. As in a task, an `end` is exclusive (the
   day after the one the cell shows). So is the `start` of a milestone at a day's end: `value` is its moment, the day
   after the one typed.

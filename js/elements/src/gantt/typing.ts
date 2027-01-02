@@ -120,8 +120,10 @@ export class Typing {
       this.#wanted = undefined;
       this.#changing = undefined;
       try {
-        if (opens && this.#has(opens.record)) {
-          await this.#edit.startEditing(opens);
+        // The rows may have come anew, and with them the record.
+        const record = opens && !this.#gantt.isDestroyed && this.#gantt.taskStore.getById(opens.record.id);
+        if (record) {
+          await this.#edit.startEditing({ record: record as TaskModel, columnId: opens.columnId });
           this.#restore(back ? typed : this.#typed(), held?.text ?? '');
         }
       } finally {

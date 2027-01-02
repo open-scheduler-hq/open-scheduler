@@ -2,11 +2,7 @@
  * The bar over the plan on Equipment's pages with one (M10 spec §6.3), Rooms and All bookings, in place of the
  * calendar's and the timeline's own: Today, Back and Forward, the name of the period, and the views to switch to.
  */
-import ChevronLeftOutlined from '@mui/icons-material/ChevronLeftOutlined';
-import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import IconButton from '@mui/material/IconButton';
 import { styled } from '@mui/material/styles';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
@@ -15,6 +11,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/provider';
 import { Hint } from '../../ui/hint';
+import { Bar, Moves } from '../../ui/plan-bar';
 import { FREE_ROOM, NARROWEST, ONE_LINE } from '../../ui/plan-page';
 import { movedBy, type PlanView, periodTitle } from './plan-times';
 
@@ -41,41 +38,16 @@ export function PlanBar<View extends PlanView>(props: {
   const { view, date, onGo } = props;
   const narrowest = useMediaQuery(NARROWEST, { noSsr: true });
   return (
-    <Box
-      sx={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: 1,
-        px: 1,
-        py: 0.75,
-        borderBottom: '1px solid',
-        borderColor: 'divider',
-        // Two lines there too: the words keep their size and get closer to their buttons' edges.
-        [`@media ${NARROWEST}`]: { gap: 0.75, '& .MuiButton-root, & .MuiToggleButton-root': { px: 1.125 } },
-      }}
-    >
-      <Box
-        role="group"
-        aria-label={t('app.equipment.plan.period')}
-        sx={{ display: 'flex', gap: 0.5, mr: { xs: 'auto', sm: 0 } }}
-      >
-        <Button onClick={() => onGo({ date: props.today })}>{t('app.equipment.plan.today')}</Button>
-        <IconButton
-          aria-label={t('app.equipment.plan.back')}
-          title={t('app.equipment.plan.back')}
-          onClick={() => onGo({ date: movedBy(view, date, -1, tag) })}
-        >
-          <ChevronLeftOutlined fontSize="small" />
-        </IconButton>
-        <IconButton
-          aria-label={t('app.equipment.plan.forward')}
-          title={t('app.equipment.plan.forward')}
-          onClick={() => onGo({ date: movedBy(view, date, 1, tag) })}
-        >
-          <ChevronRightOutlined fontSize="small" />
-        </IconButton>
-      </Box>
+    <Bar>
+      <Moves
+        apart
+        label={t('app.equipment.plan.period')}
+        today={t('app.equipment.plan.today')}
+        back={t('app.equipment.plan.back')}
+        forward={t('app.equipment.plan.forward')}
+        onToday={() => onGo({ date: props.today })}
+        onStep={(by) => onGo({ date: movedBy(view, date, by, tag) })}
+      />
       {/* On a phone there are two lines of controls, not three: two views have room beside the moves, and the title
           goes under them, with what the page switches; three have not, and the title is beside the moves. */}
       <Typography
@@ -121,6 +93,6 @@ export function PlanBar<View extends PlanView>(props: {
         ))}
       </ToggleButtonGroup>
       {props.children}
-    </Box>
+    </Bar>
   );
 }

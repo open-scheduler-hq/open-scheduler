@@ -3,7 +3,18 @@
  * local fields are what is shown; and the tasks' tree. Every test of dates runs in four zones (`test:zones`).
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { type Clock, lastDay, length, momentText, Plan, shift, spanText, toDate, toText } from '../src/gantt/model';
+import {
+  type Clock,
+  inView,
+  lastDay,
+  length,
+  momentText,
+  Plan,
+  shift,
+  spanText,
+  toDate,
+  toText,
+} from '../src/gantt/model';
 import { batch, byId, close, link, task } from './gantt-fixtures';
 
 const DAYS: Clock = { unit: 'day', zone: 'UTC' };
@@ -31,6 +42,16 @@ describe.each(ZONES)('with the reader in %s', (reader) => {
     process.env.TZ = reader;
     expect(toText(new Date(2027, 5, 9, 23), DAYS)).toBe('2027-06-10');
     expect(toText(new Date(2027, 5, 10, 1), DAYS)).toBe('2027-06-10');
+  });
+
+  it('what is in view ends with the last day there is something of', () => {
+    process.env.TZ = reader;
+    const january = [new Date(2027, 0, 1), new Date(2027, 1, 1)] as const;
+    expect(inView(...january, DAYS)).toEqual(['2027-01-01', '2027-01-31']);
+    expect(inView(new Date(2027, 0, 31, 13), new Date(2027, 1, 28, 13), DAYS)).toEqual(['2027-01-31', '2027-02-28']);
+    // A time plan's: the evening of 2 March in Berlin, up to midnight.
+    const evening = inView(new Date(2027, 2, 2, 18, 2), new Date(2027, 2, 3), BERLIN);
+    expect(evening).toEqual(['2027-03-02T17:00:00Z', '2027-03-02T22:55:00Z']);
   });
 
   it('a time shows the plan’s clock, and comes back as the same instant on the 5-minute step', () => {

@@ -312,7 +312,9 @@ test.describe('with the keyboard alone', () => {
     expect((await planOf(alice, organization, plan)).links).toHaveLength(2);
 
     // Back on the chart, the first task is moved a day by its keys, and the two after it follow.
-    await press(view('chart'));
+    await tabTo(view('list')); // the stop is at the view that shows
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Enter');
     await expect(bar(page, await id('Unpack'))).toBeVisible();
     const before = [await start('Pack'), await start('Drive'), await start('Unpack')];
     await tabTo(chart(page));

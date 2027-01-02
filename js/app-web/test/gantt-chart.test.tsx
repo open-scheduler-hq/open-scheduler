@@ -4,7 +4,7 @@
  */
 
 import type { GanttChanges, GanttLink, GanttTask } from '@open-scheduler/elements/gantt';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   dataChanges,
@@ -15,6 +15,7 @@ import {
   placeOperation,
 } from '../src/products/gantt/chart-data';
 import { newId } from '../src/products/gantt/data';
+import { periodText, type Words } from '../src/products/gantt/words';
 import { NARROW_QUERY } from '../src/shell/narrow';
 import { mouse } from './controls';
 import { json } from './fake-api';
@@ -233,10 +234,53 @@ describe('the chart', () => {
 
   it('goes to earlier and later dates with the arrows beside “Today”', async () => {
     await open();
-    press('Later');
-    press('Later');
-    press('Earlier');
+    press('Forward');
+    press('Forward');
+    press('Back');
     expect(element().paged).toEqual([1, 1, -1]);
+  });
+
+  it('names the months in view, and the days where it shows hours', async () => {
+    await open();
+    const shows = (start: string, end: string) =>
+      act(async () => {
+        element().dispatchEvent(new CustomEvent('os-gantt-shown', { detail: { start, end } }));
+      });
+    const name = () => screen.getByRole('group', { name: 'Dates shown' }).nextElementSibling?.textContent;
+    await shows('2027-01-01', '2027-01-31');
+    expect(name()).toBe('January 2027');
+    await shows('2027-01-31', '2027-05-01');
+    expect(name()).toMatch(/^Jan\s–\sMay 2027$/);
+    await shows('2026-12-27', '2027-05-18');
+    expect(name()).toMatch(/^Dec 2026\s–\sMay 2027$/);
+    const words = { tag: 'en-US', unit: 'time', zone: 'Europe/Berlin' } as Words;
+    expect(periodText(words, '2027-03-01T23:30:00Z', '2027-03-02T12:00:00Z', true)).toBe('Mar 2, 2027');
+  });
+
+  it('has one line of buttons for the chart, the list and the history', async () => {
+    await open();
+    const bar = screen.getByRole('button', { name: 'Undo' }).parentElement?.parentElement as HTMLElement;
+    const names = () =>
+      within(bar)
+        .getAllByRole('button')
+        .map((each) => each.getAttribute('aria-label') ?? each.textContent);
+    expect(names()).toEqual([
+      'Today',
+      'Back',
+      'Forward',
+      'Critical path',
+      'Chart',
+      'List',
+      'History',
+      'Undo',
+      'Redo',
+      expect.stringMatching(/^More/),
+    ]);
+    const list = screen.getByRole('button', { name: 'List' });
+    press('List');
+    // The same button: it keeps the keyboard.
+    expect(screen.getByRole('button', { name: 'List' })).toBe(list);
+    expect(names()).toEqual(['Chart', 'List', 'History', 'Undo', 'Redo', expect.stringMatching(/^More/)]);
   });
 
   it('keeps the table narrow, with “End” only where the chart has room', async () => {
