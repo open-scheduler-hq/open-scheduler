@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from open_scheduler.engine.fields import FieldDef
+from open_scheduler.engine.fields import FieldDef, validate_values
 from open_scheduler.errors import ValidationFailed
 from open_scheduler.hooks import User
 from open_scheduler.schemas import (
@@ -88,6 +88,16 @@ def test_a_type_with_a_plugin_field_saves_good_values_and_refuses_bad_ones(db: D
         assert refused(lambda: resource(s, "Other", type_=w.device, fields={"ticket": "lab-3"})) == [BAD]
         assert refused(lambda: s.resources.update(w.scope.id, ResourcePatch(fields={"ticket": "x"}))) == [BAD]
         assert s.resources.update(w.scope.id, ResourcePatch(fields={"ticket": "LAB-4"})).fields == {"ticket": "LAB-4"}
+
+
+def test_a_plugin_learns_the_active_field_types_for_fields_of_its_own(db: Database) -> None:
+    with session(db, KINDS) as s:
+        assert "kinds.code" in s.field_types
+        with pytest.raises(TypeError):  # they are the server's: a plugin can read them, and nothing else
+            del s.field_types["kinds.code"]  # type: ignore[attr-defined]  # pyright: ignore[reportIndexIssue]
+        assert [issue.code for issue in validate_values([TICKET], {"ticket": "12"}, s.field_types)] == [BAD[0]]
+    with session(db) as s:
+        assert "kinds.code" not in s.field_types
 
 
 def test_an_unknown_field_type_is_refused(db: Database) -> None:

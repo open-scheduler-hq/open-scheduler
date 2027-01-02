@@ -16,11 +16,13 @@ from collections import ChainMap, Counter
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from types import MappingProxyType
 from typing import Literal, cast
 
 from pydantic import BaseModel
 from sqlalchemy import Engine, select
 
+from ..engine.fields import CustomFieldType
 from ..engine.utilization import UtilizationStep
 from ..errors import Forbidden, NotFound
 from ..files import FileStore
@@ -164,6 +166,13 @@ class SchedulerSession:
     @property
     def user(self) -> User:
         return self._ctx.user
+
+    @property
+    def field_types(self) -> Mapping[str, CustomFieldType]:
+        """The active plugins' field types by their names, for a plugin that has custom fields of its own: what
+        `validate_field_defs`, `kept_values` and `validate_values` (`open_scheduler.engine.fields`) check them with.
+        Read-only: a plugin adds its own through the `field_types` hook."""
+        return MappingProxyType(self._ctx.plugins.field_types)
 
     def me(self, workspace_id: uuid.UUID | None = None) -> MeOut:
         """Who the user is, as the host's `get_current_user` gave them, and whether the hook allows them
